@@ -14,7 +14,7 @@ clay_plugin( Common
         claystopwatch.cpp
         claystopwatch.h
 
-    QML_FILES Clayground.qml
+    QML_FILES Clayground.qml SceneState.qml
 
     LINK_LIBS
         Qt::Core
