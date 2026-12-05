@@ -223,4 +223,22 @@ if(Python3_FOUND)
         ENVIRONMENT "QT_QPA_PLATFORM=offscreen;CLAY_SOUND_MUTE=1;QT_DISABLE_SHADER_DISK_CACHE=1"
         TIMEOUT 180
     )
+
+    # A ClayWorld2d keeps its named moving entities across a reload and an
+    # edit of the sandbox file - within 1 px, at their velocity - for a scene
+    # declared in QML and one loaded from an SVG map, with no viewState() in
+    # the root; Clayground.restoring holds until the first step, so a sensor
+    # does not count the contacts that begin again; a restart with
+    # --restore-view brings them back too (#648). The world part is
+    # Clayground.World, restoring is Clayground.Common, the bodies are
+    # Clayground.Physics: a change to any of them runs it.
+    add_test(NAME loader_world2d_reload
+        COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/reload/run_world2d_reload_test.py
+                --loader $<TARGET_FILE:clayliveloader>
+    )
+    set_tests_properties(loader_world2d_reload PROPERTIES
+        LABELS "inspector;integration;plugins/clay_world;plugins/clay_physics;plugins/clay_common"
+        ENVIRONMENT "QT_QPA_PLATFORM=offscreen;CLAY_SOUND_MUTE=1;QT_DISABLE_SHADER_DISK_CACHE=1"
+        TIMEOUT 180
+    )
 endif()
