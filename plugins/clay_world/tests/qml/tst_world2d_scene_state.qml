@@ -55,6 +55,19 @@ TestCase {
         }
     }
 
+    // A second world that never steps, as a minimap or a preview: its own
+    // part name, nothing named that moves.
+    Component {
+        id: minimapWorld
+        ClayWorld2d {
+            width: 200; height: 150
+            stateName: "minimap"
+            components: new Map()
+            running: false
+            RectBoxBody { objectName: "minimap-frame"; xWu: 0; yWu: 1; widthWu: 10; heightWu: 1; bodyType: Body.Static }
+        }
+    }
+
     // A world filled from an SVG map.
     Component {
         id: mapWorld
@@ -183,11 +196,37 @@ TestCase {
 
     function test_restoringEndsWithItsWorld() {
         const world = declaredWorld.createObject(testCase);
-        Clayground.applyState({ world: { entities: {} } });
-        verify(Clayground.restoring, "a world that got its state holds the flag");
+        const c0 = { xWu: 5, yWu: 5, rotation: 0, linearVelocity: [1, 0], angularVelocity: 0 };
+        Clayground.applyState({ world: { entities: { c0: c0 } } });
+        verify(Clayground.restoring, "a world that put an entity back holds the flag");
         world.destroy();
         wait(0);
         verify(!Clayground.restoring, "a world destroyed before it stepped lets go of it");
+    }
+
+    function test_aWorldThatRestoredNothingDoesNotHoldTheFlag() {
+        let world = declaredWorld.createObject(testCase);
+        let minimap = minimapWorld.createObject(testCase);
+        stepWorld(world, 10);
+        const state = Clayground.captureState();
+        compare(state.minimap, { entities: {} }, "the minimap keeps nothing");
+        world.destroy();
+        minimap.destroy();
+        wait(0);
+
+        world = declaredWorld.createObject(testCase);
+        minimap = minimapWorld.createObject(testCase);
+        Clayground.applyState(state);
+        verify(Clayground.restoring, "the world put its crates back");
+        stepWorld(world, 1);
+        verify(!Clayground.restoring,
+               "the world's first step ends it - the minimap, which never steps, holds nothing");
+
+        // the same with nothing to put back in either world
+        Clayground.applyState({ world: { entities: {} }, minimap: { entities: {} } });
+        verify(!Clayground.restoring, "no entity put back: over when applyState returns");
+        world.destroy();
+        minimap.destroy();
     }
 
     function test_mapEntitiesAreNamedAfterTheirSvgId() {
