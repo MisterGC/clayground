@@ -17,7 +17,8 @@ on 120 frames: the run that is never interrupted. A second one does the same
 
   1. reloads: every crate is back within 1 pixel, with its rotation and its
      velocity; the spawned ones were created again inside applyViewState()
-     or after it and took their state; the joint holds; nothing moves on its
+     or after it and took their state; the joint holds the new scene's
+     crates, and keeps the pair at its length once stepped; nothing moves on its
      own while paused (no feedback between item and body); every body was
      made once, in the new scene's world;
   2. steps one frame: the contacts that existed begin again - the sensor's
@@ -59,6 +60,8 @@ SPAWNS = [
 WARMUP = 200     # frames before the state is taken
 RUN = 120        # frames after each restore
 PIXEL = 1.0      # the issue's limit for a body's place
+JOINT = 3.0      # the distance joint's length, world units (Sandbox.qml)
+JOINT_TOL = 0.05 # how far the pair may be off it after a run: 1 px at 20 px/wu
 BODIES = 200     # for the size and timing measurement
 
 
@@ -236,9 +239,10 @@ def run(args, sandbox, work, loaders):
           how.get("s0") == "creation" and how.get("s1") == "creation", f"{how}")
     check("s2, created after applyViewState() returned, took its own then",
           how.get("s2") == "late", f"{how.get('s2')}")
-    check("the joint is there and keeps its length",
-          p1["joint"] and abs(p1["jointGap"] - p0["jointGap"]) * 20 <= PIXEL,
-          f"{p0['jointGap']:.4f} -> {p1['jointGap']:.4f} wu")
+    check(f"before the reload the joint holds the pair {JOINT} wu apart",
+          abs(p0["jointGap"] - JOINT) <= JOINT_TOL, f"{p0['jointGap']:.4f} wu")
+    check("after the reload the joint holds the new scene's two crates", p1["jointBodies"],
+          f"{p1['jointBodies']}")
 
     # Q1: feedback between item and body
     changes = p1["restoreChanges"]
@@ -276,11 +280,21 @@ def run(args, sandbox, work, loaders):
           f"begins {p0['begins']} -> {p2['begins']}, {p0['inside']} were inside")
 
     # ---- 3. the same state, restored again and again -----------------------
+    def joint_held(tag, p):
+        """Positions alone come back from the state; only a run shows the
+        joint pulling: unjoined, the pair drifts apart within 120 frames."""
+        check(f"{tag}, {RUN} frames on, the joint keeps the pair {JOINT} wu apart",
+              abs(p["jointGap"] - JOINT) <= JOINT_TOL, f"{p['jointGap']:.4f} wu")
+
     step(ld, RUN - 1)
-    c = {"reload1": probe(ld)["crates"]}
+    pr = probe(ld)
+    joint_held("after reload 1", pr)
+    c = {"reload1": pr["crates"]}
     apply_in_place(ld, state)
     step(ld, RUN)
-    c["in place"] = probe(ld)["crates"]
+    pr = probe(ld)
+    joint_held("after the restore in place", pr)
+    c["in place"] = pr["crates"]
     for k in (2, 3):
         apply_in_place(ld, state)
         gen = reload(ld, gen)
@@ -289,9 +303,11 @@ def run(args, sandbox, work, loaders):
         pk = probe(ld, len(names))
         restored_like(f"after reload {k}", p0["crates"], pk["crates"], names)
         made_once_in_own_world(f"after reload {k}", pk, names)
-        check(f"after reload {k} the joint is there", pk["joint"])
+        check(f"after reload {k} the joint holds the new scene's two crates", pk["jointBodies"])
         step(ld, RUN)
-        c[f"reload{k}"] = probe(ld)["crates"]
+        pr = probe(ld)
+        joint_held(f"after reload {k}", pr)
+        c[f"reload{k}"] = pr["crates"]
     c["never interrupted"] = never
 
     spread = {}

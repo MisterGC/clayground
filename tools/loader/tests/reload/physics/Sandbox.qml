@@ -222,7 +222,10 @@ Item {
             crates: out,
             world: String(theWorld.physics),
             inside: sensor.inside, begins: sensor.begins,
-            joint: joint !== null,
+            // the joint is made in the new scene and holds its two crates;
+            // undefined === body is false for anything that is no joint
+            jointBodies: joint.bodyA === bellA.body && joint.bodyB === bellB.body,
+            // the pair's centre distance (same size, so the corners' distance)
             jointGap: Math.sqrt(dx * dx + dy * dy) / root.ppu,
             pickedUp: pickedUp, restoreChanges: restoreChanges };
     }
