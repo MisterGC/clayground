@@ -208,4 +208,19 @@ if(Python3_FOUND)
         ENVIRONMENT "QT_QPA_PLATFORM=offscreen;CLAY_SOUND_MUTE=1;QT_DISABLE_SHADER_DISK_CACHE=1"
         TIMEOUT 180
     )
+
+    # A sandbox whose root has no viewState() keeps what it declares in
+    # SceneState parts across a reload, an edit of its file and a restart,
+    # also enemies created again inside a part's load and after it; a fresh
+    # reload starts without any of it (#647). The parts and the singleton
+    # that collects them are Clayground.Common, so a change there runs it.
+    add_test(NAME loader_scene_state_reload
+        COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/reload/run_scene_state_reload_test.py
+                --loader $<TARGET_FILE:clayliveloader>
+    )
+    set_tests_properties(loader_scene_state_reload PROPERTIES
+        LABELS "inspector;integration;plugins/clay_common"
+        ENVIRONMENT "QT_QPA_PLATFORM=offscreen;CLAY_SOUND_MUTE=1;QT_DISABLE_SHADER_DISK_CACHE=1"
+        TIMEOUT 180
+    )
 endif()
