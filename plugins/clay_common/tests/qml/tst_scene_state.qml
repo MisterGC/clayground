@@ -164,5 +164,38 @@ Item {
             compare(a.loads, 1)
             compare(b.loads, 0)
         }
+
+        // #648: game code can tell that a restore is under way
+        function test_restoring_is_true_while_parts_load() {
+            verify(!Clayground.restoring)
+            const p = createTemporaryObject(partComponent, root, {
+                name: "t-restoring", load: (s) => { p.got = Clayground.restoring } })
+            Clayground.applyState({ "t-restoring": { hp: 1 } })
+            compare(p.got, true, "true inside a part's load")
+            verify(!Clayground.restoring, "nothing holds it on: false once applyState returned")
+        }
+
+        function test_restoring_is_true_while_a_late_part_loads() {
+            Clayground.applyState({ "t-restoring-late": { hp: 1 } })
+            verify(!Clayground.restoring)
+            let seen = undefined
+            createTemporaryObject(partComponent, root, {
+                name: "t-restoring-late", load: (s) => { seen = Clayground.restoring } })
+            compare(seen, true, "true inside the late part's load")
+            verify(!Clayground.restoring, "and false after it")
+        }
+
+        function test_restoring_holds_until_every_holder_lets_go() {
+            const a = {}, b = {}
+            Clayground._holdRestore(a)
+            Clayground._holdRestore(b)
+            Clayground._holdRestore(a)
+            verify(Clayground.restoring)
+            Clayground._releaseRestore(a)
+            verify(Clayground.restoring, "b still holds it")
+            Clayground._releaseRestore(a)
+            Clayground._releaseRestore(b)
+            verify(!Clayground.restoring, "released by both; a second release changes nothing")
+        }
     }
 }
