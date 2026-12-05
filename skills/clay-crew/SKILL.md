@@ -772,6 +772,14 @@ sandbox you iterate on with a user watching — it keeps their camera and place
 fixed while you edit. A `reload` with `fresh: true` skips the capture and the
 restore and drops a held capture (`view_state_dropped`).
 
+A root without the two functions can still carry state: the scene declares
+it in `SceneState` parts (`Clayground.Common`, a preview) — a name and a
+target with a property list, or `save`/`load` — and the loader takes them
+through `Clayground.captureState()` and hands them back through
+`Clayground.applyState()`. Prefer a part beside the object that owns the
+state over a growing `viewState()` in the root; never list a bound property.
+Manual: `docs/docs/manual/scene-state.md`.
+
 "ready" comes before the view is back: wait for `state.json`'s `viewRestore`
 to be `restored` for the generation you saw become ready (`failed` says it
 did not apply). The loader saves the view to `.clay/inspect/view-state.json`

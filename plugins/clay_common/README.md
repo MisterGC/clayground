@@ -16,6 +16,7 @@ import Clayground.Common
 
 - **Clayground** - Global singleton providing utility functions for resource loading, environment detection, and browser detection.
 - **ClayStopWatch** - A simple stopwatch for measuring elapsed time with millisecond precision.
+- **SceneState** (preview) - One part of a scene's state that survives a reload in the Dojo: a name and either a target with a list of properties, or `save` and `load` functions. `Clayground.captureState()` and `Clayground.applyState()` collect and hand out the parts. See [Keeping State Across Reloads](https://clayground.mistergc.dev/docs/manual/scene-state/).
 
 ## Usage Examples
 

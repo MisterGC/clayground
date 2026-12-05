@@ -7,6 +7,10 @@ described on their [GitHub release pages](https://github.com/MisterGC/clayground
 
 ## [2026.15] - 2026-12-05
 
+### Added
+
+- **A scene can declare which of its state survives a reload.** A `SceneState` from `Clayground.Common` names a part of the state - an object and a list of its properties, or `save` and `load` functions that rebuild what the part needs - and the Dojo hands each part back after a reload, an edit of the file or a restart, with no `viewState()` in the sandbox root. An object a part creates again in its `load`, or the game a moment later, gets its own state as soon as it exists; a reload with `fresh` starts without any of it. A root with `viewState()` and `applyViewState()` keeps working as before. `SceneState` is a preview, and the manual has a new page "Keeping State Across Reloads". ([#647](https://github.com/MisterGC/clayground/issues/647))
+
 ## [2026.14] - 2026-11-22
 
 The labs teach and are fast to work in. electronics-101 explains before it
