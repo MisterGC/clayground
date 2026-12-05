@@ -499,9 +499,13 @@ ClayWorldBase {
         An entity that is not there yet when the state comes back - one the
         map loads later, one the game creates again after the reload - gets
         its place and velocity as soon as its body is made; until then its
-        state waits, and the next restore replaces what was not taken. While
-        a restore is under way, and until the world's first step after it,
-        \l {Clayground::restoring}{Clayground.restoring} is true.
+        state waits, and the next restore replaces what was not taken. Once
+        the world has put an entity back,
+        \l {Clayground::restoring}{Clayground.restoring} stays true until the
+        world's first step after it. A world that put nothing back - a
+        minimap with \c {running: false}, a world without named moving
+        entities - leaves the flag alone, so a world that never steps cannot
+        hold it.
 
         Not kept: whether a body sleeps (every restored body is awake), the
         contacts in progress (they begin again in the first step), a joint's
@@ -558,7 +562,6 @@ ClayWorldBase {
 
     function _restoreEntities(s) {
         _entityWaiting = Object.assign({}, (s && s.entities) || {});
-        _holdUntilStep();
         for (const obj of Array.from(room.children)) {
             _watchEntity(obj);
             _takeEntityState(obj);
@@ -603,8 +606,10 @@ ClayWorldBase {
     // Called by the scene loader once a map entity is named and set up.
     function _mapEntityReady(obj) { _takeEntityState(obj); }
 
-    // Clayground.restoring stays true until the world stepped once after a
-    // restore: the contacts the restored bodies had begin again in that step.
+    // Clayground.restoring stays true until the world stepped once after it
+    // put an entity back: the contacts that entity had begin again in that
+    // step. Held only then - a world that restored nothing and never steps
+    // (a minimap) would otherwise hold it for the whole scene.
     property bool _restoreHeld: false
     function _holdUntilStep() {
         if (_restoreHeld) return;

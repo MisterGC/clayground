@@ -356,11 +356,11 @@ Item
         contacts are real in the new scene.
 
         It is true while applyState() runs and while a part that registers
-        late takes its state. A ClayWorld2d whose part got its state keeps it
+        late takes its state. A ClayWorld2d that put an entity back keeps it
         true until its physics world has stepped once after that - so as
-        long as the clock is paused, it stays true. A world that puts back
-        an entity the game created only after the restore raises it again
-        until the next step.
+        long as the clock is paused, it stays true. A world that put nothing
+        back does not hold it. A world that puts back an entity the game
+        created only after the restore raises it again until the next step.
 
         \sa applyState(), SceneState
     */
