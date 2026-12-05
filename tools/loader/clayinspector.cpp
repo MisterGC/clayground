@@ -118,12 +118,23 @@ static QJsonValue viewStateToShow(QJsonValue vs)
     return o;
 }
 
-// What a reload carries: the root's viewState() when it has one - such a
-// root decides alone, as it always did - otherwise the state the scene
-// declares in SceneState parts (#647). Null when there is neither.
+// Whether the root carries its own view state: only with both functions.
+// Capture and restore ask this one question, so a root with only one of
+// them never has its view state handed to the SceneState parts by name, or
+// the parts' state to an applyViewState() that did not make it (#647).
+static bool rootCarriesViewState(QQuickItem* root)
+{
+    return ClayScene::hasFunction(root, QStringLiteral("viewState"))
+           && ClayScene::hasFunction(root, QStringLiteral("applyViewState"));
+}
+
+// What a reload carries: the root's viewState() when the root has both
+// functions - such a root decides alone, as it always did - otherwise the
+// state the scene declares in SceneState parts (#647). Null when there is
+// neither.
 static QJsonValue captureViewState(QQuickItem* root)
 {
-    if (ClayScene::hasFunction(root, QStringLiteral("viewState")))
+    if (rootCarriesViewState(root))
         return ClayScene::callJsonFunction(root, QStringLiteral("viewState"));
     return ClayScene::captureDeclaredState(root);
 }
@@ -253,7 +264,16 @@ void ClayInspector::markReloading()
     // A fresh reload asked for none of it: the next root starts where its
     // sandbox says, not where this one stood (#566).
     if (!m_freshReload) {
-        QJsonValue vs = captureViewState(sceneRoot());
+        // Said once per reload, not on every 2 s save: half of the pair
+        // carries nothing, which is easy to miss.
+        auto* root = sceneRoot();
+        if (!rootCarriesViewState(root)
+            && (ClayScene::hasFunction(root, QStringLiteral("viewState"))
+                || ClayScene::hasFunction(root, QStringLiteral("applyViewState"))))
+            qWarning() << "ClayInspector: the sandbox root has only one of"
+                       << "viewState() and applyViewState(), so its view state is"
+                       << "not carried - define both, or declare SceneState parts";
+        QJsonValue vs = captureViewState(root);
         if (!vs.isNull()) {
             m_capturedViewState = vs;
             m_viewSource = QStringLiteral("reload");
@@ -1760,9 +1780,9 @@ bool ClayInspector::applyViewStateToRoot(const QJsonValue& state)
     if (!rootItem || !state.isObject())
         return false;
 
-    // A root without applyViewState() hands the state to the parts its
-    // scene declares (#647), as a value.
-    if (!ClayScene::hasFunction(rootItem, "applyViewState")) {
+    // A root without both functions hands the state to the parts its scene
+    // declares (#647), as a value - the same rule the capture took it by.
+    if (!rootCarriesViewState(rootItem)) {
         QString why;
         const bool ok = ClayScene::applyDeclaredState(rootItem, state, &why);
         if (!ok)
