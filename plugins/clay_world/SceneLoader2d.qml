@@ -43,8 +43,9 @@ SceneLoaderBase {
         }
     }
 
-    function _mapEntityCreated(obj, groupId, cfg) {
+    function _mapEntityCreated(obj, groupId, cfg, svgId) {
         customInit(obj, cfg);
+        _nameAfterSvgId(obj, svgId);
         entities.push(obj);
         let compStr = cfg[componentPropKey];
         world.mapEntityCreated(obj, groupId, compStr);
@@ -56,7 +57,7 @@ SceneLoaderBase {
         if (!cfg) {world.polygonLoaded(id, _currentGroupId(), points, fillColor, strokeColor, description); return;}
         let comp = fetchComp(cfg);
         let inc = comp.incubateObject(world.room, { canvas: world.canvas, vertices: points, z: ++lastZCoord });
-        onIncubationInitiated(inc, _currentGroupId(), cfg)
+        onIncubationInitiated(inc, _currentGroupId(), cfg, id)
     }
 
     onRectangle: (id, x, y, width, height, fillColor, strokeColor, description) => {
@@ -64,7 +65,7 @@ SceneLoaderBase {
         if (!cfg) {world.rectangleLoaded(id, _currentGroupId(), x, y, width, height, fillColor, strokeColor, description); return;}
         let comp = fetchComp(cfg);
         var inc = comp.incubateObject(world.room, {xWu: x, yWu: y, z: ++lastZCoord, widthWu: width, heightWu: height});
-        onIncubationInitiated(inc, _currentGroupId(), cfg);
+        onIncubationInitiated(inc, _currentGroupId(), cfg, id);
     }
 
     onPolyline: (id, points, fillColor, strokeColor, description) => {
