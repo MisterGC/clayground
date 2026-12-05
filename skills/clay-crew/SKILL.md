@@ -565,8 +565,10 @@ lag).
 {"id": "r3", "action": "reload", "fresh": true, "scenario": "tunnel"}
 ```
 
-Same path as a file-watch reload: a fresh engine, so no scene state
-survives a *successful* reload — and no scene is lost to a failed one.
+Same path as a file-watch reload: a fresh engine, and the new scene gets
+back the state the old one carried — the root's view state or the parts
+its scene declares (see "The viewState() convention" below). No scene is
+lost to a failed reload.
 The response acknowledges with `reloadStatus: "requested"` — the reload
 has not happened yet. Follow with `waitForRoot`, then confirm
 `status.generation` advanced. With `scenario`, the root's
