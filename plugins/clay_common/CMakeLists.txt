@@ -21,3 +21,9 @@ clay_plugin( Common
         Qt::Quick
         Qt::Qml
 )
+
+include(claytest)
+# IMPORTS_BUILT_MODULE: SceneState registers with the Clayground singleton,
+# whose ClayPlatform is C++, so the suite loads the built module (#192).
+clay_add_qml_test(common_qml IMPORTS_BUILT_MODULE
+    DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/tests/qml)
