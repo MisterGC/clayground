@@ -5,6 +5,8 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions are
 calendar-style (`VERSION` at the repository root). Releases up to 2026.7 are
 described on their [GitHub release pages](https://github.com/MisterGC/clayground/releases).
 
+## [2026.15] - 2026-12-05
+
 ## [2026.14] - 2026-11-22
 
 The labs teach and are fast to work in. electronics-101 explains before it
