@@ -783,8 +783,8 @@ through `Clayground.captureState()` and hands them back through
 state over a growing `viewState()` in the root; never list a bound property.
 A `ClayWorld2d` declares its own part: its entities with an `objectName`
 and a moving body come back in place and at speed (map entities are named
-after their SVG id); `Clayground.restoring` stays true until the world's
-first step after the restore, so with the clock paused you can read the
+after their SVG id); `Clayground.restoring` stays true until the first
+step of a world that put an entity back, so with the clock paused you can read the
 restored scene before any contact fires.
 Manual: `docs/docs/manual/scene-state.md`.
 

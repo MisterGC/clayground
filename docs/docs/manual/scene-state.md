@@ -153,7 +153,9 @@ A restored body is put in its place in a new physics world, so the contacts
 it had begin again in the world's next step: a sensor hears `beginContact`
 from every body that was inside it. `Clayground.restoring` is true from the
 moment the state comes back until that step has run, so a contact handler
-can tell those contacts from new ones:
+can tell those contacts from new ones. Only a world that put an entity back
+holds it that long: a second world that restored nothing - a minimap that
+never steps - leaves it alone.
 
 ```qml
 Connections {
