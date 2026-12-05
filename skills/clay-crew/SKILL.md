@@ -780,6 +780,11 @@ target with a property list, or `save`/`load` — and the loader takes them
 through `Clayground.captureState()` and hands them back through
 `Clayground.applyState()`. Prefer a part beside the object that owns the
 state over a growing `viewState()` in the root; never list a bound property.
+A `ClayWorld2d` declares its own part: its entities with an `objectName`
+and a moving body come back in place and at speed (map entities are named
+after their SVG id); `Clayground.restoring` stays true until the world's
+first step after the restore, so with the clock paused you can read the
+restored scene before any contact fires.
 Manual: `docs/docs/manual/scene-state.md`.
 
 "ready" comes before the view is back: wait for `state.json`'s `viewRestore`

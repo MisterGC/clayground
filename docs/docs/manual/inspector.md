@@ -510,11 +510,15 @@ flow's step, the names its steps bound and its checkpoints
 step without running that step's demo again. A lab with a board puts the
 selected part in it too.
 
-**Physics bodies.** Nothing carries the bodies of a `ClayWorld2d` by itself
-yet, but a sandbox can hand them over in the same two functions, and they
-come back where they were and as fast as they were.
-`tools/loader/tests/reload/physics/` is such a sandbox, and its test
-`loader_physics_reload` measures what follows:
+**Physics bodies.** A `ClayWorld2d` carries its named moving bodies by
+itself, as a declared part (see [Keeping State Across
+Reloads]({{ site.baseurl }}/docs/manual/scene-state/#a-2d-world-keeps-its-entities)),
+and `Clayground.restoring` tells a contact handler that a restore is under
+way until the first step after it. A root with its own `viewState()`
+decides alone, so it either includes `Clayground.captureState()` and
+`Clayground.applyState()`, or hands the bodies over by hand in the same two
+functions. `tools/loader/tests/reload/physics/` is such a sandbox, and its
+test `loader_physics_reload` measures what follows:
 
 - Give every entity that keeps its state an `objectName`, and key the state
   by it. Per entity, carry `xWu`, `yWu`, `rotation`, `linearVelocity` and

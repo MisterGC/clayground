@@ -109,6 +109,82 @@ file complete, so a part must not rely on another part of the same file
 having loaded first. When one part creates the objects of others, the late
 pickup above already takes care of it.
 
+## A 2D world keeps its entities
+
+A `ClayWorld2d` declares a part of its own, named `world`: every entity in
+its room that has an `objectName` and a moving body - dynamic or kinematic -
+comes back after a reload with its place (`xWu`, `yWu`), its rotation and its
+linear and angular velocity. The game writes no code for it:
+
+```qml
+ClayWorld2d {
+    components: new Map()
+    gravity: Qt.point(0, 0)
+
+    RectBoxBody { objectName: "crate-1"; xWu: 3; yWu: 27; bodyType: Body.Dynamic }
+    RectBoxBody { objectName: "crate-2"; xWu: 8; yWu: 25; bodyType: Body.Dynamic }
+    RectBoxBody { xWu: 0; yWu: 1; widthWu: 40; bodyType: Body.Static }  // the floor
+}
+```
+
+**Names.** The state is filed under the entity's `objectName`, so an entity
+without one starts where its code puts it. An entity made from an SVG map is
+named after its element's id (`<rect id="crate-1" ...>`) when neither its
+component nor the element's `properties` give it another name, so map
+entities keep their state without any work. Two entities of one name: only
+the first keeps its state, and the console says so once.
+
+**Static bodies are left out.** Their place is the code's: a wall you moved
+in the code or in the map stands where the new code puts it.
+
+**Entities the game creates.** An entity the game made with `createObject`
+is not in the new scene. Create it again in a part of your own, as `spawned`
+does above, with its name as an initial property - the world then puts it
+back where it was as soon as its body is made, also when the game creates
+it only a moment after the restore. Map entities, which the world loads a
+moment after the scene is up, take their state the same way.
+
+**Two worlds** in one scene need a name each: set `stateName` on one of them,
+the default is `world`.
+
+### Contacts begin again: `Clayground.restoring`
+
+A restored body is put in its place in a new physics world, so the contacts
+it had begin again in the world's next step: a sensor hears `beginContact`
+from every body that was inside it. `Clayground.restoring` is true from the
+moment the state comes back until that step has run, so a contact handler
+can tell those contacts from new ones:
+
+```qml
+Connections {
+    target: sensor.fixture
+    function onBeginContact(other) {
+        ++sensor.inside                 // bookkeeping: these contacts are real
+        if (Clayground.restoring) return
+        player.health -= 10             // the effect: not a second time
+    }
+}
+```
+
+Skip the effect - damage, a score, a sound - and keep the bookkeeping of
+what touches what: a count of the bodies inside a sensor has to be right in
+the new scene too. While the clock is paused, `restoring` stays true until
+the first step. An entity the game creates only after the restore raises it
+again until the next step.
+
+### What a world does not keep
+
+- **Sleep.** Every restored body is awake, and falls asleep again on its own.
+- **Contacts in progress.** They begin again, as above. Box2D's contact
+  cache does not survive either, so a restored run is not exactly the run
+  that was never interrupted: the test `loader_physics_reload` measured
+  0.002 px after 120 frames. Restoring the same state twice and stepping it
+  gives the same positions both times.
+- **A joint's motor state.** A joint is made again from its code, between
+  the restored bodies: its motor starts from its declared values, and what
+  it had built up is lost.
+- **The camera** and the viewport, unless your own part keeps them.
+
 ## How it comes back
 
 Before a reload, the loader asks the outgoing scene for its state, and once
@@ -145,11 +221,8 @@ Dojo, restarting it without `--restore-view` starts fresh as well.
 
 ## What is not kept yet
 
-- The bodies of a `ClayWorld2d` start where their code puts them. Until the
-  world keeps them by itself, a sandbox can hand them over by hand - the
-  [Inspector manual]({{ site.baseurl }}/docs/manual/inspector/#view-state-preservation)
-  says how.
 - Running animations, timers, sound and a network session start over.
+- Bodies of a `ClayWorld3d` and of Qt Quick 3D Physics.
 
 ## Try it
 
@@ -161,3 +234,15 @@ Click the arena a few times: each click spawns an enemy and costs the player
 health. Save `Sandbox.qml` and everything is still there. The test
 `loader_scene_state_reload` drives the same sandbox through a reload, an
 edit of the file, a restart and a fresh reload.
+
+```bash
+./build/bin/claydojo --sbx tools/loader/tests/reload/world2d/Sandbox.qml
+./build/bin/claydojo --sbx tools/loader/tests/reload/world2d/map/Sandbox.qml
+```
+
+The first is a world declared in QML: click to spawn a crate, save the file,
+and every crate carries on from where it was, at its speed. The second loads
+the same arena from an SVG map; click to set the crates moving. The test
+`loader_world2d_reload` checks both after a reload and an edit of the file:
+every crate within 1 pixel and at its velocity, `Clayground.restoring` true
+until the first step.
