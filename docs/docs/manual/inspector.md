@@ -502,6 +502,36 @@ flow's step, the names its steps bound and its checkpoints
 step without running that step's demo again. A lab with a board puts the
 selected part in it too.
 
+**Physics bodies.** Nothing carries the bodies of a `ClayWorld2d` by itself
+yet, but a sandbox can hand them over in the same two functions, and they
+come back where they were and as fast as they were.
+`tools/loader/tests/reload/physics/` is such a sandbox, and its test
+`loader_physics_reload` measures what follows:
+
+- Give every entity that keeps its state an `objectName`, and key the state
+  by it. Per entity, carry `xWu`, `yWu`, `rotation`, `linearVelocity` and
+  `angularVelocity` (degrees per second, as the body reports it).
+- In `applyViewState()`, write position and rotation to the item and the
+  velocities to its body, once. The body takes the item's place at the next
+  step; each coordinate changes once and reads back exactly as written.
+- An entity the game created with `createObject` is not in the new scene.
+  Create it again by name in `applyViewState()` (skip a name that already
+  exists), or later, and give it its state as soon as it exists, for
+  example from its `Component.onCompleted`.
+- Contacts that existed begin again on the first step after the restore. A
+  sensor's live count comes back right, but a handler that counts or
+  triggers on `beginContact` runs again for every body that was touching.
+- Take the state with time paused: the outgoing scene runs on while the new
+  one loads, so a running scene comes back where it was when the reload
+  started. Restoring the same state into a new scene and stepping it gives
+  the same positions every time. It is not exactly the run that was never
+  interrupted (0.002 px apart after 120 frames in the test), because Box2D's
+  contact cache does not survive.
+- A qml-box2d `Body` declared without a `world` is made in the outgoing
+  scene's world on every other reload and then never moves. Clayground's
+  body types (`PhysicsItem`, `RectBoxBody`, ...) are not affected; a raw
+  `Body` needs its `world` set.
+
 `snapshot` responses carry a `viewState` key when the root implements it, and
 flag bundles (`Ctrl+F` flags and auto-flags) include the same key — without
 a lab's `snapshot` in it, and without the `checkpoints` of its flows:
