@@ -120,7 +120,9 @@ the new scene is up it hands that state back:
   `viewState()` returns and passing it to `Clayground.applyState()` in
   `applyViewState()`.
 - Otherwise the loader takes the parts through `Clayground.captureState()`
-  and hands them back through `Clayground.applyState()`.
+  and hands them back through `Clayground.applyState()`. That includes a
+  root with only one of the two functions: half of the pair carries
+  nothing of its own, and the loader says so in its log on every reload.
 
 The rest is the same for both, and the [Inspector
 manual]({{ site.baseurl }}/docs/manual/inspector/#view-state-preservation)
