@@ -14,10 +14,16 @@ clay_plugin( Common
         claystopwatch.cpp
         claystopwatch.h
 
-    QML_FILES Clayground.qml
+    QML_FILES Clayground.qml SceneState.qml
 
     LINK_LIBS
         Qt::Core
         Qt::Quick
         Qt::Qml
 )
+
+include(claytest)
+# IMPORTS_BUILT_MODULE: SceneState registers with the Clayground singleton,
+# whose ClayPlatform is C++, so the suite loads the built module (#192).
+clay_add_qml_test(common_qml IMPORTS_BUILT_MODULE
+    DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/tests/qml)
