@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<svg
+   xmlns="http://www.w3.org/2000/svg"
+   width="40mm"
+   height="30mm"
+   viewBox="0 0 40 30"
+   version="1.1"
+   id="world2d-reload-map">
+  <g id="arena">
+    <rect id="wall-top" x="0" y="0" width="40" height="1" fill="#445">
+      <desc id="desc-wall-top">{"component":"Wall"}</desc>
+    </rect>
+    <rect id="wall-bottom" x="0" y="29" width="40" height="1" fill="#445">
+      <desc id="desc-wall-bottom">{"component":"Wall"}</desc>
+    </rect>
+    <rect id="wall-left" x="0" y="0" width="1" height="30" fill="#445">
+      <desc id="desc-wall-left">{"component":"Wall"}</desc>
+    </rect>
+    <rect id="wall-right" x="39" y="0" width="1" height="30" fill="#445">
+      <desc id="desc-wall-right">{"component":"Wall"}</desc>
+    </rect>
+    <rect id="sensor" x="14" y="10" width="12" height="10" fill="#44aa66">
+      <desc id="desc-sensor">{"component":"Sensor"}</desc>
+    </rect>
+  </g>
+  <g id="crates">
+    <rect id="crate-1" x="3" y="3" width="1" height="1" fill="#c58b3c">
+      <desc id="desc-crate-1">{"component":"Crate"}</desc>
+    </rect>
+    <rect id="crate-2" x="8" y="5" width="1.5" height="1" fill="#c58b3c">
+      <desc id="desc-crate-2">{"component":"Crate"}</desc>
+    </rect>
+    <rect id="crate-3" x="30" y="4" width="2" height="1.5" fill="#c58b3c">
+      <desc id="desc-crate-3">{"component":"Crate"}</desc>
+    </rect>
+    <rect id="crate-4" x="34" y="22" width="1" height="2" fill="#c58b3c">
+      <desc id="desc-crate-4">{"component":"Crate"}</desc>
+    </rect>
+    <rect id="crate-5" x="5" y="24" width="1.2" height="1.2" fill="#c58b3c">
+      <desc id="desc-crate-5">{"component":"Crate"}</desc>
+    </rect>
+    <rect id="crate-6" x="18" y="13" width="1" height="1" fill="#c58b3c">
+      <desc id="desc-crate-6">{"component":"Crate"}</desc>
+    </rect>
+    <rect id="crate-7" x="26" y="25" width="1.6" height="0.8" fill="#c58b3c">
+      <desc id="desc-crate-7">{"component":"Crate"}</desc>
+    </rect>
+    <rect id="hero-start" x="22" y="16" width="1" height="1" fill="#3c7dc5">
+      <desc id="desc-hero-start">{"component":"Crate","properties":{"objectName":"hero"}}</desc>
+    </rect>
+  </g>
+</svg>
