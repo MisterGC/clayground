@@ -21,7 +21,11 @@ marked `later`, which its load creates a turn after the restore):
   3. a loader killed after it saved the state, and started again with
      --restore-view, comes back to it;
   4. a reload with `fresh` starts with the sandbox's declared values and no
-     enemies.
+     enemies;
+  5. HalfRoot.qml, a root with viewState() but no applyViewState(), keeps
+     the state of its "player" part - its viewState() object, which has a
+     "player" key too, is neither captured nor handed to the part - and the
+     loader warns that the root's view state is not carried.
 
 The sandbox is copied into a temporary directory.
 """
@@ -216,6 +220,31 @@ def run(args, sandbox, work, loaders):
     s = ld.state() or {}
     check("fresh reload: nothing was restored for that generation",
           s.get("viewRestoredGeneration") != gen4, f"{s.get('viewRestore')} / {s.get('viewRestoredGeneration')}")
+
+    # 5. half of the pair: one rule for capture and restore. The sandbox
+    # directory is shared, so the last loader stops first: two loaders would
+    # both read .clay/inspect/request.json.
+    ld.stop()
+    half = os.path.join(os.path.dirname(sandbox), "HalfRoot.qml")
+    ld = Loader(args, half, work, [], "halfroot")
+    loaders.append(ld)
+    gen5 = ld.wait_for_generation(0)
+    if not check("half root: the sandbox loaded", gen5 is not None):
+        return
+    ld.ev("(function () { player.health = 42; return 1 })()")
+    if ld.request({"action": "reload"}) is None:
+        check("half root: reload requested", False)
+        return
+    gen6 = ld.wait_for_generation(gen5)
+    if not check("half root: the new scene is up", gen6 is not None):
+        return
+    out = ld.ev("JSON.stringify(probe())")
+    health = None if out is None else json.loads(out)["health"]
+    check("half root: the part keeps its own state, not the root's viewState() object",
+          health == 42, f"health {health}")
+    with open(ld.log_path, errors="replace") as f:
+        warned = "has only one of viewState() and applyViewState()" in f.read()
+    check("half root: the loader warns that the root's view state is not carried", warned)
 
 
 if __name__ == "__main__":
