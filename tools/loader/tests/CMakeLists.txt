@@ -192,4 +192,20 @@ if(Python3_FOUND)
         ENVIRONMENT "QT_QPA_PLATFORM=offscreen;CLAY_SOUND_MUTE=1"
         TIMEOUT 180
     )
+
+    # A physics sandbox that hands its bodies over by hand through
+    # viewState()/applyViewState() comes back after a reload with every body
+    # in place and at its velocity, also the ones the game spawned; three
+    # restores of one state step to the same positions; 200 bodies are
+    # timed (#646). It runs a ClayWorld2d and qml-box2d bodies, so a change
+    # to either plugin runs it too.
+    add_test(NAME loader_physics_reload
+        COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/reload/run_physics_reload_test.py
+                --loader $<TARGET_FILE:clayliveloader>
+    )
+    set_tests_properties(loader_physics_reload PROPERTIES
+        LABELS "inspector;integration;plugins/clay_world;plugins/clay_physics"
+        ENVIRONMENT "QT_QPA_PLATFORM=offscreen;CLAY_SOUND_MUTE=1;QT_DISABLE_SHADER_DISK_CACHE=1"
+        TIMEOUT 180
+    )
 endif()
