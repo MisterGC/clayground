@@ -774,7 +774,8 @@ sandbox you iterate on with a user watching — it keeps their camera and place
 fixed while you edit. A `reload` with `fresh: true` skips the capture and the
 restore and drops a held capture (`view_state_dropped`).
 
-A root without the two functions can still carry state: the scene declares
+A root without both functions - with only one of them, too: the loader
+warns and carries none of the root's - can still carry state: the scene declares
 it in `SceneState` parts (`Clayground.Common`, a preview) — a name and a
 target with a property list, or `save`/`load` — and the loader takes them
 through `Clayground.captureState()` and hands them back through

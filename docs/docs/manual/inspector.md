@@ -455,8 +455,10 @@ optionally rearms them (see above). Assign entity positions imperatively in
 The sandbox root may define `viewState()` (returns a JSON-serializable object
 — the user's place: camera, tuning params, sim time) and
 `applyViewState(state)` (assigns it back). Both are optional siblings of
-`flagInfo()` / `scenarios()`. A root without them can still carry state:
-the loader then takes the parts its scene declares with `SceneState`
+`flagInfo()` / `scenarios()`. The root carries its own view state only
+when it defines both; with only one of them the loader warns once per
+reload and treats the root as having neither. A root without them can
+still carry state: the loader then takes the parts its scene declares with `SceneState`
 (`Clayground.captureState()`) and hands them back through
 `Clayground.applyState()`; [Keeping State Across
 Reloads]({{ site.baseurl }}/docs/manual/scene-state/) says how to declare
