@@ -118,6 +118,16 @@ static QJsonValue viewStateToShow(QJsonValue vs)
     return o;
 }
 
+// What a reload carries: the root's viewState() when it has one - such a
+// root decides alone, as it always did - otherwise the state the scene
+// declares in SceneState parts (#647). Null when there is neither.
+static QJsonValue captureViewState(QQuickItem* root)
+{
+    if (ClayScene::hasFunction(root, QStringLiteral("viewState")))
+        return ClayScene::callJsonFunction(root, QStringLiteral("viewState"));
+    return ClayScene::captureDeclaredState(root);
+}
+
 static void parseDiagnosticLocation(const QString& msg, QString& file, int& line)
 {
     static const QRegularExpression re(
@@ -198,7 +208,7 @@ ClayInspector::ClayInspector(HotReloadContainer* container, QObject* parent)
     connect(&m_viewSaveTimer, &QTimer::timeout, this, [this]() {
         if (m_phase != Phase::Ready || !sceneRoot())
             return;
-        QJsonValue vs = ClayScene::callJsonFunction(sceneRoot(), "viewState");
+        QJsonValue vs = captureViewState(sceneRoot());
         if (!vs.isNull())
             saveViewState(vs);
     });
@@ -243,7 +253,7 @@ void ClayInspector::markReloading()
     // A fresh reload asked for none of it: the next root starts where its
     // sandbox says, not where this one stood (#566).
     if (!m_freshReload) {
-        QJsonValue vs = ClayScene::callJsonFunction(sceneRoot(), "viewState");
+        QJsonValue vs = captureViewState(sceneRoot());
         if (!vs.isNull()) {
             m_capturedViewState = vs;
             m_viewSource = QStringLiteral("reload");
@@ -1352,7 +1362,7 @@ QJsonObject ClayInspector::handleSnapshot(const QJsonObject& request)
         response["flagInfo"] = flagInfo;
 
     // viewState() if the sandbox supports place-keeping across reloads
-    QJsonValue viewState = ClayScene::callJsonFunction(rootItem, "viewState");
+    QJsonValue viewState = captureViewState(rootItem);
     if (!viewState.isNull())
         response["viewState"] = viewStateToShow(viewState);
 
@@ -1750,16 +1760,24 @@ bool ClayInspector::applyViewStateToRoot(const QJsonValue& state)
     if (!rootItem || !state.isObject())
         return false;
 
+    // A root without applyViewState() hands the state to the parts its
+    // scene declares (#647), as a value.
+    if (!ClayScene::hasFunction(rootItem, "applyViewState")) {
+        QString why;
+        const bool ok = ClayScene::applyDeclaredState(rootItem, state, &why);
+        if (!ok)
+            qWarning().noquote() << "ClayInspector: restoring scene state failed:" << why;
+        return ok;
+    }
+
     // Compact JSON is a valid JS object literal - inject directly.
     QString json = QString::fromUtf8(
         QJsonDocument(state.toObject()).toJson(QJsonDocument::Compact));
-    bool ok = ClayScene::hasFunction(rootItem, "applyViewState")
-              && ClayScene::callVoid(rootItem,
-                     QString("applyViewState(%1)").arg(json));
+    bool ok = ClayScene::callVoid(rootItem, QString("applyViewState(%1)").arg(json));
 
     if (!ok)
         qWarning() << "ClayInspector: restoring view state failed"
-                   << "(no applyViewState() on the sandbox root?)";
+                   << "(applyViewState() on the sandbox root threw)";
     return ok;
 }
 
@@ -2322,7 +2340,7 @@ void ClayInspector::completeFlag(const QString& annotation)
         QJsonValue fi = ClayScene::callJsonFunction(root, "flagInfo");
         if (!fi.isNull())
             flag["flagInfo"] = fi;
-        QJsonValue vs = ClayScene::callJsonFunction(root, "viewState");
+        QJsonValue vs = captureViewState(root);
         if (!vs.isNull())
             flag["viewState"] = viewStateToShow(vs);
         flag["tree"] = ClayScene::buildItemTree(root, 4, false);
@@ -2395,7 +2413,7 @@ void ClayInspector::writeAutoFlag(const QString& errorMsg)
         QJsonValue fi = ClayScene::callJsonFunction(root, "flagInfo");
         if (!fi.isNull())
             flag["flagInfo"] = fi;
-        QJsonValue vs = ClayScene::callJsonFunction(root, "viewState");
+        QJsonValue vs = captureViewState(root);
         if (!vs.isNull())
             flag["viewState"] = viewStateToShow(vs);
         flag["tree"] = ClayScene::buildItemTree(root, 4, false);
