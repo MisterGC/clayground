@@ -148,8 +148,18 @@ SvgReader {
             return false;
     }
 
-    function _mapEntityCreated(obj, groupId, cfg) {
+    // An entity made from a map element without a name of its own - none in
+    // its component, none in the element's description - is named after the
+    // element's SVG id: a stable name the game can find it by, and the key
+    // under which a world keeps its state across a reload (#648).
+    function _nameAfterSvgId(obj, svgId) {
+        if (obj && !obj.objectName && svgId)
+            obj.objectName = svgId;
+    }
+
+    function _mapEntityCreated(obj, groupId, cfg, svgId) {
         customInit(obj, cfg);
+        _nameAfterSvgId(obj, svgId);
         entities.push(obj);
         let compStr = cfg[componentPropKey];
         world.mapEntityCreated(obj, groupId, cfg);
@@ -164,7 +174,7 @@ SvgReader {
         if(!_numIncubatorsPerGroup.has(grpId)) world.groupLoaded(grpId);
     }
 
-    function onIncubationInitiated(incubator, groupId, cfg) {
+    function onIncubationInitiated(incubator, groupId, cfg, svgId) {
         world.mapEntityAboutToBeCreated(groupId, cfg);
         if (!loadEntitiesAsync) incubator.forceCompletion();
         if (incubator.status !== Component.Ready) {
@@ -175,7 +185,7 @@ SvgReader {
             _numIncubatorsPerGroup.set(groupId, nr+1);
             let stu = function(status, groupId) {
                 if (status === Component.Ready){
-                    _mapEntityCreated(incubator.object, groupId, cfg);
+                    _mapEntityCreated(incubator.object, groupId, cfg, svgId);
                     _numIncubators--;
                     let nr = _numIncubatorsPerGroup.get(groupId)-1;
                     _numIncubatorsPerGroup.set(groupId, nr);
@@ -184,6 +194,6 @@ SvgReader {
             }
             incubator.onStatusChanged = status => stu(status, groupId);
         }
-        else {_mapEntityCreated(incubator.object, _currentGroupId(), cfg); }
+        else {_mapEntityCreated(incubator.object, _currentGroupId(), cfg, svgId); }
     }
 }

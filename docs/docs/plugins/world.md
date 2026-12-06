@@ -103,6 +103,21 @@ ClayWorld2d {
 }
 ```
 
+An entity made from a map element is named after the element's SVG id: its
+`objectName` is `"enemy-3"` for `<rect id="enemy-3" ...>`, unless its
+component or the element's `properties` give it another name.
+
+### State Across Reloads
+
+In the Dojo a `ClayWorld2d` keeps its entities across a reload: every entity
+with an `objectName` and a dynamic or kinematic body comes back with its
+place, rotation and velocity, map entities under their SVG id.
+`Clayground.restoring` is true until the first step of a world that put an
+entity back, so a contact handler can skip the effect of the contacts that begin
+again. See [Keeping State Across
+Reloads](https://clayground.mistergc.dev/docs/manual/scene-state/#a-2d-world-keeps-its-entities)
+for what is kept and what is not.
+
 ### 3D World Setup
 
 ```qml

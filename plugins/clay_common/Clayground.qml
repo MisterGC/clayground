@@ -317,4 +317,147 @@ Item
         target: _clayground._hasTimeCtrl ? ClayTimeCtrl : null
         function onStepRequested(frames) { _clayground.physicsStep(frames); }
     }
+
+    // ---- scene state (#647) ------------------------------------------------
+
+    // Every SceneState of this engine, in the order they registered. Each
+    // reload builds a new engine, so this starts empty with every scene.
+    property var _stateParts: []
+    // What applyState() handed out and no part has taken yet, by name: a part
+    // that registers later takes its state from here (late pickup).
+    property var _stateWaiting: ({})
+
+    function _plain(v) {
+        return v === undefined ? undefined : JSON.parse(JSON.stringify(v));
+    }
+
+    function _loadPart(part, s) {
+        try {
+            part._load(s);
+            return true;
+        } catch (e) {
+            console.warn("SceneState '" + part.name + "': load failed: " + e);
+            return false;
+        }
+    }
+
+    /*!
+        \qmlproperty bool Clayground::restoring
+        \readonly
+        \brief Preview: true while a reload's state is being put back, until
+        the first physics step after it has run.
+
+        A restore puts bodies back where they were, and the contacts they had
+        begin again in the next step of their world: a sensor hears
+        \c beginContact from every body that was inside it. A contact handler
+        that has an effect - damage, a score, a sound - reads this flag and
+        skips the effect while it is true. Bookkeeping of what touches what
+        (a count of bodies inside a sensor) should go on, since those
+        contacts are real in the new scene.
+
+        It is true while applyState() runs and while a part that registers
+        late takes its state. A ClayWorld2d that put an entity back keeps it
+        true until its physics world has stepped once after that - so as
+        long as the clock is paused, it stays true. A world that put nothing
+        back does not hold it. A world that puts back an entity the game
+        created only after the restore raises it again until the next step.
+
+        \sa applyState(), SceneState
+    */
+    readonly property bool restoring: _restoreHolds.length > 0
+
+    // Whoever is still restoring: applyState() itself, a part's late load,
+    // a world until its next step. Not a counter, so a holder that releases
+    // twice, or never held, does nothing.
+    property var _restoreHolds: []
+
+    function _holdRestore(holder) {
+        if (_restoreHolds.indexOf(holder) < 0)
+            _restoreHolds = _restoreHolds.concat([holder]);
+    }
+
+    function _releaseRestore(holder) {
+        if (_restoreHolds.indexOf(holder) >= 0)
+            _restoreHolds = _restoreHolds.filter(h => h !== holder);
+    }
+
+    function _registerState(part) {
+        if (!part.name) {
+            console.warn("SceneState without a name: its state is not kept");
+        } else {
+            for (const p of _stateParts)
+                if (p.name === part.name)
+                    console.warn("SceneState '" + part.name
+                                 + "' is declared twice: only the first gets its state back");
+        }
+        _stateParts.push(part);
+        if (part.name && Object.prototype.hasOwnProperty.call(_stateWaiting, part.name)) {
+            const s = _stateWaiting[part.name];
+            delete _stateWaiting[part.name];
+            _holdRestore(part);
+            _loadPart(part, s);
+            _releaseRestore(part);
+        }
+    }
+
+    function _unregisterState(part) {
+        const i = _stateParts.indexOf(part);
+        if (i >= 0) _stateParts.splice(i, 1);
+    }
+
+    /*!
+        \qmlmethod object Clayground::captureState()
+        \brief Preview: the state of every \l SceneState of the scene, by name.
+
+        Returns an object with one key per named part, holding what that
+        part saves, as plain data. The loader calls it before a reload when
+        the sandbox root has no \c viewState(); a root that has one can call
+        it to carry the parts as well.
+
+        \sa applyState(), SceneState
+    */
+    function captureState() {
+        const out = {};
+        for (const part of _stateParts) {
+            if (!part.name || Object.prototype.hasOwnProperty.call(out, part.name))
+                continue;
+            try {
+                const s = _plain(part._save());
+                if (s !== undefined) out[part.name] = s;
+            } catch (e) {
+                console.warn("SceneState '" + part.name + "': save failed: " + e);
+            }
+        }
+        return out;
+    }
+
+    /*!
+        \qmlmethod bool Clayground::applyState(object state)
+        \brief Preview: hands every \l SceneState its part of \a state.
+
+        \a state is what captureState() returned. Each part present gets its
+        state, in the order the parts registered. A part not there yet takes
+        its state when it registers, so objects that one part's \c load
+        creates are restored too. A part's state is handed out once; what no
+        part has taken stays waiting until the next applyState(), which
+        replaces it. Returns false when a part's \c load threw; the other
+        parts still get theirs.
+
+        \sa captureState(), SceneState
+    */
+    function applyState(state) {
+        _stateWaiting = (state && typeof state === "object") ? _plain(state) : {};
+        _holdRestore(_clayground);
+        let ok = true;
+        for (const part of _stateParts.slice()) {
+            if (_stateParts.indexOf(part) < 0 || !part.name
+                    || !Object.prototype.hasOwnProperty.call(_stateWaiting, part.name))
+                continue;
+            const s = _stateWaiting[part.name];
+            delete _stateWaiting[part.name];
+            ok = _loadPart(part, s) && ok;
+        }
+        _releaseRestore(_clayground);
+        return ok;
+    }
 }

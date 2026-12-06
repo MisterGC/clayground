@@ -75,7 +75,7 @@ Because `status` is reserved for the envelope, actions that acknowledge themselv
 }
 ```
 
-Returns: `rootProperties` (auto-captured primitive properties on the sandbox root), `flagInfo` (if the root defines a `flagInfo()` function), `viewState` (if the root implements it, see below), `eval` results, `logTail` (last 50 log entries), `warnings`, `errors` (plain strings — the `errors` action carries file and line), and optionally a `screenshot` path. A grab that failed returns `screenshotError` instead, and leaves `status.renderedAt` unset.
+Returns: `rootProperties` (auto-captured primitive properties on the sandbox root), `flagInfo` (if the root defines a `flagInfo()` function), `viewState` (if the root implements it or the scene declares `SceneState` parts, see below), `eval` results, `logTail` (last 50 log entries), `warnings`, `errors` (plain strings — the `errors` action carries file and line), and optionally a `screenshot` path. A grab that failed returns `screenshotError` instead, and leaves `status.renderedAt` unset.
 
 #### Capture — framing, settling, comparison
 
@@ -307,8 +307,10 @@ The response includes a summary — often sufficient without reading the full tr
 {"action": "reload", "fresh": true, "scenario": "tunnel"}
 ```
 
-Runs the same path as a file-watch reload (full engine recreation — no scene
-state survives). The response acknowledges with `reloadStatus: "requested"`;
+Runs the same path as a file-watch reload: the engine is created anew, and
+the new scene gets back the state the old one carried — its root's view state
+or the parts it declares (see [View State
+Preservation](#view-state-preservation)). The response acknowledges with `reloadStatus: "requested"`;
 the reload itself has not happened yet, so follow with `waitForRoot` and
 confirm `status.generation` advanced. With `scenario`, the named checkpoint is applied via the
 root's `applyScenario()` once the new root is ready. With `rearm: true`, the
@@ -453,7 +455,14 @@ optionally rearms them (see above). Assign entity positions imperatively in
 The sandbox root may define `viewState()` (returns a JSON-serializable object
 — the user's place: camera, tuning params, sim time) and
 `applyViewState(state)` (assigns it back). Both are optional siblings of
-`flagInfo()` / `scenarios()`:
+`flagInfo()` / `scenarios()`. The root carries its own view state only
+when it defines both; with only one of them the loader warns once per
+reload and treats the root as having neither. A root without them can
+still carry state: the loader then takes the parts its scene declares with `SceneState`
+(`Clayground.captureState()`) and hands them back through
+`Clayground.applyState()`; [Keeping State Across
+Reloads]({{ site.baseurl }}/docs/manual/scene-state/) says how to declare
+them. What follows holds for both, and "view state" means either.
 
 ```qml
 function viewState() { return { camX: cam.x, camY: cam.y, zoom: cam.zoom } }
@@ -475,8 +484,9 @@ the saved file with it.
 **When the view is back.** `ready` is written the moment the new root exists,
 before its view state is applied. When there is one to apply, that same
 `state.json` already says `"viewRestore": "restoring"`; once
-`applyViewState()` has returned it says `"restored"` (or `"failed"`: no
-`applyViewState()` on the root, or it threw) with `viewRestoredGeneration`
+`applyViewState()` has returned it says `"restored"` (or `"failed"`:
+`applyViewState()` threw, a declared part's `load` threw, or there was
+nothing to hand the state to) with `viewRestoredGeneration`
 naming the generation. A tool that waits for the user's place waits for
 `viewRestore` to be `restored` for the generation it saw become ready. A
 request is only read after the restore, so its answer already sees the
@@ -502,7 +512,42 @@ flow's step, the names its steps bound and its checkpoints
 step without running that step's demo again. A lab with a board puts the
 selected part in it too.
 
-`snapshot` responses carry a `viewState` key when the root implements it, and
+**Physics bodies.** A `ClayWorld2d` carries its named moving bodies by
+itself, as a declared part (see [Keeping State Across
+Reloads]({{ site.baseurl }}/docs/manual/scene-state/#a-2d-world-keeps-its-entities)),
+and `Clayground.restoring` tells a contact handler that a restore is under
+way until the first step after it. A root with its own `viewState()`
+decides alone, so it either includes `Clayground.captureState()` and
+`Clayground.applyState()`, or hands the bodies over by hand in the same two
+functions. `tools/loader/tests/reload/physics/` is such a sandbox, and its
+test `loader_physics_reload` measures what follows:
+
+- Give every entity that keeps its state an `objectName`, and key the state
+  by it. Per entity, carry `xWu`, `yWu`, `rotation`, `linearVelocity` and
+  `angularVelocity` (degrees per second, as the body reports it).
+- In `applyViewState()`, write position and rotation to the item and the
+  velocities to its body, once. The body takes the item's place at the next
+  step; each coordinate changes once and reads back exactly as written.
+- An entity the game created with `createObject` is not in the new scene.
+  Create it again by name in `applyViewState()` (skip a name that already
+  exists), or later, and give it its state as soon as it exists, for
+  example from its `Component.onCompleted`.
+- Contacts that existed begin again on the first step after the restore. A
+  sensor's live count comes back right, but a handler that counts or
+  triggers on `beginContact` runs again for every body that was touching.
+- Take the state with time paused: the outgoing scene runs on while the new
+  one loads, so a running scene comes back where it was when the reload
+  started. Restoring the same state into a new scene and stepping it gives
+  the same positions every time. It is not exactly the run that was never
+  interrupted (0.002 px apart after 120 frames in the test), because Box2D's
+  contact cache does not survive.
+- A qml-box2d `Body` declared without a `world` is made in the outgoing
+  scene's world on every other reload and then never moves. Clayground's
+  body types (`PhysicsItem`, `RectBoxBody`, ...) are not affected; a raw
+  `Body` needs its `world` set.
+
+`snapshot` responses carry a `viewState` key when the root implements it or
+the scene declares parts, and
 flag bundles (`Ctrl+F` flags and auto-flags) include the same key — without
 a lab's `snapshot` in it, and without the `checkpoints` of its flows:
 hundreds of KB that are for the reload, not for reading. Ask the lab for one with `eval` `JSON.stringify(Lab.snapshot())`. The effect:

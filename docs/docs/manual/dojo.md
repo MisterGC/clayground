@@ -52,6 +52,11 @@ At the heart of Dojo is a sophisticated hot-reload system. When you save a QML f
 
 The 50ms debounce window catches rapid file changes from editor auto-saves.
 
+The new scene starts from the values its code declares. What a scene wants
+back after a reload - the player's health, the enemies it spawned - it
+declares with `SceneState`; see [Keeping State Across
+Reloads]({{ site.baseurl }}/docs/manual/scene-state/).
+
 ## A Sandbox's Own Shaders
 
 A `ShaderEffect` only takes compiled `.qsb` files. The Dojo compiles a
