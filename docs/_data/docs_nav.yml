@@ -25,6 +25,8 @@
       url: /docs/manual/clayrender/
     - title: Inspector
       url: /docs/manual/inspector/
+    - title: Keeping State Across Reloads
+      url: /docs/manual/scene-state/
     - title: Logging Overlay
       url: /docs/manual/logging/
     - title: Plugin Development

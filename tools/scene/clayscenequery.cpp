@@ -960,6 +960,66 @@ QJsonValue callJsonFunction(QQuickItem* root, const QString& functionName)
     return QJsonValue::Null;
 }
 
+// The Clayground singleton of the root's engine, or undefined. Asked only of
+// an engine whose scene registered Clayground.Common's types in this process:
+// a scene that never imported the module has no part to ask for, and asking
+// would import the module into its engine and create the singleton for
+// nothing.
+static QJSValue claygroundSingleton(QQuickItem* root, QQmlEngine** engineOut)
+{
+    auto* engine = root ? qmlEngine(root) : nullptr;
+    if (engineOut)
+        *engineOut = engine;
+    if (!engine || qmlTypeId("Clayground.Common", 1, 0, "Clayground") < 0)
+        return QJSValue(QJSValue::UndefinedValue);
+    return engine->singletonInstance<QJSValue>("Clayground.Common", "Clayground");
+}
+
+QJsonValue captureDeclaredState(QQuickItem* root)
+{
+    QQmlEngine* engine = nullptr;
+    QJSValue clay = claygroundSingleton(root, &engine);
+    QJSValue capture = clay.property("captureState");
+    if (!capture.isCallable())
+        return QJsonValue::Null;
+    QJSValue state = capture.callWithInstance(clay);
+    if (state.isError() || !state.isObject())
+        return QJsonValue::Null;
+    // JSON.stringify, as for viewState(): toJson() cuts a large state off,
+    // and a state is written to a file anyway.
+    QJSValue json = engine->globalObject().property("JSON")
+                        .property("stringify").call({state});
+    const QJsonObject o = QJsonDocument::fromJson(json.toString().toUtf8()).object();
+    // no part, nothing to carry - a null capture keeps an earlier one
+    return o.isEmpty() ? QJsonValue(QJsonValue::Null) : QJsonValue(o);
+}
+
+bool applyDeclaredState(QQuickItem* root, const QJsonValue& state, QString* error)
+{
+    QQmlEngine* engine = nullptr;
+    QJSValue clay = claygroundSingleton(root, &engine);
+    QJSValue apply = clay.property("applyState");
+    if (!apply.isCallable() || !state.isObject()) {
+        if (error)
+            *error = QStringLiteral("no SceneState part to hand it to "
+                                    "(the scene does not use Clayground.Common)");
+        return false;
+    }
+    QJSValue result = apply.callWithInstance(
+        clay, {engine->toScriptValue(state.toObject().toVariantMap())});
+    if (result.isError()) {
+        if (error)
+            *error = result.toString();
+        return false;
+    }
+    if (!result.toBool()) {
+        if (error)
+            *error = QStringLiteral("a SceneState part's load failed");
+        return false;
+    }
+    return true;
+}
+
 bool callVoid(QQuickItem* root, const QString& expression, QString* error)
 {
     if (!root) {

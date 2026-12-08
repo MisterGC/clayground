@@ -106,6 +106,20 @@ bool hasFunction(QQuickItem* root, const QString& functionName);
 // (flagInfo, viewState, scenarios, labInfo) are all optional by design.
 QJsonValue callJsonFunction(QQuickItem* root, const QString& functionName);
 
+// The state the scene declares in SceneState parts (#647), through the
+// Clayground singleton of the root's engine: Clayground.captureState() as
+// JSON, null when the scene declares no part (or does not use
+// Clayground.Common at all). A host takes it when the root has no
+// viewState() of its own.
+QJsonValue captureDeclaredState(QQuickItem* root);
+
+// Hands a captured state to the scene's SceneState parts through
+// Clayground.applyState(), as a value - no JSON pasted into an expression.
+// False when the singleton is not there, the state is no object, or a
+// part's load threw.
+bool applyDeclaredState(QQuickItem* root, const QJsonValue& state,
+                        QString* error = nullptr);
+
 // Evaluates an expression for its side effect. Returns false when the
 // expression errors, so callers can report an honest failure; 'error' takes
 // the QML message, which is the part that says *what* was wrong.

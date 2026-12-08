@@ -192,4 +192,53 @@ if(Python3_FOUND)
         ENVIRONMENT "QT_QPA_PLATFORM=offscreen;CLAY_SOUND_MUTE=1"
         TIMEOUT 180
     )
+
+    # A physics sandbox that hands its bodies over by hand through
+    # viewState()/applyViewState() comes back after a reload with every body
+    # in place and at its velocity, also the ones the game spawned; three
+    # restores of one state step to the same positions; 200 bodies are
+    # timed (#646). It runs a ClayWorld2d and qml-box2d bodies, so a change
+    # to either plugin runs it too.
+    add_test(NAME loader_physics_reload
+        COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/reload/run_physics_reload_test.py
+                --loader $<TARGET_FILE:clayliveloader>
+    )
+    set_tests_properties(loader_physics_reload PROPERTIES
+        LABELS "inspector;integration;plugins/clay_world;plugins/clay_physics"
+        ENVIRONMENT "QT_QPA_PLATFORM=offscreen;CLAY_SOUND_MUTE=1;QT_DISABLE_SHADER_DISK_CACHE=1"
+        TIMEOUT 180
+    )
+
+    # A sandbox whose root has no viewState() keeps what it declares in
+    # SceneState parts across a reload, an edit of its file and a restart,
+    # also enemies created again inside a part's load and after it; a fresh
+    # reload starts without any of it (#647). The parts and the singleton
+    # that collects them are Clayground.Common, so a change there runs it.
+    add_test(NAME loader_scene_state_reload
+        COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/reload/run_scene_state_reload_test.py
+                --loader $<TARGET_FILE:clayliveloader>
+    )
+    set_tests_properties(loader_scene_state_reload PROPERTIES
+        LABELS "inspector;integration;plugins/clay_common"
+        ENVIRONMENT "QT_QPA_PLATFORM=offscreen;CLAY_SOUND_MUTE=1;QT_DISABLE_SHADER_DISK_CACHE=1"
+        TIMEOUT 180
+    )
+
+    # A ClayWorld2d keeps its named moving entities across a reload and an
+    # edit of the sandbox file - within 1 px, at their velocity - for a scene
+    # declared in QML and one loaded from an SVG map, with no viewState() in
+    # the root; Clayground.restoring holds until the first step, so a sensor
+    # does not count the contacts that begin again; a restart with
+    # --restore-view brings them back too (#648). The world part is
+    # Clayground.World, restoring is Clayground.Common, the bodies are
+    # Clayground.Physics: a change to any of them runs it.
+    add_test(NAME loader_world2d_reload
+        COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/reload/run_world2d_reload_test.py
+                --loader $<TARGET_FILE:clayliveloader>
+    )
+    set_tests_properties(loader_world2d_reload PROPERTIES
+        LABELS "inspector;integration;plugins/clay_world;plugins/clay_physics;plugins/clay_common"
+        ENVIRONMENT "QT_QPA_PLATFORM=offscreen;CLAY_SOUND_MUTE=1;QT_DISABLE_SHADER_DISK_CACHE=1"
+        TIMEOUT 180
+    )
 endif()
