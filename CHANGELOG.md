@@ -5,12 +5,23 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions are
 calendar-style (`VERSION` at the repository root). Releases up to 2026.7 are
 described on their [GitHub release pages](https://github.com/MisterGC/clayground/releases).
 
-## [2026.15] - 2026-12-05
+## [2026.15] - 2026-12-08
+
+A situation in a game survives a hot reload. A scene declares which of its
+state comes back after a reload, an edit of the file or a restart, and a 2D
+world puts its moving entities back where they were and as fast as they were,
+so a change to an animation or a rule can be tried in the same fight instead
+of playing back to it.
 
 ### Added
 
-- **A scene can declare which of its state survives a reload.** A `SceneState` from `Clayground.Common` names a part of the state - an object and a list of its properties, or `save` and `load` functions that rebuild what the part needs - and the Dojo hands each part back after a reload, an edit of the file or a restart, with no `viewState()` in the sandbox root. An object a part creates again in its `load`, or the game a moment later, gets its own state as soon as it exists; a reload with `fresh` starts without any of it. A root with `viewState()` and `applyViewState()` keeps working as before. `SceneState` is a preview, and the manual has a new page "Keeping State Across Reloads". ([#647](https://github.com/MisterGC/clayground/issues/647))
+- **A scene can declare which of its state survives a reload.** A `SceneState` from `Clayground.Common` names a part of the state - an object and a list of its properties, or `save` and `load` functions that rebuild what the part needs - and the Dojo hands each part back after a reload, an edit of the file or a restart, with no `viewState()` in the sandbox root. An object a part creates again in its `load`, or the game a moment later, gets its own state as soon as it exists; a reload with `fresh` starts without any of it. A root with both `viewState()` and `applyViewState()` keeps working as before and decides alone; a root with only one of the two carries nothing of its own, its scene's parts come back, and the loader says so in its log. `SceneState` is a preview, and the manual has a new page "Keeping State Across Reloads". ([#647](https://github.com/MisterGC/clayground/issues/647))
 - **The entities of a 2D world are where they were after a reload.** A `ClayWorld2d` keeps every entity that has an `objectName` and a moving body - its place, rotation and velocity - across a reload, an edit of the file and a restart, with no code in the game; static bodies stand where the new code puts them. An entity loaded from an SVG map is named after its element's id unless it has a name of its own, and an entity the game creates again after the reload gets its place and velocity as soon as its body exists. `Clayground.restoring` is true until the first physics step of a world that put an entity back, so a contact handler can skip the effect of the contacts that begin again. Sleep, contacts in progress and a joint's motor state are not kept. ([#648](https://github.com/MisterGC/clayground/issues/648))
+- **The manual says how to carry physics bodies across a reload by hand.** The Inspector page's view state section shows what a sandbox hands over in `viewState()` and `applyViewState()` so that its bodies come back where they were and at their speed: the values to keep per entity, writing them once, creating spawned entities again by name, and that contacts begin again on the first step. The new reload test `loader_physics_reload` measures it: bodies come back 0.0 px from their place, and a joint keeps holding its pair. Why: it settled whether scene state could be built on putting bodies back after a reload. ([#646](https://github.com/MisterGC/clayground/issues/646))
+
+### Changed
+
+- **A map entity keeps its velocity when the scene loader switches it between static and dynamic.** The switch used to set the body's velocities to zero, so an entity restored after a reload stopped dead. ([#648](https://github.com/MisterGC/clayground/issues/648))
 
 ## [2026.14] - 2026-11-22
 
