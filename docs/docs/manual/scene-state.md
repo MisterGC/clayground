@@ -288,7 +288,76 @@ clock is paused that is not before the pause is lifted.
 - **Sleep and contacts in progress**, as in a 2D world.
 - **Joints**, which are made again from their code.
 - **Bodies nested in other nodes**, and anything outside `root`.
-- **The camera**, unless your own part keeps it.
+- **A camera that follows an object.** It comes back with the object it
+  follows; the free camera is kept, as the next section says.
+
+## A 3D scene keeps its camera
+
+In a 3D scene the view is most of the situation, so these cameras look
+where they looked after a reload, an edit of the file and a restart:
+
+| Camera | Kept | Switched off by |
+|---|---|---|
+| The free camera of a `ClayWorld3d` - no `observedObject` | its `position` and `eulerRotation`, in the world's own part | `keepCameraState: false` on the world |
+| An `OrbitCamera3D` with a `stateName` | its `pivot`, `yaw`, `pitch` and `distance` | leaving `stateName` empty, the default |
+| A `ClayWorld3d` camera that follows an object | nothing: it comes back with the object | - |
+| Any other camera | nothing, unless a part of your own keeps it | - |
+
+**A world's free camera** is kept by the world's part (`stateName`, `world`
+by default), also when the code places the camera when it is completed:
+the state comes back after that. A world whose camera should start where
+the code puts it after every reload says so:
+
+```qml
+ClayWorld3d {
+    components: new Map()
+    keepCameraState: false
+}
+```
+
+**An orbit rig** keeps nothing unless it is given a name for its part; give
+each rig of a scene its own:
+
+```qml
+View3D {
+    camera: rig.camera
+    OrbitCamera3D { id: rig; stateName: "orbit"; distance: 60 }
+}
+```
+
+It keeps the pose it was going to, so a rig caught in a glide comes back
+where the glide ends, and it is there at once, without gliding to it. A
+Lab keeps its rigs through its own view state and needs no name.
+
+**Any other camera** - a `PerspectiveCamera` of your own - is kept by a
+part of your own. A `vector3d` is not plain data, so `save` turns the
+camera's `position` and `eulerRotation` into numbers and `load` turns them
+back; that way the camera also survives a restart:
+
+```qml
+View3D {
+    camera: persp
+    PerspectiveCamera { id: persp; position: Qt.vector3d(0, 0, 300) }
+}
+
+SceneState {
+    name: "camera"
+    save: () => {
+        const p = persp.position, r = persp.eulerRotation;
+        return { position: [p.x, p.y, p.z], eulerRotation: [r.x, r.y, r.z] };
+    }
+    load: (s) => {
+        persp.position = Qt.vector3d(s.position[0], s.position[1], s.position[2]);
+        persp.eulerRotation = Qt.vector3d(s.eulerRotation[0], s.eulerRotation[1],
+                                          s.eulerRotation[2]);
+    }
+}
+```
+
+To switch such a camera off, leave its part out. The neoncity example keeps
+its fly camera this way, and its display toggles in a second part with a
+`target` and `properties`. A reload with `fresh` starts every camera where
+its code puts it.
 
 ## How it comes back
 
@@ -378,3 +447,17 @@ at its speed, while the wall stands where the code puts it. The test
 `loader_world3d_reload` checks both after a reload and an edit of the file:
 every named moving entity within 1 cm and 1 degree, every ball within 5 % of
 its speed.
+
+```bash
+./build/bin/claydojo --sbx tools/loader/tests/reload/camera3d/Sandbox.qml
+```
+
+Five cameras side by side: a world's free camera, a world with
+`keepCameraState: false`, an orbit rig with a `stateName`, one without, and
+a `PerspectiveCamera` kept by the part above. Click to move them all, save
+the file, and the three kept ones look where they looked while the other two
+start over. The test `loader_camera3d_reload` checks that after a reload, an
+edit of the file and a restart, every kept camera within 1 cm and 1 degree,
+and that a fresh reload starts them all where their code puts them. The
+test `loader_neoncity_reload` does the same for the neoncity example's
+camera and toggles.
