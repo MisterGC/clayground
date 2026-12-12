@@ -186,6 +186,25 @@ void ClayLiveLoader::addDynImportDir(const QString &path)
     fileObserver_.observeDir(path);
 }
 
+bool ClayLiveLoader::isOutsideSandbox(const QString &path) const
+{
+    return ignore_.rootDir().isEmpty()
+        || QDir(ignore_.rootDir()).relativeFilePath(path).startsWith(QLatin1String(".."));
+}
+
+void ClayLiveLoader::addWatchDirs(const QStringList &dirs)
+{
+    for (auto const& dir: dirs) {
+        const QFileInfo fi(dir);
+        if (!fi.isDir()) {
+            qWarning().noquote() << "--watch: no such directory:" << dir;
+            continue;
+        }
+        qInfo().noquote() << "Watching" << fi.absoluteFilePath();
+        fileObserver_.observeDir(fi.absoluteFilePath());
+    }
+}
+
 void ClayLiveLoader::setLabSource(const QString &importDir, const QString &sourceDir)
 {
     labSrcImportDir_ = importDir;
@@ -258,6 +277,14 @@ void ClayLiveLoader::onFileChanged(const QString &path)
     case DojoIgnore::Decision::NotIgnored:
         break;
     }
+    // A watched directory outside the sandbox's folder gets the same
+    // protection from editor and OS noise as the folder itself: a Finder
+    // writing .DS_Store into it must not reload the scene. Inside the folder
+    // ignore_ has decided already, a negation in .dojoignore included.
+    if (isOutsideSandbox(path) && noise_.matches(path)) {
+        qInfo().noquote() << "Ignored (built-in default rule):" << path;
+        return;
+    }
 
     qInfo() << "File changed:" << path;
 
@@ -300,7 +327,16 @@ void ClayLiveLoader::onFileAdded(const QString &path)
 {
     if (ignore_.matches(path)) return;
     qInfo() << "++ FILE ADDED" << path;
-    if (isQmlPlugin(path)) QGuiApplication::quit();
+    if (isQmlPlugin(path)) {
+        QGuiApplication::quit();
+        return;
+    }
+    // In a watched folder outside the sandbox's own, a new file is what was
+    // delivered - a sound, a drawing - and the scene is to show it (#461).
+    // Inside the sandbox's folder an added file reloads nothing, as before:
+    // a screenshot written there must not restart the scene.
+    if (isOutsideSandbox(path))
+        onFileChanged(path);
 }
 
 void ClayLiveLoader::onFileRemoved(const QString &path)

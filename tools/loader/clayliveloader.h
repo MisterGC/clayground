@@ -28,6 +28,9 @@ public:
     void addSandboxes(const QStringList &sbxFiles);
     QStringList sandboxes() const;
     void addDynImportDirs(const QStringList &dirs);
+    // --watch (#461): directories the sandbox reads files from, watched for
+    // changes and nothing else - not put on the import path.
+    void addWatchDirs(const QStringList &dirs);
     void addDynPluginDir(const QString& path);
     QString altMessage() const;
     void setAltMessage(const QString &altMessage);
@@ -73,6 +76,8 @@ private:
     void storeValue(const QString& key, const QString& value);
     void storeErrors(const QString& errors);
     bool restartIfDifferentSbx(const QString &path);
+    // True for a path not under the sandbox's folder: in a watched directory
+    bool isOutsideSandbox(const QString &path) const;
 
 private:
     void reloadIgnoreFor(const QString &sandboxDir);
@@ -80,6 +85,9 @@ private:
 
     ClayFileSysObserver fileObserver_;
     DojoIgnore ignore_;
+    // The built-in noise rules alone, for a path outside the sandbox's
+    // folder - in a watched directory - where ignore_ never matches.
+    DojoIgnore noise_;
     QString ignoreFile_;
     QVector<QUrl> allSbxs_;
     int sbxIdx_ = USE_NONE_SBX_IDX;
