@@ -136,6 +136,77 @@ The jump puts the *head* on the marker, not the room's centre, and keeps the
 direction the viewer faces. `teleportTo(point)` does the same jump from code,
 without checking the point.
 
+## Narrowing the view while moving
+
+Being moved without walking - by stick, smoothly - is what makes people
+sick in VR, and covering the edge of the view while it happens is the best
+studied way to prevent it; most people do not notice it.
+`ComfortVignette3D` does that. It is a dark shell around the eye with a hole
+in the middle, fixed to the camera, so it goes inside the camera node:
+
+```qml
+Node {
+    id: room
+    PerspectiveCamera {
+        id: head
+        position: walker.headPosition
+        rotation: walker.headRotation
+        ComfortVignette3D { locomotion: walker }
+    }
+}
+```
+
+At rest the hole is wider than the view and nothing is covered. While a
+stick walk or a smooth turn moves the viewer, the hole shrinks by how fast
+it moves: at `fullSpeed` (1.4 m/s, the walking speed) or `fullTurnRate`
+(90 degrees per second, the smooth turn) it is as narrow as `strength`
+allows, below that it narrows in proportion, and the faster of walking and
+turning counts. Real walking in the room, step turns and teleports are not
+narrowed; a walk that a wall stops is not either, because nothing moves.
+The hole closes within `closeMs` (100 ms) and, once the movement stops,
+opens again within `openMs` (300 ms).
+
+| `strength` | the hole at full speed |
+|---|---|
+| `"off"` | never narrowed |
+| `"low"` | 55 degrees off the centre of the view |
+| `"medium"` | 45 degrees (the default) |
+| `"high"` | 35 degrees |
+
+The angle is where the edge is half covered; the edge goes from clear to
+covered over `feather` (10 degrees). The hole is measured as an angle, so
+it covers the same part of what the eye sees on any screen: a desktop
+window with a 70 degree view shows only its corners and sides at medium
+strength, a headset's wider view shows more.
+
+`look: "grid"` draws a faint grid in place of black. The grid stands still
+in the room the person stands in - the `origin` of the `Locomotion3D` -
+so walking and turning by stick do not move it, and the edge of the view
+shows something that agrees with what the body feels. `restFrame` names
+another node to hold it still in.
+
+The vignette reads `speed` and `turnRate` from the `Locomotion3D`: how fast
+the last step walked and turned the viewer, in metres and degrees per
+second. Without a `Locomotion3D`, bind its `speed` and `turnRate` to your
+own movement.
+
+Anything nearer to the eye than the shell's `radius` - four times the
+camera's `clipNear` - shows in front of it. The shell may save some drawing
+work behind it, but nothing should rely on that. Whether it looks right with
+two eyes in a headset is not checked yet.
+
+To test it, set `running: false` on both types and step them together:
+
+```qml
+walker.moveStick = Qt.vector2d(0, 1)
+for (let i = 0; i < 30; ++i) { walker.step(1 / 60); vignette.step(1 / 60) }
+fuzzyCompare(vignette.holeAngle, 45, 1e-3)   // medium, at walking speed
+```
+
+`plugins/clay_canvas3d/tests/tst_comfortvignette.qml` checks the timing and
+the speeds; `tst_comfortvignette_render.cpp` renders a frame and measures the
+hole in pixels at rest, at walking speed and during a smooth turn.
+
 ## Real walking in the room
 
 Where the head is inside the room is an input, so a person who walks around
@@ -215,5 +286,6 @@ The locomotion example walks a small room with the keyboard or a gamepad:
 W A S D (left stick) walk, Q and E (right stick sideways) turn, Space (A, or
 the right stick pushed forward) aims, and letting go teleports. T switches
 between step and smooth turning, G changes the step, C sits down and V
-switches seated use on and off. The room has a platform you can teleport
+switches seated use on and off. N changes how much the view is narrowed
+while moving, and L switches between black and the grid. The room has a platform you can teleport
 onto and a ramp too steep to land on.

@@ -83,7 +83,7 @@ import QtQuick3D
     frame's time. A test sets \l running to false and calls \l step() itself
     with the times it wants, so every result is exact.
 
-    \sa OrbitCamera3D
+    \sa OrbitCamera3D, ComfortVignette3D
 */
 
 Node {
@@ -300,6 +300,10 @@ Node {
         \qmlproperty bool Locomotion3D::running
         \brief Whether frames call \l step(). Default true; tests set it false
         and step by hand.
+
+        Turning it off, like taking the \l origin away, stops the viewer:
+        \l walking, \l turning, \l speed and \l turnRate go to false and 0
+        until the next \l step().
     */
     property bool running: true
 
@@ -318,6 +322,29 @@ Node {
         \brief True while a smooth turn is under way.
     */
     readonly property bool turning: _turning
+
+    /*!
+        \qmlproperty real Locomotion3D::speed
+        \readonly
+        \brief How fast the stick walk moved the viewer in the last step, in
+        metres per second along the ground; 0 when not walking.
+
+        It is the distance actually covered, so it drops at a wall that stops
+        the walk. Teleports, step turns and the head moving in the room do not
+        count. \l ComfortVignette3D narrows the view by it.
+    */
+    readonly property real speed: _speed
+
+    /*!
+        \qmlproperty real Locomotion3D::turnRate
+        \readonly
+        \brief How fast a smooth turn turned the viewer in the last step, in
+        degrees per second, either way; 0 when not turning smoothly.
+
+        Step turns are instant and do not count. \l ComfortVignette3D narrows
+        the view by it.
+    */
+    readonly property real turnRate: _turnRate
 
     /*!
         \qmlproperty list<vector3d> Locomotion3D::arcPoints
@@ -395,7 +422,7 @@ Node {
         \a seconds. Called every frame while \l running.
     */
     function step(seconds) {
-        if (!origin) return;
+        if (!origin) { _halt(); return; }
         const dt = Math.max(0, Math.min(seconds, 0.1));
         _stepTurn(dt);
         _stepWalk(dt);
@@ -479,6 +506,8 @@ Node {
 
     property bool _walking: false
     property bool _turning: false
+    property real _speed: 0
+    property real _turnRate: 0
     property var _arc: []
     property bool _targetValid: false
     property vector3d _target: Qt.vector3d(0, 0, 0)
@@ -520,8 +549,24 @@ Node {
     }
 
     on_LiftChanged: _syncLift()
-    onOriginChanged: _syncLift()
+    onOriginChanged: {
+        if (!origin) _halt();
+        _syncLift();
+    }
+    onRunningChanged: if (!running) _halt()
     Component.onCompleted: _syncLift()
+
+    // Once frames stop stepping it - running off, the origin gone - nothing
+    // moves the viewer any more, so nothing may still say it does: a speed
+    // left from the last step kept a ComfortVignette3D closed with the
+    // viewer standing still (#669). A test that steps by hand recomputes
+    // them on its next step().
+    function _halt() {
+        _walking = false;
+        _turning = false;
+        _speed = 0;
+        _turnRate = 0;
+    }
 
     function _syncLift() {
         if (origin !== _liftedOrigin) {
@@ -548,11 +593,15 @@ Node {
     }
 
     function _stepTurn(dt) {
-        if (turnMode !== "smooth") { _turning = false; return; }
         const s = turnStick;
-        if (Math.abs(s) <= deadZone) { _turning = false; return; }
+        if (turnMode !== "smooth" || Math.abs(s) <= deadZone) {
+            _turning = false;
+            _turnRate = 0;
+            return;
+        }
         _turning = true;
         const rate = smoothTurnSpeed * _stickAmount(Math.abs(s));
+        _turnRate = rate;
         turnBy(-Math.sign(s) * rate * dt);
     }
 
@@ -572,13 +621,18 @@ Node {
     function _stepWalk(dt) {
         const s = moveStick;
         const len = Math.hypot(s.x, s.y);
-        if (len <= deadZone || dt <= 0) { _walking = false; return; }
+        if (len <= deadZone || dt <= 0) {
+            _walking = false;
+            _speed = 0;
+            return;
+        }
         _walking = true;
         const fwd = _groundForward();
         const right = fwd.crossProduct(Qt.vector3d(0, 1, 0));
         const dir = fwd.times(s.y).plus(right.times(s.x)).normalized();
         const dist = walkSpeed * _stickAmount(len) * unitsPerMeter * dt;
         const delta = _slide(headScenePosition(), dir.times(dist));
+        _speed = delta.length() / unitsPerMeter / dt;
         _place(origin.position.plus(delta));
     }
 
