@@ -96,7 +96,7 @@ TestCase {
     }
 
     // The last two frames of one body, measured here and not by the world:
-    // the speed it flies at.
+    // the speed it flies at and how fast it turns.
     Component {
         id: trackerComp
         QtObject {
@@ -104,17 +104,31 @@ TestCase {
             property var body
             property var prev: null
             property var cur: null
+            property var prevQ: null
+            property var curQ: null
             property real dt: 0
             property int frames: 0
             property Connections c: Connections {
                 target: world ? world.physics : null
                 function onFrameDone(ms) {
-                    const p = body.position;
-                    prev = cur; cur = [p.x, p.y, p.z]; dt = ms / 1000; ++frames;
+                    const p = body.position, q = body.rotation;
+                    prev = cur; cur = [p.x, p.y, p.z];
+                    prevQ = curQ; curQ = Qt.quaternion(q.scalar, q.x, q.y, q.z);
+                    dt = ms / 1000; ++frames;
                 }
             }
             function velocity() {
                 return [(cur[0] - prev[0]) / dt, (cur[1] - prev[1]) / dt, (cur[2] - prev[2]) / dt];
+            }
+            // In degrees per second, scene axes: the turn of the last frame,
+            // d = cur * conjugate(prev), as an axis times its angle.
+            function angularVelocity() {
+                let d = curQ.times(prevQ.conjugated());
+                if (d.scalar < 0) d = Qt.quaternion(-d.scalar, -d.x, -d.y, -d.z);
+                const s = Math.sqrt(d.x * d.x + d.y * d.y + d.z * d.z);
+                if (s < 1e-9) return [0, 0, 0];
+                const k = 2 * Math.atan2(s, d.scalar) * 180 / Math.PI / dt / s;
+                return [d.x * k, d.y * k, d.z * k];
             }
         }
     }
@@ -176,7 +190,8 @@ TestCase {
         const d0 = entity(world, "d0");
         const given = [2, 0, 1];
         d0.setLinearVelocity(Qt.vector3d(given[0], given[1], given[2]));
-        d0.setAngularVelocity(Qt.vector3d(0, 1.5, 0));
+        // about a tilted axis, so a swapped axis shows as much as a wrong unit
+        d0.setAngularVelocity(Qt.vector3d(0.4, 1.5, -0.7));
         const k0 = entity(world, "k0");
         k0.kinematicPosition = Qt.vector3d(4, 10, -2);
         k0.kinematicEulerRotation = Qt.vector3d(0, 30, 0);
@@ -184,8 +199,10 @@ TestCase {
         ch.teleport(Qt.vector3d(-5, 11, 1));
         ch.eulerRotation = Qt.vector3d(0, 45, 0);
         entity(world, "optout").setLinearVelocity(Qt.vector3d(1, 0, 0));
-        tryVerify(() => d0.position.x > 0.5, 3000, "the ball flies");
+        const t0 = createTemporaryObject(trackerComp, testCase, { world: world, body: d0 });
+        tryVerify(() => d0.position.x > 0.5 && t0.frames >= 2, 3000, "the ball flies");
         stopWorld(world);
+        const turnBefore = t0.angularVelocity();
 
         const before = { d0: pose(d0), k0: pose(k0, true), ch: pose(ch) };
         const state = Clayground.captureState();
@@ -227,6 +244,16 @@ TestCase {
         verify(Math.abs(speed - len(v)) <= speedShare * len(v),
                "the ball flies at its speed after the restore: " + speed + " vs " + len(v));
         verify(entity(world, "d0").position.x > before.d0.p[0], "from where it was, onwards");
+        // ... and it turns as fast as before, about the same axis
+        const turnAfter = t.angularVelocity();
+        const turnOff = len([turnAfter[0] - turnBefore[0], turnAfter[1] - turnBefore[1],
+                             turnAfter[2] - turnBefore[2]]);
+        console.log("angular velocity after the restore " + JSON.stringify(turnAfter)
+                    + " deg/s for " + JSON.stringify(turnBefore) + " before: off by "
+                    + (100 * turnOff / len(turnBefore)).toFixed(3) + " %");
+        verify(turnOff <= speedShare * len(turnBefore),
+               "the ball turns at its angular velocity after the restore: "
+               + JSON.stringify(turnAfter) + " vs " + JSON.stringify(turnBefore));
         comparePose(pose(entity(world, "ch")), before.ch, "ch, running");
         comparePose(pose(entity(world, "k0")), { p: before.k0.p, r: before.k0.r }, "k0's node follows");
         const wall = entity(world, "wall");
