@@ -3,6 +3,7 @@ project (examples)
 
 add_subdirectory (gamecontroller)
 add_subdirectory (gui)
+add_subdirectory (locomotion)
 add_subdirectory (neoncity)
 add_subdirectory (platformer)
 add_subdirectory (visualfx)
