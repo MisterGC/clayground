@@ -54,12 +54,18 @@ def check(name, ok, detail=""):
 class Loader:
     """One clayliveloader process on the sandbox, driven through .clay/inspect."""
 
-    def __init__(self, args, sandbox, work, extra, tag):
+    def __init__(self, args, sandbox, work, extra, tag, env_changes=None):
         self.args = args
         self.inspect = os.path.join(os.path.dirname(sandbox), ".clay", "inspect")
         env = dict(os.environ)
         env["QT_QPA_PLATFORM"] = env.get("QT_QPA_PLATFORM", "offscreen")
         env["CLAY_SOUND_MUTE"] = "1"
+        # A value of None takes the variable out of the loader's environment
+        for k, v in (env_changes or {}).items():
+            if v is None:
+                env.pop(k, None)
+            else:
+                env[k] = v
         self.log_path = os.path.join(work, f"loader-{tag}.log")
         self.log = open(self.log_path, "w")
         self.proc = subprocess.Popen([args.loader, "--sbx", sandbox] + extra, env=env,
