@@ -23,3 +23,29 @@ set_tests_properties(clay_cad3d_mesh PROPERTIES
 include(claytest)
 clay_add_qml_test(cad3d_qml IMPORTS_BUILT_MODULE
     DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/qml)
+
+# The picture test: scene.dxf drawn in a real window and compared with
+# data/scene.png, then layers switched off and on, and the draw calls counted.
+# It also holds the 200,000 triangle measurement, which runs only when
+# CLAY_CAD3D_BENCH is set. It imports the built modules from bin/qml, so it
+# waits for every QML module of the build.
+add_executable(tst_clay_cad3d_render tst_cadview3d_render.cpp)
+set_target_properties(tst_clay_cad3d_render PROPERTIES AUTOMOC ON)
+target_compile_definitions(tst_clay_cad3d_render PRIVATE
+    CLAY_CAD3D_TEST_DATA="${CMAKE_CURRENT_SOURCE_DIR}/data"
+    CLAY_QML_IMPORT_DIR="${CMAKE_BINARY_DIR}/bin/qml")
+target_link_libraries(tst_clay_cad3d_render PRIVATE
+    Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick Qt6::Quick3D Qt6::Test)
+add_dependencies(tst_clay_cad3d_render clay_qml_modules)
+add_test(NAME clay_cad3d_render COMMAND tst_clay_cad3d_render)
+# Needs a GPU and a window, and QSKIPs without one (offscreen, minimal); the
+# platform is not pinned, so on a desktop it renders for real. The plugin it
+# loads links the Clayground libraries in bin/, which Windows finds on PATH
+# alone.
+set_tests_properties(clay_cad3d_render PROPERTIES
+    LABELS "clay_cad3d;render"
+    ENVIRONMENT "QT_DISABLE_SHADER_DISK_CACHE=1")
+if(WIN32)
+    set_tests_properties(clay_cad3d_render PROPERTIES
+        ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${CMAKE_BINARY_DIR}/bin")
+endif()
