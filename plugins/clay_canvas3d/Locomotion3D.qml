@@ -98,12 +98,15 @@ Node {
         In a headset this is the \c XrOrigin; on the desktop a plain node with
         the camera inside it. Only its \c position and \c rotation are written.
 
-        To place the viewer, write \c origin.position with \c y at the
-        ground the room stands on, or call \l teleportTo(). The type adds the
-        seated lift itself: a position written while \l seated is lifted by
-        \l seatedLift at once, so a spawn point, a respawn or a restored save
-        never needs to know whether the person sits. A room that stops being
-        the origin is put back on its ground.
+        While \l seated, \c origin.position holds the ground position plus
+        the seated lift, and a write to it is taken as it is: a move relative
+        to the position read from it - a moving platform, a knockback,
+        \c {origin.x = 50} - keeps the lift. To place the viewer on the ground
+        by an absolute position - a spawn point, a respawn, a restored save -
+        call \l placeRoom() or \l teleportTo(), and read the position a save
+        keeps with \l groundPosition(); both leave the lift to this type, so
+        that code never needs to know whether the person sits. A room that
+        stops being the origin is put back on its ground.
     */
     property Node origin: null
 
@@ -440,6 +443,30 @@ Node {
     }
 
     /*!
+        \qmlmethod void Locomotion3D::placeRoom(vector3d position)
+        \brief Puts the origin at \a position, in its parent's space, with
+        \c y at the ground the room stands on; the seated lift is added. The
+        rotation is kept. The way to place a viewer at a spawn point or from a
+        save; \l teleportTo() places the head instead.
+    */
+    function placeRoom(position) {
+        if (!origin) return;
+        _place(Qt.vector3d(position.x, position.y + _appliedLift, position.z));
+    }
+
+    /*!
+        \qmlmethod vector3d Locomotion3D::groundPosition()
+        \brief The origin's position with the seated lift taken out: the
+        ground the room stands on. What a save keeps, to hand back to
+        \l placeRoom().
+    */
+    function groundPosition() {
+        if (!origin) return Qt.vector3d(0, 0, 0);
+        const p = origin.position;
+        return Qt.vector3d(p.x, p.y - _appliedLift, p.z);
+    }
+
+    /*!
         \qmlmethod void Locomotion3D::calibrateSeated()
         \brief Sets \l seatedLift so that a person sitting now, with the head
         at \l headPosition, sees from \l standingEyeHeight.
@@ -462,13 +489,13 @@ Node {
     // A step turn fires once per push; the stick has to come back first.
     property bool _turnArmed: true
     // The lift that is in origin.position.y right now, in scene units, and
-    // the room it is in. Kept true when others write the position: see
-    // _placedFromOutside().
+    // the room it is in. Writes from outside are taken as they are, in the
+    // lifted frame: guessing whether a write meant the ground or the lifted
+    // room cannot be right for both an absolute placement and a move relative
+    // to the position read back, so absolute placements go through
+    // placeRoom() and the guess is never made.
     property real _appliedLift: 0
     property Node _liftedOrigin: null
-    // True while this type writes origin.position, so its own writes are not
-    // taken for a placement from outside.
-    property bool _writing: false
 
     readonly property real _lift: seated ? seatedLift * unitsPerMeter : 0
 
@@ -502,9 +529,7 @@ Node {
             // comes back later is lifted once, not twice.
             if (_liftedOrigin && _appliedLift !== 0) {
                 const q = _liftedOrigin.position;
-                _writing = true;
                 _liftedOrigin.position = Qt.vector3d(q.x, q.y - _appliedLift, q.z);
-                _writing = false;
             }
             _liftedOrigin = origin;
             _appliedLift = 0;
@@ -515,25 +540,7 @@ Node {
         _appliedLift = _lift;
     }
 
-    function _place(p) {
-        _writing = true;
-        origin.position = p;
-        _writing = false;
-    }
-
-    // Someone else wrote the room's position: a spawn point, a respawn, a
-    // restored save. Its y is the ground (see origin), so the lift in it is
-    // none, and the seated lift goes on top of it again.
-    function _placedFromOutside() {
-        if (_writing || origin !== _liftedOrigin) return;
-        _appliedLift = 0;
-        _syncLift();
-    }
-
-    Connections {
-        target: loco.origin
-        function onPositionChanged() { loco._placedFromOutside(); }
-    }
+    function _place(p) { origin.position = p; }
 
     function _stickAmount(len) {
         if (!speedByStick) return 1;
