@@ -134,6 +134,35 @@ component nor the element's `properties` give it another name, so map
 entities keep their state without any work. Two entities of one name: only
 the first keeps its state, and the console says so once.
 
+**Another key.** A game that uses `objectName` as a type tag - every enemy
+named `"enemy"` - tells the world to file the state under another property,
+one whose value differs per entity:
+
+```qml
+ClayWorld2d {
+    components: new Map()
+    entityKey: "stateKey"
+
+    component Enemy: RectBoxBody {
+        objectName: "enemy"             // the type tag the game looks for
+        property string stateKey: ""    // the key the world keeps it by
+        bodyType: Body.Dynamic
+    }
+
+    Enemy { stateKey: "e1"; xWu: 3; yWu: 27 }
+    Enemy { stateKey: "e2"; xWu: 8; yWu: 25 }
+}
+```
+
+An entity without that property, or with an empty value, is not kept. With
+a key other than `objectName`, map entities are not keyed by their SVG id:
+give them the key in the element's `properties`.
+
+**Opting out.** An entity that should start where its code puts it after
+every reload, although it has a key and moves, sets `keepState: false`. The
+bodies of `Clayground.Physics` have the property; an entity of your own
+declares `property bool keepState: false`.
+
 **Static bodies are left out.** Their place is the code's: a wall you moved
 in the code or in the map stands where the new code puts it.
 
@@ -143,6 +172,16 @@ does above, with its name as an initial property - the world then puts it
 back where it was as soon as its body is made, also when the game creates
 it only a moment after the restore. Map entities, which the world loads a
 moment after the scene is up, take their state the same way.
+
+**How long a state waits.** A state no entity has taken waits one second
+(`stateWaitMs`, in milliseconds) after it came back, or after the map
+finished loading if that is later; while a map loads, it waits on. Then it
+is dropped: an entity created afterwards under its key starts at its own
+place and does not raise `Clayground.restoring`, and the world stops
+listening for the entities that enter it. The second is real time and runs
+while the clock is paused. A game creates its entities again within the
+first frames after a reload, so it needs no more; an entity spawned during
+play under a name from before the reload is a new one.
 
 **Two worlds** in one scene need a name each: set `stateName` on one of them,
 the default is `world`.
@@ -171,8 +210,8 @@ Connections {
 Skip the effect - damage, a score, a sound - and keep the bookkeeping of
 what touches what: a count of the bodies inside a sensor has to be right in
 the new scene too. While the clock is paused, `restoring` stays true until
-the first step. An entity the game creates only after the restore raises it
-again until the next step.
+the first step. An entity the game creates only after the restore - within
+`stateWaitMs` - raises it again until the next step.
 
 ### What a world does not keep
 
@@ -186,6 +225,7 @@ again until the next step.
   the restored bodies: its motor starts from its declared values, and what
   it had built up is lost.
 - **The camera** and the viewport, unless your own part keeps them.
+- **A state nobody took** after `stateWaitMs`, as above.
 
 ## How it comes back
 
@@ -250,3 +290,13 @@ the same arena from an SVG map; click to set the crates moving. The test
 `loader_world2d_reload` checks both after a reload and an edit of the file:
 every crate within 1 pixel and at its velocity, `Clayground.restoring` true
 until the first step.
+
+```bash
+./build/bin/claydojo --sbx tools/loader/tests/reload/world2dkeys/Sandbox.qml
+```
+
+A world whose enemies are all named `"enemy"`, kept by `stateKey`, and a
+grey decoy with `keepState: false`: after a save every enemy carries on and
+the decoy starts over. The test `loader_world2d_keys` checks that, and that
+the state of a crate the game does not create again is dropped after a
+second: one spawned later under its key starts at its own place.

@@ -64,6 +64,19 @@ Poly {
     }
 
     /*!
+        \qmlproperty bool VisualizedPolyBody::keepState
+        \brief Preview: whether a world keeps this entity's state across a
+        reload.
+
+        Set it to \c false for an entity that should start where its code
+        puts it after every reload, although it has a name and a moving
+        body. Default \c true.
+
+        \sa ClayWorldBase::entityKey
+    */
+    property bool keepState: true
+
+    /*!
         \qmlproperty Body VisualizedPolyBody::body
         \brief The Box2D body instance.
     */
