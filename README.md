@@ -86,6 +86,7 @@ Each plugin comes with comprehensive documentation. Click the links to learn mor
 - **[Storage](plugins/clay_storage/README.md)**: Persistent key-value storage for game data and settings
 - **[Text](plugins/clay_text/README.md)**: CSV parsing, JSON transformations, and text highlighting
 - **[SVG](plugins/clay_svg/README.md)**: Read/write SVG files and use them as image sources for game assets
+- **[CAD](plugins/clay_cad/README.md)**: Read CAD files (DXF) into a model a scene can draw: meshes, lines, arcs and circles
 
 **Rendering Plugins:**
 

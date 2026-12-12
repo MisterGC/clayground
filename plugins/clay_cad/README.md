@@ -1,0 +1,90 @@
+# Clay CAD Plugin
+
+The Clay CAD plugin reads CAD files into a model a scene can draw. It reads
+DXF, the text format every CAD program writes and every DWG converter
+produces: meshes as triangles, and lines, polylines, arcs and circles broken
+into straight pieces, each with its layer and its colour.
+
+The plugin draws nothing itself and needs no Qt Quick: an app that only reads
+a file links neither Qt Quick nor Qt Quick 3D, the module of Qt that is under
+the GPL.
+
+## Getting Started
+
+```qml
+import Clayground.Cad
+```
+
+## Core Components
+
+- **CadFile** - Reads a DXF file, reports its unit, extents, layers and the
+  entity types it does not read, and hands each layer's shapes over as packed
+  buffers.
+
+## Usage Examples
+
+### What a file holds
+
+```qml
+import QtQuick
+import Clayground.Cad
+
+Item {
+    CadFile {
+        id: model
+        source: "parts/housing.dxf"
+        onStatusChanged: {
+            if (status === CadFile.Error) {
+                console.warn(errorString)
+                return
+            }
+            console.log(triangleCount, "triangles,", segmentCount,
+                        "line pieces, unit:", unit)
+            for (const layer of layers)
+                console.log(layer.name, layer.color, layer.triangles)
+            console.log("not read:", JSON.stringify(unknownEntities))
+        }
+    }
+}
+```
+
+### Line work into a LineBatch3D
+
+`lines()` returns the first three buffers `LineBatch3D.setBulk()` takes, so a
+layer's line work is drawn with one call:
+
+```qml
+const l = plan.lines("Walls")
+batch.setBulk(l.positions, l.starts, l.colors, new ArrayBuffer(0))
+```
+
+## What is read
+
+| DXF entity | Read as |
+|---|---|
+| `MESH` | triangles, at subdivision level 0 |
+| `3DFACE` | one or two triangles |
+| `POLYLINE` polyface or polygon mesh | triangles |
+| `LINE` | a line of two points |
+| `LWPOLYLINE`, `POLYLINE` (2D and 3D) | a line; arc segments broken into straight pieces |
+| `ARC`, `CIRCLE` | a line of straight pieces |
+
+Faces with more than three corners are cut into triangles in the plane they
+lie in, also when they are not convex. Every other entity type - texts,
+blocks (`INSERT`), dimensions, hatches, splines, ellipses, 3D solids - is
+counted by name in `unknownEntities`. What was read differently from the
+file, such as a mesh with a higher subdivision level read at level 0, or
+entities in paper space left out, is listed in `warnings`. Both go to the log
+as one line when the file is read.
+
+Positions are in file units and in the file's own axes, relative to `origin`,
+the centre of the file's extents. That keeps the small details of a file in
+survey coordinates, which a 32-bit number near four million would lose.
+
+A binary DXF is not read; a DWG is converted to DXF first.
+
+## In C++
+
+The reader and its model are a static library of Qt Core alone,
+`Clayground::CadModel` (`plugins/clay_cad/src/dxfreader.h`), for a tool or a
+view written in C++. `CadFile::drawing()` hands a view the model it read.

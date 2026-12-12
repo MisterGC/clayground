@@ -338,10 +338,10 @@ int CadFile::layerFilter(const QString &layer, bool *none) const
     These are the first three buffers LineBatch3D::setBulk() takes, so a
     layer is drawn with one call:
 
-    \qml
+    \code
     const l = plan.lines("Walls")
     batch.setBulk(l.positions, l.starts, l.colors, new ArrayBuffer(0))
-    \endqml
+    \endcode
 
     A closed shape repeats its first point at its end.
 */
