@@ -290,7 +290,10 @@ Item
         \qmlproperty bool Clayground::paused
         \brief Global simulation pause flag.
 
-        ClayWorld2d halts its physics world while this is true. Non-world
+        ClayWorld2d and ClayWorld3d halt their physics world while this is
+        true and give it back its own \c running value when it turns false.
+        Only ClayWorld2d also follows timeScale and physicsStep: the physics
+        world of Qt Quick 3D can neither be slowed down nor stepped. Non-world
         components can opt in via bindings like \c{running: !Clayground.paused}.
     */
     property bool paused: _hasTimeCtrl ? ClayTimeCtrl.paused : false

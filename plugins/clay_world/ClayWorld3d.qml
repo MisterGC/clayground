@@ -51,6 +51,11 @@ ClayWorldBase {
         \qmlproperty PhysicsWorld ClayWorld3d::physics
         \readonly
         \brief The Qt Quick 3D physics world.
+
+        It stops while \c Clayground.paused is true and runs again with its
+        own \c running value when the pause is lifted. It does not follow
+        \c Clayground.timeScale or \c Clayground.physicsStep: Qt Quick 3D's
+        physics world has no time scale and no step function.
     */
     readonly property PhysicsWorld physics: _physicsWorld
 
@@ -129,6 +134,18 @@ ClayWorldBase {
         scene: _daScene
         forceDebugDraw: _clayWorld3d.debugPhysics
         gravity: Qt.vector3d(0, -9.81, 0)
+    }
+
+    // Global pause overrides running and restores the user's value when
+    // lifted, as in the 2D world. Qt's 3D physics world has neither a time
+    // scale nor a step function, so Clayground.timeScale and physicsStep do
+    // not reach it: a paused 3D world stays still until the pause is lifted.
+    Binding {
+        target: _physicsWorld
+        property: "running"
+        value: false
+        when: Clayground.paused
+        restoreMode: Binding.RestoreBindingOrValue
     }
 
     View3D {
