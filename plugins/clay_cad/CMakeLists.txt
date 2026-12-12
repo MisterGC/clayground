@@ -18,6 +18,28 @@ target_link_libraries(ClayCadModel PUBLIC Qt6::Core)
 target_compile_features(ClayCadModel PUBLIC cxx_std_17)
 set_target_properties(ClayCadModel PROPERTIES POSITION_INDEPENDENT_CODE ON)
 
+include(clayplugin)
+
+# CadFile: the model for QML. Qt Quick is not linked either - the type
+# reports and hands over buffers, a view draws them.
+clay_plugin(Cad
+    VERSION 1.0
+    SOURCES
+        cadfile.cpp
+        cadfile.h
+    LINK_LIBS
+        Qt::Core
+        Qt::Gui
+        Qt::Qml
+        Clayground::CadModel
+)
+
 if(BUILD_TESTING)
     add_subdirectory(tests)
+
+    include(claytest)
+    # IMPORTS_BUILT_MODULE: CadFile is C++, so the suite loads the built
+    # module from bin/qml (#192).
+    clay_add_qml_test(cad_qml IMPORTS_BUILT_MODULE
+        DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/tests/qml)
 endif()
