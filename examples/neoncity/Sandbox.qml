@@ -4,6 +4,7 @@
 // @category Showcases
 
 import QtQuick
+import Clayground.Common
 
 Item {
     id: root
@@ -38,30 +39,25 @@ Item {
         }
     }
 
-    // View-state for the dojo reload convention. Traffic is procedural and not
-    // deterministic across a reload, so this restores what the user set up: the
-    // fly-camera pose plus the prominent display toggles.
-    function viewState() {
-        var p = cityView.cameraPosition
-        var r = cityView.cameraRotation
-        return {
-            camPos: { x: p.x, y: p.y, z: p.z },
-            camRot: { x: r.x, y: r.y, z: r.z },
-            overview: cityView.overview,
-            showLanes: cityView.showLanes,
-            showCars: cityView.showCars,
-            showConnections: cityView.showConnections,
-            showLabels: cityView.showLabels
+    // What comes back after a dojo reload. Traffic is procedural and not
+    // deterministic across a reload, so this keeps what the user set up: the
+    // fly camera, as plain numbers so it also survives a restart, and the
+    // prominent display toggles.
+    SceneState {
+        name: "camera"
+        save: () => {
+            const p = cityView.cameraPosition, r = cityView.cameraRotation
+            return { position: [p.x, p.y, p.z], eulerRotation: [r.x, r.y, r.z] }
+        }
+        load: (s) => {
+            cityView.cameraPosition = Qt.vector3d(s.position[0], s.position[1], s.position[2])
+            cityView.cameraRotation = Qt.vector3d(s.eulerRotation[0], s.eulerRotation[1],
+                                                  s.eulerRotation[2])
         }
     }
-    function applyViewState(s) {
-        if (!s) return
-        if (s.overview !== undefined) cityView.overview = s.overview
-        if (s.showLanes !== undefined) cityView.showLanes = s.showLanes
-        if (s.showCars !== undefined) cityView.showCars = s.showCars
-        if (s.showConnections !== undefined) cityView.showConnections = s.showConnections
-        if (s.showLabels !== undefined) cityView.showLabels = s.showLabels
-        if (s.camPos) cityView.cameraPosition = Qt.vector3d(s.camPos.x, s.camPos.y, s.camPos.z)
-        if (s.camRot) cityView.cameraRotation = Qt.vector3d(s.camRot.x, s.camRot.y, s.camRot.z)
+    SceneState {
+        name: "toggles"
+        target: cityView
+        properties: ["overview", "showLanes", "showCars", "showConnections", "showLabels"]
     }
 }
