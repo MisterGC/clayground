@@ -53,8 +53,11 @@ once: `status` is `CadFile.Ready` or `CadFile.Error` right after.
 
 Meshes come in as triangles: `MESH` entities, `3DFACE`s, and polyface and
 polygon meshes. A face with more than three corners is cut into triangles in
-the plane it lies in, also when it is not convex. A `MESH` with a
-subdivision level above 0 is read at level 0, and the file's warnings say so.
+the plane it lies in, also when it is not convex. A face with more than 64
+corners is cut as a fan from its first corner instead, which keeps reading
+fast but is right only for a convex face; the file's warnings count such
+faces. A `MESH` with a subdivision level above 0 is read at level 0, and the
+file's warnings say so.
 
 Line work comes in broken into straight pieces: `LINE`, `LWPOLYLINE` and
 `POLYLINE` with their arc segments, `ARC` and `CIRCLE`. `tolerance` is the

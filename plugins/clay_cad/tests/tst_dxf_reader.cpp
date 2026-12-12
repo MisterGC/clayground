@@ -7,6 +7,7 @@
 
 #include "dxfreader.h"
 
+#include <QElapsedTimer>
 #include <QTest>
 
 #include <cmath>
@@ -65,6 +66,7 @@ private slots:
     void broken_input_is_an_error();
     void counts_and_indices_that_do_not_fit_are_malformed_data();
     void counts_and_indices_that_do_not_fit_are_malformed();
+    void a_face_of_many_corners_is_cut_as_a_fan();
 };
 
 void TstDxfReader::meshes_counts_and_layers()
@@ -451,6 +453,38 @@ void TstDxfReader::counts_and_indices_that_do_not_fit_are_malformed()
     QVERIFY(r.drawing.meshes.empty());
     QCOMPARE(r.drawing.warnings,
              QStringList{QStringLiteral("malformed entities or faces, not read: 1")});
+}
+
+void TstDxfReader::a_face_of_many_corners_is_cut_as_a_fan()
+{
+    // One MESH face with 100000 corners on a circle. Cut into ears it took
+    // 5.7 s although it is convex, and a concave face costs up to the cube
+    // of its corners; cut as a fan it takes a moment, and the file says so.
+    const int n = 100000;
+    QByteArray mesh = "  0\nMESH\n  8\n0\n100\nAcDbSubDMesh\n 71\n2\n 72\n0\n 91\n0\n 92\n"
+                      + QByteArray::number(n) + "\n";
+    mesh.reserve(n * 60);
+    for (int i = 0; i < n; ++i) {
+        const double a = 2.0 * 3.14159265358979323846 * i / n;
+        mesh += " 10\n" + QByteArray::number(100.0 * std::cos(a), 'f', 6) + "\n 20\n"
+                + QByteArray::number(100.0 * std::sin(a), 'f', 6) + "\n 30\n0\n";
+    }
+    mesh += " 93\n" + QByteArray::number(n + 1) + "\n 90\n" + QByteArray::number(n) + "\n";
+    for (int i = 0; i < n; ++i)
+        mesh += " 90\n" + QByteArray::number(i) + "\n";
+    mesh += " 94\n0\n 95\n0\n";
+
+    QElapsedTimer timer;
+    timer.start();
+    const ReadResult r = readDxf(entities(mesh));
+    const qint64 ms = timer.elapsed();
+    QVERIFY2(r.ok, qPrintable(r.error));
+    QVERIFY2(ms < 1000, QByteArray::number(ms) + " ms");
+    QCOMPARE(int(r.drawing.meshes.size()), 1);
+    QCOMPARE(r.drawing.meshes[0].triangleCount(), n - 2);
+    QCOMPARE(r.drawing.warnings,
+             QStringList{QStringLiteral(
+                 "faces with more than 64 corners, cut as a fan from their first corner: 1")});
 }
 
 QTEST_GUILESS_MAIN(TstDxfReader)

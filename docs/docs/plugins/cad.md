@@ -75,7 +75,9 @@ batch.setBulk(l.positions, l.starts, l.colors, new ArrayBuffer(0))
 | `ARC`, `CIRCLE` | a line of straight pieces |
 
 Faces with more than three corners are cut into triangles in the plane they
-lie in, also when they are not convex. Every other entity type - texts,
+lie in, also when they are not convex. A face with more than 64 corners is
+cut as a fan from its first corner, which is right only for a convex face;
+`warnings` counts such faces. Every other entity type - texts,
 blocks (`INSERT`), dimensions, hatches, splines, ellipses, 3D solids - is
 counted by name in `unknownEntities`. What was read differently from the
 file, such as a mesh with a higher subdivision level read at level 0, or

@@ -129,6 +129,9 @@ namespace {
 
 constexpr double kPi = 3.14159265358979323846;
 
+// The most corners a face is cut into ears for; see Reader::addFace
+constexpr size_t kMaxClippedCorners = 64;
+
 struct Pair
 {
     int code;
@@ -290,6 +293,7 @@ private:
     int creased_ = 0;
     int malformed_ = 0;
     int degenerateFaces_ = 0;
+    int fannedFaces_ = 0;
 };
 
 bool Reader::tokenize(const QByteArray &content, QString *error)
@@ -954,8 +958,8 @@ void Reader::readMesh(size_t b, size_t e, const Shape &s)
 }
 
 // Breaks one face into triangles that keep its winding. A face with more
-// than three corners need not be convex: it is cut by ear clipping in the
-// plane it lies in.
+// than three corners need not be convex: up to kMaxClippedCorners it is cut
+// by ear clipping in the plane it lies in, beyond that as a fan.
 void Reader::addFace(RawMesh &mesh, const std::vector<quint32> &corners)
 {
     const size_t n = corners.size();
@@ -972,6 +976,15 @@ void Reader::addFace(RawMesh &mesh, const std::vector<quint32> &corners)
     };
     if (n == 3) {
         addTriangle(corners[0], corners[1], corners[2]);
+        return;
+    }
+    // Ear clipping costs up to the cube of the corner count, and a MESH
+    // face's corner count comes from the file: beyond this many corners a
+    // face is cut as a fan, which is right for a convex face, and counted.
+    if (n > kMaxClippedCorners) {
+        ++fannedFaces_;
+        for (size_t i = 1; i + 1 < n; ++i)
+            addTriangle(corners[0], corners[i], corners[i + 1]);
         return;
     }
 
@@ -1092,6 +1105,7 @@ void Reader::finish()
     note(byBlock_, "entities coloured BYBLOCK outside a block, given colour 7");
     note(malformed_, "malformed entities or faces, not read");
     note(degenerateFaces_, "faces with fewer than three corners, not read");
+    note(fannedFaces_, "faces with more than 64 corners, cut as a fan from their first corner");
 }
 
 } // namespace
