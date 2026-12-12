@@ -320,6 +320,28 @@ Node {
     readonly property bool turning: _turning
 
     /*!
+        \qmlproperty real Locomotion3D::speed
+        \readonly
+        \brief How fast the stick walk moved the viewer in the last step, in
+        metres per second along the ground; 0 when not walking.
+
+        It is the distance actually covered, so it drops at a wall that stops
+        the walk. Teleports, step turns and the head moving in the room do not
+        count.
+    */
+    readonly property real speed: _speed
+
+    /*!
+        \qmlproperty real Locomotion3D::turnRate
+        \readonly
+        \brief How fast a smooth turn turned the viewer in the last step, in
+        degrees per second, either way; 0 when not turning smoothly.
+
+        Step turns are instant and do not count.
+    */
+    readonly property real turnRate: _turnRate
+
+    /*!
         \qmlproperty list<vector3d> Locomotion3D::arcPoints
         \readonly
         \brief The teleport arc while aiming, from the hand to where it lands,
@@ -479,6 +501,8 @@ Node {
 
     property bool _walking: false
     property bool _turning: false
+    property real _speed: 0
+    property real _turnRate: 0
     property var _arc: []
     property bool _targetValid: false
     property vector3d _target: Qt.vector3d(0, 0, 0)
@@ -548,11 +572,15 @@ Node {
     }
 
     function _stepTurn(dt) {
-        if (turnMode !== "smooth") { _turning = false; return; }
         const s = turnStick;
-        if (Math.abs(s) <= deadZone) { _turning = false; return; }
+        if (turnMode !== "smooth" || Math.abs(s) <= deadZone) {
+            _turning = false;
+            _turnRate = 0;
+            return;
+        }
         _turning = true;
         const rate = smoothTurnSpeed * _stickAmount(Math.abs(s));
+        _turnRate = rate;
         turnBy(-Math.sign(s) * rate * dt);
     }
 
@@ -572,13 +600,18 @@ Node {
     function _stepWalk(dt) {
         const s = moveStick;
         const len = Math.hypot(s.x, s.y);
-        if (len <= deadZone || dt <= 0) { _walking = false; return; }
+        if (len <= deadZone || dt <= 0) {
+            _walking = false;
+            _speed = 0;
+            return;
+        }
         _walking = true;
         const fwd = _groundForward();
         const right = fwd.crossProduct(Qt.vector3d(0, 1, 0));
         const dir = fwd.times(s.y).plus(right.times(s.x)).normalized();
         const dist = walkSpeed * _stickAmount(len) * unitsPerMeter * dt;
         const delta = _slide(headScenePosition(), dir.times(dist));
+        _speed = delta.length() / unitsPerMeter / dt;
         _place(origin.position.plus(delta));
     }
 
