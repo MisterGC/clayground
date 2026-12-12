@@ -32,6 +32,7 @@ plugins=(
     "storage:Storage"
     "text:Text"
     "svg:SVG"
+    "cad:CAD"
     "canvas:Canvas"
     "canvas3d:Canvas3D"
     "character3d:Character3D"

@@ -1,0 +1,868 @@
+  0
+SECTION
+  2
+HEADER
+  9
+$ACADVER
+  1
+AC1027
+  9
+$INSUNITS
+ 70
+4
+  0
+ENDSEC
+  0
+SECTION
+  2
+TABLES
+  0
+TABLE
+  2
+LAYER
+  5
+101
+ 70
+4
+  0
+LAYER
+  5
+102
+100
+AcDbSymbolTableRecord
+100
+AcDbLayerTableRecord
+  2
+0
+ 70
+0
+ 62
+7
+  6
+Continuous
+  0
+LAYER
+  5
+103
+100
+AcDbSymbolTableRecord
+100
+AcDbLayerTableRecord
+  2
+Body
+ 70
+0
+ 62
+1
+  6
+Continuous
+  0
+LAYER
+  5
+104
+100
+AcDbSymbolTableRecord
+100
+AcDbLayerTableRecord
+  2
+Glass
+ 70
+0
+ 62
+5
+420
+3368652
+  6
+Continuous
+  0
+LAYER
+  5
+105
+100
+AcDbSymbolTableRecord
+100
+AcDbLayerTableRecord
+  2
+Hidden
+ 70
+0
+ 62
+-3
+  6
+Continuous
+  0
+ENDTAB
+  0
+ENDSEC
+  0
+SECTION
+  2
+ENTITIES
+  0
+MESH
+  5
+106
+100
+AcDbEntity
+  8
+Body
+100
+AcDbSubDMesh
+ 71
+2
+ 72
+0
+ 91
+0
+ 92
+8
+ 10
+4500000.0
+ 20
+5300000.0
+ 30
+0.0
+ 10
+4500010.0
+ 20
+5300000.0
+ 30
+0.0
+ 10
+4500000.0
+ 20
+5300010.0
+ 30
+0.0
+ 10
+4500010.0
+ 20
+5300010.0
+ 30
+0.0
+ 10
+4500000.0
+ 20
+5300000.0
+ 30
+10.0
+ 10
+4500010.0
+ 20
+5300000.0
+ 30
+10.0
+ 10
+4500000.0
+ 20
+5300010.0
+ 30
+10.0
+ 10
+4500010.0
+ 20
+5300010.0
+ 30
+10.0
+ 93
+30
+ 90
+4
+ 90
+0
+ 90
+2
+ 90
+3
+ 90
+1
+ 90
+4
+ 90
+4
+ 90
+5
+ 90
+7
+ 90
+6
+ 90
+4
+ 90
+0
+ 90
+1
+ 90
+5
+ 90
+4
+ 90
+4
+ 90
+2
+ 90
+6
+ 90
+7
+ 90
+3
+ 90
+4
+ 90
+0
+ 90
+4
+ 90
+6
+ 90
+2
+ 90
+4
+ 90
+1
+ 90
+3
+ 90
+7
+ 90
+5
+ 94
+12
+ 90
+0
+ 90
+1
+ 90
+1
+ 90
+3
+ 90
+3
+ 90
+2
+ 90
+2
+ 90
+0
+ 90
+4
+ 90
+5
+ 90
+5
+ 90
+7
+ 90
+7
+ 90
+6
+ 90
+6
+ 90
+4
+ 90
+0
+ 90
+4
+ 90
+1
+ 90
+5
+ 90
+2
+ 90
+6
+ 90
+3
+ 90
+7
+ 95
+12
+140
+0.0
+140
+0.0
+140
+0.0
+140
+0.0
+140
+0.0
+140
+0.0
+140
+0.0
+140
+0.0
+140
+0.0
+140
+0.0
+140
+0.0
+140
+0.0
+ 90
+0
+  0
+MESH
+  5
+107
+100
+AcDbEntity
+  8
+Glass
+ 62
+3
+100
+AcDbSubDMesh
+ 71
+2
+ 72
+0
+ 91
+0
+ 92
+6
+ 10
+4500020.0
+ 20
+5300000.0
+ 30
+0.0
+ 10
+4500030.0
+ 20
+5300000.0
+ 30
+0.0
+ 10
+4500030.0
+ 20
+5300010.0
+ 30
+0.0
+ 10
+4500025.0
+ 20
+5300004.0
+ 30
+0.0
+ 10
+4500020.0
+ 20
+5300010.0
+ 30
+0.0
+ 10
+4500025.0
+ 20
+5299995.0
+ 30
+0.0
+ 93
+10
+ 90
+5
+ 90
+0
+ 90
+1
+ 90
+2
+ 90
+3
+ 90
+4
+ 90
+3
+ 90
+0
+ 90
+5
+ 90
+1
+ 94
+0
+ 95
+0
+ 90
+0
+  0
+MESH
+  5
+108
+100
+AcDbEntity
+  8
+Body
+100
+AcDbSubDMesh
+ 71
+2
+ 72
+0
+ 91
+2
+ 92
+3
+ 10
+4500040.0
+ 20
+5300000.0
+ 30
+0.0
+ 10
+4500040.125
+ 20
+5300000.0
+ 30
+0.0
+ 10
+4500040.0
+ 20
+5300000.125
+ 30
+0.0
+ 93
+4
+ 90
+3
+ 90
+0
+ 90
+1
+ 90
+2
+ 94
+0
+ 95
+0
+ 90
+0
+  0
+3DFACE
+  5
+109
+100
+AcDbEntity
+  8
+Hidden
+100
+AcDbFace
+ 10
+4500050.0
+ 20
+5300000.0
+ 30
+0.0
+ 11
+4500052.0
+ 21
+5300000.0
+ 31
+0.0
+ 12
+4500050.0
+ 22
+5300002.0
+ 32
+0.0
+ 13
+4500050.0
+ 23
+5300002.0
+ 33
+0.0
+  0
+3DFACE
+  5
+10A
+100
+AcDbEntity
+  8
+0
+420
+16744448
+100
+AcDbFace
+ 10
+4500060.0
+ 20
+5300000.0
+ 30
+0.0
+ 11
+4500062.0
+ 21
+5300000.0
+ 31
+0.0
+ 12
+4500062.0
+ 22
+5300002.0
+ 32
+0.0
+ 13
+4500060.0
+ 23
+5300002.0
+ 33
+0.0
+  0
+POLYLINE
+  5
+10B
+100
+AcDbEntity
+  8
+Body
+ 62
+30
+100
+AcDbPolyFaceMesh
+ 66
+1
+ 10
+0.0
+ 20
+0.0
+ 30
+0.0
+ 70
+64
+  0
+VERTEX
+  5
+10C
+100
+AcDbEntity
+  8
+Body
+100
+AcDbVertex
+100
+AcDbPolyFaceMeshVertex
+ 10
+4500070.0
+ 20
+5300000.0
+ 30
+0.0
+ 70
+192
+  0
+VERTEX
+  5
+10D
+100
+AcDbEntity
+  8
+Body
+100
+AcDbVertex
+100
+AcDbPolyFaceMeshVertex
+ 10
+4500072.0
+ 20
+5300000.0
+ 30
+0.0
+ 70
+192
+  0
+VERTEX
+  5
+10E
+100
+AcDbEntity
+  8
+Body
+100
+AcDbVertex
+100
+AcDbPolyFaceMeshVertex
+ 10
+4500072.0
+ 20
+5300002.0
+ 30
+0.0
+ 70
+192
+  0
+VERTEX
+  5
+10F
+100
+AcDbEntity
+  8
+Body
+100
+AcDbVertex
+100
+AcDbPolyFaceMeshVertex
+ 10
+4500070.0
+ 20
+5300002.0
+ 30
+0.0
+ 70
+192
+  0
+VERTEX
+  5
+110
+100
+AcDbEntity
+  8
+Body
+100
+AcDbVertex
+100
+AcDbPolyFaceMeshVertex
+ 10
+4500074.0
+ 20
+5300000.0
+ 30
+0.0
+ 70
+192
+  0
+VERTEX
+  5
+111
+100
+AcDbEntity
+  8
+Body
+100
+AcDbVertex
+100
+AcDbPolyFaceMeshVertex
+ 10
+4500074.0
+ 20
+5300002.0
+ 30
+0.0
+ 70
+192
+  0
+VERTEX
+  5
+112
+100
+AcDbEntity
+  8
+Body
+100
+AcDbFaceRecord
+ 10
+0.0
+ 20
+0.0
+ 30
+0.0
+ 70
+128
+ 71
+1
+ 72
+2
+ 73
+4
+  0
+VERTEX
+  5
+113
+100
+AcDbEntity
+  8
+Body
+100
+AcDbFaceRecord
+ 10
+0.0
+ 20
+0.0
+ 30
+0.0
+ 70
+128
+ 71
+2
+ 72
+5
+ 73
+6
+ 74
+-3
+  0
+SEQEND
+  5
+114
+100
+AcDbEntity
+  8
+Body
+  0
+POLYLINE
+  5
+115
+100
+AcDbEntity
+  8
+Glass
+100
+AcDbPolygonMesh
+ 66
+1
+ 10
+0.0
+ 20
+0.0
+ 30
+0.0
+ 70
+16
+ 71
+3
+ 72
+2
+  0
+VERTEX
+  5
+116
+100
+AcDbEntity
+  8
+Glass
+100
+AcDbVertex
+100
+AcDbPolygonMeshVertex
+ 10
+4500080.0
+ 20
+5300000.0
+ 30
+0.0
+ 70
+64
+  0
+VERTEX
+  5
+117
+100
+AcDbEntity
+  8
+Glass
+100
+AcDbVertex
+100
+AcDbPolygonMeshVertex
+ 10
+4500080.0
+ 20
+5300002.0
+ 30
+0.0
+ 70
+64
+  0
+VERTEX
+  5
+118
+100
+AcDbEntity
+  8
+Glass
+100
+AcDbVertex
+100
+AcDbPolygonMeshVertex
+ 10
+4500082.0
+ 20
+5300000.0
+ 30
+1.0
+ 70
+64
+  0
+VERTEX
+  5
+119
+100
+AcDbEntity
+  8
+Glass
+100
+AcDbVertex
+100
+AcDbPolygonMeshVertex
+ 10
+4500082.0
+ 20
+5300002.0
+ 30
+1.0
+ 70
+64
+  0
+VERTEX
+  5
+11A
+100
+AcDbEntity
+  8
+Glass
+100
+AcDbVertex
+100
+AcDbPolygonMeshVertex
+ 10
+4500084.0
+ 20
+5300000.0
+ 30
+0.0
+ 70
+64
+  0
+VERTEX
+  5
+11B
+100
+AcDbEntity
+  8
+Glass
+100
+AcDbVertex
+100
+AcDbPolygonMeshVertex
+ 10
+4500084.0
+ 20
+5300002.0
+ 30
+0.0
+ 70
+64
+  0
+SEQEND
+  5
+11C
+100
+AcDbEntity
+  8
+Glass
+  0
+ENDSEC
+  0
+EOF
