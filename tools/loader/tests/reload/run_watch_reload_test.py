@@ -16,7 +16,10 @@ to --watch, and a folder other/ that is not. Then:
   2. a file changed in sound/ again reloads it again;
   3. a .DS_Store written into sound/ - noise from the Finder - does not;
   4. a file written into other/ does not;
-  5. --watch with a folder that does not exist says so and the sandbox loads.
+  5. a file added in the sandbox's own folder does not - a capture written
+     there is no delivery - also when the loader has a second sandbox, in
+     whose folder a new file does not reload either;
+  6. --watch with a folder that does not exist says so and the sandbox loads.
 """
 import argparse
 import os
@@ -136,8 +139,35 @@ def run(args, work, loaders):
     write(os.path.join(other, "coin.txt"), "elsewhere")
     check("a file written into a folder not watched does not reload it",
           quiet_for(ld, gen, 2.0))
+    write(os.path.join(sbx, "shot.png"), "a capture")
+    check("a file added in the sandbox's own folder does not reload it",
+          quiet_for(ld, gen, 2.0))
     check("the loader is the one started first", ld.proc.poll() is None
           and ld.proc.pid == pid)
+    ld.stop()
+
+    # Two sandboxes: the one shown is the first, and a new file in its
+    # folder - or in the other one's - is no delivery either
+    sbx2 = os.path.join(work, "sbx2")
+    os.makedirs(sbx2)
+    write(os.path.join(sbx2, "Sandbox.qml"), SANDBOX)
+    ld = Loader(args, sandbox, work,
+                ["--sbx", os.path.join(sbx2, "Sandbox.qml"), "--watch", sound], "two")
+    loaders.append(ld)
+    gen = ld.wait_for_generation(0)
+    if not check("with two sandboxes the first one loaded", gen is not None):
+        return 1
+    time.sleep(0.5)
+    write(os.path.join(sbx, "shot2.png"), "a capture")
+    check("with two sandboxes a file added in the shown one's folder does not reload it",
+          quiet_for(ld, gen, 2.0))
+    write(os.path.join(sbx2, "shot.png"), "a capture")
+    check("... nor one added in the other sandbox's folder",
+          quiet_for(ld, gen, 2.0))
+    write(os.path.join(sound, "bell.txt"), "new")
+    nxt = ld.wait_for_generation(gen)
+    check("... while a file written into the watched folder still reloads it",
+          nxt is not None, f"generation {gen} -> {nxt}")
     ld.stop()
 
     missing = os.path.join(work, "missing")

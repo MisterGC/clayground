@@ -244,8 +244,8 @@ if(Python3_FOUND)
 
     # A folder outside the sandbox's own, given to --watch, reloads the
     # sandbox in the same process when a file is written into it or changed
-    # there; a .DS_Store in it and a file in a folder not watched do not
-    # (#461).
+    # there; a .DS_Store in it, a file in a folder not watched and a file
+    # added in a sandbox's own folder, with one --sbx or two, do not (#461).
     add_test(NAME loader_watch_reload
         COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/reload/run_watch_reload_test.py
                 --loader $<TARGET_FILE:clayliveloader>
