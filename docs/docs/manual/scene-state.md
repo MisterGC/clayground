@@ -365,10 +365,13 @@ Before a reload, the loader asks the outgoing scene for its state, and once
 the new scene is up it hands that state back:
 
 - If the sandbox root defines `viewState()` and `applyViewState(s)`, those
-  two decide alone, as before - a Lab is such a root. Such a root can carry
-  the declared parts too, by putting `Clayground.captureState()` into what
-  `viewState()` returns and passing it to `Clayground.applyState()` in
-  `applyViewState()`.
+  two decide alone, as before. Such a root carries the declared parts too
+  by putting `Clayground.captureState()` into what `viewState()` returns
+  and passing it to `Clayground.applyState()` in `applyViewState()`. A Lab
+  is such a root, and `Lab.viewState()` does this for it (under
+  `sceneState`), so a part declared in a lab scene comes back. A part such
+  a root leaves out starts fresh after every reload, and the loader names
+  it in its log once.
 - Otherwise the loader takes the parts through `Clayground.captureState()`
   and hands them back through `Clayground.applyState()`. That includes a
   root with only one of the two functions: half of the pair carries
