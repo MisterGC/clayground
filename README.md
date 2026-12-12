@@ -114,6 +114,7 @@ A bunch of example application allow you to try it out easily:
 - Platformer: Starting point for a platformer game.
 - TopDown: Starting point for a topdown game (for example a classical RPG), comes with network support
 - PluginLive: Demonstrates how to use the Clayground LiveLoader to develop a C++ plugin
+- CAD: A CAD file (DXF) in a 3D scene, with a list to switch its layers and a control for its scale
 
 ### How to build?
 
