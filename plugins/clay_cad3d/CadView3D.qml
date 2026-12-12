@@ -250,8 +250,12 @@ Node {
                 camera.minDistance = radius / 4
             if (camera.minHeight > radius / 4)
                 camera.minHeight = radius / 4
-            _fitClip(camera.camera, far, radius)
-            return camera.fit(points, options)
+            const fitted = camera.fit(points, options)
+            // The planes go by where fit() is taking the rig, which it may
+            // centre beside the file's centre.
+            const aside = camera.goalPivot.minus(centre).length()
+            _fitClip(camera.camera, camera.goalDistance, radius + aside)
+            return fitted
         }
 
         const fov = camera.fieldOfView !== undefined ? camera.fieldOfView : 60
@@ -264,16 +268,27 @@ Node {
         return true
     }
 
-    // Lets the near and far planes hold a file seen from distance: further
-    // only, never nearer, so a scene that set them for itself keeps them.
+    // Lets the near and far planes hold a file seen from distance: the near
+    // plane only nearer and the far plane only further, so a scene that set
+    // them for itself keeps them. A file of a few millimetres, seen from a
+    // few centimetres, is in front of Qt's default near plane of 10 units.
+    // A far plane more than a million times the near one would leave the
+    // depth buffer no precision, so that far plane is pulled in to what the
+    // file needs.
     function _fitClip(cam, distance, radius) {
         if (!cam || cam.clipFar === undefined)
             return
         if (cam.clipFar < distance + radius)
             cam.clipFar = (distance + radius) * 1.5
-        const near = Math.max(distance - radius, 0) * 0.5
-        if (near > 0 && cam.clipNear > near)
-            cam.clipNear = Math.max(near, cam.clipFar / 1e5)
+        // Half the way to the nearest point the file can have; never closer
+        // than a hundredth of the distance, where that estimate is too
+        // cautious to leave any room.
+        const near = Math.max((distance - radius) * 0.5, distance * 0.01)
+        if (cam.clipNear > near) {
+            cam.clipNear = near
+            if (cam.clipFar > near * 1e6)
+                cam.clipFar = Math.max(near * 1e6, (distance + radius) * 1.5)
+        }
     }
 
     // name -> false for a hidden layer. A layer the file switches off is

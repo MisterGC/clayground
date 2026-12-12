@@ -29,9 +29,13 @@ Item {
         CadView3D { id: yUp; file: scene; upAxis: CadView3D.YUp }
         CadView3D { id: oneToOne; file: scene; fileUnitsPerWorldUnit: 1 }
         CadView3D { id: empty; file: missing }
+        // scene.dxf at a hundredth of its size: under a centimetre.
+        CadView3D { id: tiny; file: scene; fileUnitsPerWorldUnit: 100000 }
 
         PerspectiveCamera { id: cam; fieldOfView: 60; eulerRotation: Qt.vector3d(-30, 40, 0) }
+        PerspectiveCamera { id: tinyCam; fieldOfView: 60; eulerRotation: Qt.vector3d(-30, 40, 0) }
         OrbitCamera3D { id: orbit; pitch: 35; yaw: 30; smoothMs: 0; travelMs: 0 }
+        OrbitCamera3D { id: tinyOrbit; pitch: 35; yaw: 30; smoothMs: 0; travelMs: 0 }
     }
 
     SignalSpy { id: readySpy; target: view; signalName: "ready" }
@@ -198,6 +202,29 @@ Item {
             verify(orbit.maxDistance >= orbit.goalDistance)
             compare(orbit.goalPitch, 35)
             compare(orbit.goalYaw, 30)
+            const radius = Math.sqrt(0.98 * 0.98 * 2 + 0.345 * 0.345) / 2
+            verify(orbit.camera.clipNear < orbit.goalDistance - radius,
+                   "near plane " + orbit.camera.clipNear + " at distance " + orbit.goalDistance)
+            verify(orbit.camera.clipFar > orbit.goalDistance + radius)
+        }
+
+        function test_frameTinyFile() {
+            // Qt's cameras start with a near plane of 10 units; a file under
+            // a centimetre, framed from a few centimetres, has to be in front
+            // of the near plane after framing.
+            const radius = Math.sqrt(0.0098 * 0.0098 * 2 + 0.00345 * 0.00345) / 2
+            verify(tiny.frame(tinyCam))
+            const d = tinyCam.scenePosition.minus(tiny.corners()[0]).length()
+            verify(tinyCam.clipNear < d, "plain camera: near plane " + tinyCam.clipNear
+                                         + ", file corner at " + d)
+            verify(tinyCam.clipFar / tinyCam.clipNear <= 1e6 + 1,
+                   "near " + tinyCam.clipNear + " far " + tinyCam.clipFar)
+
+            verify(tiny.frame(tinyOrbit))
+            verify(tinyOrbit.goalDistance < 0.1, "distance " + tinyOrbit.goalDistance)
+            verify(tinyOrbit.camera.clipNear < tinyOrbit.goalDistance - radius,
+                   "orbit: near plane " + tinyOrbit.camera.clipNear + " at distance "
+                   + tinyOrbit.goalDistance)
         }
     }
 }
