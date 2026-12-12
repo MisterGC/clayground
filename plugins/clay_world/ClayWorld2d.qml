@@ -488,13 +488,16 @@ ClayWorldBase {
         keeps its entities across a reload.
 
         The world declares that part itself: before a reload it saves every
-        named entity of its \l room whose body moves - dynamic or kinematic
-        - with its place (\c xWu, \c yWu), rotation, and linear and
-        angular velocity, and after the reload it puts each one back under
-        its \c objectName, no code in the game. Static bodies are left out:
-        their place is the code's, so a wall moved in the code or the map
-        stands where the new code puts it. An entity made from a map element
-        is named after the element's SVG id unless it has a name of its own.
+        entity of its \l room that has a key and whose body moves - dynamic
+        or kinematic - with its place (\c xWu, \c yWu), rotation, and linear
+        and angular velocity, and after the reload it puts each one back under
+        its key, no code in the game. The key is its \c objectName unless
+        \l {ClayWorldBase::entityKey}{entityKey} names another property; an
+        entity with \c {keepState: false} is left out. Static bodies are left
+        out too: their place is the code's, so a wall moved in the code or the
+        map stands where the new code puts it. An entity made from a map
+        element is named after the element's SVG id unless it has a name of
+        its own.
 
         An entity that is not there yet when the state comes back - one the
         map loads later, one the game creates again after the reload - gets
@@ -540,7 +543,7 @@ ClayWorldBase {
             if (Object.prototype.hasOwnProperty.call(out, name)) {
                 if (!_entityTwice.has(name)) {
                     _entityTwice.add(name);
-                    console.warn("ClayWorld2d: two entities are named '" + name
+                    console.warn("ClayWorld2d: two entities have the " + entityKey + " '" + name
                                  + "': only the first keeps its state across a reload");
                 }
                 continue;

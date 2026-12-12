@@ -74,15 +74,43 @@ Item {
     // one. The concrete world decides what an entity's state is and how it
     // is put back; this half decides whose state it is.
 
+    /*!
+        \qmlproperty string ClayWorldBase::entityKey
+        \brief Preview: the entity property whose value a world files the
+        entity's state under across a reload.
+
+        By default \c objectName: an entity is kept under its name. A game
+        that uses \c objectName as a type tag - all its enemies named
+        \c "enemy" - names another property here, one whose value differs
+        per entity:
+
+        \qml
+        ClayWorld2d {
+            entityKey: "stateKey"
+            Enemy { objectName: "enemy"; stateKey: "e1" }
+            Enemy { objectName: "enemy"; stateKey: "e2" }
+        }
+        \endqml
+
+        An entity without that property, or with an empty value, is not
+        kept. Neither is one whose \c keepState is \c false: an entity
+        opts out with it although it has a key.
+
+        \sa ClayWorld2d::stateName
+    */
+    property string entityKey: "objectName"
+
     // Saved entity states no entity has taken yet, by key.
     property var _entityWaiting: ({})
     // The entities whose creation the world listens to while states wait.
     property var _entityWatched: new Set()
 
     // The key an entity's state is filed under; empty for an entity whose
-    // state is not kept.
+    // state is not kept - one without the key property, or one that opts out.
     function _entityKeyOf(obj) {
-        return (obj && obj.objectName) ? String(obj.objectName) : "";
+        if (!obj || (("keepState" in obj) && obj.keepState === false)) return "";
+        const k = (entityKey in obj) ? obj[entityKey] : undefined;
+        return (k === undefined || k === null) ? "" : String(k);
     }
 
     // The states of a restore wait for their entities; the next restore
