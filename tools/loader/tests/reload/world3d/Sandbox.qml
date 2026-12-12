@@ -119,6 +119,10 @@ Item {
     function probe() {
         return { entities: motion.probe(), frames: motion.frames,
                  restoring: Clayground.restoring,
+                 // saved entity states no entity has taken yet: an entity
+                 // the game creates after the restore takes its own a turn
+                 // after it is created, so it is there before it is back
+                 waiting: theWorld._clayInspectBase().entityStates.waiting,
                  hasViewState: typeof root.viewState === "function" };
     }
 }
