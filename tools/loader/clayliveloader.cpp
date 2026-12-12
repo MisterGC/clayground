@@ -16,6 +16,7 @@
 
 ClayLiveLoader::ClayLiveLoader(QObject *parent)
     : QObject(parent),
+      dwg_(qEnvironmentVariable(ClayDwgConverter::SETTING)),
       statsDb_(QSqlDatabase::addDatabase("QSQLITE")),
       reload_(this),
       altMessage_("N/A")
@@ -30,11 +31,29 @@ ClayLiveLoader::ClayLiveLoader(QObject *parent)
     reload_.setSingleShot(true);
     connect(&reload_, &QTimer::timeout, this, &Cll::onTimeToRestart);
 
+    // CadFile finds the converter here, by name: the plugin links nothing of
+    // the tools. A .dwg it was asked for is watched wherever it lies, so
+    // saving it again reloads the sandbox, which converts it again.
+    if (auto* app = QCoreApplication::instance())
+        app->setProperty(ClayDwgConverter::APP_PROPERTY,
+                         QVariant::fromValue<QObject*>(&dwg_));
+    connect(&dwg_, &ClayDwgConverter::fileUsed, this, [this](const QString& dwg) {
+        fileObserver_.observeFile(dwg);
+    });
+    connect(&dwg_, &ClayDwgConverter::converted, this,
+            [](const QString& dwg, const QString& dxf) {
+        qInfo().noquote() << "Converted" << dwg << "to" << dxf;
+    });
+    if (!dwg_.command().isEmpty())
+        qInfo().noquote() << "DWG converter:" << dwg_.command();
+
     clearCache();
 }
 
 ClayLiveLoader::~ClayLiveLoader()
 {
+    if (auto* app = QCoreApplication::instance())
+        app->setProperty(ClayDwgConverter::APP_PROPERTY, QVariant());
 }
 
 bool ClayLiveLoader::isQmlPlugin(const QString& path) const
@@ -377,6 +396,7 @@ void ClayLiveLoader::setSbxIndex(int sbxIdx)
         auto sbxDir = QFileInfo(sandboxDir());
         if (sbxDir.exists()) addDynImportDir(sandboxDir());
         qputenv("CLAYGROUND_SBX_DIR", sandboxDir().toUtf8());
+        dwg_.setOutputDir(QDir(sandboxDir()).filePath(".clay/cad"));
         
         // Explicitly watch the sandbox file
         if (sbxIdx_ >= 0 && sbxIdx_ < allSbxs_.size()) {

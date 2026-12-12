@@ -1,0 +1,78 @@
+// (c) Clayground Contributors - MIT License, see "LICENSE" file
+//
+// ClayDwgConverter - turns a .dwg into a .dxf for the live loader (#665).
+//
+// Clayground reads DXF and links no DWG library: the one open reader for
+// current DWG files is under the GPL. A .dwg is converted by a program the
+// user installs and names in the environment variable CLAY_DWG_CONVERTER,
+// LibreDWG's dwg2dxf by default in the docs. The loader reads that variable
+// once, when it starts, before any sandbox is loaded - so a sandbox cannot
+// name the program that is run, only the .dwg it wants to see.
+//
+// CadFile (Clayground.Cad) asks for a conversion when its source is a .dwg.
+// It does not link this class: the loader puts the converter on the
+// application object as the property "clayDwgConverter", and CadFile calls
+// convert() through the meta-object system. Where nothing is put there - a
+// built app, the browser, clayrender - a .dwg is not converted.
+//
+// The converted file lands in the sandbox's .clay/cad/, named after the .dwg
+// and a hash of its full path, so two drawings of the same name from two
+// folders do not overwrite each other. Its modification time is set to the
+// .dwg's: a .dwg with another time - saved again, or an older copy put back -
+// is converted again, an unchanged one is not.
+
+#pragma once
+
+#include <QObject>
+#include <QString>
+#include <QVariantMap>
+
+class ClayDwgConverter : public QObject
+{
+    Q_OBJECT
+
+public:
+    // The environment variable that names the converter, and the property of
+    // the application object CadFile finds the converter by.
+    static constexpr const char* SETTING = "CLAY_DWG_CONVERTER";
+    static constexpr const char* APP_PROPERTY = "clayDwgConverter";
+    // How long a conversion may take before it is stopped.
+    static constexpr int TIMEOUT_MS = 120000;
+
+    // `command` is the setting's value: a program, optionally with
+    // arguments, split like a shell command line. Arguments may name the
+    // input and the output as {in} and {out}; without {in}, dwg2dxf's
+    // "-o {out} {in}" is appended.
+    explicit ClayDwgConverter(const QString& command, QObject* parent = nullptr);
+
+    QString command() const { return command_; }
+
+    // Where converted files are written; the loader sets the sandbox's
+    // .clay/cad here.
+    void setOutputDir(const QString& dir) { outputDir_ = dir; }
+    QString outputDir() const { return outputDir_; }
+
+    // The converted file of `dwgPath` in `outputDir` - whether it exists yet
+    // or not.
+    static QString outputFile(const QString& outputDir, const QString& dwgPath);
+
+    // Converts `dwgPath` unless its converted file is current. Returns
+    // {"file": <path of the .dxf>} or {"error": <why not>}, the error written
+    // to be shown as it is. Runs the program and waits for it.
+    Q_INVOKABLE QVariantMap convert(const QString& dwgPath);
+
+    // How often the program was started - for the tests.
+    int runs() const { return runs_; }
+
+signals:
+    // A .dwg was asked for, converted or not: the loader watches it, also
+    // when it lies outside the sandbox's folder.
+    void fileUsed(const QString& dwgPath);
+    // The program ran and wrote `dxfPath`.
+    void converted(const QString& dwgPath, const QString& dxfPath);
+
+private:
+    QString command_;
+    QString outputDir_;
+    int runs_ = 0;
+};

@@ -3,6 +3,7 @@
 
 #include "dxfreader.h"
 
+#include <QCoreApplication>
 #include <QFileInfo>
 #include <QLoggingCategory>
 #include <QQmlContext>
@@ -80,11 +81,20 @@ CadFile::CadFile(QObject *parent)
 
 /*!
     \qmlproperty url CadFile::source
-    \brief The DXF file to read, a local file or a resource.
+    \brief The DXF file to read, a local file or a resource - or, in the
+    dojo, a DWG file.
 
     A relative path is resolved against the QML file that sets it. The file
     is read when the component is complete and again whenever the source
     changes.
+
+    A \c .dwg is read only in the dojo: it converts the file to DXF with the
+    converter program the user names in the environment variable
+    \c CLAY_DWG_CONVERTER, LibreDWG's \c dwg2dxf for example, writes the
+    result into the sandbox's \c .clay/cad folder and reloads the sandbox
+    when the \c .dwg is saved again. A sandbox cannot name the program. Without
+    the setting, and outside the dojo, \l status is \c CadFile.Error and
+    \l errorString says what is missing.
 */
 void CadFile::setSource(const QUrl &source)
 {
@@ -279,13 +289,18 @@ void CadFile::load()
             error_ = QStringLiteral("only local files and resources are read: %1")
                          .arg(url.toString());
         } else {
-            ReadOptions options;
-            options.tolerance = tolerance_;
-            ReadResult r = readDxfFile(path, options);
-            if (r.ok)
-                drawing_ = std::move(r.drawing);
-            else
-                error_ = r.error;
+            const QString dxf = path.endsWith(QLatin1String(".dwg"), Qt::CaseInsensitive)
+                                    ? convertedDwg(path, &error_)
+                                    : path;
+            if (!dxf.isEmpty()) {
+                ReadOptions options;
+                options.tolerance = tolerance_;
+                ReadResult r = readDxfFile(dxf, options);
+                if (r.ok)
+                    drawing_ = std::move(r.drawing);
+                else
+                    error_ = r.error;
+            }
         }
         status_ = error_.isEmpty() ? Ready : Error;
         const QString name = QFileInfo(url.path()).fileName();
@@ -307,6 +322,37 @@ void CadFile::load()
     if (status_ != before || status_ == Error)
         emit statusChanged();
     emit drawingChanged();
+}
+
+QString CadFile::convertedDwg(const QString &path, QString *error) const
+{
+    // The dojo's converter (tools/common/claydwgconverter.h), found by name
+    // so this plugin links nothing of the tools: the loader puts it on the
+    // application object, and only there is a .dwg converted. The program it
+    // runs is the user's, read from the environment when the loader starts.
+    QObject *converter = nullptr;
+    if (QCoreApplication *app = QCoreApplication::instance())
+        converter = app->property("clayDwgConverter").value<QObject *>();
+    if (!converter) {
+        *error = QStringLiteral("a DWG file is converted to DXF only in the dojo, "
+                                "by the converter program named in CLAY_DWG_CONVERTER; "
+                                "here, give a DXF file");
+        return {};
+    }
+    if (path.startsWith(QLatin1Char(':'))) {
+        *error = QStringLiteral("a DWG file is converted only from a local file, "
+                                "not from a resource");
+        return {};
+    }
+    QVariantMap result;
+    if (!QMetaObject::invokeMethod(converter, "convert", Qt::DirectConnection,
+                                   Q_RETURN_ARG(QVariantMap, result),
+                                   Q_ARG(QString, path))) {
+        *error = QStringLiteral("the dojo's DWG converter could not be called");
+        return {};
+    }
+    *error = result.value(QStringLiteral("error")).toString();
+    return error->isEmpty() ? result.value(QStringLiteral("file")).toString() : QString();
 }
 
 int CadFile::layerFilter(const QString &layer, bool *none) const

@@ -1,6 +1,7 @@
 // (c) Clayground Contributors - MIT License, see "LICENSE" file
 #pragma once
 
+#include <claydwgconverter.h>
 #include <clayfilesysobserver.h>
 #include <dojoignore.h>
 #include <utilityfunctions.h>
@@ -84,6 +85,9 @@ private:
     void bakeShaders(const QString &sandboxDir);
 
     ClayFileSysObserver fileObserver_;
+    // Converts a .dwg a sandbox names (#665). Its program is read from the
+    // environment when the loader starts, never from the sandbox.
+    ClayDwgConverter dwg_;
     DojoIgnore ignore_;
     // The built-in noise rules alone, for a path outside the sandbox's
     // folder - in a watched directory - where ignore_ never matches.
