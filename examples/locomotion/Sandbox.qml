@@ -1,12 +1,14 @@
 // (c) Clayground Contributors - MIT License, see "LICENSE" file
 // @brief Walk, turn and teleport through a small room, the way a VR viewer moves
-// @tags 3D, Locomotion, VR, GameController
+// @tags 3D, Locomotion, VR, Comfort, GameController
 // @category Examples
 
 // The desktop stand-in for a headset: Locomotion3D moves the room node that
 // carries the camera, from keyboard or gamepad values. The head stays at a
 // fixed place in the room and the "hand" points a little down from the eyes,
 // so the teleport arc lands a few metres ahead. One unit is one centimetre.
+// While walking or turning smoothly, ComfortVignette3D covers the edge of the
+// view, the way a VR app keeps motion sickness down.
 
 import QtQuick
 import QtQuick3D
@@ -61,6 +63,12 @@ Item {
             root.handPitch = Math.min(0, root.handPitch + 5); break;
         case Qt.Key_F:
             root.handPitch = Math.max(-80, root.handPitch - 5); break;
+        case Qt.Key_N: {
+            const s = ["off", "low", "medium", "high"];
+            vignette.strength = s[(s.indexOf(vignette.strength) + 1) % s.length]; break;
+        }
+        case Qt.Key_L:
+            vignette.look = vignette.look === "black" ? "grid" : "black"; break;
         default:
             return;
         }
@@ -101,6 +109,10 @@ Item {
                 clipNear: 5
                 clipFar: 5000
                 fieldOfView: 70
+                ComfortVignette3D {
+                    id: vignette
+                    locomotion: walker
+                }
             }
         }
 
@@ -198,6 +210,8 @@ Item {
                   "C         " + (root.sitting ? "sitting" : "standing") + "\n" +
                   "V         seated mode: " + (walker.seated ? "on, lift " +
                       walker.seatedLift.toFixed(2) + " m" : "off") + "\n" +
+                  "N         narrowing: " + vignette.strength + "\n" +
+                  "L         look: " + vignette.look + "\n" +
                   "eyes      " + (walker.headScenePosition().y / 100).toFixed(2) + " m" +
                       (walker.walking ? "   walking" : "") +
                       (walker.teleportAiming ? (walker.targetValid ? "   target ok" : "   no target") : "")
