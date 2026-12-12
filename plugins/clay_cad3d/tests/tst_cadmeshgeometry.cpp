@@ -1,0 +1,183 @@
+// (c) Clayground Contributors - MIT License, see "LICENSE" file
+//
+// The mesh CadMeshGeometry uploads (#664): a corner per triangle corner, the
+// normals the crease angle decides, the colours of the file, and bad indices
+// left out. No scene, no window.
+
+#include "cadmeshgeometry.h"
+
+#include <QGuiApplication>
+#include <QTest>
+#include <QVector4D>
+#include <QtMath>
+
+#include <vector>
+
+namespace {
+
+struct Corner
+{
+    QVector3D position;
+    QVector3D normal;
+    QVector4D color;
+};
+
+template<typename T>
+QByteArray bytes(const std::vector<T> &v)
+{
+    return QByteArray(reinterpret_cast<const char *>(v.data()), qsizetype(v.size() * sizeof(T)));
+}
+
+Corner corner(const CadMeshData &m, int i)
+{
+    const auto *f = reinterpret_cast<const float *>(m.vertices.constData()) + i * 10;
+    return {QVector3D(f[0], f[1], f[2]), QVector3D(f[3], f[4], f[5]),
+            QVector4D(f[6], f[7], f[8], f[9])};
+}
+
+bool near(const QVector3D &a, const QVector3D &b)
+{
+    return (a - b).length() < 1e-5f;
+}
+
+QByteArray colors(int count, quint8 r, quint8 g, quint8 b)
+{
+    QByteArray out;
+    for (int i = 0; i < count; ++i)
+        out.append(char(r)).append(char(g)).append(char(b)).append(char(255));
+    return out;
+}
+
+// Two triangles sharing the edge from (0,0,0) to (1,0,0): one lies flat in
+// z = 0, the other is folded up about that edge by foldDeg.
+void hinge(double foldDeg, QByteArray *pos, QByteArray *idx)
+{
+    const float c = float(std::cos(qDegreesToRadians(foldDeg)));
+    const float s = float(std::sin(qDegreesToRadians(foldDeg)));
+    *pos = bytes(std::vector<float>{0, 0, 0, 1, 0, 0, 0.5f, 1, 0, 0.5f, -c, s});
+    *idx = bytes(std::vector<quint32>{0, 1, 2, 1, 0, 3});
+}
+
+} // namespace
+
+class TestCadMesh : public QObject
+{
+    Q_OBJECT
+
+private slots:
+    void cornersPerTriangle();
+    void flatWithoutCreaseAngle();
+    void smoothBelowCreaseAngle();
+    void sharpAboveCreaseAngle();
+    void colorsFollowPositions();
+    void badIndicesAreLeftOut();
+    void geometryCountsTriangles();
+};
+
+void TestCadMesh::cornersPerTriangle()
+{
+    QByteArray pos, idx;
+    hinge(0, &pos, &idx);
+    const CadMeshData m = buildCadMesh(pos, idx, colors(4, 255, 0, 0), 30);
+    QCOMPARE(m.vertexCount, 6);
+    QCOMPARE(m.vertices.size(), qsizetype(6 * CadMeshData::kStride));
+    QVERIFY(near(corner(m, 0).position, QVector3D(0, 0, 0)));
+    QVERIFY(near(corner(m, 3).position, QVector3D(1, 0, 0)));
+    QVERIFY(near(m.boundsMin, QVector3D(0, -1, 0)));
+    QVERIFY(near(m.boundsMax, QVector3D(1, 1, 0)));
+}
+
+void TestCadMesh::flatWithoutCreaseAngle()
+{
+    QByteArray pos, idx;
+    hinge(10, &pos, &idx);
+    const CadMeshData m = buildCadMesh(pos, idx, {}, 0);
+    // The first triangle (0,0,0) (1,0,0) (0.5,1,0) faces +z; every one of its
+    // corners has its face normal, shared corners included.
+    for (int i = 0; i < 3; ++i)
+        QVERIFY2(near(corner(m, i).normal, QVector3D(0, 0, 1)),
+                 qPrintable(QStringLiteral("corner %1").arg(i)));
+    const QVector3D folded = corner(m, 3).normal;
+    QVERIFY(near(folded, corner(m, 4).normal));
+    QVERIFY(qAbs(folded.length() - 1) < 1e-5f);
+    QVERIFY(!near(folded, QVector3D(0, 0, 1)));
+}
+
+void TestCadMesh::smoothBelowCreaseAngle()
+{
+    QByteArray pos, idx;
+    hinge(20, &pos, &idx);
+    const CadMeshData m = buildCadMesh(pos, idx, {}, 30);
+    // The shared corners (0 and 1 of the file) carry the mean of both faces,
+    // which are equal in area: tilted by half the fold. The corners only one
+    // triangle has keep its face normal.
+    const QVector3D mean = QVector3D(0, float(std::sin(qDegreesToRadians(10.0))),
+                                     float(std::cos(qDegreesToRadians(10.0))));
+    QVERIFY2(near(corner(m, 0).normal, mean),
+             qPrintable(QStringLiteral("shared corner normal %1 %2 %3")
+                            .arg(corner(m, 0).normal.x())
+                            .arg(corner(m, 0).normal.y())
+                            .arg(corner(m, 0).normal.z())));
+    QVERIFY(near(corner(m, 1).normal, mean));
+    QVERIFY(near(corner(m, 3).normal, mean));
+    QVERIFY(near(corner(m, 4).normal, mean));
+    QVERIFY(near(corner(m, 2).normal, QVector3D(0, 0, 1)));
+}
+
+void TestCadMesh::sharpAboveCreaseAngle()
+{
+    QByteArray pos, idx;
+    hinge(90, &pos, &idx);
+    const CadMeshData m = buildCadMesh(pos, idx, {}, 30);
+    QVERIFY(near(corner(m, 0).normal, QVector3D(0, 0, 1)));
+    QVERIFY(near(corner(m, 1).normal, QVector3D(0, 0, 1)));
+    // The folded triangle (1,0,0) (0,0,0) (0.5,0,1) stands upright facing +y.
+    QVERIFY(near(corner(m, 3).normal, QVector3D(0, 1, 0)));
+    QVERIFY(near(corner(m, 4).normal, QVector3D(0, 1, 0)));
+}
+
+void TestCadMesh::colorsFollowPositions()
+{
+    QByteArray pos, idx;
+    hinge(0, &pos, &idx);
+    QByteArray rgba = colors(4, 255, 0, 0);
+    rgba[12] = char(0);
+    rgba[13] = char(51);
+    rgba[14] = char(255);
+    const CadMeshData m = buildCadMesh(pos, idx, rgba, 30);
+    QCOMPARE(corner(m, 0).color, QVector4D(1, 0, 0, 1));
+    // Corner 5 is position 3 of the file, the blue one.
+    QCOMPARE(corner(m, 5).color, QVector4D(0, 0.2f, 1, 1));
+    // Without colours every corner is white.
+    QCOMPARE(corner(buildCadMesh(pos, idx, {}, 30), 5).color, QVector4D(1, 1, 1, 1));
+}
+
+void TestCadMesh::badIndicesAreLeftOut()
+{
+    QByteArray pos, idx;
+    hinge(0, &pos, &idx);
+    idx.append(bytes(std::vector<quint32>{0, 1, 99}));
+    // And a dangling index at the end that makes no triangle.
+    idx.append(bytes(std::vector<quint32>{2}));
+    const CadMeshData m = buildCadMesh(pos, idx, {}, 30);
+    QCOMPARE(m.vertexCount, 6);
+    QCOMPARE(buildCadMesh({}, {}, {}, 30).vertexCount, 0);
+}
+
+void TestCadMesh::geometryCountsTriangles()
+{
+    QByteArray pos, idx;
+    hinge(45, &pos, &idx);
+    CadMeshGeometry geometry;
+    QCOMPARE(geometry.triangleCount(), 0);
+    geometry.setTriangles(pos, idx, {});
+    QCOMPARE(geometry.triangleCount(), 2);
+    QCOMPARE(geometry.stride(), CadMeshData::kStride);
+    QCOMPARE(geometry.vertexData().size(), qsizetype(6 * CadMeshData::kStride));
+    QCOMPARE(geometry.attributeCount(), 3);
+    geometry.clear();
+    QCOMPARE(geometry.triangleCount(), 0);
+}
+
+QTEST_MAIN(TestCadMesh)
+#include "tst_cadmeshgeometry.moc"
