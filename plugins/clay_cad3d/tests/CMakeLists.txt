@@ -18,3 +18,8 @@ add_test(NAME clay_cad3d_mesh COMMAND tst_clay_cad3d_mesh)
 set_tests_properties(clay_cad3d_mesh PROPERTIES
     LABELS "clay_cad3d;unit"
     ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+
+# CadView3D from QML: scale, up axis, layers, framing. No picture.
+include(claytest)
+clay_add_qml_test(cad3d_qml IMPORTS_BUILT_MODULE
+    DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/qml)

@@ -14,6 +14,8 @@ clay_plugin(Cad3d
     SOURCES
         cadmeshgeometry.cpp
         cadmeshgeometry.h
+    QML_FILES
+        CadView3D.qml
     LINK_LIBS
         Qt::Core
         Qt::Gui
