@@ -49,3 +49,17 @@ if(WIN32)
     set_tests_properties(clay_cad3d_render PROPERTIES
         ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${CMAKE_BINARY_DIR}/bin")
 endif()
+
+# Clayground.Cad links no Qt Quick 3D, and this module does: what each target
+# links, as CMake has it, checked by check_links.cmake. It reads the reader's
+# targets too, so it carries that component's label as well.
+file(GENERATE OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/cad_links.cmake CONTENT
+"set(READER_ClayCadModel \"$<TARGET_PROPERTY:ClayCadModel,LINK_LIBRARIES>\")
+set(READER_ClayCad \"$<TARGET_PROPERTY:ClayCad,LINK_LIBRARIES>\")
+set(READER_ClayCadplugin \"$<TARGET_PROPERTY:ClayCadplugin,LINK_LIBRARIES>\")
+set(VIEW \"$<TARGET_PROPERTY:ClayCad3d,LINK_LIBRARIES>\")
+")
+add_test(NAME clay_cad3d_links
+    COMMAND ${CMAKE_COMMAND} -DLINKS=${CMAKE_CURRENT_BINARY_DIR}/cad_links.cmake
+            -P ${CMAKE_CURRENT_SOURCE_DIR}/check_links.cmake)
+set_tests_properties(clay_cad3d_links PROPERTIES LABELS "clay_cad3d;unit;plugins/clay_cad")
