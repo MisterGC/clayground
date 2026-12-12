@@ -360,10 +360,12 @@ Item
 
         It is true while applyState() runs and while a part that registers
         late takes its state. A ClayWorld2d that put an entity back keeps it
-        true until its physics world has stepped once after that - so as
-        long as the clock is paused, it stays true. A world that put nothing
-        back does not hold it. A world that puts back an entity the game
-        created only after the restore raises it again until the next step.
+        true until its physics world has stepped once after that, a
+        ClayWorld3d until its physics world has simulated the frame after
+        the restore - so as long as the clock is paused, it stays true. A
+        world that put nothing back does not hold it. A world that puts back
+        an entity the game created only after the restore raises it again
+        until its next step.
 
         \sa applyState(), SceneState
     */

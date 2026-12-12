@@ -96,7 +96,7 @@ Item {
         kept. Neither is one whose \c keepState is \c false: an entity
         opts out with it although it has a key.
 
-        \sa ClayWorld2d::stateName, stateWaitMs
+        \sa ClayWorld2d::stateName, ClayWorld3d::stateName, stateWaitMs
     */
     property string entityKey: "objectName"
 
@@ -200,6 +200,84 @@ Item {
         interval: Math.max(0, _clayWorld.stateWaitMs)
         onTriggered: if (!_clayWorld._mapLoading) _clayWorld._endEntityWait()
     }
+
+    // ---- capture and restore of the kept entities --------------------------
+    // The loops are the same for every world; a concrete world fills in four
+    // functions: the entities it has (_stateEntities), which of them it keeps
+    // (_keptEntity), what an entity's state is (_entityStateOf) and how it is
+    // put back (_putEntityBack). It declares the SceneState part itself, with
+    // _captureEntities and _restoreEntities, and calls _releaseRestoreHold
+    // once its physics has stepped after a restore.
+
+    // The name the console warnings start with.
+    property string _stateLabel: "ClayWorld"
+
+    function _stateEntities() { return []; }
+    function _keptEntity(obj) { return false; }
+    function _entityStateOf(obj) { return ({}); }
+    function _putEntityBack(obj, s) {}
+    // Called for every entity while states wait, so a world can listen for
+    // the moment an entity that is not ready yet can take its state.
+    function _watchEntity(obj) {}
+
+    // Keys found twice, warned about once.
+    property var _entityTwice: new Set()
+
+    function _captureEntities() {
+        const out = {};
+        for (const obj of _stateEntities()) {
+            if (!_keptEntity(obj)) continue;
+            const key = _entityKeyOf(obj);
+            if (Object.prototype.hasOwnProperty.call(out, key)) {
+                if (!_entityTwice.has(key)) {
+                    _entityTwice.add(key);
+                    console.warn(_stateLabel + ": two entities have the " + entityKey + " '" + key
+                                 + "': only the first keeps its state across a reload");
+                }
+                continue;
+            }
+            out[key] = _entityStateOf(obj);
+        }
+        return { entities: out };
+    }
+
+    function _restoreEntities(s) {
+        _waitForEntities(s && s.entities);
+        for (const obj of Array.from(_stateEntities())) {
+            _watchEntity(obj);
+            _takeEntityState(obj);
+        }
+    }
+
+    // Puts back the state saved under obj's key, once.
+    function _takeEntityState(obj) {
+        if (!_keptEntity(obj)) return false;
+        const s = _takeWaitingState(obj);
+        if (s === undefined) return false;
+        _putEntityBack(obj, s);
+        _holdRestore();
+        return true;
+    }
+
+    // Called by the scene loader once a map entity is named and set up.
+    function _mapEntityReady(obj) { _takeEntityState(obj); }
+
+    // Clayground.restoring stays true until the world stepped after it put
+    // an entity back: the contacts that entity had begin again in that step.
+    // Held only then - a world that restored nothing and never steps (a
+    // minimap) would otherwise hold it for the whole scene.
+    property bool _restoreHeld: false
+    function _holdRestore() {
+        if (_restoreHeld) return;
+        _restoreHeld = true;
+        Clayground._holdRestore(_clayWorld);
+    }
+    function _releaseRestoreHold() {
+        if (!_restoreHeld) return;
+        _restoreHeld = false;
+        Clayground._releaseRestore(_clayWorld);
+    }
+    Component.onDestruction: if (_restoreHeld) Clayground._releaseRestore(_clayWorld)
 
     // The scene/loader half of a world's clayInspect() report: pull-only and
     // side-effect free, for tooling. Not a hook itself - the concrete world

@@ -148,6 +148,216 @@ ClayWorldBase {
         restoreMode: Binding.RestoreBindingOrValue
     }
 
+    // ---- scene state (#661) ------------------------------------------------
+
+    /*!
+        \qmlproperty string ClayWorld3d::stateName
+        \brief Preview: name of the SceneState part under which the world
+        keeps its entities across a reload.
+
+        The world declares that part itself: before a reload it saves every
+        entity of its \l root that has a key and moves - a
+        \c DynamicRigidBody, kinematic or not, and a \c CharacterController -
+        and after the reload it puts each one back under its key, no code in
+        the game. The key is its \c objectName unless
+        \l {ClayWorldBase::entityKey}{entityKey} names another property; an
+        entity with \c {keepState: false} is left out. An entity made from a
+        map element is named after the element's SVG id unless it has a name
+        of its own.
+
+        Kept per entity: its \c position and \c eulerRotation - for a
+        kinematic body its \c kinematicPosition and
+        \c kinematicEulerRotation - and for a dynamic body its linear and
+        angular velocity. Qt gives no way to read a body's velocity, so the
+        world measures it: it keeps each such body's place and rotation of
+        the last two frames of its \l physics world and divides their
+        difference by the frame's time step. A dynamic body is put back with
+        \c reset() and the two velocity setters, a character controller with
+        \c teleport().
+
+        Static bodies are left out: their place is the code's. So is a body
+        that is not a direct child of \l root.
+
+        An entity that is not there yet when the state comes back - one the
+        map loads later, one the game creates again after the reload - takes
+        its state when it is in \l root with its key: a map entity at once,
+        one the game creates a turn of the event loop later, since
+        \c createObject() puts it into root before it sets its properties.
+        Until then its state waits, at most \l {ClayWorldBase::stateWaitMs}{stateWaitMs}
+        after the state came back or the map finished loading. Once the
+        world has put an entity back,
+        \l {Clayground::restoring}{Clayground.restoring} stays true until
+        its physics world has simulated the frame after it, the one in which
+        the contacts of the restored bodies begin again.
+
+        Not kept: whether a body sleeps (every restored body is awake), the
+        contacts in progress, a character controller's fall speed (it falls
+        from rest), joints, and the camera. The 3D physics world cannot be
+        stepped frame by frame, so a run after a restore is not the same to
+        the frame as the run that was never interrupted. The default name is
+        \c "world"; give each world of a scene with several its own.
+
+        \sa SceneState, Clayground::restoring
+    */
+    property string stateName: "world"
+
+    SceneState {
+        name: _clayWorld3d.stateName
+        save: () => _clayWorld3d._captureEntities()
+        load: (s) => _clayWorld3d._restoreEntities(s)
+    }
+
+    _stateLabel: "ClayWorld3d"
+
+    function _stateEntities() { return _daScene.children; }
+
+    // What moves an entity's body: "dynamic", "kinematic", "character", or
+    // "" for one the world does not keep - a static body, a model, a light.
+    function _bodyKind(obj) {
+        if (!obj) return "";
+        if (typeof obj.teleport === "function" && ("movement" in obj)) return "character";
+        if (("isKinematic" in obj) && typeof obj.reset === "function")
+            return obj.isKinematic ? "kinematic" : "dynamic";
+        return "";
+    }
+
+    function _keptEntity(obj) {
+        return _bodyKind(obj) !== "" && _entityKeyOf(obj) !== "";
+    }
+
+    function _entityStateOf(obj) {
+        const kind = _bodyKind(obj);
+        // A kinematic body goes where its kinematic pose says; its node
+        // follows a frame later.
+        const p = kind === "kinematic" ? obj.kinematicPosition : obj.position;
+        const r = kind === "kinematic" ? obj.kinematicEulerRotation : obj.eulerRotation;
+        const s = { position: [p.x, p.y, p.z], eulerRotation: [r.x, r.y, r.z] };
+        if (kind === "dynamic") {
+            const m = _motionOf(obj);
+            s.linearVelocity = m.v;
+            s.angularVelocity = m.w;
+        }
+        return s;
+    }
+
+    // The node gets its pose at once, so the scene shows it while the world
+    // is paused, and a body Qt has not made yet is made there. The body Qt
+    // already has gets it on the world's next frame: reset() first, because
+    // it zeroes the velocities, then the velocities.
+    function _putEntityBack(obj, s) {
+        const kind = _bodyKind(obj);
+        const p = s.position ? Qt.vector3d(s.position[0], s.position[1], s.position[2]) : obj.position;
+        const r = s.eulerRotation
+                ? Qt.vector3d(s.eulerRotation[0], s.eulerRotation[1], s.eulerRotation[2])
+                : obj.eulerRotation;
+        obj.position = p;
+        obj.eulerRotation = r;
+        if (kind === "kinematic") {
+            obj.kinematicPosition = p;
+            obj.kinematicEulerRotation = r;
+        } else if (kind === "character") {
+            const parentNode = obj.parent;
+            obj.teleport(parentNode && parentNode.mapPositionToScene
+                         ? parentNode.mapPositionToScene(p) : p);
+        } else {
+            const v = s.linearVelocity || [0, 0, 0];
+            const w = s.angularVelocity || [0, 0, 0];
+            obj.reset(p, r);
+            obj.setLinearVelocity(Qt.vector3d(v[0], v[1], v[2]));
+            obj.setAngularVelocity(Qt.vector3d(w[0], w[1], w[2]).times(Math.PI / 180));
+            // Until the body has moved two frames on its own, its velocity
+            // is the one it got back: the first frame may still show it
+            // where it was before.
+            _motion.set(obj, { prev: null, cur: null, dt: 0, settle: 2, v: v, w: w });
+        }
+        _restoreFrames = 2;
+    }
+
+    // An entity created while states wait takes its own once its key is
+    // set: createObject() puts it into root before its initial properties,
+    // so the world looks a turn later.
+    Connections {
+        target: _daScene
+        function onChildrenChanged() {
+            if (_clayWorld3d._anyEntityWaiting())
+                Qt.callLater(_clayWorld3d._takeWaitingStates);
+        }
+    }
+    function _takeWaitingStates() {
+        if (!_anyEntityWaiting()) return;
+        for (const obj of Array.from(_daScene.children)) _takeEntityState(obj);
+    }
+
+    // ---- velocity, measured ------------------------------------------------
+    // Qt's DynamicRigidBody can be given a velocity but has none to read. The
+    // world keeps the pose of every kept dynamic body at the end of each of
+    // the last two physics frames - the nodes are synced from the simulation
+    // just before frameDone - and divides the difference by that frame's
+    // time step: PhysX moves a body by its new velocity times the step, so
+    // the quotient is the velocity at the end of the frame for a body in
+    // free motion; a contact within the frame blurs it.
+
+    property var _motion: new Map()
+    property int _motionFrame: 0
+    // Frames still to simulate before restoring ends: in the frame after the
+    // restore the bodies get their pose, in the one after it their contacts
+    // begin again.
+    property int _restoreFrames: 0
+
+    Connections {
+        target: _physicsWorld
+        function onFrameDone(timestep) { _clayWorld3d._trackMotion(timestep / 1000); }
+    }
+
+    function _trackMotion(dt) {
+        const frame = ++_motionFrame;
+        for (const obj of _daScene.children) {
+            if (_bodyKind(obj) !== "dynamic" || _entityKeyOf(obj) === "") continue;
+            const p = obj.position, q = obj.rotation;
+            const pose = [p.x, p.y, p.z, q.scalar, q.x, q.y, q.z];
+            let m = _motion.get(obj);
+            if (!m) {
+                m = { prev: null, cur: null, dt: 0, settle: 0, v: null, w: null };
+                _motion.set(obj, m);
+            }
+            if (m.settle > 0) { --m.settle; m.prev = null; }
+            else { m.prev = m.cur; m.dt = dt; }
+            m.cur = pose;
+            m.frame = frame;
+        }
+        // bodies that left the world, or lost their key
+        for (const [obj, m] of _motion)
+            if (m.frame !== frame) _motion.delete(obj);
+        if (_restoreHeld && --_restoreFrames <= 0) _releaseRestoreHold();
+    }
+
+    // Linear velocity in world units per second and angular velocity in
+    // degrees per second, both in scene axes.
+    function _motionOf(obj) {
+        const m = _motion.get(obj);
+        if (!m) return { v: [0, 0, 0], w: [0, 0, 0] };
+        if (!m.prev || !m.cur || !(m.dt > 0))
+            return { v: m.v ? m.v.slice() : [0, 0, 0], w: m.w ? m.w.slice() : [0, 0, 0] };
+        const a = m.prev, b = m.cur, dt = m.dt;
+        const v = [(b[0] - a[0]) / dt, (b[1] - a[1]) / dt, (b[2] - a[2]) / dt];
+        // The turn of the frame: d = cur * conjugate(prev), taken the short
+        // way; PhysX turns a body by its angular velocity in scene axes.
+        const cw = b[3], cx = b[4], cy = b[5], cz = b[6];
+        const pw = a[3], px = -a[4], py = -a[5], pz = -a[6];
+        let dw = cw * pw - cx * px - cy * py - cz * pz;
+        let dx = cw * px + cx * pw + cy * pz - cz * py;
+        let dy = cw * py - cx * pz + cy * pw + cz * px;
+        let dz = cw * pz + cx * py - cy * px + cz * pw;
+        if (dw < 0) { dw = -dw; dx = -dx; dy = -dy; dz = -dz; }
+        const sinHalf = Math.sqrt(dx * dx + dy * dy + dz * dz);
+        let w = [0, 0, 0];
+        if (sinHalf > 1e-9) {
+            const deg = 2 * Math.atan2(sinHalf, dw) * 180 / Math.PI / dt / sinHalf;
+            w = [dx * deg, dy * deg, dz * deg];
+        }
+        return { v: v, w: w };
+    }
+
     View3D {
         id: _viewport
         anchors.fill: parent
