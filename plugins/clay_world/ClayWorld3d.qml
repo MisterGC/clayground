@@ -180,8 +180,10 @@ ClayWorldBase {
 
         An entity that is not there yet when the state comes back - one the
         map loads later, one the game creates again after the reload - takes
-        its state as soon as it is in \l root with its key; until then its
-        state waits, at most \l {ClayWorldBase::stateWaitMs}{stateWaitMs}
+        its state when it is in \l root with its key: a map entity at once,
+        one the game creates a turn of the event loop later, since
+        \c createObject() puts it into root before it sets its properties.
+        Until then its state waits, at most \l {ClayWorldBase::stateWaitMs}{stateWaitMs}
         after the state came back or the map finished loading. Once the
         world has put an entity back,
         \l {Clayground::restoring}{Clayground.restoring} stays true until
