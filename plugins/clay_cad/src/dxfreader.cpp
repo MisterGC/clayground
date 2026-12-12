@@ -148,8 +148,13 @@ int toInt(QByteArrayView v)
     const int i = v.toInt(&ok);
     if (ok)
         return i;
-    // A few writers put a fraction on an integer group
-    return int(toDouble(v));
+    // A few writers put a fraction on an integer group. A value outside
+    // the range of int reads as 0, never as whatever a cast would make of it.
+    const double d = toDouble(v);
+    if (!(d >= double(std::numeric_limits<int>::min())
+          && d <= double(std::numeric_limits<int>::max())))
+        return 0;
+    return int(d);
 }
 
 QString toText(QByteArrayView v)
@@ -737,18 +742,20 @@ void Reader::readPolyline(const std::vector<std::pair<size_t, size_t>> &records,
                 mesh.positions.insert(mesh.positions.end(), {v.p.x, v.p.y, v.p.z});
             }
         }
+        // Every index is checked against the points read before it is
+        // used, in 64 bits, so no value of the file can be negative or past
+        // the end; one bad index makes the whole entity malformed
         for (const V &v : verts) {
             if (!(v.flags & 128) || (v.flags & 64))
                 continue;
             std::vector<quint32> corners;
             for (int k = 0; k < 4; ++k) {
-                const int i = std::abs(v.idx[k]);
+                const qint64 i = qAbs(qint64(v.idx[k]));
                 if (i == 0)
                     continue;
-                if (i > int(map.size())) {
+                if (i > qint64(map.size())) {
                     ++malformed_;
-                    corners.clear();
-                    break;
+                    return;
                 }
                 corners.push_back(map[size_t(i - 1)]);
             }
@@ -762,7 +769,9 @@ void Reader::readPolyline(const std::vector<std::pair<size_t, size_t>> &records,
     if (flags & 16) {
         // Polygon mesh: m by n points, row after row; closed in m (flag 1)
         // and in n (flag 32)
-        if (m < 2 || n < 2 || int(verts.size()) != m * n) {
+        // The product in 64 bits: two counts of the file must not wrap
+        // around to the number of points that happen to be there
+        if (m < 2 || n < 2 || qint64(m) * qint64(n) != qint64(verts.size())) {
             ++malformed_;
             return;
         }
@@ -838,25 +847,35 @@ void Reader::readMesh(size_t b, size_t e, const Shape &s)
     // 93 face list size and the list (a corner count, then that many point
     // indices, per face), 94 edges, 95 creases; overrides follow and are
     // not read.
+    //
+    // Every count of the file is checked against the pairs the record still
+    // holds before anything is sized by it, and every index against the
+    // points read. An entity with one count or index that does not fit is
+    // malformed as a whole: it is counted, and no mesh is built from it.
     RawMesh mesh{s, {}, {}};
     int level = -1;
-    int pointCount = -1;
+    bool pointsRead = false;
     std::vector<int> faceList;
     bool facesRead = false;
     bool creased = false;
+    auto left = [&](size_t at) { return qint64(e - at); };
     size_t i = b + 1;
     while (i < e) {
         const Pair &p = pairs_[i];
         if (p.code == 91 && level < 0) {
             level = toInt(p.value);
             ++i;
-        } else if (p.code == 92 && pointCount < 0) {
-            pointCount = std::max(0, toInt(p.value));
-            mesh.positions.reserve(size_t(pointCount) * 3);
+        } else if (p.code == 92 && !pointsRead) {
+            const qint64 count = toInt(p.value);
             ++i;
+            if (count < 0 || count * 3 > left(i)) {
+                ++malformed_;
+                return;
+            }
+            mesh.positions.reserve(size_t(count) * 3);
             Vec3 v;
-            int read = 0;
-            while (i < e && read < pointCount) {
+            qint64 read = 0;
+            while (i < e && read < count) {
                 const Pair &q = pairs_[i];
                 if (q.code == 10) v.x = toDouble(q.value);
                 else if (q.code == 20) v.y = toDouble(q.value);
@@ -867,22 +886,36 @@ void Reader::readMesh(size_t b, size_t e, const Shape &s)
                 } else break;
                 ++i;
             }
+            if (read != count) {
+                ++malformed_;
+                return;
+            }
+            pointsRead = true;
         } else if (p.code == 93 && !facesRead) {
-            const int size = std::max(0, toInt(p.value));
+            const qint64 size = toInt(p.value);
             ++i;
+            if (size < 0 || size > left(i)) {
+                ++malformed_;
+                return;
+            }
             faceList.reserve(size_t(size));
-            for (int k = 0; k < size && i < e && pairs_[i].code == 90; ++k, ++i)
+            for (qint64 k = 0; k < size; ++k, ++i) {
+                if (pairs_[i].code != 90) {
+                    ++malformed_;
+                    return;
+                }
                 faceList.push_back(toInt(pairs_[i].value));
+            }
             facesRead = true;
         } else if (p.code == 94) {
-            const int edges = std::max(0, toInt(p.value));
+            const qint64 edges = toInt(p.value);
             ++i;
-            for (int k = 0; k < 2 * edges && i < e && pairs_[i].code == 90; ++k)
+            for (qint64 k = 0; k < 2 * edges && i < e && pairs_[i].code == 90; ++k)
                 ++i;
         } else if (p.code == 95) {
-            const int creases = std::max(0, toInt(p.value));
+            const qint64 creases = toInt(p.value);
             ++i;
-            for (int k = 0; k < creases && i < e && pairs_[i].code == 140; ++k, ++i)
+            for (qint64 k = 0; k < creases && i < e && pairs_[i].code == 140; ++k, ++i)
                 if (toDouble(pairs_[i].value) != 0)
                     creased = true;
             break;
@@ -891,32 +924,31 @@ void Reader::readMesh(size_t b, size_t e, const Shape &s)
         }
     }
 
-    if (level > 0)
-        ++subdivided_;
-    if (creased)
-        ++creased_;
-
-    const int points = int(mesh.positions.size() / 3);
+    const qint64 points = qint64(mesh.positions.size() / 3);
     size_t k = 0;
     while (k < faceList.size()) {
-        const int corners = faceList[k++];
-        if (corners <= 0 || k + size_t(corners) > faceList.size()) {
+        const qint64 corners = faceList[k++];
+        if (corners <= 0 || corners > qint64(faceList.size() - k)) {
             ++malformed_;
-            break;
+            return;
         }
         std::vector<quint32> face;
-        for (int c = 0; c < corners; ++c) {
-            const int idx = faceList[k + size_t(c)];
+        for (qint64 c = 0; c < corners; ++c) {
+            const qint64 idx = faceList[k + size_t(c)];
             if (idx < 0 || idx >= points) {
-                face.clear();
                 ++malformed_;
-                break;
+                return;
             }
             face.push_back(quint32(idx));
         }
         k += size_t(corners);
         addFace(mesh, face);
     }
+
+    if (level > 0)
+        ++subdivided_;
+    if (creased)
+        ++creased_;
     if (!mesh.indices.empty())
         meshes_.push_back(std::move(mesh));
 }

@@ -63,6 +63,8 @@ private slots:
     void unitless_file_without_header();
     void aci_colours();
     void broken_input_is_an_error();
+    void counts_and_indices_that_do_not_fit_are_malformed_data();
+    void counts_and_indices_that_do_not_fit_are_malformed();
 };
 
 void TstDxfReader::meshes_counts_and_layers()
@@ -396,6 +398,59 @@ void TstDxfReader::broken_input_is_an_error()
     const QByteArray whole = f.readAll();
     for (qsizetype cut = 0; cut < whole.size(); cut += 97)
         readDxf(whole.left(cut));
+}
+
+namespace {
+
+QByteArray entities(const QByteArray &body)
+{
+    return "  0\nSECTION\n  2\nENTITIES\n" + body + "  0\nENDSEC\n  0\nEOF\n";
+}
+
+QByteArray vertex(double x, double y, int flags)
+{
+    return "  0\nVERTEX\n  8\n0\n 10\n" + QByteArray::number(x) + "\n 20\n"
+           + QByteArray::number(y) + "\n 30\n0\n 70\n" + QByteArray::number(flags) + "\n";
+}
+
+} // namespace
+
+void TstDxfReader::counts_and_indices_that_do_not_fit_are_malformed_data()
+{
+    QTest::addColumn<QByteArray>("content");
+
+    // A polygon mesh of 65536 by 65537 points with 65536 points: the
+    // product of the two counts is past the range of int
+    QByteArray grid = "  0\nPOLYLINE\n  8\n0\n 66\n1\n 70\n16\n 71\n65536\n 72\n65537\n";
+    grid.reserve(65536 * 40);
+    for (int i = 0; i < 65536; ++i)
+        grid += vertex(i % 256, i / 256, 64);
+    grid += "  0\nSEQEND\n";
+    QTest::newRow("polygon mesh counts past int") << entities(grid);
+
+    // A polyface whose face names point -2147483648
+    QByteArray face = "  0\nPOLYLINE\n  8\n0\n 66\n1\n 70\n64\n"
+                      + vertex(0, 0, 192) + vertex(1, 0, 192) + vertex(1, 1, 192)
+                      + vertex(0, 1, 192)
+                      + "  0\nVERTEX\n  8\n0\n 70\n128\n 71\n-2147483648\n 72\n2\n 73\n3\n"
+                      + "  0\nSEQEND\n";
+    QTest::newRow("polyface index of the lowest int") << entities(face);
+
+    // A MESH that announces two billion points and a face list as long
+    QByteArray mesh = "  0\nMESH\n  8\n0\n100\nAcDbSubDMesh\n 71\n2\n 72\n0\n 91\n0\n"
+                      " 92\n2000000000\n 10\n0\n 20\n0\n 30\n0\n"
+                      " 93\n2000000000\n 90\n3\n 90\n0\n 90\n0\n 90\n0\n";
+    QTest::newRow("MESH counts of two billion") << entities(mesh);
+}
+
+void TstDxfReader::counts_and_indices_that_do_not_fit_are_malformed()
+{
+    QFETCH(QByteArray, content);
+    const ReadResult r = readDxf(content);
+    QVERIFY2(r.ok, qPrintable(r.error));
+    QVERIFY(r.drawing.meshes.empty());
+    QCOMPARE(r.drawing.warnings,
+             QStringList{QStringLiteral("malformed entities or faces, not read: 1")});
 }
 
 QTEST_GUILESS_MAIN(TstDxfReader)
