@@ -502,7 +502,8 @@ ClayWorldBase {
         An entity that is not there yet when the state comes back - one the
         map loads later, one the game creates again after the reload - gets
         its place and velocity as soon as its body is made; until then its
-        state waits, and the next restore replaces what was not taken. Once
+        state waits, at most \l {ClayWorldBase::stateWaitMs}{stateWaitMs}
+        after the state came back or the map finished loading. Once
         the world has put an entity back,
         \l {Clayground::restoring}{Clayground.restoring} stays true until the
         world's first step after it. A world that put nothing back - a
