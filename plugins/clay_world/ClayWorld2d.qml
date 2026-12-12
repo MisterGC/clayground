@@ -522,16 +522,13 @@ ClayWorldBase {
         load: (s) => _world._restoreEntities(s)
     }
 
-    // Saved entity states no entity has taken yet, by objectName.
-    property var _entityWaiting: ({})
-    // The bodies whose bodyCreated the world listens to while states wait.
-    property var _entityWatched: new Set()
     // Names found twice in the room, warned about once.
     property var _entityTwice: new Set()
 
-    // A named entity whose body moves. A static body is the code's to place.
+    // An entity with a key whose body moves. A static body is the code's to
+    // place.
     function _keptEntity(obj) {
-        return !!obj && !!obj.objectName && ("body" in obj) && !!obj.body
+        return !!obj && _entityKeyOf(obj) !== "" && ("body" in obj) && !!obj.body
                && ("linearVelocity" in obj.body) && obj.body.bodyType !== Body.Static;
     }
 
@@ -539,7 +536,7 @@ ClayWorldBase {
         const out = {};
         for (const obj of room.children) {
             if (!_keptEntity(obj)) continue;
-            const name = obj.objectName;
+            const name = _entityKeyOf(obj);
             if (Object.prototype.hasOwnProperty.call(out, name)) {
                 if (!_entityTwice.has(name)) {
                     _entityTwice.add(name);
@@ -561,7 +558,7 @@ ClayWorldBase {
     }
 
     function _restoreEntities(s) {
-        _entityWaiting = Object.assign({}, (s && s.entities) || {});
+        _waitForEntities(s && s.entities);
         for (const obj of Array.from(room.children)) {
             _watchEntity(obj);
             _takeEntityState(obj);
@@ -572,11 +569,9 @@ ClayWorldBase {
     // on the item - Box2D has no other way in, and the body follows the item
     // on the next step - and the velocities on the body.
     function _takeEntityState(obj) {
-        if (!_keptEntity(obj)
-                || !Object.prototype.hasOwnProperty.call(_entityWaiting, obj.objectName))
-            return false;
-        const s = _entityWaiting[obj.objectName];
-        delete _entityWaiting[obj.objectName];
+        if (!_keptEntity(obj)) return false;
+        const s = _takeWaitingState(obj);
+        if (s === undefined) return false;
         if (s.xWu !== undefined && ("xWu" in obj)) { obj.xWu = s.xWu; obj.yWu = s.yWu; }
         else if (s.x !== undefined) { obj.x = s.x; obj.y = s.y; }
         if (s.rotation !== undefined) obj.rotation = s.rotation;
@@ -591,16 +586,8 @@ ClayWorldBase {
     // there. Called before the entity gets its world, which can make the body
     // at once.
     function _watchEntity(obj) {
-        if (!obj || !("body" in obj) || !obj.body || _entityWatched.has(obj.body)
-                || !_anyEntityWaiting())
-            return;
-        _entityWatched.add(obj.body);
-        obj.body.bodyCreated.connect(() => _world._takeEntityState(obj));
-    }
-
-    function _anyEntityWaiting() {
-        for (const k in _entityWaiting) return true;
-        return false;
+        if (!obj || !("body" in obj) || !obj.body) return;
+        _watchWhileWaiting(obj, obj.body.bodyCreated, () => _world._takeEntityState(obj));
     }
 
     // Called by the scene loader once a map entity is named and set up.

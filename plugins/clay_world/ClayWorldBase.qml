@@ -68,6 +68,54 @@ Item {
 
     Component.onCompleted: _sceneLoader.sceneSource = _fullmappath
 
+    // ---- which entities a world keeps across a reload ----------------------
+    // The rule is the same for every world (#648): an entity's state is
+    // filed under its key, and a state no entity has taken yet waits for
+    // one. The concrete world decides what an entity's state is and how it
+    // is put back; this half decides whose state it is.
+
+    // Saved entity states no entity has taken yet, by key.
+    property var _entityWaiting: ({})
+    // The entities whose creation the world listens to while states wait.
+    property var _entityWatched: new Set()
+
+    // The key an entity's state is filed under; empty for an entity whose
+    // state is not kept.
+    function _entityKeyOf(obj) {
+        return (obj && obj.objectName) ? String(obj.objectName) : "";
+    }
+
+    // The states of a restore wait for their entities; the next restore
+    // replaces what was not taken.
+    function _waitForEntities(states) {
+        _entityWaiting = Object.assign({}, states || {});
+    }
+
+    // The state waiting for obj, handed out once; undefined if none waits.
+    function _takeWaitingState(obj) {
+        const key = _entityKeyOf(obj);
+        if (!key || !Object.prototype.hasOwnProperty.call(_entityWaiting, key))
+            return undefined;
+        const s = _entityWaiting[key];
+        delete _entityWaiting[key];
+        return s;
+    }
+
+    function _anyEntityWaiting() {
+        for (const k in _entityWaiting) return true;
+        return false;
+    }
+
+    // Connects handler to an entity's signal - the one that says the entity
+    // can take its state now - while states wait, once per entity.
+    function _watchWhileWaiting(obj, sig, handler) {
+        if (!obj || _entityWatched.has(obj) || !_anyEntityWaiting())
+            return false;
+        _entityWatched.add(obj);
+        sig.connect(handler);
+        return true;
+    }
+
     // The scene/loader half of a world's clayInspect() report: pull-only and
     // side-effect free, for tooling. Not a hook itself - the concrete world
     // types merge it into their own clayInspect(), so 2d and 3d can share one
