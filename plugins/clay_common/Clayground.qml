@@ -417,7 +417,7 @@ Item
         Returns an object with one key per named part, holding what that
         part saves, as plain data. The loader calls it before a reload when
         the sandbox root has no \c viewState(); a root that has one can call
-        it to carry the parts as well.
+        it to carry the parts as well, as \c {Lab.viewState()} does.
 
         \sa applyState(), SceneState
     */
