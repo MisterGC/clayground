@@ -97,6 +97,13 @@ Node {
 
         In a headset this is the \c XrOrigin; on the desktop a plain node with
         the camera inside it. Only its \c position and \c rotation are written.
+
+        To place the viewer, write \c origin.position with \c y at the
+        ground the room stands on, or call \l teleportTo(). The type adds the
+        seated lift itself: a position written while \l seated is lifted by
+        \l seatedLift at once, so a spawn point, a respawn or a restored save
+        never needs to know whether the person sits. A room that stops being
+        the origin is put back on its ground.
     */
     property Node origin: null
 
@@ -404,7 +411,7 @@ Node {
         const q = Quaternion.fromAxisAndAngle(Qt.vector3d(0, 1, 0), degrees);
         const rot = q.times(origin.rotation).normalized();
         origin.rotation = rot;
-        origin.position = pivot.minus(rot.times(headPosition));
+        _place(pivot.minus(rot.times(headPosition)));
         turned(degrees);
     }
 
@@ -454,9 +461,14 @@ Node {
     property vector3d _pending: Qt.vector3d(0, 0, 0)
     // A step turn fires once per push; the stick has to come back first.
     property bool _turnArmed: true
-    // The lift that is in origin.position.y right now, in scene units.
+    // The lift that is in origin.position.y right now, in scene units, and
+    // the room it is in. Kept true when others write the position: see
+    // _placedFromOutside().
     property real _appliedLift: 0
     property Node _liftedOrigin: null
+    // True while this type writes origin.position, so its own writes are not
+    // taken for a placement from outside.
+    property bool _writing: false
 
     readonly property real _lift: seated ? seatedLift * unitsPerMeter : 0
 
@@ -486,14 +498,41 @@ Node {
 
     function _syncLift() {
         if (origin !== _liftedOrigin) {
-            // A new room starts with nothing applied.
+            // The room left behind goes back on its ground, so a room that
+            // comes back later is lifted once, not twice.
+            if (_liftedOrigin && _appliedLift !== 0) {
+                const q = _liftedOrigin.position;
+                _writing = true;
+                _liftedOrigin.position = Qt.vector3d(q.x, q.y - _appliedLift, q.z);
+                _writing = false;
+            }
             _liftedOrigin = origin;
             _appliedLift = 0;
         }
         if (!origin) return;
         const p = origin.position;
-        origin.position = Qt.vector3d(p.x, p.y + _lift - _appliedLift, p.z);
+        _place(Qt.vector3d(p.x, p.y + _lift - _appliedLift, p.z));
         _appliedLift = _lift;
+    }
+
+    function _place(p) {
+        _writing = true;
+        origin.position = p;
+        _writing = false;
+    }
+
+    // Someone else wrote the room's position: a spawn point, a respawn, a
+    // restored save. Its y is the ground (see origin), so the lift in it is
+    // none, and the seated lift goes on top of it again.
+    function _placedFromOutside() {
+        if (_writing || origin !== _liftedOrigin) return;
+        _appliedLift = 0;
+        _syncLift();
+    }
+
+    Connections {
+        target: loco.origin
+        function onPositionChanged() { loco._placedFromOutside(); }
     }
 
     function _stickAmount(len) {
@@ -533,7 +572,7 @@ Node {
         const dir = fwd.times(s.y).plus(right.times(s.x)).normalized();
         const dist = walkSpeed * _stickAmount(len) * unitsPerMeter * dt;
         const delta = _slide(headScenePosition(), dir.times(dist));
-        origin.position = origin.position.plus(delta);
+        _place(origin.position.plus(delta));
     }
 
     function _cast(from, dir, length) {
@@ -652,8 +691,7 @@ Node {
 
     function _jump(point) {
         const head = origin.rotation.times(headPosition);
-        origin.position = Qt.vector3d(point.x - head.x, point.y + _appliedLift,
-                                      point.z - head.z);
+        _place(Qt.vector3d(point.x - head.x, point.y + _appliedLift, point.z - head.z));
         teleported(point);
     }
 
