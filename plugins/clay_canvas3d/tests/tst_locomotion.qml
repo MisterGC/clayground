@@ -63,6 +63,8 @@ Item {
     // Item for its parent warns that it was not placed in the scene.
     Node { id: holder }
 
+    Component { id: roomComponent; Node {} }
+
     Component {
         id: rigComponent
         Node {
@@ -439,6 +441,32 @@ Item {
             near(r.walker.seatedLift, 0.45, 1e-6, "1.6 m minus a seated 1.15 m");
             r.walker.seated = true;
             near(r.walker.headScenePosition().y, 160, 1e-3, "sees from standing height");
+        }
+
+        function test_seated_room_placed_from_outside() {
+            // an app puts the viewer on the ground, as the origin docs say
+            const r = makeRig({ seated: true });
+            near(r.room.position.y, 40, 1e-6, "seated lifts the room");
+            r.room.position = Qt.vector3d(100, 0, 100);
+            near(r.room.position.y, 40, 1e-6, "placed on the ground, still lifted");
+            near(r.room.position.x, 100, 1e-6, "placed where the app said x");
+            near(r.room.position.z, 100, 1e-6, "placed where the app said z");
+            r.walker.seated = false;
+            near(r.room.position.y, 0, 1e-6, "standing again: on the ground, not under it");
+            r.room.position = Qt.vector3d(0, 20, 0);
+            near(r.room.position.y, 20, 1e-6, "standing: placed as written");
+        }
+
+        function test_seated_origin_switched_away_and_back() {
+            const r = makeRig({ seated: true });
+            const otherRoom = createTemporaryObject(roomComponent, holder);
+            near(r.room.position.y, 40, 1e-6, "the first room is lifted");
+            r.walker.origin = otherRoom;
+            near(r.room.position.y, 0, 1e-6, "the room left behind is back on its ground");
+            near(otherRoom.position.y, 40, 1e-6, "the new room is lifted");
+            r.walker.origin = r.room;
+            near(r.room.position.y, 40, 1e-6, "back again: lifted once, not twice");
+            near(otherRoom.position.y, 0, 1e-6, "and the other room is on its ground");
         }
 
         function test_seated_survives_walk_turn_and_teleport() {
