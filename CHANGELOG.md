@@ -7,6 +7,10 @@ described on their [GitHub release pages](https://github.com/MisterGC/clayground
 
 ## [2026.16] - 2026-12-12
 
+### Added
+
+- **A viewer can be moved through a 3D scene by teleport, turns and stick walking, with no VR needed to test it.** `Locomotion3D` from `Clayground.Canvas3D` moves the node that carries the camera from stick, head and hand values: a teleport aimed with an arc from the hand, shown with a landing marker, allowed only on ground facing up and done with a 150 ms fade; turning in steps of 45 degrees (30 or 90 if set) or smoothly; walking by stick at a fixed 1.4 m/s in the direction of the hand or the head, starting and stopping at once, at a constant eye height and stopping 25 cm short of a wall; and a height setting for seated use. Where the head is inside the room counts, so a turn pivots around the head and a teleport puts the head on the marker. The type imports nothing from Qt's VR module, so a test can feed it made-up values and the example `locomotion` walks a small room with the keyboard or a gamepad. The manual has a new page "VR Movement". ([#668](https://github.com/MisterGC/clayground/issues/668))
+
 ## [2026.15] - 2026-12-08
 
 A situation in a game survives a hot reload. A scene declares which of its
