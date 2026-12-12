@@ -224,6 +224,21 @@ if(Python3_FOUND)
         TIMEOUT 180
     )
 
+    # A lab scene keeps the SceneState parts it declares across a reload and
+    # an edit of its file: a lab's root carries its own view state, and
+    # Lab.viewState() carries the parts in it; a root whose viewState()
+    # leaves a part out gets it named in the loader's log once (#656). The
+    # Lab is Clayground.Lab, the parts Clayground.Common.
+    add_test(NAME loader_lab_scene_state
+        COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/reload/run_lab_scene_state_test.py
+                --loader $<TARGET_FILE:clayliveloader>
+    )
+    set_tests_properties(loader_lab_scene_state PROPERTIES
+        LABELS "inspector;integration;plugins/clay_lab;plugins/clay_common"
+        ENVIRONMENT "QT_QPA_PLATFORM=offscreen;CLAY_SOUND_MUTE=1;QT_DISABLE_SHADER_DISK_CACHE=1"
+        TIMEOUT 120
+    )
+
     # A ClayWorld2d keeps its named moving entities across a reload and an
     # edit of the sandbox file - within 1 px, at their velocity - for a scene
     # declared in QML and one loaded from an SVG map, with no viewState() in
