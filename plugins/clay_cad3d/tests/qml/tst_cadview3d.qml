@@ -168,6 +168,22 @@ Item {
             verify(node("Cover").visible)
         }
 
+        function test_lineWidthAfterARead() {
+            const outline = named(world, "cadLines:Outline").find(n => isIn(n, view))
+            // The line table sits on the batch's inner Model.
+            let table = null
+            for (let i = 0; i < outline.children.length; ++i)
+                if (outline.children[i].instancing && outline.children[i].instancing.clayInspect)
+                    table = table || outline.children[i].instancing
+            verify(table)
+            const widths = () => table.clayInspect().lines.map(l => l.width)
+            compare(widths(), [1.5, 1.5])
+            view.lineWidth = 4
+            compare(widths(), [4, 4])
+            view.lineWidth = 1.5
+            compare(widths(), [1.5, 1.5])
+        }
+
         function isIn(node, ancestor) {
             for (let n = node; n; n = n.parent)
                 if (n === ancestor)

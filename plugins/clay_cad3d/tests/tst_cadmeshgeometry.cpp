@@ -7,6 +7,7 @@
 #include "cadmeshgeometry.h"
 
 #include <QGuiApplication>
+#include <QSignalSpy>
 #include <QTest>
 #include <QVector4D>
 #include <QtMath>
@@ -72,6 +73,7 @@ private slots:
     void cornersWrittenTwiceAreShared();
     void colorsFollowPositions();
     void colorsAreLinear();
+    void creaseAngleRebuildsTheGeometry();
     void badIndicesAreLeftOut();
     void geometryCountsTriangles();
 };
@@ -197,6 +199,30 @@ void TestCadMesh::colorsAreLinear()
         QVERIFY2(qAbs(channel - 0.2158605f) < 1e-5f, qPrintable(QString::number(channel)));
     QVERIFY2(qAbs(c.w() - 128 / 255.0f) < 1e-6f, qPrintable(QString::number(c.w())));
     QCOMPARE(corner(buildCadMesh(pos, idx, colors(4, 128, 128, 128), 30), 0).color.w(), 1.0f);
+}
+
+void TestCadMesh::creaseAngleRebuildsTheGeometry()
+{
+    // The hinge folded by 20 degrees: smooth at the default 30, sharp once
+    // the crease angle drops to 10 after the triangles are in.
+    QByteArray pos, idx;
+    hinge(20, &pos, &idx);
+    CadMeshGeometry geometry;
+    geometry.setTriangles(pos, idx, {});
+    const auto normalAt = [&geometry](int i) {
+        const auto *f = reinterpret_cast<const float *>(geometry.vertexData().constData()) + i * 10;
+        return QVector3D(f[3], f[4], f[5]);
+    };
+    const QVector3D mean = QVector3D(0, float(std::sin(qDegreesToRadians(10.0))),
+                                     float(std::cos(qDegreesToRadians(10.0))));
+    QVERIFY(near(normalAt(0), mean));
+    QSignalSpy changed(&geometry, &CadMeshGeometry::creaseAngleChanged);
+    geometry.setCreaseAngle(10);
+    QCOMPARE(changed.count(), 1);
+    QVERIFY2(near(normalAt(0), QVector3D(0, 0, 1)),
+             qPrintable(QStringLiteral("%1 %2 %3").arg(normalAt(0).x()).arg(normalAt(0).y())
+                            .arg(normalAt(0).z())));
+    QCOMPARE(geometry.triangleCount(), 2);
 }
 
 void TestCadMesh::badIndicesAreLeftOut()
