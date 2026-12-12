@@ -71,6 +71,7 @@ private slots:
     void sharpAboveCreaseAngle();
     void cornersWrittenTwiceAreShared();
     void colorsFollowPositions();
+    void colorsAreLinear();
     void badIndicesAreLeftOut();
     void geometryCountsTriangles();
 };
@@ -172,10 +173,30 @@ void TestCadMesh::colorsFollowPositions()
     rgba[14] = char(255);
     const CadMeshData m = buildCadMesh(pos, idx, rgba, 30);
     QCOMPARE(corner(m, 0).color, QVector4D(1, 0, 0, 1));
-    // Corner 5 is position 3 of the file, the blue one.
-    QCOMPARE(corner(m, 5).color, QVector4D(0, 0.2f, 1, 1));
+    // Corner 5 is position 3 of the file, the blue one; 51 of 255 is 0.2 in
+    // sRGB and 0.0331 linear.
+    const QVector4D blue = corner(m, 5).color;
+    QCOMPARE(blue.x(), 0.0f);
+    QVERIFY2(qAbs(blue.y() - 0.0331048f) < 1e-5f, qPrintable(QString::number(blue.y())));
+    QCOMPARE(blue.z(), 1.0f);
+    QCOMPARE(blue.w(), 1.0f);
     // Without colours every corner is white.
     QCOMPARE(corner(buildCadMesh(pos, idx, {}, 30), 5).color, QVector4D(1, 1, 1, 1));
+}
+
+void TestCadMesh::colorsAreLinear()
+{
+    // A file's grey of 128 is sRGB; Qt Quick 3D takes vertex colours as
+    // linear, where that grey is 0.216. Alpha stays as it is.
+    QByteArray pos, idx;
+    hinge(0, &pos, &idx);
+    QByteArray rgba = colors(4, 128, 128, 128);
+    rgba[3] = char(128);
+    const QVector4D c = corner(buildCadMesh(pos, idx, rgba, 30), 0).color;
+    for (float channel : {c.x(), c.y(), c.z()})
+        QVERIFY2(qAbs(channel - 0.2158605f) < 1e-5f, qPrintable(QString::number(channel)));
+    QVERIFY2(qAbs(c.w() - 128 / 255.0f) < 1e-6f, qPrintable(QString::number(c.w())));
+    QCOMPARE(corner(buildCadMesh(pos, idx, colors(4, 128, 128, 128), 30), 0).color.w(), 1.0f);
 }
 
 void TestCadMesh::badIndicesAreLeftOut()

@@ -49,8 +49,26 @@ Item {
     property url source
     property bool framed: false
     property bool spin: false
+    // Qt's default tone mapping, which writes sRGB; off for the stored picture.
+    property bool linearTonemap: false
     property alias drawing: drawing
     property alias stats: view.renderStats
+
+    function find(node, name) {
+        if (node.objectName === name)
+            return node
+        for (let i = 0; i < node.children.length; ++i) {
+            const found = find(node.children[i], name)
+            if (found)
+                return found
+        }
+        return null
+    }
+
+    // The colour alone: a layer's mesh without the light on it.
+    function unlit(layer) {
+        find(drawing, "cadMesh:" + layer).materials[0].lighting = PrincipledMaterial.NoLighting
+    }
 
     View3D {
         id: view
@@ -61,7 +79,8 @@ Item {
             clearColor: "#1e1e1e"
             backgroundMode: SceneEnvironment.Color
             antialiasingMode: SceneEnvironment.NoAA
-            tonemapMode: SceneEnvironment.TonemapModeNone
+            tonemapMode: root.linearTonemap ? SceneEnvironment.TonemapModeLinear
+                                            : SceneEnvironment.TonemapModeNone
         }
 
         PerspectiveCamera { id: cam; fieldOfView: 45; eulerRotation: Qt.vector3d(-28, 35, 0) }
@@ -89,6 +108,22 @@ bool isRed(QRgb p) { return qRed(p) > 60 && qRed(p) > 2 * qGreen(p) && qRed(p) >
 bool isMagenta(QRgb p)
 {
     return qRed(p) > 60 && qBlue(p) > 60 && 2 * qGreen(p) < qMin(qRed(p), qBlue(p));
+}
+
+// The grey value most pixels of a picture have, leaving out the background.
+int commonGrey(const QImage &image, int *pixels)
+{
+    std::vector<int> histogram(256, 0);
+    *pixels = 0;
+    for (int y = 0; y < image.height(); ++y)
+        for (int x = 0; x < image.width(); ++x) {
+            const int g = qGray(image.pixel(x, y));
+            if (g > 70) {
+                ++histogram[size_t(g)];
+                ++*pixels;
+            }
+        }
+    return int(std::max_element(histogram.begin(), histogram.end()) - histogram.begin());
 }
 
 int count(const QImage &image, bool (*test)(QRgb))
@@ -165,6 +200,7 @@ private slots:
     void matchesStoredPicture();
     void switchingLayersChangesThePicture();
     void oneDrawCallPerLayerAndKind();
+    void meshAndLinesShowTheSameColour();
     void bench200kTriangles_data();
     void bench200kTriangles();
 
@@ -358,6 +394,42 @@ void TestCadViewRender::oneDrawCallPerLayerAndKind()
     QMetaObject::invokeMethod(drawing(), "setLayerVisible", Q_ARG(QVariant, QStringLiteral("Cover")),
                               Q_ARG(QVariant, true));
     QCOMPARE(drawCalls(), quint64(4));
+}
+
+void TestCadViewRender::meshAndLinesShowTheSameColour()
+{
+    // grey.dxf: a square on GreyMesh and a line on GreyLines, both 128, 128,
+    // 128. With Qt's default tone mapping, which turns linear light into the
+    // sRGB a screen shows, both have to come out as the file's grey - the
+    // mesh unlit, so only its colour counts. Unconverted, the mesh was 188.
+    show({}, kWidth, kHeight);
+    QObject *root = m_view->rootObject();
+    root->setProperty("linearTonemap", true);
+    root->setProperty("source", QUrl::fromLocalFile(QStringLiteral(CLAY_CAD3D_TEST_DATA "/grey.dxf")));
+    QTRY_VERIFY(root->property("framed").toBool());
+    QMetaObject::invokeMethod(root, "unlit", Q_ARG(QVariant, QStringLiteral("GreyMesh")));
+    drawing()->setProperty("lineWidth", 8.0);
+
+    const auto only = [this](const QString &shown, const QString &hidden) {
+        QMetaObject::invokeMethod(drawing(), "setLayerVisible", Q_ARG(QVariant, shown),
+                                  Q_ARG(QVariant, true));
+        QMetaObject::invokeMethod(drawing(), "setLayerVisible", Q_ARG(QVariant, hidden),
+                                  Q_ARG(QVariant, false));
+    };
+    int meshPixels = 0, linePixels = 0;
+    only(QStringLiteral("GreyMesh"), QStringLiteral("GreyLines"));
+    const int mesh = commonGrey(grab(QStringLiteral("grey_mesh")), &meshPixels);
+    only(QStringLiteral("GreyLines"), QStringLiteral("GreyMesh"));
+    const int line = commonGrey(grab(QStringLiteral("grey_lines")), &linePixels);
+
+    qInfo().noquote() << QStringLiteral("grey 128: mesh %1 (%2 pixels), line %3 (%4 pixels)")
+                             .arg(mesh).arg(meshPixels).arg(line).arg(linePixels);
+    QVERIFY2(meshPixels > 2000 && linePixels > 100,
+             qPrintable(QStringLiteral("the mesh covers %1 pixels, the line %2").arg(meshPixels)
+                            .arg(linePixels)));
+    QVERIFY2(qAbs(mesh - 128) <= 4 && qAbs(line - 128) <= 4 && qAbs(mesh - line) <= 4,
+             qPrintable(QStringLiteral("the file's grey 128 is drawn as %1 on the mesh and %2 "
+                                       "on the line").arg(mesh).arg(line)));
 }
 
 void TestCadViewRender::bench200kTriangles_data()

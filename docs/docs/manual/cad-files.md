@@ -157,8 +157,10 @@ Y up.
 
 `layers` lists each layer with its name, its colour, how many triangles and
 lines it holds, and whether it is shown. `setLayerVisible(name, visible)`
-switches a layer on or off, and the choice holds when the file is read
-again. A layer the file switches off or freezes starts hidden.
+switches a layer on or off. Until a layer has been switched that way, the
+file decides: a layer the file switches off or freezes is hidden, and shown
+again when the file read next switches it on. A choice wins over the file
+and holds when the file is read again or another file is given.
 
 ```qml
 for (const layer of housing.layers)
@@ -184,6 +186,9 @@ the first time and after every new read.
   edge is shaded smooth; a sharper edge stays sharp. At 0 every triangle is
   flat. Corners at exactly the same place count as shared, also when the
   file writes them again for every face, as converters and `3DFACE`s do.
+- A mesh shows the colour the file gives it, the same as the layer's lines:
+  the file's colours are sRGB and are handed to Qt Quick 3D as the linear
+  values it works in.
 - A mesh is lit by the lights of the scene - the view brings none - and is
   shaded from both sides, because CAD files do not agree on which way round
   a face is wound.

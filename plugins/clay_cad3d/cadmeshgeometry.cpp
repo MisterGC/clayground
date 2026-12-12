@@ -3,6 +3,8 @@
 
 #include <QtMath>
 
+#include <array>
+#include <cmath>
 #include <cstring>
 #include <limits>
 #include <unordered_map>
@@ -22,6 +24,23 @@ V3 cross(const V3 &a, const V3 &b)
 }
 float dot(const V3 &a, const V3 &b) { return a.x * b.x + a.y * b.y + a.z * b.z; }
 float length(const V3 &a) { return std::sqrt(dot(a, a)); }
+
+// A file's colours are sRGB, the way a screen shows them, and Qt Quick 3D
+// takes vertex colours as linear and converts them to sRGB on the way out:
+// unconverted, a grey of 128 came out as 188, lighter than the same layer's
+// lines (#191 is the same mistake in StaticVoxelMap). Alpha is not a colour.
+const float *srgbToLinear()
+{
+    static const auto table = [] {
+        std::array<float, 256> t{};
+        for (int i = 0; i < 256; ++i) {
+            const double c = i / 255.0;
+            t[size_t(i)] = float(c <= 0.04045 ? c / 12.92 : std::pow((c + 0.055) / 1.055, 2.4));
+        }
+        return t;
+    }();
+    return table.data();
+}
 
 } // namespace
 
@@ -118,6 +137,7 @@ CadMeshData buildCadMesh(const QByteArray &positions, const QByteArray &indices,
     float hi[3] = {std::numeric_limits<float>::lowest(), std::numeric_limits<float>::lowest(),
                    std::numeric_limits<float>::lowest()};
 
+    const float *toLinear = srgbToLinear();
     for (size_t f = 0; f < tris.size(); ++f) {
         const V3 &own = faceUnit[f];
         for (int k = 0; k < 3; ++k) {
@@ -148,9 +168,9 @@ CadMeshData buildCadMesh(const QByteArray &positions, const QByteArray &indices,
             *v++ = n.z;
             if (qsizetype(p) < colorCount) {
                 const quint8 *c = rgba + 4 * p;
-                *v++ = c[0] / 255.0f;
-                *v++ = c[1] / 255.0f;
-                *v++ = c[2] / 255.0f;
+                *v++ = toLinear[c[0]];
+                *v++ = toLinear[c[1]];
+                *v++ = toLinear[c[2]];
                 *v++ = c[3] / 255.0f;
             } else {
                 *v++ = 1.0f;
@@ -196,8 +216,10 @@ CadMeshData buildCadMesh(const QByteArray &positions, const QByteArray &indices,
     }
     \endqml
 
-    The colours are vertex colours: a material shows them when its
-    \c vertexColorsEnabled is true, which is PrincipledMaterial's default.
+    The colours are vertex colours, turned from the file's sRGB into the
+    linear values Qt Quick 3D expects, so a mesh shows the same colour as the
+    layer's lines. A material shows them when its \c vertexColorsEnabled is
+    true, which is PrincipledMaterial's default.
 */
 CadMeshGeometry::CadMeshGeometry(QQuick3DObject *parent)
     : QQuick3DGeometry(parent)

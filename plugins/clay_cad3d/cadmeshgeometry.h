@@ -25,6 +25,7 @@ struct CadMeshData
 
 // positions: float32 x, y, z triples; indices: uint32, three per triangle;
 // colors: rgba8, one per position - the buffers CadFile::triangles() returns.
+// The colours are sRGB and are uploaded as linear, which Qt Quick 3D expects.
 // Two triangles that share a corner - the same index, or a position with
 // exactly the same numbers - are shaded smooth across their edge when their
 // faces meet at less than creaseAngle degrees; at 0 every triangle is flat. An index outside the
