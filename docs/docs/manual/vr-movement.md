@@ -151,6 +151,12 @@ default), so a person sitting down sees from a standing height.
 comes to `standingEyeHeight` (1.6 m). The lift is kept through walking,
 turning and teleporting, and removed again when `seated` goes false.
 
+To place the viewer from code - a spawn point, a respawn, a loaded save -
+write the origin's `position` with `y` at the ground, or call
+`teleportTo()`. A position written while seated is lifted at once, so the
+code that places the viewer never needs to know whether the person sits. A
+room that stops being the `origin` is put back on its ground.
+
 ## Walls and ground
 
 Every question about walls and ground is one ray. With `view` set, the rays
