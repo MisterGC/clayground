@@ -131,6 +131,18 @@ ClayWorldBase {
         gravity: Qt.vector3d(0, -9.81, 0)
     }
 
+    // Global pause overrides running and restores the user's value when
+    // lifted, as in the 2D world. Qt's 3D physics world has neither a time
+    // scale nor a step function, so Clayground.timeScale and physicsStep do
+    // not reach it: a paused 3D world stays still until the pause is lifted.
+    Binding {
+        target: _physicsWorld
+        property: "running"
+        value: false
+        when: Clayground.paused
+        restoreMode: Binding.RestoreBindingOrValue
+    }
+
     View3D {
         id: _viewport
         anchors.fill: parent
