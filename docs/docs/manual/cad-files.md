@@ -14,6 +14,45 @@ Clayground links no DWG library, because the one open reader for current DWG
 files is under the GPL and would put every app built with it under the GPL
 too.
 
+## Try the example
+
+`examples/cad` shows a small garden pavilion, a drawing written for the
+example, in a 3D scene:
+
+```bash
+./build/bin/claydojo --sbx examples/cad/Sandbox.qml
+```
+
+The panel beside the scene lists the drawing's layers: a check box shows or
+hides each, and a layer the file switches off - the construction grid -
+starts unchecked. The slider draws the drawing from an eighth to eight times
+its real size beside a figure 1.8 m tall, and "Not read" names what the file
+holds that the reader leaves out: here two texts. `pavilion.dxf` is written by
+`make_pavilion.py` beside it; change the script and run it again to change
+the drawing, or point `CadFile.source` in `Sandbox.qml` at a file of your
+own.
+
+## What is shown, and what is not
+
+Shown:
+
+- meshes - `MESH`, `3DFACE`, polyface and polygon meshes - as solid, lit
+  shapes in the colour of their layer or their own;
+- line work - `LINE`, `LWPOLYLINE` and `POLYLINE` with their arc segments,
+  `ARC`, `CIRCLE` - as lines of one width, broken into straight pieces;
+- every layer, which QML can switch on and off.
+
+Not shown, and counted by name instead (see [What comes in](#what-comes-in)):
+
+- texts, blocks and their inserts, dimensions, hatches, splines, ellipses
+  and 3D solids;
+- everything in paper space, the file's layouts.
+
+Not taken from the file: line types (dashes) and line weights - every line
+is drawn the same width - and materials and textures. A DWG file is shown
+only in the Dojo, through a converter you install (see
+[A DWG file in the Dojo](#a-dwg-file-in-the-dojo)).
+
 ## Reading a file
 
 `CadFile` from `Clayground.Cad` reads a file and reports what it holds:
@@ -102,8 +141,16 @@ Outside the Dojo nothing converts a `.dwg`: a built app, the browser and
 `clayrender` read DXF only, and a `.dwg` there is an error that says so.
 Give them the DXF - the one in `.clay/cad/` will do.
 
-LibreDWG is under the GPL, which is why Clayground only runs it as a
-program of its own: it never links, bundles or downloads a converter.
+### The converter is a program of its own
+
+The converter is a separate program under its own licence, which you install
+and accept yourself. LibreDWG, the converter the manual assumes, is under the
+GPL 3 or later. Clayground only starts the converter as a program of its own
+and reads the DXF it writes: it never links, bundles or downloads a
+converter, and an app built with Clayground contains none. Starting a
+separate program does not join the two under one licence; this is a note,
+not legal advice. Another converter that writes DXF from a `.dwg` is named
+the same way and comes with its own licence.
 
 What comes through is the converter's business. Measured with LibreDWG
 0.15: a `.dwg` that `dxf2dwg` makes of `plugins/clay_cad/tests/data/dwg-source.dxf`
