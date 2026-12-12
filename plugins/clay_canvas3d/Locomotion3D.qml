@@ -1,5 +1,8 @@
 // (c) Clayground Contributors - MIT License, see "LICENSE" file
 
+import QtQuick
+import QtQuick3D
+
 /*!
     \qmltype Locomotion3D
     \inqmlmodule Clayground.Canvas3D
@@ -82,8 +85,6 @@
 
     \sa OrbitCamera3D
 */
-import QtQuick
-import QtQuick3D
 
 Node {
     id: loco
