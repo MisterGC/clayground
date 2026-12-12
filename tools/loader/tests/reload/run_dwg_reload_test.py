@@ -28,7 +28,8 @@ files are DXF text. In a temporary directory a sandbox in sbx/ reads
      missing, in the same places;
   7. a program the sandbox brings - an executable in its own folder, named
      like the setting - is never run: the setting names a program on the
-     PATH or by its full path, and only the user's environment holds it.
+     PATH or by its full path, and only the user's environment holds it;
+  8. a setting that places {in} and {out} itself gets them there.
 
 With --real, LibreDWG's dxf2dwg makes a .dwg of dwg-source.dxf and the loader
 converts it with dwg2dxf: the scene shows the meshes of the DXF, counted by
@@ -338,6 +339,20 @@ def run(args, work, loaders):
               r is not None and r["status"] == 2 and not os.path.exists(marker)
               and "is not on the PATH" in err, err)
         ld.stop()
+
+    # 8. a setting that names the input and the output itself
+    copy(meshes, reference)
+    shutil.rmtree(os.path.join(sbx, ".clay", "cad"), ignore_errors=True)
+    before = runs(log)
+    ld = Loader(args, sandbox, work, [], "template",
+                {"CLAY_DWG_CONVERTER": converter + " -o {out} {in}", "STAND_IN_LOG": log})
+    loaders.append(ld)
+    gen = ld.wait_for_generation(0)
+    r = report(ld) if gen is not None else None
+    check("8. a setting with {in} and {out} gets the .dwg and the DXF there",
+          shows(r) and r["triangles"] == MESHES_TRIANGLES and runs(log) == before + 1,
+          f"{json.dumps(r)}, {runs(log) - before} runs")
+    ld.stop()
     return 0
 
 
