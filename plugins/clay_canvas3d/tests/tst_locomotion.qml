@@ -444,17 +444,53 @@ Item {
         }
 
         function test_seated_room_placed_from_outside() {
-            // an app puts the viewer on the ground, as the origin docs say
+            // an app puts the viewer on the ground, as the origin docs say:
+            // placeRoom() with y at the ground
             const r = makeRig({ seated: true });
             near(r.room.position.y, 40, 1e-6, "seated lifts the room");
-            r.room.position = Qt.vector3d(100, 0, 100);
+            r.walker.placeRoom(Qt.vector3d(100, 0, 100));
             near(r.room.position.y, 40, 1e-6, "placed on the ground, still lifted");
             near(r.room.position.x, 100, 1e-6, "placed where the app said x");
             near(r.room.position.z, 100, 1e-6, "placed where the app said z");
             r.walker.seated = false;
             near(r.room.position.y, 0, 1e-6, "standing again: on the ground, not under it");
-            r.room.position = Qt.vector3d(0, 20, 0);
+            r.walker.placeRoom(Qt.vector3d(0, 20, 0));
             near(r.room.position.y, 20, 1e-6, "standing: placed as written");
+        }
+
+        function test_seated_relative_moves_keep_one_lift() {
+            // a moving platform or a knockback writes the room's position
+            // relative to what it reads from it
+            const r = makeRig({ seated: true });
+            r.room.position = r.room.position.plus(Qt.vector3d(10, 0, 0));
+            near(r.room.position.y, 40, 1e-6, "a relative move keeps one lift");
+            for (let i = 0; i < 3; ++i)
+                r.room.position = r.room.position.plus(Qt.vector3d(1, 0, 0));
+            near(r.room.position.y, 40, 1e-6, "and does not climb with each write");
+            r.room.x = 50;
+            near(r.room.position.y, 40, 1e-6, "one axis written keeps the lift");
+            r.room.position = r.room.position.plus(Qt.vector3d(0, 30, 0));
+            near(r.room.position.y, 70, 1e-6, "a lift carrying the room moves it up by its own amount");
+            r.walker.seated = false;
+            near(r.room.position.y, 30, 1e-6, "standing: the platform's 30, no lift left");
+            r.room.position = r.room.position.minus(Qt.vector3d(0, 30, 0));
+            near(r.room.position.y, 0, 1e-6, "and back on the ground");
+        }
+
+        function test_seated_save_and_restore() {
+            // a save reads groundPosition(), a restore hands it to placeRoom()
+            const a = makeRig({ seated: true });
+            a.walker.placeRoom(Qt.vector3d(120, 0, 80));
+            const saved = a.walker.groundPosition();
+            near(saved.y, 0, 1e-6, "the save holds the ground, not the lift");
+            const b = makeRig({ seated: true });
+            b.walker.placeRoom(saved);
+            nearVec(b.room.position, Qt.vector3d(120, 40, 80), 1e-6,
+                    "restored into a seated rig: lifted once, not twice");
+            const c = makeRig();
+            c.walker.placeRoom(saved);
+            nearVec(c.room.position, Qt.vector3d(120, 0, 80), 1e-6,
+                    "restored into a standing rig: on the ground");
         }
 
         function test_seated_origin_switched_away_and_back() {
