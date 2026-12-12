@@ -437,6 +437,31 @@ fleet.updatePoses(0, poseBuf.buffer)
 The neoncity demo drives its whole car fleet (body + cabin + window + 4 wheels =
 four tables) this way.
 
+### Moving a Viewer
+
+`Locomotion3D` moves a viewer through a scene the way a VR app does - teleport
+with an arc and a landing marker, turning in steps or smoothly, walking by
+stick at a fixed speed with a soft stop at walls, and seated use. It moves one
+node, the viewer's room, from plain stick and head values, so it runs in a
+headset, on the desktop with a keyboard or a gamepad, and in a test that feeds
+made-up values. It imports nothing from Qt's VR module.
+
+```qml
+Node { id: room; PerspectiveCamera { position: walker.headPosition } }
+
+Locomotion3D {
+    id: walker
+    origin: room
+    view: view                      // the floor and walls are pickable
+    moveStick: Qt.vector2d(pad.axisX, pad.axisY)
+    turnStick: pad.axisRightX
+    teleportAiming: pad.buttonAPressed
+}
+```
+
+The manual page [VR Movement](/docs/manual/vr-movement/) covers every movement
+and how to test it; `examples/locomotion` is a room to walk on the desktop.
+
 ## Toon Shading
 
 Canvas3D implements cartoon-style rendering using a half-lambert lighting

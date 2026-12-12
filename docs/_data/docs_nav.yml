@@ -35,6 +35,8 @@
       url: /docs/manual/multiplayer/
     - title: Building a lab
       url: /docs/manual/building-a-lab/
+    - title: VR Movement
+      url: /docs/manual/vr-movement/
 
 - title: Plugin Reference
   url: /docs/plugins/
