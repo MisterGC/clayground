@@ -1,6 +1,6 @@
 # (c) Clayground Contributors - MIT License, see "LICENSE" file
 #
-# Writes the DXF fixture of this directory (#664):
+# Writes the DXF fixtures of this directory (#664):
 #   python3 make_fixtures.py <this directory>
 #
 # scene.dxf - millimetres, Z up, five layers:
@@ -10,6 +10,11 @@
 #   Roof     yellow   a pyramid of 3DFACEs on the box, in blue by entity colour
 #   Outline  cyan     a circle and a rectangle on the ground
 #   Cover    magenta  a box around everything, on a layer the file switches off
+#
+# scene-cover-on.dxf - the same, with Cover switched on.
+#
+# grey.dxf - millimetres, Z up: a square on GreyMesh and a line beside it on
+# GreyLines, both in the true colour 128, 128, 128.
 import math
 import os
 import sys
@@ -53,10 +58,12 @@ def layers(w, specs):
     w.g(0, "ENDSEC")
 
 
-def ent(w, kind, layer, aci=None):
+def ent(w, kind, layer, aci=None, true=None):
     w.g(0, kind); w.g(5, handle()); w.g(100, "AcDbEntity"); w.g(8, layer)
     if aci is not None:
         w.g(62, aci)
+    if true is not None:
+        w.g(420, true)
 
 
 def mesh(w, layer, pts, faces):
@@ -89,30 +96,51 @@ def column(w, layer, cx, cy, r, h, sides):
     mesh(w, layer, pts, faces)
 
 
-def face3d(w, layer, corners, aci=None):
-    ent(w, "3DFACE", layer, aci)
+def face3d(w, layer, corners, aci=None, true=None):
+    ent(w, "3DFACE", layer, aci, true)
     w.g(100, "AcDbFace")
     for k, p in enumerate(corners):
         w.g(10 + k, float(p[0])); w.g(20 + k, float(p[1])); w.g(30 + k, float(p[2]))
 
 
+def scene(name, cover):
+    H[0] = 0x100  # the same handles in both, so only Cover's colour differs
+    w = W()
+    header(w, 4)
+    layers(w, [("0", 7), ("Housing", 1), ("Tower", 3), ("Roof", 2), ("Outline", 4), ("Cover", cover)])
+    entities(w)
+    open(os.path.join(out, name), "w", newline="").write(w.text())
+
+
+def entities(w):
+    w.g(0, "SECTION"); w.g(2, "ENTITIES")
+    box(w, "Housing", -200, -150, 0, 200, 150, 200)
+    column(w, "Tower", 330, 0, 90, 320, 16)
+    apex = (0, 0, 330)
+    base = [(-200, -150, 200), (200, -150, 200), (200, 150, 200), (-200, 150, 200)]
+    for k in range(4):
+        a, b = base[k], base[(k + 1) % 4]
+        face3d(w, "Roof", [a, b, apex, apex], aci=5)
+    ent(w, "CIRCLE", "Outline"); w.g(100, "AcDbCircle")
+    w.g(10, 60.0); w.g(20, 0.0); w.g(30, 0.0); w.g(40, 480.0)
+    ent(w, "LWPOLYLINE", "Outline"); w.g(100, "AcDbPolyline"); w.g(90, 4); w.g(70, 1)
+    for x, y in [(-240, -190), (240, -190), (240, 190), (-240, 190)]:
+        w.g(10, float(x)); w.g(20, float(y))
+    box(w, "Cover", -430, -490, -5, 550, 490, 340)
+    w.g(0, "ENDSEC")
+    w.g(0, "EOF")
+
+
+scene("scene.dxf", -6)
+scene("scene-cover-on.dxf", 6)
+
 w = W()
 header(w, 4)
-layers(w, [("0", 7), ("Housing", 1), ("Tower", 3), ("Roof", 2), ("Outline", 4), ("Cover", -6)])
+layers(w, [("0", 7), ("GreyMesh", 8), ("GreyLines", 8)])
 w.g(0, "SECTION"); w.g(2, "ENTITIES")
-box(w, "Housing", -200, -150, 0, 200, 150, 200)
-column(w, "Tower", 330, 0, 90, 320, 16)
-apex = (0, 0, 330)
-base = [(-200, -150, 200), (200, -150, 200), (200, 150, 200), (-200, 150, 200)]
-for k in range(4):
-    a, b = base[k], base[(k + 1) % 4]
-    face3d(w, "Roof", [a, b, apex, apex], aci=5)
-ent(w, "CIRCLE", "Outline"); w.g(100, "AcDbCircle")
-w.g(10, 60.0); w.g(20, 0.0); w.g(30, 0.0); w.g(40, 480.0)
-ent(w, "LWPOLYLINE", "Outline"); w.g(100, "AcDbPolyline"); w.g(90, 4); w.g(70, 1)
-for x, y in [(-240, -190), (240, -190), (240, 190), (-240, 190)]:
-    w.g(10, float(x)); w.g(20, float(y))
-box(w, "Cover", -430, -490, -5, 550, 490, 340)
+face3d(w, "GreyMesh", [(-100, 0, 0), (100, 0, 0), (100, 0, 200), (-100, 0, 200)], true=0x808080)
+ent(w, "LINE", "GreyLines", true=0x808080); w.g(100, "AcDbLine")
+w.g(10, -100.0); w.g(20, 0.0); w.g(30, 260.0); w.g(11, 100.0); w.g(21, 0.0); w.g(31, 260.0)
 w.g(0, "ENDSEC")
 w.g(0, "EOF")
-open(os.path.join(out, "scene.dxf"), "w", newline="").write(w.text())
+open(os.path.join(out, "grey.dxf"), "w", newline="").write(w.text())
