@@ -128,6 +128,10 @@ kinematic body with its kinematic pose, a character controller with its place
 and rotation. Static bodies stand where the code puts them. See [A 3D world
 keeps its
 entities](https://clayground.mistergc.dev/docs/manual/scene-state/#a-3d-world-keeps-its-entities).
+Its free camera comes back with its place and direction in the same part,
+unless `keepCameraState` is false; a camera that follows an object is not
+kept. See [A 3D scene keeps its
+camera](https://clayground.mistergc.dev/docs/manual/scene-state/#a-3d-scene-keeps-its-camera).
 
 ### 3D World Setup
 

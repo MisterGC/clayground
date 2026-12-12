@@ -190,9 +190,14 @@ ClayWorldBase {
         its physics world has simulated the frame after it, the one in which
         the contacts of the restored bodies begin again.
 
+        The same part keeps the \l camera while it is free - no
+        \l observedObject - with its \c position and \c eulerRotation, unless
+        \l keepCameraState is false. A camera that follows an object is not
+        kept: it comes back with the object it follows.
+
         Not kept: whether a body sleeps (every restored body is awake), the
         contacts in progress, a character controller's fall speed (it falls
-        from rest), joints, and the camera. The 3D physics world cannot be
+        from rest), and joints. The 3D physics world cannot be
         stepped frame by frame, so a run after a restore is not the same to
         the frame as the run that was never interrupted. The default name is
         \c "world"; give each world of a scene with several its own.
@@ -201,10 +206,52 @@ ClayWorldBase {
     */
     property string stateName: "world"
 
+    /*!
+        \qmlproperty bool ClayWorld3d::keepCameraState
+        \brief Preview: whether the free camera keeps its place and direction
+        across a reload.
+
+        True by default: while the camera is free - no \l observedObject - the
+        world's \l stateName part keeps the \l camera's \c position and
+        \c eulerRotation, and after the reload the camera looks where it
+        looked, also when the code places the camera when it is completed. Set
+        it to false, and the camera starts where the code puts it after every
+        reload. A camera that follows an object is never kept.
+
+        \sa stateName
+    */
+    property bool keepCameraState: true
+
     SceneState {
         name: _clayWorld3d.stateName
-        save: () => _clayWorld3d._captureEntities()
-        load: (s) => _clayWorld3d._restoreEntities(s)
+        save: () => {
+            const s = _clayWorld3d._captureEntities();
+            const cam = _clayWorld3d._cameraState();
+            if (cam) s.camera = cam;
+            return s;
+        }
+        load: (s) => {
+            _clayWorld3d._restoreEntities(s);
+            _clayWorld3d._putCameraBack(s && s.camera);
+        }
+    }
+
+    // The free camera as plain numbers; null when it is not kept.
+    function _cameraState() {
+        if (!keepCameraState || !freeCamera) return null;
+        const p = _camera.position, r = _camera.eulerRotation;
+        return { position: [p.x, p.y, p.z], eulerRotation: [r.x, r.y, r.z] };
+    }
+
+    // Only onto a camera that is free in the new code, too: one that follows
+    // an object comes back with that object.
+    function _putCameraBack(c) {
+        if (!c || !keepCameraState || !freeCamera) return;
+        if (c.position)
+            _camera.position = Qt.vector3d(c.position[0], c.position[1], c.position[2]);
+        if (c.eulerRotation)
+            _camera.eulerRotation = Qt.vector3d(c.eulerRotation[0], c.eulerRotation[1],
+                                                c.eulerRotation[2]);
     }
 
     _stateLabel: "ClayWorld3d"

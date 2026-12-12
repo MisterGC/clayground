@@ -274,4 +274,33 @@ if(Python3_FOUND)
         ENVIRONMENT "QT_QPA_PLATFORM=offscreen;CLAY_SOUND_MUTE=1;QT_DISABLE_SHADER_DISK_CACHE=1"
         TIMEOUT 180
     )
+
+    # The cameras of a 3D scene look where they looked after a reload, an
+    # edit of the file and a restart: a ClayWorld3d's free camera, an
+    # OrbitCamera3D with a stateName and a PerspectiveCamera kept by the
+    # manual's part; one without starts fresh (#662). The camera part is
+    # Clayground.World and Clayground.Canvas3D, restoring is Clayground.Common.
+    add_test(NAME loader_camera3d_reload
+        COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/reload/run_camera3d_reload_test.py
+                --loader $<TARGET_FILE:clayliveloader>
+    )
+    set_tests_properties(loader_camera3d_reload PROPERTIES
+        LABELS "inspector;integration;plugins/clay_world;plugins/clay_canvas3d;plugins/clay_common"
+        ENVIRONMENT "QT_QPA_PLATFORM=offscreen;CLAY_SOUND_MUTE=1;QT_DISABLE_SHADER_DISK_CACHE=1"
+        TIMEOUT 120
+    )
+
+    # The neoncity example keeps its camera and its toggles through two
+    # SceneState parts, no viewState() (#662). It reads examples/neoncity
+    # outside its command, so it carries that label by hand.
+    add_test(NAME loader_neoncity_reload
+        COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/reload/run_neoncity_reload_test.py
+                --loader $<TARGET_FILE:clayliveloader>
+                --example ${CMAKE_SOURCE_DIR}/examples/neoncity
+    )
+    set_tests_properties(loader_neoncity_reload PROPERTIES
+        LABELS "inspector;integration;examples/neoncity;plugins/clay_canvas3d;plugins/clay_common"
+        ENVIRONMENT "QT_QPA_PLATFORM=offscreen;CLAY_SOUND_MUTE=1;QT_DISABLE_SHADER_DISK_CACHE=1"
+        TIMEOUT 180
+    )
 endif()
