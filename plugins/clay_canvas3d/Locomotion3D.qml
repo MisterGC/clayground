@@ -300,6 +300,10 @@ Node {
         \qmlproperty bool Locomotion3D::running
         \brief Whether frames call \l step(). Default true; tests set it false
         and step by hand.
+
+        Turning it off, like taking the \l origin away, stops the viewer:
+        \l walking, \l turning, \l speed and \l turnRate go to false and 0
+        until the next \l step().
     */
     property bool running: true
 
@@ -418,7 +422,7 @@ Node {
         \a seconds. Called every frame while \l running.
     */
     function step(seconds) {
-        if (!origin) return;
+        if (!origin) { _halt(); return; }
         const dt = Math.max(0, Math.min(seconds, 0.1));
         _stepTurn(dt);
         _stepWalk(dt);
@@ -545,8 +549,24 @@ Node {
     }
 
     on_LiftChanged: _syncLift()
-    onOriginChanged: _syncLift()
+    onOriginChanged: {
+        if (!origin) _halt();
+        _syncLift();
+    }
+    onRunningChanged: if (!running) _halt()
     Component.onCompleted: _syncLift()
+
+    // Once frames stop stepping it - running off, the origin gone - nothing
+    // moves the viewer any more, so nothing may still say it does: a speed
+    // left from the last step kept a ComfortVignette3D closed with the
+    // viewer standing still (#669). A test that steps by hand recomputes
+    // them on its next step().
+    function _halt() {
+        _walking = false;
+        _turning = false;
+        _speed = 0;
+        _turnRate = 0;
+    }
 
     function _syncLift() {
         if (origin !== _liftedOrigin) {
