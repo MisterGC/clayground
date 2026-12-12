@@ -241,4 +241,18 @@ if(Python3_FOUND)
         ENVIRONMENT "QT_QPA_PLATFORM=offscreen;CLAY_SOUND_MUTE=1;QT_DISABLE_SHADER_DISK_CACHE=1"
         TIMEOUT 180
     )
+
+    # A folder outside the sandbox's own, given to --watch, reloads the
+    # sandbox in the same process when a file is written into it or changed
+    # there; a .DS_Store in it and a file in a folder not watched do not
+    # (#461).
+    add_test(NAME loader_watch_reload
+        COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/reload/run_watch_reload_test.py
+                --loader $<TARGET_FILE:clayliveloader>
+    )
+    set_tests_properties(loader_watch_reload PROPERTIES
+        LABELS "inspector;integration"
+        ENVIRONMENT "QT_QPA_PLATFORM=offscreen;CLAY_SOUND_MUTE=1;QT_DISABLE_SHADER_DISK_CACHE=1"
+        TIMEOUT 120
+    )
 endif()
