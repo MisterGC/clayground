@@ -22,6 +22,8 @@ Item {
 
     CadFile { id: scene; source: "../data/scene.dxf" }
     CadFile { id: missing; source: "../data/no-such-file.dxf" }
+    // scene.dxf with Cover switched on
+    CadFile { id: coverOn; source: "../data/scene-cover-on.dxf" }
 
     Node {
         id: world
@@ -31,6 +33,7 @@ Item {
         CadView3D { id: empty; file: missing }
         // scene.dxf at a hundredth of its size: under a centimetre.
         CadView3D { id: tiny; file: scene; fileUnitsPerWorldUnit: 100000 }
+        CadView3D { id: swapping; file: scene }
 
         PerspectiveCamera { id: cam; fieldOfView: 60; eulerRotation: Qt.vector3d(-30, 40, 0) }
         PerspectiveCamera { id: tinyCam; fieldOfView: 60; eulerRotation: Qt.vector3d(-30, 40, 0) }
@@ -138,6 +141,31 @@ Item {
             view.setLayerVisible("Cover", true)
             verify(named(world, "cadLayer:Cover").find(n => isIn(n, view)).visible)
             view.setLayerVisible("Cover", false)
+        }
+
+        function test_anotherFileSwitchesItsOwnLayers() {
+            // The file's own on/off flag counts until a choice is made, and
+            // follows the file the view is given.
+            const shown = name => swapping.layers.find(x => x.name === name).visible
+            const node = name => named(world, "cadLayer:" + name).find(n => isIn(n, swapping))
+            verify(!shown("Cover"))
+            swapping.file = coverOn
+            verify(shown("Cover"), "the second file switches Cover on, nothing was chosen")
+            verify(swapping.layerVisible("Cover"))
+            verify(node("Cover").visible)
+            swapping.file = scene
+            verify(!shown("Cover"))
+
+            // A choice wins over the file's flag, in both directions, and
+            // holds when another file is given.
+            swapping.setLayerVisible("Housing", false)
+            swapping.setLayerVisible("Cover", true)
+            swapping.file = coverOn
+            verify(!shown("Housing"))
+            verify(!node("Housing").visible)
+            swapping.file = scene
+            verify(shown("Cover"), "Cover was chosen on")
+            verify(node("Cover").visible)
         }
 
         function isIn(node, ancestor) {

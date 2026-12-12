@@ -52,7 +52,9 @@ import Clayground.Canvas3D
     \section2 Layers
 
     \l layers lists the file's layers, and \l setLayerVisible() switches one
-    on or off. A layer the file switches off or freezes starts hidden.
+    on or off. Until a layer has been switched that way, the file decides: a
+    layer the file switches off or freezes is hidden, and shown again when
+    the file read next switches it on.
 
     \section2 Light
 
@@ -140,12 +142,12 @@ Node {
         so a binding to it follows.
     */
     readonly property var layers: {
-        const visibility = _visibility
+        const choices = _choices, off = _fileOff
         if (!file || file.status !== CadFile.Ready)
             return []
         return file.layers.map(l => ({
             name: l.name, color: l.color, triangles: l.triangles,
-            polylines: l.polylines, visible: visibility[l.name] !== false
+            polylines: l.polylines, visible: _shown(l.name, choices, off)
         }))
     }
 
@@ -174,12 +176,13 @@ Node {
         \qmlmethod void CadView3D::setLayerVisible(string name, bool visible)
         \brief Shows or hides the layer \a name.
 
-        The choice holds when the file is read again.
+        The choice wins over whether the file switches the layer on or off,
+        and it holds when the file is read again or another file is given.
     */
     function setLayerVisible(name, visible) {
-        const v = Object.assign({}, _visibility)
+        const v = Object.assign({}, _choices)
         v[name] = !!visible
-        _visibility = v
+        _choices = v
     }
 
     /*!
@@ -187,7 +190,7 @@ Node {
         \brief Whether the layer \a name is shown.
     */
     function layerVisible(name) {
-        return _visibility[name] !== false
+        return _shown(name, _choices, _fileOff)
     }
 
     /*!
@@ -291,22 +294,24 @@ Node {
         }
     }
 
-    // name -> false for a hidden layer. A layer the file switches off is
-    // entered when the file is read, unless a choice for it is there already.
-    property var _visibility: ({})
+    // Two things decide whether a layer is shown, kept apart: what
+    // setLayerVisible() chose (name -> bool), and which layers the file read
+    // last switches off (name -> true). A choice wins; without one the file's
+    // flag counts, so a file that switches a layer on again shows it.
+    property var _choices: ({})
+    property var _fileOff: ({})
 
-    function _adoptFileLayers() {
-        if (!file || file.status !== CadFile.Ready)
-            return
-        let v = null
-        for (const l of file.layers) {
-            if (!l.on && _visibility[l.name] === undefined) {
-                v = v || Object.assign({}, _visibility)
-                v[l.name] = false
-            }
-        }
-        if (v)
-            _visibility = v
+    function _shown(name, choices, off) {
+        return choices[name] !== undefined ? choices[name] : !off[name]
+    }
+
+    function _readFileFlags() {
+        const off = {}
+        if (file && file.status === CadFile.Ready)
+            for (const l of file.layers)
+                if (!l.on)
+                    off[l.name] = true
+        _fileOff = off
     }
 
     function _announce() {
@@ -322,9 +327,9 @@ Node {
 
     function _rebuild() {
         _fileLayers = []
+        _readFileFlags()
         if (!file || file.status !== CadFile.Ready)
             return
-        _adoptFileLayers()
         _fileLayers = file.layers
         // Each layer fills itself as it is made, so ready() can come once
         // the Repeater3D is through.
@@ -359,7 +364,7 @@ Node {
                 required property var modelData
                 readonly property string layerName: modelData.name
                 objectName: "cadLayer:" + layerName
-                visible: root._visibility[layerName] !== false
+                visible: root._shown(layerName, root._choices, root._fileOff)
 
                 Model {
                     objectName: "cadMesh:" + _layer.layerName

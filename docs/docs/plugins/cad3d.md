@@ -67,7 +67,8 @@ for (const layer of housing.layers)
 housing.setLayerVisible("Hatching", false)
 ```
 
-A layer the file switches off or freezes starts hidden.
+A layer the file switches off or freezes is hidden until `setLayerVisible()`
+says otherwise; a choice made that way holds when the file is read again.
 
 ## Size, orientation and light
 
