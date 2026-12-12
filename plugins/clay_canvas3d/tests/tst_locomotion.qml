@@ -290,6 +290,54 @@ Item {
                     "stops with the stick");
         }
 
+        // ------------------------------------------------------------ speeds (#669)
+
+        function test_speed_is_the_walk_actually_covered() {
+            const r = makeRig();
+            compare(r.walker.speed, 0, "at rest");
+            r.walker.moveStick = Qt.vector2d(0, 1);
+            run(r.walker, 0.5);
+            near(r.walker.speed, 1.4, 1e-6, "walking freely");
+            r.walker.speedByStick = true;
+            r.walker.moveStick = Qt.vector2d(0, 0.575);
+            r.walker.step(1 / 60);
+            near(r.walker.speed, 0.7, 1e-6, "half speed by stick");
+            r.walker.speedByStick = false;
+            r.walker.moveStick = Qt.vector2d(0, 1);
+            run(r.walker, 3);                    // into the front wall
+            near(r.walker.speed, 0, 1e-6, "pushing against a wall");
+            verify(r.walker.walking, "still walking");
+            r.walker.moveStick = Qt.vector2d(0, 0);
+            r.walker.step(1 / 60);
+            compare(r.walker.speed, 0, "released");
+        }
+
+        function test_turn_rate_counts_smooth_turns_only() {
+            const r = makeRig();
+            r.walker.turnStick = 1;              // a step turn
+            run(r.walker, 0.2);
+            compare(r.walker.turnRate, 0, "a step turn has no rate");
+            r.walker.turnStick = 0;
+            r.walker.turnMode = "smooth";
+            r.walker.turnStick = -1;
+            r.walker.step(1 / 60);
+            near(r.walker.turnRate, 90, 1e-9, "smooth, left");
+            r.walker.speedByStick = true;
+            r.walker.turnStick = 0.575;
+            r.walker.step(1 / 60);
+            near(r.walker.turnRate, 45, 1e-9, "half rate by stick, right");
+            r.walker.turnStick = 0;
+            r.walker.step(1 / 60);
+            compare(r.walker.turnRate, 0, "released");
+        }
+
+        function test_teleport_has_no_speed() {
+            const r = makeRig({ fadeMs: 0 });
+            r.walker.teleportTo(Qt.vector3d(0, 0, -200));
+            r.walker.step(1 / 60);
+            compare(r.walker.speed, 0, "a jump is not a walk");
+        }
+
         function test_smooth_turn_pivots_around_head() {
             const r = makeRig({ turnMode: "smooth", turnStick: -1,
                                 headPosition: Qt.vector3d(-40, 150, 70) });
