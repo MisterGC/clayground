@@ -69,6 +69,7 @@ private slots:
     void flatWithoutCreaseAngle();
     void smoothBelowCreaseAngle();
     void sharpAboveCreaseAngle();
+    void cornersWrittenTwiceAreShared();
     void colorsFollowPositions();
     void badIndicesAreLeftOut();
     void geometryCountsTriangles();
@@ -134,6 +135,31 @@ void TestCadMesh::sharpAboveCreaseAngle()
     // The folded triangle (1,0,0) (0,0,0) (0.5,0,1) stands upright facing +y.
     QVERIFY(near(corner(m, 3).normal, QVector3D(0, 1, 0)));
     QVERIFY(near(corner(m, 4).normal, QVector3D(0, 1, 0)));
+}
+
+void TestCadMesh::cornersWrittenTwiceAreShared()
+{
+    // The hinge as a converter writes it: the folded triangle with corners of
+    // its own at the same places, nothing shared by index.
+    const float c = float(std::cos(qDegreesToRadians(20.0)));
+    const float s = float(std::sin(qDegreesToRadians(20.0)));
+    const QByteArray pos = bytes(std::vector<float>{0, 0, 0, 1, 0, 0, 0.5f, 1, 0,
+                                                    1, 0, 0, -0.0f, 0, 0, 0.5f, -c, s});
+    const QByteArray idx = bytes(std::vector<quint32>{0, 1, 2, 3, 4, 5});
+    const CadMeshData m = buildCadMesh(pos, idx, {}, 30);
+    const QVector3D mean = QVector3D(0, float(std::sin(qDegreesToRadians(10.0))),
+                                     float(std::cos(qDegreesToRadians(10.0))));
+    // -0 and 0 are the same place too.
+    for (int i : {0, 1, 3, 4})
+        QVERIFY2(near(corner(m, i).normal, mean), qPrintable(QStringLiteral("corner %1").arg(i)));
+    QVERIFY(near(corner(m, 2).normal, QVector3D(0, 0, 1)));
+
+    // A corner a rounding away is another corner: the edge stays sharp there.
+    const QByteArray apart = bytes(std::vector<float>{0, 0, 0, 1, 0, 0, 0.5f, 1, 0,
+                                                      1.0001f, 0, 0, 0, 0, 0, 0.5f, -c, s});
+    const CadMeshData n = buildCadMesh(apart, idx, {}, 30);
+    QVERIFY(near(corner(n, 1).normal, QVector3D(0, 0, 1)));
+    QVERIFY(near(corner(n, 0).normal, mean));
 }
 
 void TestCadMesh::colorsFollowPositions()

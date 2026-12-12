@@ -76,7 +76,8 @@ A layer the file switches off or freezes starts hidden.
   the file elsewhere.
 - The meshes are lit by the scene's lights and shaded from both sides.
   Edges where faces meet at more than `creaseAngle` degrees (30) stay sharp;
-  the rest is shaded smooth.
+  the rest is shaded smooth, also when the file writes each face with
+  corners of its own.
 - Lines are drawn `lineWidth` pixels wide (1.5); bind `viewportSize` to the
   View3D's size so the width comes out right.
 
@@ -84,6 +85,6 @@ A layer the file switches off or freezes starts hidden.
 
 A layer costs at most two draw calls, one for its meshes and one for its line
 work, however many shapes it holds. A file of 200,000 triangles in four
-layers and 1,000 circles shows its first picture about 0.1 s after its source
-is set and draws in about 1.1 ms of GPU time a frame on an Apple M5 Max
+layers and 1,000 circles shows its first picture 0.1 to 0.15 s after its
+source is set and draws in about 1.2 ms of GPU time a frame on an Apple M5 Max
 (`tst_clay_cad3d_render` with `CLAY_CAD3D_BENCH=1`).

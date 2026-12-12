@@ -5,6 +5,7 @@
 
 #include <cstring>
 #include <limits>
+#include <unordered_map>
 #include <vector>
 
 namespace {
@@ -56,22 +57,56 @@ CadMeshData buildCadMesh(const QByteArray &positions, const QByteArray &indices,
         faceUnit.push_back(len > 0 ? V3{n.x / len, n.y / len, n.z / len} : V3{0, 0, 0});
     }
 
-    // Which faces meet at each position: offsets into one flat list, so a
-    // file of a million corners costs two arrays rather than a million.
+    // Positions at the same place are one corner: a converter often writes
+    // every face with corners of its own, and smoothing that goes by the
+    // file's indices alone would then find no neighbour at all. Exactly the
+    // same numbers only - two corners a rounding apart stay two.
     const bool smooth = creaseAngle > 0;
+    std::vector<quint32> place;
+    if (smooth) {
+        place.resize(size_t(pointCount));
+        std::unordered_map<quint64, std::vector<quint32>> byHash;
+        byHash.reserve(size_t(pointCount));
+        const auto bits = [](float f) {
+            quint32 b;
+            f = f == 0.0f ? 0.0f : f; // -0 is +0
+            std::memcpy(&b, &f, sizeof b);
+            return b;
+        };
+        for (qsizetype i = 0; i < pointCount; ++i) {
+            const quint64 h = (quint64(bits(pos[i].x)) * 73856093u)
+                              ^ (quint64(bits(pos[i].y)) * 19349663u)
+                              ^ (quint64(bits(pos[i].z)) << 21);
+            std::vector<quint32> &same = byHash[h];
+            quint32 found = quint32(i);
+            for (quint32 j : same) {
+                if (bits(pos[j].x) == bits(pos[i].x) && bits(pos[j].y) == bits(pos[i].y)
+                    && bits(pos[j].z) == bits(pos[i].z)) {
+                    found = j;
+                    break;
+                }
+            }
+            if (found == quint32(i))
+                same.push_back(quint32(i));
+            place[size_t(i)] = found;
+        }
+    }
+
+    // Which faces meet at each corner: offsets into one flat list, so a
+    // file of a million corners costs two arrays rather than a million.
     std::vector<int> first, faces;
     if (smooth) {
         first.assign(size_t(pointCount) + 1, 0);
         for (qsizetype t : tris)
             for (int k = 0; k < 3; ++k)
-                ++first[size_t(idx[3 * t + k]) + 1];
+                ++first[size_t(place[idx[3 * t + k]]) + 1];
         for (size_t i = 1; i < first.size(); ++i)
             first[i] += first[i - 1];
         faces.resize(size_t(first.back()));
         std::vector<int> fill(first.begin(), first.end() - 1);
         for (size_t f = 0; f < tris.size(); ++f)
             for (int k = 0; k < 3; ++k)
-                faces[size_t(fill[idx[3 * tris[f] + k]]++)] = int(f);
+                faces[size_t(fill[place[idx[3 * tris[f] + k]]]++)] = int(f);
     }
     const float cosCrease = float(std::cos(qDegreesToRadians(qMin(creaseAngle, 180.0))));
 
@@ -91,7 +126,8 @@ CadMeshData buildCadMesh(const QByteArray &positions, const QByteArray &indices,
             V3 n = length(own) > 0 ? own : V3{0, 0, 1};
             if (smooth && length(own) > 0) {
                 V3 sum{0, 0, 0};
-                for (int j = first[p]; j < first[p + 1]; ++j) {
+                const quint32 c = place[p];
+                for (int j = first[c]; j < first[c + 1]; ++j) {
                     const int g = faces[size_t(j)];
                     if (dot(own, faceUnit[size_t(g)]) >= cosCrease) {
                         sum.x += faceNormal[size_t(g)].x;
@@ -176,8 +212,8 @@ CadMeshGeometry::CadMeshGeometry(QQuick3DObject *parent)
     their edge when their faces meet at less than this angle, and with a
     sharp edge otherwise: the side of a cylinder is round and the corner of a
     box stays a corner. 30, the default. At 0 every triangle is shaded flat.
-    Triangles that only touch - each with its own corners, as 3DFACEs are -
-    are always shaded flat.
+    Corners at exactly the same place count as shared, also when the file
+    writes them again for every face, as converters and 3DFACEs do.
 */
 void CadMeshGeometry::setCreaseAngle(double angle)
 {

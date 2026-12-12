@@ -182,8 +182,8 @@ the first time and after every new read.
 - A mesh gets a normal at every corner. Where two faces that share a corner
   in the file meet at less than `creaseAngle` degrees (30 by default), the
   edge is shaded smooth; a sharper edge stays sharp. At 0 every triangle is
-  flat. Faces that only touch, each with its own corners as `3DFACE`s are,
-  are always flat.
+  flat. Corners at exactly the same place count as shared, also when the
+  file writes them again for every face, as converters and `3DFACE`s do.
 - A mesh is lit by the lights of the scene - the view brings none - and is
   shaded from both sides, because CAD files do not agree on which way round
   a face is wound.
@@ -191,9 +191,9 @@ the first time and after every new read.
   the View3D's size so the width comes out right.
 - A layer costs at most two draw calls, one for its meshes and one for its
   line work, however many shapes it holds. A file of 200,000 triangles in
-  four layers and 1,000 circles shows its first picture about 0.1 s after its
-  source is set, and draws in about 1.1 ms of GPU time a frame, measured on
-  an Apple M5 Max.
+  four layers and 1,000 circles shows its first picture 0.1 to 0.15 s after
+  its source is set, and draws in about 1.2 ms of GPU time a frame, measured
+  on an Apple M5 Max.
 
 `CadMeshGeometry` is the mesh of one layer on its own, for a view of your
 own: it takes the buffers of `triangles()` with `setTriangles()`.
