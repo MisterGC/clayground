@@ -363,6 +363,14 @@ count is 0 with a clean error when no world consumed the request (plain QML
 app). Non-world apps can opt in by binding their own timers/animations to the
 two Clayground properties.
 
+A `ClayWorld3d` follows the pause and nothing else: pausing stops its physics
+world, and lifting the pause starts it again with the `running` value the
+sandbox gave it. It cannot be stepped by frames or slowed down, because the
+physics world of Qt Quick 3D, which it runs on, has neither a step function nor
+a time scale - it simulates the wall-clock time that passed since its last
+frame. A `step` on a scene with only a 3D world answers `stepped: 0`, and
+`scale` leaves its bodies at full speed.
+
 Start the loader (or the dojo, which passes it on) with `--paused` to have the
 clock paused before the sandbox root exists: no frame runs before your first
 request, so a stepped run starts from sim time 0 without pausing and reloading

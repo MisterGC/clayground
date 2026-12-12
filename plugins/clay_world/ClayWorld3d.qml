@@ -51,6 +51,11 @@ ClayWorldBase {
         \qmlproperty PhysicsWorld ClayWorld3d::physics
         \readonly
         \brief The Qt Quick 3D physics world.
+
+        It stops while \c Clayground.paused is true and runs again with its
+        own \c running value when the pause is lifted. It does not follow
+        \c Clayground.timeScale or \c Clayground.physicsStep: Qt Quick 3D's
+        physics world has no time scale and no step function.
     */
     readonly property PhysicsWorld physics: _physicsWorld
 
