@@ -83,7 +83,7 @@ import QtQuick3D
     frame's time. A test sets \l running to false and calls \l step() itself
     with the times it wants, so every result is exact.
 
-    \sa OrbitCamera3D
+    \sa OrbitCamera3D, ComfortVignette3D
 */
 
 Node {
@@ -327,7 +327,7 @@ Node {
 
         It is the distance actually covered, so it drops at a wall that stops
         the walk. Teleports, step turns and the head moving in the room do not
-        count.
+        count. \l ComfortVignette3D narrows the view by it.
     */
     readonly property real speed: _speed
 
@@ -337,7 +337,8 @@ Node {
         \brief How fast a smooth turn turned the viewer in the last step, in
         degrees per second, either way; 0 when not turning smoothly.
 
-        Step turns are instant and do not count.
+        Step turns are instant and do not count. \l ComfortVignette3D narrows
+        the view by it.
     */
     readonly property real turnRate: _turnRate
 
