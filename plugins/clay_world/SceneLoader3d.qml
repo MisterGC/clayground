@@ -75,7 +75,7 @@ SceneLoaderBase
                                 "width": width,
                                 "depth": height,
                             });
-                        onIncubationInitiated(inc, _currentGroupId(), cfg);
+                        onIncubationInitiated(inc, _currentGroupId(), cfg, id);
                         return;
                     }
 
@@ -99,7 +99,7 @@ SceneLoaderBase
                        if (fillColor.length > 0 && fillColor !== "none")
                            props["color"] = fillColor;
                        let inc = comp.incubateObject(world.root, props);
-                       onIncubationInitiated(inc, _currentGroupId(), cfg);
+                       onIncubationInitiated(inc, _currentGroupId(), cfg, id);
                        return;
                    }
 
