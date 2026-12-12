@@ -77,8 +77,9 @@ private:
     void storeValue(const QString& key, const QString& value);
     void storeErrors(const QString& errors);
     bool restartIfDifferentSbx(const QString &path);
-    // True for a path not under the sandbox's folder: in a watched directory
-    bool isOutsideSandbox(const QString &path) const;
+    // True for a path under no sandbox's folder: in a watched directory or
+    // beside a .dwg
+    bool isOutsideSandboxes(const QString &path) const;
 
 private:
     void reloadIgnoreFor(const QString &sandboxDir);

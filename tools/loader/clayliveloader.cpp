@@ -205,10 +205,24 @@ void ClayLiveLoader::addDynImportDir(const QString &path)
     fileObserver_.observeDir(path);
 }
 
-bool ClayLiveLoader::isOutsideSandbox(const QString &path) const
+namespace {
+bool isUnder(const QString &dir, const QString &path)
 {
-    return ignore_.rootDir().isEmpty()
-        || QDir(ignore_.rootDir()).relativeFilePath(path).startsWith(QLatin1String(".."));
+    return !dir.isEmpty()
+        && !QDir(dir).relativeFilePath(path).startsWith(QLatin1String(".."));
+}
+} // namespace
+
+bool ClayLiveLoader::isOutsideSandboxes(const QString &path) const
+{
+    // Every sandbox's folder, the one shown first among them: a new file in
+    // any of them is what the sandbox or a tool wrote there, not a delivery
+    for (auto const& url: allSbxs_) {
+        if (url.isLocalFile()
+            && isUnder(QFileInfo(url.toLocalFile()).absolutePath(), path))
+            return false;
+    }
+    return true;
 }
 
 void ClayLiveLoader::addWatchDirs(const QStringList &dirs)
@@ -300,7 +314,7 @@ void ClayLiveLoader::onFileChanged(const QString &path)
     // protection from editor and OS noise as the folder itself: a Finder
     // writing .DS_Store into it must not reload the scene. Inside the folder
     // ignore_ has decided already, a negation in .dojoignore included.
-    if (isOutsideSandbox(path) && noise_.matches(path)) {
+    if (!isUnder(ignore_.rootDir(), path) && noise_.matches(path)) {
         qInfo().noquote() << "Ignored (built-in default rule):" << path;
         return;
     }
@@ -352,9 +366,10 @@ void ClayLiveLoader::onFileAdded(const QString &path)
     }
     // In a watched folder outside the sandbox's own, a new file is what was
     // delivered - a sound, a drawing - and the scene is to show it (#461).
-    // Inside the sandbox's folder an added file reloads nothing, as before:
-    // a screenshot written there must not restart the scene.
-    if (isOutsideSandbox(path))
+    // Inside a sandbox's folder - the shown one's or another --sbx's - an
+    // added file reloads nothing, as before: a screenshot written there must
+    // not restart the scene, nor switch to the other sandbox.
+    if (isOutsideSandboxes(path))
         onFileChanged(path);
 }
 
