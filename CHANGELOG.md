@@ -20,6 +20,7 @@ described on their [GitHub release pages](https://github.com/MisterGC/clayground
 ### Fixed
 
 - **A 3D world stops while the Dojo is paused.** A `ClayWorld3d` kept simulating through a pause, so its bodies went on falling while a 2D world beside them stood still. Now its physics world stops while `Clayground.paused` is true and runs again with its own `running` value when the pause is lifted. Stepping by frames and slowing down still reach only the 2D world: the physics world of Qt Quick 3D has no step function and no time scale, which the manual's Inspector page now says. ([#660](https://github.com/MisterGC/clayground/issues/660))
+- **A `SceneState` part in a lab scene comes back after a reload.** A lab's root has its own `viewState()`, which decides alone what a reload keeps, and it left the scene's declared parts out - a world's entities or a named camera rig in a lab started fresh after every reload, with no word in the log. `Lab.viewState()` now carries the parts (under `sceneState`) and `Lab.applyViewState()` hands them back last. Any other root with its own `viewState()` that leaves a part out gets that part named in the loader's log, once per part. ([#656](https://github.com/MisterGC/clayground/issues/656))
 
 ## [2026.15] - 2026-12-08
 
