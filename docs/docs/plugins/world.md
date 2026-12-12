@@ -121,6 +121,14 @@ again. See [Keeping State Across
 Reloads](https://clayground.mistergc.dev/docs/manual/scene-state/#a-2d-world-keeps-its-entities)
 for what is kept and what is not.
 
+A `ClayWorld3d` does the same for the entities in its `root`: a dynamic body
+comes back with its place, rotation and velocity - measured from the last two
+frames of its physics world, since Qt Quick 3D has no way to read it - a
+kinematic body with its kinematic pose, a character controller with its place
+and rotation. Static bodies stand where the code puts them. See [A 3D world
+keeps its
+entities](https://clayground.mistergc.dev/docs/manual/scene-state/#a-3d-world-keeps-its-entities).
+
 ### 3D World Setup
 
 ```qml

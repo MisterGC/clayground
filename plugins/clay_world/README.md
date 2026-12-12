@@ -98,6 +98,32 @@ ClayWorld2d {
 }
 ```
 
+An entity made from a map element is named after the element's SVG id: its
+`objectName` is `"enemy-3"` for `<rect id="enemy-3" ...>`, unless its
+component or the element's `properties` give it another name.
+
+### State Across Reloads
+
+In the Dojo a `ClayWorld2d` keeps its entities across a reload: every entity
+with an `objectName` and a dynamic or kinematic body comes back with its
+place, rotation and velocity, map entities under their SVG id. `entityKey`
+names another property to keep entities by, for a game that uses
+`objectName` as a type tag; `keepState: false` leaves an entity out; a saved
+state no entity takes is dropped after `stateWaitMs` (one second).
+`Clayground.restoring` is true until the first step of a world that put an
+entity back, so a contact handler can skip the effect of the contacts that begin
+again. See [Keeping State Across
+Reloads](https://clayground.mistergc.dev/docs/manual/scene-state/#a-2d-world-keeps-its-entities)
+for what is kept and what is not.
+
+A `ClayWorld3d` does the same for the entities in its `root`: a dynamic body
+comes back with its place, rotation and velocity - measured from the last two
+frames of its physics world, since Qt Quick 3D has no way to read it - a
+kinematic body with its kinematic pose, a character controller with its place
+and rotation. Static bodies stand where the code puts them. See [A 3D world
+keeps its
+entities](https://clayground.mistergc.dev/docs/manual/scene-state/#a-3d-world-keeps-its-entities).
+
 ### 3D World Setup
 
 ```qml
