@@ -227,6 +227,69 @@ the first step. An entity the game creates only after the restore - within
 - **The camera** and the viewport, unless your own part keeps them.
 - **A state nobody took** after `stateWaitMs`, as above.
 
+## A 3D world keeps its entities
+
+A `ClayWorld3d` declares the same part, `world`, for the entities in its
+`root`. Every one that has a key and moves comes back after a reload, with
+no code in the game:
+
+- a `DynamicRigidBody` with its `position`, `eulerRotation` and its linear
+  and angular velocity,
+- a kinematic `DynamicRigidBody` (`isKinematic: true`) with its
+  `kinematicPosition` and `kinematicEulerRotation`,
+- a `CharacterController` with its `position` and `eulerRotation`.
+
+```qml
+ClayWorld3d {
+    id: world
+    components: new Map()
+
+    Box3DBody { parent: world.root; objectName: "crate-1"; position: Qt.vector3d(0, 5, 0) }
+    CharacterController {
+        parent: world.root; objectName: "hero"
+        collisionShapes: CapsuleShape {}
+    }
+    StaticRigidBody {                    // a wall: stands where the code puts it
+        parent: world.root; objectName: "wall"
+        collisionShapes: BoxShape {}
+    }
+}
+```
+
+The rules of the 2D world hold as they are: the key is the `objectName`
+unless `entityKey` names another property, an entity opts out with
+`keepState: false` (a `Box3DBody` has the property, an entity of your own
+declares it), static bodies are left out, map entities are named after
+their SVG id, and a state waits `stateWaitMs` for an entity the map or the
+game creates after the reload. A late entity takes its state as soon as it
+is in `root` with its key. Only direct children of `root` are kept: a body
+inside another node starts where its code puts it.
+
+**The velocity is measured.** Qt Quick 3D can give a body a velocity but
+has no way to read one. The world keeps the place and rotation of every
+kept dynamic body at the end of the last two frames of its physics world
+and divides the difference by the frame's time step. For a body in free
+flight that is its velocity: the test `loader_world3d_reload` found every
+ball within 0.01 % of its speed after a reload. A body that hit something
+in the last frame comes back with the average of that frame.
+
+**`Clayground.restoring`** is true from the moment the state comes back
+until the physics world has simulated the frame after the restore - the
+one in which the contacts of the restored bodies begin again. While the
+clock is paused that is not before the pause is lifted.
+
+### What a 3D world does not keep
+
+- **The run to the frame.** The 3D physics world cannot be stepped frame by
+  frame and runs in real time, so a run after a restore is not the same to
+  the frame as the run that was never interrupted.
+- **A character controller's fall speed.** It falls from rest after the
+  reload; the `movement` it walks with is the game's, from its code.
+- **Sleep and contacts in progress**, as in a 2D world.
+- **Joints**, which are made again from their code.
+- **Bodies nested in other nodes**, and anything outside `root`.
+- **The camera**, unless your own part keeps it.
+
 ## How it comes back
 
 Before a reload, the loader asks the outgoing scene for its state, and once
@@ -266,7 +329,9 @@ Dojo, restarting it without `--restore-view` starts fresh as well.
 ## What is not kept yet
 
 - Running animations, timers, sound and a network session start over.
-- Bodies of a `ClayWorld3d` and of Qt Quick 3D Physics.
+- Qt Quick 3D Physics bodies outside a `ClayWorld3d`, and what a 3D world
+  does not keep, as listed under [A 3D world keeps its
+  entities](#what-a-3d-world-does-not-keep).
 
 ## Try it
 
@@ -300,3 +365,16 @@ grey decoy with `keepState: false`: after a save every enemy carries on and
 the decoy starts over. The test `loader_world2d_keys` checks that, and that
 the state of a crate the game does not create again is dropped after a
 second: one spawned later under its key starts at its own place.
+
+```bash
+./build/bin/claydojo --sbx tools/loader/tests/reload/world3d/Sandbox.qml
+./build/bin/claydojo --sbx tools/loader/tests/reload/world3d/map/Sandbox.qml
+```
+
+Two 3D worlds without gravity, one declared in QML and one loaded from an
+SVG map: click to set the balls flying, the lift and the hero moving and the
+grey wall shifted, save the file, and every ball flies on from where it was
+at its speed, while the wall stands where the code puts it. The test
+`loader_world3d_reload` checks both after a reload and an edit of the file:
+every named moving entity within 1 cm and 1 degree, every ball within 5 % of
+its speed.

@@ -96,7 +96,7 @@ Item {
         kept. Neither is one whose \c keepState is \c false: an entity
         opts out with it although it has a key.
 
-        \sa ClayWorld2d::stateName, stateWaitMs
+        \sa ClayWorld2d::stateName, ClayWorld3d::stateName, stateWaitMs
     */
     property string entityKey: "objectName"
 
