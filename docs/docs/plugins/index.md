@@ -23,6 +23,7 @@ Visual presentation for 2D and 3D games.
 
 - **[Canvas]({{ site.baseurl }}/docs/plugins/canvas/)** - 2D world coordinate system with camera and viewport management
 - **[Canvas3D]({{ site.baseurl }}/docs/plugins/canvas3d/)** - 3D primitives with toon shading and voxel maps
+- **[CAD 3D]({{ site.baseurl }}/docs/plugins/cad3d/)** - Shows a CAD file in a 3D scene: meshes as lit shapes, line work as lines
 - **[Character3D]({{ site.baseurl }}/docs/plugins/character3d/)** - Parametric 3D characters: a shader face, articulated hands, gaits, gestures, move sets and speech
 
 ## Game System Plugins

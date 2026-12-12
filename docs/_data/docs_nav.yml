@@ -51,6 +51,8 @@
       url: /docs/plugins/svg/
     - title: CAD
       url: /docs/plugins/cad/
+    - title: CAD 3D
+      url: /docs/plugins/cad3d/
     - title: Canvas
       url: /docs/plugins/canvas/
     - title: Canvas3D
