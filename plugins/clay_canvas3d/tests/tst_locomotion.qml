@@ -331,6 +331,28 @@ Item {
             compare(r.walker.turnRate, 0, "released");
         }
 
+        function test_stopping_the_frames_stops_the_viewer() {
+            const r = makeRig({ moveStick: Qt.vector2d(0, 1), turnMode: "smooth",
+                                turnStick: 1 });
+            run(r.walker, 0.5);
+            verify(r.walker.speed > 1 && r.walker.turnRate > 80,
+                   "walking and turning: " + r.walker.speed + ", " + r.walker.turnRate);
+            // The rig steps by hand; switched on only to be switched off, as a
+            // pause menu would with the stick still held.
+            r.walker.running = true;
+            r.walker.running = false;
+            compare(r.walker.speed, 0, "running off: speed");
+            compare(r.walker.turnRate, 0, "running off: turn rate");
+            verify(!r.walker.walking && !r.walker.turning, "running off: not moving");
+
+            run(r.walker, 0.5);
+            verify(r.walker.speed > 1 && r.walker.turnRate > 80, "stepped again, moving again");
+            r.walker.origin = null;
+            compare(r.walker.speed, 0, "origin gone: speed");
+            compare(r.walker.turnRate, 0, "origin gone: turn rate");
+            verify(!r.walker.walking && !r.walker.turning, "origin gone: not moving");
+        }
+
         function test_teleport_has_no_speed() {
             const r = makeRig({ fadeMs: 0 });
             r.walker.teleportTo(Qt.vector3d(0, 0, -200));

@@ -154,6 +154,25 @@ Item {
             compare(shell(r).visible, false, "and no longer drawn");
         }
 
+        function test_opens_when_the_locomotion_stops_stepping() {
+            // The vignette keeps its own clock; the locomotion stops, first by
+            // running going off, then by losing its origin.
+            for (const how of ["running", "origin"]) {
+                const r = makeRig({ moveStick: Qt.vector2d(0, 1), turnMode: "smooth",
+                                    turnStick: 1 });
+                frames(r, 30);
+                near(r.vignette.narrowing, 1, 1e-6, how + ": narrowed while moving");
+                if (how === "running") {
+                    r.walker.running = true;     // stepped by hand until now
+                    r.walker.running = false;
+                } else {
+                    r.walker.origin = null;
+                }
+                for (let i = 0; i < 18; ++i) r.vignette.step(1 / 60);
+                compare(r.vignette.narrowing, 0, how + ": open within openMs, 300 ms");
+            }
+        }
+
         function test_open_time_is_a_setting() {
             const r = makeRig({ moveStick: Qt.vector2d(0, 1) }, { openMs: 0 });
             frames(r, 30);
