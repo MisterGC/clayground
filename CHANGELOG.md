@@ -7,6 +7,14 @@ described on their [GitHub release pages](https://github.com/MisterGC/clayground
 
 ## [2026.16] - 2026-12-12
 
+### Added
+
+- **A 2D world can be told which of its entities it keeps across a reload.** A game that uses `objectName` as a type tag - every enemy named `"enemy"` - sets `entityKey` on its `ClayWorld2d` to another property, one whose value differs per entity, and the world files each entity's state under that value instead of keeping only the first of a name. An entity that should start where its code puts it after every reload sets `keepState: false`. Both rules, and the wait below, live in `ClayWorldBase`, so the 3D world gets the same ones. ([#657](https://github.com/MisterGC/clayground/issues/657))
+
+### Changed
+
+- **A saved entity state waits one second for its entity, no longer for the rest of the session.** An entity the game spawned minutes after a reload under a name from before it used to jump to the old place and raise `Clayground.restoring` in the middle of play, and the world kept listening to every entity that entered it. Now a state no entity took is dropped `stateWaitMs` (1000 ms by default) after the state came back or the map finished loading, whichever is later; an entity created afterwards starts at its own place, and the world stops listening. ([#657](https://github.com/MisterGC/clayground/issues/657))
+
 ## [2026.15] - 2026-12-08
 
 A situation in a game survives a hot reload. A scene declares which of its
