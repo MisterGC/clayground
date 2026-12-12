@@ -83,7 +83,11 @@ Positions are in file units and in the file's own axes, relative to `origin`,
 the centre of the file's extents. That keeps the small details of a file in
 survey coordinates, which a 32-bit number near four million would lose.
 
-A binary DXF is not read; a DWG is converted to DXF first.
+A binary DXF is not read; a DWG is converted to DXF first. In the dojo that
+happens by itself: a `CadFile` whose source is a `.dwg` is converted by the
+program named in the environment variable `CLAY_DWG_CONVERTER`, such as
+LibreDWG's `dwg2dxf`, and reloads when the `.dwg` is saved again. The manual
+page "CAD Files" says how.
 
 ## In C++
 
