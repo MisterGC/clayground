@@ -27,6 +27,13 @@ Item {
     // unit says millimetres, so at 1 one world unit is one metre of it.
     property real scaleFactor: Math.pow(2, scaleSlider.value)
 
+    // What tests/tst_cad_example.qml reaches from outside
+    readonly property alias cadView: cad
+    readonly property alias figure: figure
+    readonly property alias layerList: layerList
+    readonly property alias scaleSlider: scaleSlider
+    readonly property alias notRead: notRead
+
     View3D {
         id: view
         anchors.fill: parent
