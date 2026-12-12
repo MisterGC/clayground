@@ -17,3 +17,7 @@ target_include_directories(ClayCadModel PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
 target_link_libraries(ClayCadModel PUBLIC Qt6::Core)
 target_compile_features(ClayCadModel PUBLIC cxx_std_17)
 set_target_properties(ClayCadModel PROPERTIES POSITION_INDEPENDENT_CODE ON)
+
+if(BUILD_TESTING)
+    add_subdirectory(tests)
+endif()
