@@ -2,6 +2,7 @@
 
 pragma Singleton
 import QtQuick
+import Clayground.Common
 import Clayground.Text
 import "record.js" as Record
 
@@ -925,13 +926,18 @@ QtObject {
         \qmlmethod var Lab::viewState()
         \brief JSON-serializable lab state for the live-loader reload convention.
 
-        Returns \c {{ scenario, time, params, paramLog, snapshot, flows }}:
+        Returns \c {{ scenario, time, params, paramLog, snapshot, flows,
+        sceneState }}:
         the current scenario name (key omitted while empty), the sim-clock
         time, every registered parameter value, the parameter changes since
         the clock's last reset (\c {{start, changes}}, see \l snapshot()), -
-        when the lab's model offers state - a \l snapshot(), and - while a
+        when the lab's model offers state - a \l snapshot(), - while a
         lesson runs - \c flows, each running \l Flow's \l {Flow::state()}
-        {state()} under its \c flowId. Sandbox roots
+        {state()} under its \c flowId, and - when the scene declares
+        \l SceneState parts - \c sceneState, what
+        \l {Clayground::captureState()}{Clayground.captureState()} returns.
+        A lab root has its own \c viewState(), so the loader hands the parts
+        nothing itself; this is how they come back. Sandbox roots
         merge their own camera/toggle state on top and hand the result to the
         dojo, which re-applies it after the next reload.
 
@@ -950,6 +956,11 @@ QtObject {
             const snap = snapshot()
             if (!snap.error) s.snapshot = snap
         }
+        // The root's viewState() decides alone what a reload keeps, so a
+        // part the lab scene declares - a world, a named camera rig - rides
+        // here or is lost (#656).
+        const parts = Clayground.captureState()
+        if (Object.keys(parts).length) s.sceneState = parts
         const flows = {}
         let anyFlow = false
         for (const id in _flows) {
@@ -986,7 +997,9 @@ QtObject {
 
         Then each flow in \c s.flows is \l {Flow::load()}{loaded}: the
         lesson that ran is at the step it was at, without that step's demo
-        running again.
+        running again. Last, \c s.sceneState goes to
+        \l {Clayground::applyState()}{Clayground.applyState()}: each
+        \l SceneState part of the scene gets the state it saved.
 
         \sa viewState, snapshot
     */
@@ -1000,6 +1013,8 @@ QtObject {
                 else console.warn("Lab: the view state's flow " + id + " is gone")
             }
         }
+        // the scene's own parts last: they hold where the user left it
+        if (s.sceneState) Clayground.applyState(s.sceneState)
     }
 
     function _applyRun(s) {
