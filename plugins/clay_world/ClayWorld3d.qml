@@ -173,15 +173,19 @@ ClayWorldBase {
         the last two frames of its \l physics world and divides their
         difference by the frame's time step. A dynamic body is put back with
         \c reset() and the two velocity setters, a character controller with
-        \c teleport().
+        \c teleport(). A kinematic pose that is bound in the code keeps its
+        binding: the body stands where the binding puts it and goes on
+        following it; only a pose the game writes is put back.
 
         Static bodies are left out: their place is the code's. So is a body
         that is not a direct child of \l root.
 
         An entity that is not there yet when the state comes back - one the
         map loads later, one the game creates again after the reload - takes
-        its state as soon as it is in \l root with its key; until then its
-        state waits, at most \l {ClayWorldBase::stateWaitMs}{stateWaitMs}
+        its state when it is in \l root with its key: a map entity at once,
+        one the game creates a turn of the event loop later, since
+        \c createObject() puts it into root before it sets its properties.
+        Until then its state waits, at most \l {ClayWorldBase::stateWaitMs}{stateWaitMs}
         after the state came back or the map finished loading. Once the
         world has put an entity back,
         \l {Clayground::restoring}{Clayground.restoring} stays true until
@@ -295,12 +299,19 @@ ClayWorldBase {
         const r = s.eulerRotation
                 ? Qt.vector3d(s.eulerRotation[0], s.eulerRotation[1], s.eulerRotation[2])
                 : obj.eulerRotation;
+        if (kind === "kinematic") {
+            // The game moves a kinematic body through its kinematic pose,
+            // often by a binding: that binding stays, and decides.
+            _writeUnlessBound(obj, "kinematicPosition", p);
+            _writeUnlessBound(obj, "kinematicEulerRotation", r);
+            _writeUnlessBound(obj, "position", obj.kinematicPosition);
+            _writeUnlessBound(obj, "eulerRotation", obj.kinematicEulerRotation);
+            _restoreFrames = 2;
+            return;
+        }
         obj.position = p;
         obj.eulerRotation = r;
-        if (kind === "kinematic") {
-            obj.kinematicPosition = p;
-            obj.kinematicEulerRotation = r;
-        } else if (kind === "character") {
+        if (kind === "character") {
             const parentNode = obj.parent;
             obj.teleport(parentNode && parentNode.mapPositionToScene
                          ? parentNode.mapPositionToScene(p) : p);
@@ -316,6 +327,21 @@ ClayWorldBase {
             _motion.set(obj, { prev: null, cur: null, dt: 0, settle: 2, v: v, w: w });
         }
         _restoreFrames = 2;
+    }
+
+    // Writes value to a property unless the property is bound: a Binding
+    // that is switched on and off again with RestoreBinding hands a bound
+    // property its binding back and leaves a plain one at the new value.
+    // An assignment would replace the binding for good.
+    Component {
+        id: _writeOnce
+        Binding { when: false; restoreMode: Binding.RestoreBinding }
+    }
+    function _writeUnlessBound(obj, prop, value) {
+        const b = _writeOnce.createObject(null, { target: obj, property: prop, value: value });
+        b.when = true;
+        b.when = false;
+        b.destroy();
     }
 
     // An entity created while states wait takes its own once its key is
