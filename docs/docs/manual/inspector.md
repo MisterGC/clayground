@@ -520,8 +520,8 @@ flow's step, the names its steps bound and its checkpoints
 step without running that step's demo again. A lab with a board puts the
 selected part in it too.
 
-**Physics bodies.** A `ClayWorld2d` carries its named moving bodies by
-itself, as a declared part (see [Keeping State Across
+**Physics bodies.** A `ClayWorld2d` and a `ClayWorld3d` carry their named
+moving bodies by themselves, as a declared part (see [Keeping State Across
 Reloads]({{ site.baseurl }}/docs/manual/scene-state/#a-2d-world-keeps-its-entities)),
 and `Clayground.restoring` tells a contact handler that a restore is under
 way until the first step after it. A root with its own `viewState()`

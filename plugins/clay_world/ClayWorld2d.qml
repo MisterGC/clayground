@@ -526,8 +526,9 @@ ClayWorldBase {
         load: (s) => _world._restoreEntities(s)
     }
 
-    // Names found twice in the room, warned about once.
-    property var _entityTwice: new Set()
+    _stateLabel: "ClayWorld2d"
+
+    function _stateEntities() { return room.children; }
 
     // An entity with a key whose body moves. A static body is the code's to
     // place.
@@ -536,53 +537,26 @@ ClayWorldBase {
                && ("linearVelocity" in obj.body) && obj.body.bodyType !== Body.Static;
     }
 
-    function _captureEntities() {
-        const out = {};
-        for (const obj of room.children) {
-            if (!_keptEntity(obj)) continue;
-            const name = _entityKeyOf(obj);
-            if (Object.prototype.hasOwnProperty.call(out, name)) {
-                if (!_entityTwice.has(name)) {
-                    _entityTwice.add(name);
-                    console.warn("ClayWorld2d: two entities have the " + entityKey + " '" + name
-                                 + "': only the first keeps its state across a reload");
-                }
-                continue;
-            }
-            const v = obj.body.linearVelocity;
-            const s = { rotation: obj.rotation, linearVelocity: [v.x, v.y],
-                        angularVelocity: obj.body.angularVelocity };
-            // A polygon body has no world units of its own: its place is the
-            // item's, in pixels of the room.
-            if (("xWu" in obj) && ("yWu" in obj)) { s.xWu = obj.xWu; s.yWu = obj.yWu; }
-            else { s.x = obj.x; s.y = obj.y; }
-            out[name] = s;
-        }
-        return { entities: out };
+    function _entityStateOf(obj) {
+        const v = obj.body.linearVelocity;
+        const s = { rotation: obj.rotation, linearVelocity: [v.x, v.y],
+                    angularVelocity: obj.body.angularVelocity };
+        // A polygon body has no world units of its own: its place is the
+        // item's, in pixels of the room.
+        if (("xWu" in obj) && ("yWu" in obj)) { s.xWu = obj.xWu; s.yWu = obj.yWu; }
+        else { s.x = obj.x; s.y = obj.y; }
+        return s;
     }
 
-    function _restoreEntities(s) {
-        _waitForEntities(s && s.entities);
-        for (const obj of Array.from(room.children)) {
-            _watchEntity(obj);
-            _takeEntityState(obj);
-        }
-    }
-
-    // Puts back the state saved under obj's name, once: place and rotation
-    // on the item - Box2D has no other way in, and the body follows the item
-    // on the next step - and the velocities on the body.
-    function _takeEntityState(obj) {
-        if (!_keptEntity(obj)) return false;
-        const s = _takeWaitingState(obj);
-        if (s === undefined) return false;
+    // Place and rotation on the item - Box2D has no other way in, and the
+    // body follows the item on the next step - and the velocities on the
+    // body.
+    function _putEntityBack(obj, s) {
         if (s.xWu !== undefined && ("xWu" in obj)) { obj.xWu = s.xWu; obj.yWu = s.yWu; }
         else if (s.x !== undefined) { obj.x = s.x; obj.y = s.y; }
         if (s.rotation !== undefined) obj.rotation = s.rotation;
         if (s.linearVelocity) obj.body.linearVelocity = Qt.point(s.linearVelocity[0], s.linearVelocity[1]);
         if (s.angularVelocity !== undefined) obj.body.angularVelocity = s.angularVelocity;
-        _holdUntilStep();
-        return true;
     }
 
     // An entity that enters the room while states wait takes its own when
@@ -594,28 +568,13 @@ ClayWorldBase {
         _watchWhileWaiting(obj, obj.body.bodyCreated, () => _world._takeEntityState(obj));
     }
 
-    // Called by the scene loader once a map entity is named and set up.
-    function _mapEntityReady(obj) { _takeEntityState(obj); }
-
-    // Clayground.restoring stays true until the world stepped once after it
-    // put an entity back: the contacts that entity had begin again in that
-    // step. Held only then - a world that restored nothing and never steps
-    // (a minimap) would otherwise hold it for the whole scene.
-    property bool _restoreHeld: false
-    function _holdUntilStep() {
-        if (_restoreHeld) return;
-        _restoreHeld = true;
-        Clayground._holdRestore(_world);
-    }
+    // Clayground.restoring is held until the world's first step after it put
+    // an entity back (ClayWorldBase).
     Connections {
         target: _physicsWorld
         enabled: _world._restoreHeld
-        function onStepped() {
-            _world._restoreHeld = false;
-            Clayground._releaseRestore(_world);
-        }
+        function onStepped() { _world._releaseRestoreHold(); }
     }
-    Component.onDestruction: if (_restoreHeld) Clayground._releaseRestore(_world)
 
     /*!
         \qmlmethod object ClayWorld2d::clayInspect()
