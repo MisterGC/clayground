@@ -239,6 +239,13 @@ no code in the game:
   `kinematicPosition` and `kinematicEulerRotation`,
 - a `CharacterController` with its `position` and `eulerRotation`.
 
+**A kinematic pose bound in the code keeps its binding.** A lift written as
+`kinematicPosition: Qt.vector3d(0, 2 + Math.sin(game.clock), -8)` follows
+its binding after the reload: it stands where the binding puts it, not where
+it was, and goes on moving with `game.clock`. Keep the clock in a part of
+your own and the lift comes back where it was. Only a pose the game writes -
+`lift.kinematicPosition = ...` - is put back by the world.
+
 ```qml
 ClayWorld3d {
     id: world
