@@ -84,6 +84,32 @@ TestCase {
         }
     }
 
+    // A world with two lifts: one whose pose the game writes, one whose pose
+    // is bound to a clock of the game's.
+    Component {
+        id: liftWorld
+        ClayWorld3d {
+            id: lw
+            width: 200; height: 200
+            components: new Map()
+            physics.gravity: Qt.vector3d(0, 0, 0)
+            property real clock: 0
+            Component.onCompleted: physics.running = false
+
+            DynamicRigidBody {
+                parent: lw.root; objectName: "written"; isKinematic: true
+                kinematicPosition: Qt.vector3d(0, 10, 0)
+                collisionShapes: BoxShape { extents: Qt.vector3d(1, 1, 1) }
+            }
+            DynamicRigidBody {
+                parent: lw.root; objectName: "bound"; isKinematic: true
+                kinematicPosition: Qt.vector3d(5 + lw.clock, 10, 0)
+                kinematicEulerRotation: Qt.vector3d(0, 10 * lw.clock, 0)
+                collisionShapes: BoxShape { extents: Qt.vector3d(1, 1, 1) }
+            }
+        }
+    }
+
     // A world filled from an SVG map.
     Component {
         id: mapWorld
@@ -261,6 +287,33 @@ TestCase {
                 "the static wall stands where the code puts it");
         t.destroy();
         world.destroy();
+    }
+
+    // A kinematic pose the game writes comes back; one bound to the game's
+    // own state keeps its binding, so the lift goes on following it.
+    function test_aBoundKinematicPoseKeepsItsBinding() {
+        let world = createTemporaryObject(liftWorld, testCase);
+        const written = entity(world, "written");
+        written.kinematicPosition = Qt.vector3d(2, 11, -3);
+        written.kinematicEulerRotation = Qt.vector3d(0, 25, 0);
+        world.clock = 3;
+        const state = Clayground.captureState();
+        compare(state.world.entities.bound.position, [8, 10, 0], "the bound lift is kept too");
+        world.destroy();
+        wait(0);
+
+        world = createTemporaryObject(liftWorld, testCase);
+        Clayground.applyState(state);
+        comparePose(pose(entity(world, "written"), true), { p: [2, 11, -3], r: [0, 25, 0] },
+                    "the written lift comes back where the game put it");
+        const bound = entity(world, "bound");
+        comparePose(pose(bound, true), { p: [5, 10, 0], r: [0, 0, 0] },
+                    "the bound lift stands where its binding puts it");
+        world.clock = 2;
+        comparePose(pose(bound, true), { p: [7, 10, 0], r: [0, 20, 0] },
+                    "and follows its binding after the restore");
+        compare([bound.position.x, bound.position.y, bound.position.z], [5, 10, 0],
+                "its node is not moved to the saved place either");
     }
 
     function test_staticBodiesStartWhereTheCodePutsThem() {

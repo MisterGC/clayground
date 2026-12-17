@@ -65,15 +65,25 @@ def ev_json(ld, expr):
     return None if out is None else json.loads(out)
 
 
+EARLY = []  # probes that found an entity there but its state still waiting
+
+
 def probe(ld, names=()):
     """The sandbox's probe(); waits up to 2 s until the named entities are
-    there - the late ball and the map come a turn or more after the
-    restore."""
+    there and no saved state waits for its entity any more. The late ball and
+    the map come a turn or more after the restore, and an entity the game
+    creates takes its state a turn after it is created: a probe between the
+    two finds it where its code put it."""
     end = time.time() + 2.0
     while True:
         p = ev_json(ld, "JSON.stringify(probe())")
-        if p is None or all(n in p["entities"] for n in names) or time.time() > end:
+        if p is None or time.time() > end:
             return p
+        there = all(n in p["entities"] for n in names)
+        if there and p["waiting"] == 0:
+            return p
+        if there:
+            EARLY.append(p["waiting"])
         time.sleep(0.02)
 
 
@@ -243,6 +253,8 @@ def main():
                 for line in ld.tail():
                     print(line)
         shutil.rmtree(work, ignore_errors=True)
+    if EARLY:
+        print(f"      {len(EARLY)} probe(s) found the entities there with a state still waiting")
     failed = [n for n, ok in CHECKS if not ok]
     print(f"\n{len(CHECKS) - len(failed)}/{len(CHECKS)} checks passed")
     return 1 if failed or not CHECKS else 0

@@ -239,6 +239,13 @@ no code in the game:
   `kinematicPosition` and `kinematicEulerRotation`,
 - a `CharacterController` with its `position` and `eulerRotation`.
 
+**A kinematic pose bound in the code keeps its binding.** A lift written as
+`kinematicPosition: Qt.vector3d(0, 2 + Math.sin(game.clock), -8)` follows
+its binding after the reload: it stands where the binding puts it, not where
+it was, and goes on moving with `game.clock`. Keep the clock in a part of
+your own and the lift comes back where it was. Only a pose the game writes -
+`lift.kinematicPosition = ...` - is put back by the world.
+
 ```qml
 ClayWorld3d {
     id: world
@@ -261,8 +268,10 @@ unless `entityKey` names another property, an entity opts out with
 `keepState: false` (a `Box3DBody` has the property, an entity of your own
 declares it), static bodies are left out, map entities are named after
 their SVG id, and a state waits `stateWaitMs` for an entity the map or the
-game creates after the reload. A late entity takes its state as soon as it
-is in `root` with its key. Only direct children of `root` are kept: a body
+game creates after the reload. A map entity takes its state as soon as the
+map has made it. One the game creates with `createObject()` takes it a turn
+of the event loop later, because `createObject()` puts it into `root` before
+it sets its key. In between, the entity stands where its code put it. Only direct children of `root` are kept: a body
 inside another node starts where its code puts it.
 
 **The velocity is measured.** Qt Quick 3D can give a body a velocity but
