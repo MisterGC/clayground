@@ -60,8 +60,10 @@ import QtQuick
     decides alone what is carried: the loader then calls those two and not
     the parts. Such a root can include the parts with
     \l {Clayground::captureState()}{Clayground.captureState()} and
-    \l {Clayground::applyState()}{Clayground.applyState()}. A reload asked
-    for with \c fresh carries nothing.
+    \l {Clayground::applyState()}{Clayground.applyState()};
+    \c {Lab.viewState()} does that for a lab. A part such a root leaves out
+    starts fresh after a reload, and the loader names it in its log once. A
+    reload asked for with \c fresh carries nothing.
 
     \sa Clayground::captureState(), Clayground::applyState()
 */

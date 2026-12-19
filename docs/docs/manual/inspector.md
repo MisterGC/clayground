@@ -470,7 +470,10 @@ still carry state: the loader then takes the parts its scene declares with `Scen
 (`Clayground.captureState()`) and hands them back through
 `Clayground.applyState()`; [Keeping State Across
 Reloads]({{ site.baseurl }}/docs/manual/scene-state/) says how to declare
-them. What follows holds for both, and "view state" means either.
+them. A root with both functions decides alone: a declared part its
+`viewState()` leaves out starts fresh, and the loader names that part in
+its log once. `Lab.viewState()` carries the parts of a lab scene. What
+follows holds for both, and "view state" means either.
 
 ```qml
 function viewState() { return { camX: cam.x, camY: cam.y, zoom: cam.zoom } }
