@@ -18,3 +18,7 @@
 # The CAD reader's test files are read as they are stored: one of them has
 # CRLF line ends on purpose, which a checkout must not change (#663).
 plugins/clay_cad/tests/data/*.dxf -text
+
+# The CAD example's drawing is compared byte for byte with what
+# make_pavilion.py writes, with LF line ends (#666).
+examples/cad/pavilion.dxf -text
