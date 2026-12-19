@@ -127,6 +127,45 @@ Greedy meshing optimizes voxel rendering automatically. Toon shading and edge li
 
 ---
 
+## CAD Files in 3D
+
+Read a CAD file - a building, a machine part, a site plan - and show it in a 3D scene. Clayground reads DXF, which every CAD program writes; in the Dojo a DWG comes in through a converter program you install.
+
+<div class="feature-section" markdown="1">
+<div class="feature-text" markdown="1">
+
+```qml
+CadView3D {
+    id: plan
+    file: CadFile { source: "pavilion.dxf" }
+    viewportSize: Qt.vector2d(view.width, view.height)
+    onReady: frame(orbit)
+}
+
+Button {
+    text: "Hide the grid"
+    onClicked: plan.setLayerVisible("Grid", false)
+}
+```
+
+- **Meshes and line work** — meshes as lit shapes, lines, arcs and circles as lines, in the file's colours
+- **Layers** — listed and switched on and off from QML
+- **Real size** — one world unit is a metre, whatever unit the file is in; or any scale you set
+- **Nothing left out silently** — texts, blocks and whatever else is not read are counted by name
+- **Large files** — at most two draw calls per layer, however many shapes it holds
+
+</div>
+<div class="feature-visual" markdown="1">
+
+![A CAD file in a 3D scene]({{ site.baseurl }}/assets/images/cad_file.png)
+
+</div>
+</div>
+
+[CAD Files manual →]({{ site.baseurl }}/docs/manual/cad-files/) · [CAD]({{ site.baseurl }}/docs/plugins/cad/) · [CAD 3D]({{ site.baseurl }}/docs/plugins/cad3d/)
+
+---
+
 ## SVG-Based Level Design
 
 Design your levels in Inkscape (or any SVG editor), then load them directly as game worlds. Named rectangles in the SVG become game entities with properties.
