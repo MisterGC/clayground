@@ -8,7 +8,6 @@
 #include <cmath>
 #include <cstring>
 #include <limits>
-#include <unordered_map>
 #include <vector>
 
 namespace {
@@ -110,7 +109,8 @@ CadMeshData buildCadMesh(const QByteArray &positions, const QByteArray &indices,
 
     // Which faces meet at each corner: offsets into one flat list, so a
     // file of a million corners costs two arrays rather than a million.
-    std::vector<int> first, faces;
+    // slot says where each corner of a face stands in that list.
+    std::vector<int> first, faces, slot;
     if (smooth) {
         first.assign(size_t(pointCount) + 1, 0);
         for (qsizetype t : tris)
@@ -119,56 +119,104 @@ CadMeshData buildCadMesh(const QByteArray &positions, const QByteArray &indices,
         for (size_t i = 1; i < first.size(); ++i)
             first[i] += first[i - 1];
         faces.resize(size_t(first.back()));
+        slot.resize(tris.size() * 3);
         std::vector<int> fill(first.begin(), first.end() - 1);
         for (size_t f = 0; f < tris.size(); ++f)
-            for (int k = 0; k < 3; ++k)
-                faces[size_t(fill[place[idx[3 * tris[f] + k]]]++)] = int(f);
+            for (int k = 0; k < 3; ++k) {
+                const int at = fill[place[idx[3 * tris[f] + k]]]++;
+                faces[size_t(at)] = int(f);
+                slot[3 * f + size_t(k)] = at;
+            }
     }
     const float cosCrease = float(std::cos(qDegreesToRadians(qMin(creaseAngle, 180.0))));
 
     // Each face at a corner is compared with every other face there, which
     // grows with the square of their number: a file of a few megabytes with
-    // 100,000 triangles around one corner took 6.4 s on the GUI thread, on an
-    // Apple M5 Max (TestCadMesh::manyFacesAtOneCorner). Past kPairwise faces, a corner compares each face with their
-    // mean direction instead, once: the faces within the crease angle of it
-    // share one normal, the others keep their own. That is the pairwise
-    // result for a flat fan, for a pole whose faces all lie within the
-    // crease angle, and for two planes folded by less than the crease angle
-    // or by more than twice it.
+    // 100,000 triangles around one corner took 6.4 s on the GUI thread, on
+    // an Apple M5 Max (TestCadMesh::manyFacesAtOneCorner). Past kPairwise
+    // faces, a corner takes the faces that point the same way - within
+    // kSameWay in each component of their unit normal, about 0.06 degrees -
+    // as one direction, weighted by their area. Up to kPairwise directions
+    // are compared pairwise, which is the pairwise result for a fan in one
+    // plane or in two. Past that, each direction is compared with the mean
+    // of them all, once: the faces within the crease angle of the mean share
+    // one normal, the others keep their own. That joins two planes folded by
+    // up to twice the crease angle, where the pairwise rule keeps the edge
+    // sharp from the crease angle on (wideCornerByMean pins it).
     constexpr int kPairwise = 64;
-    struct Wide
-    {
-        V3 axis{0, 0, 0};
-        V3 normal{0, 0, 0};
-    };
-    std::unordered_map<quint32, Wide> wide;
+    constexpr float kSameWay = 1e-3f;
+    // The normal of each corner slot at a corner past kPairwise faces; a
+    // zero vector keeps the face's own.
+    std::vector<V3> wideNormal;
     if (smooth) {
+        struct Way
+        {
+            std::array<qint32, 3> key;
+            int at; // the slot in faces
+        };
+        std::vector<Way> ways;
+        std::vector<V3> sums, dirs, normals;
+        std::vector<int> wayOf;
         for (qsizetype c = 0; c < pointCount; ++c) {
             const int from = first[size_t(c)], to = first[size_t(c) + 1];
             if (to - from <= kPairwise)
                 continue;
-            V3 sum{0, 0, 0};
+            if (wideNormal.empty())
+                wideNormal.assign(faces.size(), V3{0, 0, 0});
+            ways.clear();
             for (int j = from; j < to; ++j) {
-                const V3 &g = faceNormal[size_t(faces[size_t(j)])];
+                const V3 &u = faceUnit[size_t(faces[size_t(j)])];
+                if (length(u) > 0)
+                    ways.push_back({{qint32(std::lround(u.x / kSameWay)),
+                                     qint32(std::lround(u.y / kSameWay)),
+                                     qint32(std::lround(u.z / kSameWay))}, j});
+            }
+            std::sort(ways.begin(), ways.end(),
+                      [](const Way &a, const Way &b) { return a.key < b.key; });
+            sums.clear();
+            wayOf.assign(ways.size(), 0);
+            for (size_t i = 0; i < ways.size(); ++i) {
+                if (i == 0 || ways[i].key != ways[i - 1].key)
+                    sums.push_back({0, 0, 0});
+                const V3 &g = faceNormal[size_t(faces[size_t(ways[i].at)])];
+                V3 &sum = sums.back();
                 sum = {sum.x + g.x, sum.y + g.y, sum.z + g.z};
+                wayOf[i] = int(sums.size()) - 1;
             }
-            Wide w;
-            const float len = length(sum);
-            if (len > 0) {
-                w.axis = {sum.x / len, sum.y / len, sum.z / len};
-                V3 group{0, 0, 0};
-                for (int j = from; j < to; ++j) {
-                    const int g = faces[size_t(j)];
-                    if (dot(w.axis, faceUnit[size_t(g)]) >= cosCrease) {
-                        const V3 &gn = faceNormal[size_t(g)];
-                        group = {group.x + gn.x, group.y + gn.y, group.z + gn.z};
-                    }
+            dirs.resize(sums.size());
+            for (size_t d = 0; d < sums.size(); ++d) {
+                const float len = length(sums[d]);
+                dirs[d] = len > 0 ? V3{sums[d].x / len, sums[d].y / len, sums[d].z / len}
+                                  : V3{0, 0, 0};
+            }
+            normals.assign(sums.size(), V3{0, 0, 0});
+            const auto add = [](V3 &to, const V3 &g) { to = {to.x + g.x, to.y + g.y, to.z + g.z}; };
+            if (sums.size() <= size_t(kPairwise)) {
+                for (size_t d = 0; d < sums.size(); ++d)
+                    for (size_t e = 0; e < sums.size(); ++e)
+                        if (dot(dirs[d], dirs[e]) >= cosCrease)
+                            add(normals[d], sums[e]);
+            } else {
+                V3 all{0, 0, 0}, group{0, 0, 0};
+                for (const V3 &sum : sums)
+                    add(all, sum);
+                const float len = length(all);
+                if (len > 0) {
+                    const V3 axis{all.x / len, all.y / len, all.z / len};
+                    for (size_t d = 0; d < sums.size(); ++d)
+                        if (dot(dirs[d], axis) >= cosCrease)
+                            add(group, sums[d]);
+                    for (size_t d = 0; d < sums.size(); ++d)
+                        if (dot(dirs[d], axis) >= cosCrease)
+                            normals[d] = group;
                 }
-                const float glen = length(group);
-                if (glen > 0)
-                    w.normal = {group.x / glen, group.y / glen, group.z / glen};
             }
-            wide.emplace(quint32(c), w);
+            for (size_t i = 0; i < ways.size(); ++i) {
+                const V3 &n = normals[size_t(wayOf[i])];
+                const float len = length(n);
+                if (len > 0)
+                    wideNormal[size_t(ways[i].at)] = {n.x / len, n.y / len, n.z / len};
+            }
         }
     }
 
@@ -188,9 +236,9 @@ CadMeshData buildCadMesh(const QByteArray &positions, const QByteArray &indices,
             // A zero normal would normalize to NaN in the shader.
             V3 n = length(own) > 0 ? own : V3{0, 0, 1};
             if (smooth && length(own) > 0 && first[place[p] + 1] - first[place[p]] > kPairwise) {
-                const Wide &w = wide.at(place[p]);
-                if (length(w.normal) > 0 && dot(own, w.axis) >= cosCrease)
-                    n = w.normal;
+                const V3 &w = wideNormal[size_t(slot[3 * f + size_t(k)])];
+                if (length(w) > 0)
+                    n = w;
             } else if (smooth && length(own) > 0) {
                 V3 sum{0, 0, 0};
                 const quint32 c = place[p];
@@ -282,11 +330,17 @@ CadMeshGeometry::CadMeshGeometry(QQuick3DObject *parent)
     sharp edge otherwise: the side of a cylinder is round and the corner of a
     box stays a corner. 30, the default. At 0 every triangle is shaded flat.
     Corners at exactly the same place count as shared, also when the file
-    writes them again for every face, as converters and 3DFACEs do. Where
-    more than 64 faces meet at one corner, each of them is compared with
-    their mean direction rather than with every other face, so a corner
-    with very many faces costs no more than they are: the faces within this
-    angle of the mean share one normal there, the others keep their own.
+    writes them again for every face, as converters and 3DFACEs do.
+
+    Where more than 64 faces meet at one corner, the faces that point the
+    same way (within about 0.06 degrees) count as one direction, and so a
+    corner with very many faces costs no more than they are. Up to 64
+    directions, the rule above holds unchanged: a fan in one plane or in two
+    is shaded as it would be with fewer faces. Past 64 directions, each is
+    compared with their mean rather than with every other: the faces within
+    this angle of the mean share one normal there, the others keep their
+    own. At such a corner an edge between faces up to twice this angle apart
+    can come out smooth.
 */
 void CadMeshGeometry::setCreaseAngle(double angle)
 {
