@@ -1,0 +1,41 @@
+// (c) Clayground Contributors - MIT License, see "LICENSE" file
+
+/*!
+    \qmlmodule Clayground.Cad3d
+    \title Clayground CAD 3D Module
+    \brief Shows a CAD file in a 3D scene.
+
+    The CAD 3D module draws what a CadFile from Clayground.Cad has read:
+    meshes as solid, lit shapes with the colour of their layer or entity,
+    and line work as lines, one draw call per layer for each. It is a module
+    of its own because it needs Qt Quick 3D, which is under the GPL; an app
+    that only reads a file imports Clayground.Cad alone.
+
+    \section1 Usage
+
+    \qml
+    import QtQuick3D
+    import Clayground.Cad
+    import Clayground.Cad3d
+
+    View3D {
+        id: view
+        camera: cam
+        PerspectiveCamera { id: cam; eulerRotation.x: -30 }
+        DirectionalLight { eulerRotation: Qt.vector3d(-50, 30, 0) }
+
+        CadView3D {
+            file: CadFile { source: "parts/housing.dxf" }
+            viewportSize: Qt.vector2d(view.width, view.height)
+            onReady: frame(cam)
+        }
+    }
+    \endqml
+
+    \section1 Types
+
+    \list
+    \li CadView3D - shows a file, layer by layer, at the size its unit says
+    \li CadMeshGeometry - the lit mesh of one layer, for a view of your own
+    \endlist
+*/

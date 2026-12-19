@@ -32,6 +32,12 @@
 */
 
 /*!
+    \qmlmodule Clayground.Cad3d
+    \title Clayground CAD 3D Module
+    \brief Shows a CAD file in a 3D scene.
+*/
+
+/*!
     \qmlmodule Clayground.Canvas
     \title Clayground Canvas Module
     \brief 2D world coordinate system with camera and viewport management.

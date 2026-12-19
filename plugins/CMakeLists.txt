@@ -14,6 +14,7 @@ add_subdirectory (clay_sound)
 add_subdirectory (clay_storage)
 add_subdirectory (clay_svg)
 add_subdirectory (clay_cad)
+add_subdirectory (clay_cad3d)
 
 # clay_network: WebRTC/PeerJS on WASM, TCP/UDP on native. Not on iOS yet:
 # libdatachannel needs an OpenSSL, and a Mac has none built for iOS (#476).
