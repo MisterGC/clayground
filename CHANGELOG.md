@@ -7,6 +7,10 @@ described on their [GitHub release pages](https://github.com/MisterGC/clayground
 
 ## [2026.16] - 2026-12-12
 
+### Added
+
+- **A CAD file can be read into a scene.** The new module `Clayground.Cad` reads a DXF file - the text format every CAD program writes and every DWG converter produces - with `CadFile`: meshes as triangles, and lines, polylines with arc segments, arcs and circles as straight pieces to a tolerance, each with its layer and its colour, also when the colour comes from the layer. It reports the file's unit and extents, and counts every entity type it does not read by name, such as texts and blocks, instead of leaving them out silently. Positions are made relative to the centre of the file, so a site plan in survey coordinates keeps its small details. The module needs no Qt Quick, so an app that only reads a file stays clear of Qt's GPL module Qt Quick 3D; showing a file in a 3D scene comes next. The manual has a new page "CAD Files". ([#663](https://github.com/MisterGC/clayground/issues/663))
+
 ## [2026.15] - 2026-12-08
 
 A situation in a game survives a hot reload. A scene declares which of its

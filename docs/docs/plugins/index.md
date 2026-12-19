@@ -14,6 +14,7 @@ Essential utilities and data management.
 - **[Storage]({{ site.baseurl }}/docs/plugins/storage/)** - Persistent key-value storage for game data and settings
 - **[Text]({{ site.baseurl }}/docs/plugins/text/)** - CSV parsing, JSON transformations, and text highlighting
 - **[SVG]({{ site.baseurl }}/docs/plugins/svg/)** - Read/write SVG files and use SVG elements as image sources
+- **[CAD]({{ site.baseurl }}/docs/plugins/cad/)** - Reads CAD files (DXF) into a model a scene can draw: meshes, lines, arcs and circles
 - **[Algorithm]({{ site.baseurl }}/docs/plugins/algorithm/)** - Algorithm components for games and simulations, with no Clayground dependencies
 
 ## Rendering Plugins

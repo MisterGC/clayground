@@ -24,6 +24,7 @@ MODULE_TO_PLUGIN = {
     "Clayground.Storage": "storage",
     "Clayground.Text": "text",
     "Clayground.Svg": "svg",
+    "Clayground.Cad": "cad",
     "Clayground.Ai": "ai",
     "Clayground.Character3D": "character3d",
     "Clayground.Lab": "lab",

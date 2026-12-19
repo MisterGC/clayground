@@ -15,6 +15,7 @@ The Clayground manual covers the development tools and workflows in detail.
 - **[Logging Overlay]({{ site.baseurl }}/docs/manual/logging/)** - Real-time debugging and property watching
 - **[Multiplayer Games]({{ site.baseurl }}/docs/manual/multiplayer/)** - Smooth state sync with Clayground.Network
 - **[Plugin Development]({{ site.baseurl }}/docs/manual/plugin-development/)** - Creating your own Clayground plugins
+- **[CAD Files]({{ site.baseurl }}/docs/manual/cad-files/)** - Read a DXF file into a scene: what comes in, its units and its coordinates
 - **[Building a lab]({{ site.baseurl }}/docs/manual/building-a-lab/)** - From `lab-new` over `lab-check` to a study, with the `clay-lab` skill
 
 ## Core Concepts

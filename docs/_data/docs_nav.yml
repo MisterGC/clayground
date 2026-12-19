@@ -35,6 +35,8 @@
       url: /docs/manual/multiplayer/
     - title: Building a lab
       url: /docs/manual/building-a-lab/
+    - title: CAD Files
+      url: /docs/manual/cad-files/
 
 - title: Plugin Reference
   url: /docs/plugins/
@@ -47,6 +49,8 @@
       url: /docs/plugins/text/
     - title: SVG
       url: /docs/plugins/svg/
+    - title: CAD
+      url: /docs/plugins/cad/
     - title: Canvas
       url: /docs/plugins/canvas/
     - title: Canvas3D

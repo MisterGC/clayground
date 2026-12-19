@@ -26,6 +26,12 @@
 */
 
 /*!
+    \qmlmodule Clayground.Cad
+    \title Clayground CAD Module
+    \brief Reads CAD files into a model a scene can draw.
+*/
+
+/*!
     \qmlmodule Clayground.Canvas
     \title Clayground Canvas Module
     \brief 2D world coordinate system with camera and viewport management.

@@ -1,0 +1,109 @@
+// (c) Clayground Contributors - MIT License, see "LICENSE" file
+//
+// CadFile from QML on the files of tests/data (#663): what it reports, the
+// buffers lines() and triangles() hand over, and its errors. Runs on the
+// minimal platform: no window.
+
+import QtQuick
+import QtTest
+import Clayground.Cad
+
+Item {
+    id: root
+
+    CadFile { id: meshes; source: "../data/meshes.dxf" }
+    CadFile { id: linework; source: "../data/linework.dxf" }
+    CadFile { id: missing; source: "../data/no-such-file.dxf" }
+    CadFile { id: unset }
+
+    TestCase {
+        name: "CadFile"
+
+        function test_status() {
+            compare(meshes.status, CadFile.Ready)
+            compare(meshes.errorString, "")
+            compare(unset.status, CadFile.Null)
+            compare(missing.status, CadFile.Error)
+            verify(missing.errorString.indexOf("no-such-file.dxf") >= 0, missing.errorString)
+        }
+
+        function test_report() {
+            compare(meshes.unit, "millimetres")
+            compare(meshes.metersPerUnit, 0.001)
+            compare(meshes.meshCount, 7)
+            compare(meshes.triangleCount, 27)
+            compare(meshes.polylineCount, 0)
+            compare(meshes.size, Qt.vector3d(84, 15, 10))
+            compare(meshes.warnings.length, 1)
+
+            compare(linework.unit, "metres")
+            compare(linework.polylineCount, 8)
+            compare(linework.segmentCount, 85)
+            compare(linework.extentsMin, Qt.vector3d(-6, -1, 0))
+            compare(linework.extentsMax, Qt.vector3d(32, 12, 3))
+            compare(linework.origin, Qt.vector3d(13, 5.5, 1.5))
+            compare(linework.unknownEntities, { "INSERT": 1, "TEXT": 2 })
+        }
+
+        function test_layers() {
+            const l = meshes.layers
+            compare(l.map(x => x.name), ["0", "Body", "Glass", "Hidden"])
+            compare(l[1].color, "#ff0000")
+            compare(l[2].color, "#3366cc")
+            compare(l[3].on, false)
+            compare(l.map(x => x.triangles), [2, 16, 8, 1])
+        }
+
+        function test_lines_buffers() {
+            const all = linework.lines()
+            compare(all.count, 8)
+            const starts = new Uint32Array(all.starts)
+            compare(starts.length, 9)
+            compare(starts[0], 0)
+            compare(starts[1], 2)
+            compare(starts[8], 2 + 16 + 7 + 24 + 24 + 14 + 4 + 2)
+            compare(new Float32Array(all.positions).length, starts[8] * 3)
+
+            // The LINE on Walls: (0, 0, 0) to (10, 0, 0), less the origin,
+            // in the layer's yellow
+            const p = new Float32Array(all.positions)
+            compare([p[0], p[1], p[2], p[3]], [-13, -5.5, -1.5, -3])
+            const c = new Uint8Array(all.colors)
+            compare([c[0], c[1], c[2], c[3]], [255, 255, 0, 255])
+
+            const doors = linework.lines("Doors")
+            compare(doors.count, 2)
+            const dc = new Uint8Array(doors.colors)
+            compare([dc[0], dc[1], dc[2]], [0x00, 0xA0, 0xFF])
+
+            compare(linework.lines("No such layer").count, 0)
+        }
+
+        function test_triangles_buffers() {
+            const glass = meshes.triangles("Glass")
+            compare(glass.count, 8)
+            const idx = new Uint32Array(glass.indices)
+            compare(idx.length, 24)
+            const vertices = new Float32Array(glass.positions).length / 3
+            compare(vertices, 6 + 6)
+            for (let i = 0; i < idx.length; ++i)
+                verify(idx[i] < vertices, "index " + idx[i] + " past " + vertices)
+            // The pentagon has its own green, the polygon mesh the layer's
+            // blue: the indices of the second mesh are shifted past the first
+            verify(idx[12] >= 6)
+            const c = new Uint8Array(glass.colors)
+            compare([c[0], c[1], c[2]], [0, 255, 0])
+            compare([c[6 * 4], c[6 * 4 + 1], c[6 * 4 + 2]], [0x33, 0x66, 0xCC])
+
+            compare(meshes.triangles().count, 27)
+        }
+
+        function test_tolerance_reads_again() {
+            const before = linework.segmentCount
+            linework.tolerance = 0.01
+            verify(linework.segmentCount > before)
+            linework.tolerance = 0
+            compare(linework.segmentCount, before)
+        }
+    }
+}
