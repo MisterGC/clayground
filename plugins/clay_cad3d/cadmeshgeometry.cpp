@@ -3,6 +3,7 @@
 
 #include <QtMath>
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstring>
@@ -79,35 +80,31 @@ CadMeshData buildCadMesh(const QByteArray &positions, const QByteArray &indices,
     // Positions at the same place are one corner: a converter often writes
     // every face with corners of its own, and smoothing that goes by the
     // file's indices alone would then find no neighbour at all. Exactly the
-    // same numbers only - two corners a rounding apart stay two.
+    // same numbers only - two corners a rounding apart stay two. Found by
+    // sorting rather than hashing: a file can be written so that its
+    // positions share one hash, and comparing them one by one then grows with
+    // the square of their number. The place of a corner is its first index.
     const bool smooth = creaseAngle > 0;
     std::vector<quint32> place;
     if (smooth) {
-        place.resize(size_t(pointCount));
-        std::unordered_map<quint64, std::vector<quint32>> byHash;
-        byHash.reserve(size_t(pointCount));
         const auto bits = [](float f) {
             quint32 b;
             f = f == 0.0f ? 0.0f : f; // -0 is +0
             std::memcpy(&b, &f, sizeof b);
             return b;
         };
-        for (qsizetype i = 0; i < pointCount; ++i) {
-            const quint64 h = (quint64(bits(pos[i].x)) * 73856093u)
-                              ^ (quint64(bits(pos[i].y)) * 19349663u)
-                              ^ (quint64(bits(pos[i].z)) << 21);
-            std::vector<quint32> &same = byHash[h];
-            quint32 found = quint32(i);
-            for (quint32 j : same) {
-                if (bits(pos[j].x) == bits(pos[i].x) && bits(pos[j].y) == bits(pos[i].y)
-                    && bits(pos[j].z) == bits(pos[i].z)) {
-                    found = j;
-                    break;
-                }
-            }
-            if (found == quint32(i))
-                same.push_back(quint32(i));
-            place[size_t(i)] = found;
+        std::vector<std::array<quint32, 4>> keys;
+        keys.resize(size_t(pointCount));
+        for (qsizetype i = 0; i < pointCount; ++i)
+            keys[size_t(i)] = {bits(pos[i].x), bits(pos[i].y), bits(pos[i].z), quint32(i)};
+        std::sort(keys.begin(), keys.end());
+        place.resize(size_t(pointCount));
+        quint32 at = 0;
+        for (size_t i = 0; i < keys.size(); ++i) {
+            const auto &k = keys[i];
+            if (i == 0 || k[0] != keys[i - 1][0] || k[1] != keys[i - 1][1] || k[2] != keys[i - 1][2])
+                at = k[3];
+            place[k[3]] = at;
         }
     }
 
@@ -129,6 +126,52 @@ CadMeshData buildCadMesh(const QByteArray &positions, const QByteArray &indices,
     }
     const float cosCrease = float(std::cos(qDegreesToRadians(qMin(creaseAngle, 180.0))));
 
+    // Each face at a corner is compared with every other face there, which
+    // grows with the square of their number: a file of a few megabytes with
+    // 100,000 triangles around one corner took 6.4 s on the GUI thread, on an
+    // Apple M5 Max (TestCadMesh::manyFacesAtOneCorner). Past kPairwise faces, a corner compares each face with their
+    // mean direction instead, once: the faces within the crease angle of it
+    // share one normal, the others keep their own. That is the pairwise
+    // result for a flat fan, for a pole whose faces all lie within the
+    // crease angle, and for two planes folded by less than the crease angle
+    // or by more than twice it.
+    constexpr int kPairwise = 64;
+    struct Wide
+    {
+        V3 axis{0, 0, 0};
+        V3 normal{0, 0, 0};
+    };
+    std::unordered_map<quint32, Wide> wide;
+    if (smooth) {
+        for (qsizetype c = 0; c < pointCount; ++c) {
+            const int from = first[size_t(c)], to = first[size_t(c) + 1];
+            if (to - from <= kPairwise)
+                continue;
+            V3 sum{0, 0, 0};
+            for (int j = from; j < to; ++j) {
+                const V3 &g = faceNormal[size_t(faces[size_t(j)])];
+                sum = {sum.x + g.x, sum.y + g.y, sum.z + g.z};
+            }
+            Wide w;
+            const float len = length(sum);
+            if (len > 0) {
+                w.axis = {sum.x / len, sum.y / len, sum.z / len};
+                V3 group{0, 0, 0};
+                for (int j = from; j < to; ++j) {
+                    const int g = faces[size_t(j)];
+                    if (dot(w.axis, faceUnit[size_t(g)]) >= cosCrease) {
+                        const V3 &gn = faceNormal[size_t(g)];
+                        group = {group.x + gn.x, group.y + gn.y, group.z + gn.z};
+                    }
+                }
+                const float glen = length(group);
+                if (glen > 0)
+                    w.normal = {group.x / glen, group.y / glen, group.z / glen};
+            }
+            wide.emplace(quint32(c), w);
+        }
+    }
+
     out.vertexCount = int(tris.size() * 3);
     out.vertices.resize(qsizetype(out.vertexCount) * CadMeshData::kStride);
     auto *v = reinterpret_cast<float *>(out.vertices.data());
@@ -144,7 +187,11 @@ CadMeshData buildCadMesh(const QByteArray &positions, const QByteArray &indices,
             const quint32 p = idx[3 * tris[f] + k];
             // A zero normal would normalize to NaN in the shader.
             V3 n = length(own) > 0 ? own : V3{0, 0, 1};
-            if (smooth && length(own) > 0) {
+            if (smooth && length(own) > 0 && first[place[p] + 1] - first[place[p]] > kPairwise) {
+                const Wide &w = wide.at(place[p]);
+                if (length(w.normal) > 0 && dot(own, w.axis) >= cosCrease)
+                    n = w.normal;
+            } else if (smooth && length(own) > 0) {
                 V3 sum{0, 0, 0};
                 const quint32 c = place[p];
                 for (int j = first[c]; j < first[c + 1]; ++j) {
@@ -235,7 +282,11 @@ CadMeshGeometry::CadMeshGeometry(QQuick3DObject *parent)
     sharp edge otherwise: the side of a cylinder is round and the corner of a
     box stays a corner. 30, the default. At 0 every triangle is shaded flat.
     Corners at exactly the same place count as shared, also when the file
-    writes them again for every face, as converters and 3DFACEs do.
+    writes them again for every face, as converters and 3DFACEs do. Where
+    more than 64 faces meet at one corner, each of them is compared with
+    their mean direction rather than with every other face, so a corner
+    with very many faces costs no more than they are: the faces within this
+    angle of the mean share one normal there, the others keep their own.
 */
 void CadMeshGeometry::setCreaseAngle(double angle)
 {

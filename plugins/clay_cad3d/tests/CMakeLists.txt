@@ -5,14 +5,15 @@
 find_package(Qt6 REQUIRED COMPONENTS Test Gui Qml Quick Quick3D)
 
 # The mesh builder is a free function on byte arrays, tested without a scene.
-# Quick3D is linked only because the same file holds the QQuick3DGeometry.
+# Quick3D is linked only because the same file holds the QQuick3DGeometry, the
+# reader to build a crafted file's mesh.
 add_executable(tst_clay_cad3d_mesh
     tst_cadmeshgeometry.cpp
     ../cadmeshgeometry.cpp)
 set_target_properties(tst_clay_cad3d_mesh PROPERTIES AUTOMOC ON)
 target_include_directories(tst_clay_cad3d_mesh PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/..)
 target_link_libraries(tst_clay_cad3d_mesh PRIVATE
-    Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick3D Qt6::Test)
+    Clayground::CadModel Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick3D Qt6::Test)
 add_test(NAME clay_cad3d_mesh COMMAND tst_clay_cad3d_mesh)
 # Constructs a QQuick3DGeometry, so it needs a QGuiApplication, never a display.
 set_tests_properties(clay_cad3d_mesh PROPERTIES

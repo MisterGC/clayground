@@ -2,10 +2,13 @@
 //
 // The mesh CadMeshGeometry uploads (#664): a corner per triangle corner, the
 // normals the crease angle decides, the colours of the file, and bad indices
-// left out. No scene, no window.
+// left out, and the time a corner many faces meet at costs. No scene, no
+// window.
 
 #include "cadmeshgeometry.h"
+#include "dxfreader.h"
 
+#include <QElapsedTimer>
 #include <QGuiApplication>
 #include <QSignalSpy>
 #include <QTest>
@@ -59,6 +62,62 @@ void hinge(double foldDeg, QByteArray *pos, QByteArray *idx)
     *idx = bytes(std::vector<quint32>{0, 1, 2, 1, 0, 3});
 }
 
+// A MESH entity of count triangles around (0,0,0), its rim on a low cone
+// one unit wide and a tenth high: every face has a normal of its own, and
+// all of them lie within 12 degrees of each other.
+QByteArray fanFile(int count)
+{
+    QByteArray out;
+    auto g = [&out](int code, const QByteArray &value) {
+        out += QByteArray::number(code).rightJustified(3, ' ') + '\n' + value + '\n';
+    };
+    auto f = [&g](int code, double v) { g(code, QByteArray::number(v, 'g', 12)); };
+    g(0, "SECTION"); g(2, "ENTITIES");
+    g(0, "MESH"); g(8, "Fan"); g(100, "AcDbSubDMesh");
+    g(71, "2"); g(72, "0"); g(91, "0");
+    g(92, QByteArray::number(count + 1));
+    f(10, 0); f(20, 0); f(30, 0);
+    for (int i = 0; i < count; ++i) {
+        const double a = 2 * M_PI * i / count;
+        f(10, std::cos(a)); f(20, std::sin(a)); f(30, 0.1);
+    }
+    g(93, QByteArray::number(count * 4));
+    for (int i = 0; i < count; ++i) {
+        g(90, "3"); g(90, "0");
+        g(90, QByteArray::number(1 + i)); g(90, QByteArray::number(1 + (i + 1) % count));
+    }
+    g(94, "0"); g(95, "0"); g(90, "0");
+    g(0, "ENDSEC"); g(0, "EOF");
+    return out;
+}
+
+// Two half fans around (0,0,0), segments triangles each: one in z = 0, the
+// other folded up about the x axis by foldDeg. Every triangle starts at the
+// centre.
+void book(int segments, double foldDeg, QByteArray *pos, QByteArray *idx)
+{
+    const double c = std::cos(qDegreesToRadians(foldDeg));
+    const double s = std::sin(qDegreesToRadians(foldDeg));
+    std::vector<float> p{0, 0, 0};
+    std::vector<quint32> t;
+    for (int half = 0; half < 2; ++half) {
+        const auto start = quint32(p.size() / 3);
+        for (int i = 0; i <= segments; ++i) {
+            const double a = M_PI * i / segments;
+            if (half == 0)
+                p.insert(p.end(), {float(std::cos(a)), float(std::sin(a)), 0});
+            else
+                p.insert(p.end(), {float(std::cos(a)), float(-std::sin(a) * c), float(std::sin(a) * s)});
+        }
+        for (int i = 0; i < segments; ++i) {
+            const quint32 a = start + quint32(i), b = a + 1;
+            t.insert(t.end(), {0, half == 0 ? a : b, half == 0 ? b : a});
+        }
+    }
+    *pos = bytes(p);
+    *idx = bytes(t);
+}
+
 } // namespace
 
 class TestCadMesh : public QObject
@@ -75,6 +134,9 @@ private slots:
     void colorsAreLinear();
     void creaseAngleRebuildsTheGeometry();
     void badIndicesAreLeftOut();
+    void manyFacesAtOneCorner();
+    void wideCornerAsPairwise_data();
+    void wideCornerAsPairwise();
     void geometryCountsTriangles();
 };
 
@@ -235,6 +297,66 @@ void TestCadMesh::badIndicesAreLeftOut()
     const CadMeshData m = buildCadMesh(pos, idx, {}, 30);
     QCOMPARE(m.vertexCount, 6);
     QCOMPARE(buildCadMesh({}, {}, {}, 30).vertexCount, 0);
+}
+
+void TestCadMesh::manyFacesAtOneCorner()
+{
+    // Every face of a fan meets every other at the centre. Compared pair by
+    // pair, 100,000 of them took seconds; the file is a few megabytes.
+    const int count = 100000;
+    const auto read = Clayground::Cad::readDxf(fanFile(count));
+    QVERIFY2(read.ok, qPrintable(read.error));
+    QCOMPARE(read.drawing.meshes.size(), size_t(1));
+    const auto &mesh = read.drawing.meshes.front();
+    QCOMPARE(mesh.triangleCount(), count);
+
+    QElapsedTimer timer;
+    timer.start();
+    const CadMeshData m = buildCadMesh(bytes(mesh.positions), bytes(mesh.indices), {}, 30);
+    const qint64 ms = timer.elapsed();
+    qInfo("%d triangles around one corner built in %lld ms", count, ms);
+    QVERIFY2(ms < 1000, qPrintable(QStringLiteral("took %1 ms").arg(ms)));
+    QCOMPARE(m.vertexCount, 3 * count);
+
+    // The faces lie within 12 degrees of each other, so the centre is smooth:
+    // the same normal, straight along the cone's axis, for every face.
+    const QVector3D axis = corner(m, 0).normal;
+    QVERIFY(near(QVector3D(0, 0, std::abs(axis.z())), QVector3D(0, 0, 1)));
+    for (int f = 0; f < count; f += 997)
+        QVERIFY2(near(corner(m, 3 * f).normal, axis), qPrintable(QStringLiteral("face %1").arg(f)));
+}
+
+void TestCadMesh::wideCornerAsPairwise_data()
+{
+    QTest::addColumn<int>("segments");
+    QTest::addColumn<double>("fold");
+    // 2 x 20 faces at the centre are compared pair by pair, 2 x 40 with their
+    // mean direction.
+    for (int segments : {20, 40}) {
+        for (double fold : {20.0, 90.0}) {
+            QTest::addRow("%d faces, fold %g", 2 * segments, fold) << segments << fold;
+        }
+    }
+}
+
+void TestCadMesh::wideCornerAsPairwise()
+{
+    QFETCH(int, segments);
+    QFETCH(double, fold);
+    QByteArray pos, idx;
+    book(segments, fold, &pos, &idx);
+    const CadMeshData flat = buildCadMesh(pos, idx, {}, 0);
+    const CadMeshData m = buildCadMesh(pos, idx, {}, 30);
+    QCOMPARE(m.vertexCount, 6 * segments);
+
+    // Below the crease angle both halves share their mean at the centre;
+    // above twice it each keeps its own plane's normal.
+    const QVector3D a = corner(flat, 0).normal, b = corner(flat, 3 * segments).normal;
+    const QVector3D mean = (a + b).normalized();
+    for (int f = 0; f < 2 * segments; ++f) {
+        const QVector3D want = fold < 30 ? mean : (f < segments ? a : b);
+        QVERIFY2(near(corner(m, 3 * f).normal, want), qPrintable(QStringLiteral("face %1").arg(f)));
+    }
 }
 
 void TestCadMesh::geometryCountsTriangles()
