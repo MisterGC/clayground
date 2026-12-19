@@ -280,11 +280,16 @@ Node {
     // ---------------------------------------------------------------- rays
 
     /*!
-        \qmlproperty View3D Locomotion3D::view
+        \qmlproperty var Locomotion3D::view
         \brief The view whose \c rayPick answers wall and ground rays when
         \l castRay is not set.
+
+        Usually the \c View3D the scene is in. Any object with a
+        \c {rayPick(origin, direction)} that answers like \c View3D.rayPick
+        - \c objectHit, \c distance, \c scenePosition, \c sceneNormal - will
+        do, which is how a test reaches this path without a GPU.
     */
-    property View3D view: null
+    property var view: null
 
     /*!
         \qmlproperty var Locomotion3D::castRay
