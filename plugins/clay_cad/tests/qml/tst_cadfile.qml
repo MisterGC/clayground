@@ -1,7 +1,8 @@
 // (c) Clayground Contributors - MIT License, see "LICENSE" file
 //
 // CadFile from QML on the files of tests/data (#663): what it reports, the
-// buffers lines() and triangles() hand over, and its errors. Runs on the
+// buffers lines() and triangles() hand over, and its errors - a .dwg outside
+// the dojo among them (#665). Runs on the
 // minimal platform: no window.
 
 import QtQuick
@@ -15,6 +16,9 @@ Item {
     CadFile { id: linework; source: "../data/linework.dxf" }
     CadFile { id: missing; source: "../data/no-such-file.dxf" }
     CadFile { id: unset }
+    CadFile { id: dwgSource; source: "../data/dwg-source.dxf" }
+    // Outside the dojo nothing converts a .dwg (#665)
+    CadFile { id: dwg; source: "../data/dwg-source.dwg" }
 
     TestCase {
         name: "CadFile"
@@ -96,6 +100,20 @@ Item {
             compare([c[6 * 4], c[6 * 4 + 1], c[6 * 4 + 2]], [0x33, 0x66, 0xCC])
 
             compare(meshes.triangles().count, 27)
+        }
+
+        function test_dwg_source() {
+            compare(dwgSource.status, CadFile.Ready)
+            compare(dwgSource.meshCount, 2)
+            compare(dwgSource.triangleCount, 14)
+            compare(dwgSource.layers.map(x => x.triangles), [0, 12, 2])
+            compare(dwgSource.size, Qt.vector3d(250, 100, 100))
+        }
+
+        function test_dwg_outside_dojo() {
+            compare(dwg.status, CadFile.Error)
+            verify(dwg.errorString.indexOf("only in the dojo") >= 0, dwg.errorString)
+            verify(dwg.errorString.indexOf("CLAY_DWG_CONVERTER") >= 0, dwg.errorString)
         }
 
         function test_tolerance_reads_again() {

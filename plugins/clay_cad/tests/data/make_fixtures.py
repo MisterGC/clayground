@@ -207,3 +207,70 @@ polyline(w, "Ring", 16 | 1 | 32, ring, m=3, n=3, sub="AcDbPolygonMesh")
 w.g(0, "ENDSEC")
 eof(w)
 open(os.path.join(out, "closed-meshes.dxf"), "w", newline="").write(w.text())
+
+# ------------------------------------------------------------ dwg-source.dxf
+# The DXF a DWG is made from with LibreDWG's dxf2dwg, for the dojo's
+# conversion test (#665). dxf2dwg drops the meshes of the files above: it
+# needs what a CAD program writes around them - a CLASSES entry for MESH,
+# the block records of model and paper space, their blocks, an owner on
+# every entity and a root dictionary. With those a MESH and a 3DFACE come
+# back from dwg2dxf whole (LibreDWG 0.15).
+H[0] = 0x20
+MODEL, PAPER = "1F", "1E"
+w = W()
+w.g(0, "SECTION"); w.g(2, "HEADER")
+w.g(9, "$ACADVER"); w.g(1, "AC1027"); w.g(9, "$HANDSEED"); w.g(5, "FFFF")
+w.g(9, "$INSUNITS"); w.g(70, 4)
+w.g(0, "ENDSEC")
+w.g(0, "SECTION"); w.g(2, "CLASSES")
+w.g(0, "CLASS"); w.g(1, "MESH"); w.g(2, "AcDbSubDMesh"); w.g(3, "ObjectDBX Classes")
+w.g(90, 4095); w.g(91, 0); w.g(280, 0); w.g(281, 1)
+w.g(0, "ENDSEC")
+w.g(0, "SECTION"); w.g(2, "TABLES")
+w.g(0, "TABLE"); w.g(2, "LTYPE"); w.g(5, "5"); w.g(330, 0); w.g(100, "AcDbSymbolTable"); w.g(70, 1)
+w.g(0, "LTYPE"); w.g(5, "14"); w.g(330, "5"); w.g(100, "AcDbSymbolTableRecord")
+w.g(100, "AcDbLinetypeTableRecord"); w.g(2, "Continuous"); w.g(70, 0); w.g(3, "Solid line")
+w.g(72, 65); w.g(73, 0); w.g(40, 0.0)
+w.g(0, "ENDTAB")
+w.g(0, "TABLE"); w.g(2, "LAYER"); w.g(5, "2"); w.g(330, 0); w.g(100, "AcDbSymbolTable"); w.g(70, 3)
+for hd, name, aci in [("10", "0", 7), ("11", "Body", 1), ("12", "Glass", 5)]:
+    w.g(0, "LAYER"); w.g(5, hd); w.g(330, "2"); w.g(100, "AcDbSymbolTableRecord")
+    w.g(100, "AcDbLayerTableRecord"); w.g(2, name); w.g(70, 0); w.g(62, aci); w.g(6, "Continuous")
+w.g(0, "ENDTAB")
+w.g(0, "TABLE"); w.g(2, "BLOCK_RECORD"); w.g(5, "1"); w.g(330, 0); w.g(100, "AcDbSymbolTable"); w.g(70, 2)
+for hd, name in [(MODEL, "*Model_Space"), (PAPER, "*Paper_Space")]:
+    w.g(0, "BLOCK_RECORD"); w.g(5, hd); w.g(330, "1"); w.g(100, "AcDbSymbolTableRecord")
+    w.g(100, "AcDbBlockTableRecord"); w.g(2, name)
+w.g(0, "ENDTAB")
+w.g(0, "ENDSEC")
+w.g(0, "SECTION"); w.g(2, "BLOCKS")
+for record, name in [(MODEL, "*Model_Space"), (PAPER, "*Paper_Space")]:
+    w.g(0, "BLOCK"); w.g(5, handle()); w.g(330, record); w.g(100, "AcDbEntity"); w.g(8, "0")
+    w.g(100, "AcDbBlockBegin"); w.g(2, name); w.g(70, 0)
+    w.g(10, 0.0); w.g(20, 0.0); w.g(30, 0.0); w.g(3, name); w.g(1, "")
+    w.g(0, "ENDBLK"); w.g(5, handle()); w.g(330, record); w.g(100, "AcDbEntity"); w.g(8, "0")
+    w.g(100, "AcDbBlockEnd")
+w.g(0, "ENDSEC")
+w.g(0, "SECTION"); w.g(2, "ENTITIES")
+# A 100 mm cube as a MESH: 8 corners, 6 four-sided faces, 12 triangles
+box = [(x, y, z) for z in (0, 100) for y in (0, 100) for x in (0, 100)]
+w.g(0, "MESH"); w.g(5, handle()); w.g(330, MODEL); w.g(100, "AcDbEntity"); w.g(8, "Body")
+w.g(100, "AcDbSubDMesh"); w.g(71, 2); w.g(72, 0); w.g(91, 0); w.g(92, len(box))
+for p in box:
+    w.g(10, float(p[0])); w.g(20, float(p[1])); w.g(30, float(p[2]))
+w.g(93, sum(len(f) + 1 for f in cube_faces))
+for f in cube_faces:
+    w.g(90, len(f))
+    for i in f: w.g(90, i)
+w.g(94, 0); w.g(95, 0); w.g(90, 0)
+# A pane beside it as a 3DFACE: two triangles
+w.g(0, "3DFACE"); w.g(5, handle()); w.g(330, MODEL); w.g(100, "AcDbEntity"); w.g(8, "Glass")
+w.g(100, "AcDbFace")
+for k, p in enumerate([(150, 0, 0), (250, 0, 0), (250, 0, 100), (150, 0, 100)]):
+    w.g(10 + k, float(p[0])); w.g(20 + k, float(p[1])); w.g(30 + k, float(p[2]))
+w.g(0, "ENDSEC")
+w.g(0, "SECTION"); w.g(2, "OBJECTS")
+w.g(0, "DICTIONARY"); w.g(5, "C"); w.g(330, 0); w.g(100, "AcDbDictionary"); w.g(281, 1)
+w.g(0, "ENDSEC")
+eof(w)
+open(os.path.join(out, "dwg-source.dxf"), "w", newline="").write(w.text())

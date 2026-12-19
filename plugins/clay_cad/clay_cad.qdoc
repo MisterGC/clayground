@@ -11,6 +11,10 @@
     an app that only reads a file stays clear of Qt Quick 3D, the module of
     Qt that is under the GPL.
 
+    In the dojo a DWG file is read too: the dojo converts it to DXF with the
+    converter program the user names in \c CLAY_DWG_CONVERTER, and converts
+    and reloads it again when it is saved.
+
     \section1 Usage
 
     \qml

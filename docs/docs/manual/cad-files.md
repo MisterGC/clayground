@@ -50,6 +50,82 @@ The file is read when the component is complete and again when `source` or
 `tolerance` changes, or when `reload()` is called. Reading takes place at
 once: `status` is `CadFile.Ready` or `CadFile.Error` right after.
 
+## A DWG file in the Dojo
+
+In the Dojo a `CadFile` reads a `.dwg` too. The Dojo converts it to DXF with
+a converter program you install and name, shows the result, and converts and
+reloads again whenever the `.dwg` is saved - also when it lies outside the
+sandbox's folder:
+
+```qml
+CadFile { source: "../drawings/housing.dwg" }
+```
+
+The converter the manual assumes is `dwg2dxf` from LibreDWG, which Homebrew
+installs as `libredwg`. Name it in the environment variable
+`CLAY_DWG_CONVERTER` before you start the Dojo:
+
+```bash
+brew install libredwg
+export CLAY_DWG_CONVERTER=dwg2dxf
+./build/bin/claydojo --sbx src/Sandbox.qml
+```
+
+- **The setting** names a program by its name alone, looked up in the
+  absolute folders of the `PATH` - a relative entry such as `.` is skipped -
+  or by its full path, optionally with arguments, split like a shell command
+  line; double quotes keep a path with spaces together. An argument that is
+  `{in}` or `{out}` and nothing else stands for the `.dwg` and the DXF to
+  write. Without `{in}` the Dojo passes `dwg2dxf`'s own `-o {out} {in}`. A
+  converter with another command line is named like this:
+  `CLAY_DWG_CONVERTER='my-converter --to dxf {in} {out}'`.
+- **`{in}` and `{out}` are never replaced inside a longer argument**, and a
+  setting that has them there is refused: in a shell's `-c` string, the
+  file name a sandbox chose would become part of a command. A converter
+  that writes to its output instead of a file gets a small script of its
+  own that takes the two paths as arguments.
+- **The converted file** lands in the sandbox's `.clay/cad/`, named after the
+  `.dwg` and a hash of its full path, such as `housing-1a2b3c4d.dxf`, so two
+  drawings of the same name from two folders do not overwrite each other. It
+  is converted again when the `.dwg`'s modification time changes - saved
+  again, or an older copy put back - and not on a reload that changed
+  nothing.
+- **A save** reloads the sandbox in the same loader process. A `.dwg` saved
+  the way CAD programs do, as a new file moved over the old one, is followed
+  as well as one written in place. A `.dwg` that is not there yet when the
+  sandbox loads - and folders on the way to it that are not either - is
+  waited for: the sandbox reloads when it arrives.
+- **When it fails** - no setting, a program that is not found, a converter
+  that exits with an error or writes nothing - `status` is `CadFile.Error`
+  and `errorString` says why, with the converter's last message. The same
+  line shows where QML errors show: in the Dojo's output and in the
+  inspector's `errors` response. The last good conversion stays in
+  `.clay/cad/`.
+- **A sandbox cannot name the program.** Only the environment the Dojo was
+  started in does, read once when its loader starts; a program in the
+  sandbox's folder is not run, even under the name the setting gives.
+  Otherwise opening someone else's sandbox could start a program of their
+  choosing. The drawing is the sandbox's choice, though: open someone
+  else's sandbox and your converter reads the `.dwg` it names, at once and
+  without asking - as safe as your converter is with a file from a
+  stranger.
+
+Outside the Dojo nothing converts a `.dwg`: a built app, the browser and
+`clayrender` read DXF only, and a `.dwg` there is an error that says so.
+Give them the DXF - the one in `.clay/cad/` will do.
+
+LibreDWG is under the GPL, which is why Clayground only runs it as a
+program of its own: it never links, bundles or downloads a converter.
+
+What comes through is the converter's business. Measured with LibreDWG
+0.15: a `.dwg` that `dxf2dwg` makes of `plugins/clay_cad/tests/data/dwg-source.dxf`
+comes back from `dwg2dxf` with its mesh and its 3D face unchanged. That DXF
+carries what a CAD program writes around its entities - a class entry for
+`MESH`, the block records and blocks of model and paper space, an owner on
+every entity. Without the class entry `dxf2dwg` drops the `MESH` and keeps
+the 3D face; of `meshes.dxf`, which has none of it, it keeps no entity at
+all.
+
 ## What comes in
 
 Meshes come in as triangles: `MESH` entities, `3DFACE`s, and polyface and

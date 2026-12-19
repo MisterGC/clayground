@@ -84,6 +84,7 @@ signals:
 
 private:
     void load();
+    QString convertedDwg(const QString &path, QString *error) const;
     int layerFilter(const QString &layer, bool *none) const;
 
     QUrl source_;

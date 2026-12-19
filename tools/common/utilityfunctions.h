@@ -21,6 +21,14 @@ static constexpr const char* DYN_IMPORT_DIR_ARG_DESCR =
                       "may change while the app is running. This can be a part "
                       "with used QML files as well as a dir containing a plugin.";
 
+static constexpr const char* WATCH_DIR_ARG = "watch";
+static constexpr const char* WATCH_DIR_ARG_DESCR =
+                      "Watches a directory the sandbox reads files from - "
+                      "sounds, images, drawings - also one outside the "
+                      "sandbox's own: a change to a file in it reloads the "
+                      "sandbox. It is watched only, never put on the QML "
+                      "import path.";
+
 static constexpr const char* SBX_ARG = "sbx";
 static constexpr const char* SBX_ARG_DESCR =
                       "Adds the specified qml file as a loadable Sandbox. "

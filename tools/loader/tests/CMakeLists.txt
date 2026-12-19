@@ -241,4 +241,53 @@ if(Python3_FOUND)
         ENVIRONMENT "QT_QPA_PLATFORM=offscreen;CLAY_SOUND_MUTE=1;QT_DISABLE_SHADER_DISK_CACHE=1"
         TIMEOUT 180
     )
+
+    # A folder outside the sandbox's own, given to --watch, reloads the
+    # sandbox in the same process when a file is written into it or changed
+    # there; a .DS_Store in it, a file in a folder not watched and a file
+    # added in a sandbox's own folder, with one --sbx or two, do not (#461).
+    add_test(NAME loader_watch_reload
+        COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/reload/run_watch_reload_test.py
+                --loader $<TARGET_FILE:clayliveloader>
+    )
+    set_tests_properties(loader_watch_reload PROPERTIES
+        LABELS "inspector;integration"
+        ENVIRONMENT "QT_QPA_PLATFORM=offscreen;CLAY_SOUND_MUTE=1;QT_DISABLE_SHADER_DISK_CACHE=1"
+        TIMEOUT 120
+    )
+
+    # A CadFile whose source is a .dwg outside the sandbox's folder shows it,
+    # converted by the program CLAY_DWG_CONVERTER names - a stand-in script
+    # here - into the sandbox's .clay/cad/; saving the .dwg again, in place or
+    # by moving a new file over it, converts and reloads it in the same
+    # process; a reload without a change converts nothing; a failing
+    # converter, a missing setting and a program the sandbox brings are
+    # reported where QML errors show (#665). It reads the drawings of
+    # Clayground.Cad's tests.
+    add_test(NAME loader_dwg_reload
+        COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/reload/run_dwg_reload_test.py
+                --loader $<TARGET_FILE:clayliveloader>
+                --data ${CMAKE_SOURCE_DIR}/plugins/clay_cad/tests/data
+    )
+    set_tests_properties(loader_dwg_reload PROPERTIES
+        LABELS "inspector;integration;plugins/clay_cad"
+        ENVIRONMENT "QT_QPA_PLATFORM=offscreen;CLAY_SOUND_MUTE=1;QT_DISABLE_SHADER_DISK_CACHE=1"
+        TIMEOUT 180
+    )
+
+    # The same with LibreDWG: a .dwg that dxf2dwg makes of dwg-source.dxf is
+    # converted by dwg2dxf and shows the DXF's meshes in a CadView3D (#665).
+    # Skipped where either program is not on the PATH - CI installs neither.
+    add_test(NAME loader_dwg_real
+        COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/reload/run_dwg_reload_test.py
+                --loader $<TARGET_FILE:clayliveloader>
+                --data ${CMAKE_SOURCE_DIR}/plugins/clay_cad/tests/data
+                --real
+    )
+    set_tests_properties(loader_dwg_real PROPERTIES
+        LABELS "inspector;integration;plugins/clay_cad;plugins/clay_cad3d"
+        ENVIRONMENT "QT_QPA_PLATFORM=offscreen;CLAY_SOUND_MUTE=1;QT_DISABLE_SHADER_DISK_CACHE=1"
+        SKIP_RETURN_CODE 77
+        TIMEOUT 120
+    )
 endif()

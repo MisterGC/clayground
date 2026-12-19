@@ -31,6 +31,9 @@ void applyCliArgsToLoader(QCommandLineParser& parser, ClayLiveLoader& loader)
         if (parser.isSet(SBX_ARG))
             loader.addSandboxes(parser.values(SBX_ARG));
 
+        if (parser.isSet(WATCH_DIR_ARG))
+            loader.addWatchDirs(parser.values(WATCH_DIR_ARG));
+
         if (parser.isSet(DYN_PLUGIN_ARG)) {
             for (auto const& val: parser.values(DYN_PLUGIN_ARG))
             {

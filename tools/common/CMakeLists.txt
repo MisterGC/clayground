@@ -6,6 +6,7 @@ set(CMAKE_INCLUDE_CURRENT_DIR ON)
 set(CMAKE_AUTOMOC ON)
 
 add_library (${PROJECT_NAME} STATIC
+    claydwgconverter.cpp
     clayfilesysobserver.cpp
     clayshaderbaker.cpp
     dojoignore.cpp
