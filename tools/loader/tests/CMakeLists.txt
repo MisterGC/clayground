@@ -257,4 +257,21 @@ if(Python3_FOUND)
         ENVIRONMENT "QT_QPA_PLATFORM=offscreen;CLAY_SOUND_MUTE=1;QT_DISABLE_SHADER_DISK_CACHE=1"
         TIMEOUT 180
     )
+
+    # A ClayWorld3d keeps its named dynamic and kinematic bodies and its
+    # character controller across a reload and an edit of the sandbox file -
+    # within 1 cm and 1 degree, a dynamic body within 5 % of its speed - for
+    # a scene declared in QML and one loaded from an SVG map, a ball the game
+    # creates a turn after the restore too; a static body stands where the
+    # code puts it (#661). The world part is Clayground.World, restoring is
+    # Clayground.Common: a change to either runs it.
+    add_test(NAME loader_world3d_reload
+        COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/reload/run_world3d_reload_test.py
+                --loader $<TARGET_FILE:clayliveloader>
+    )
+    set_tests_properties(loader_world3d_reload PROPERTIES
+        LABELS "inspector;integration;plugins/clay_world;plugins/clay_common"
+        ENVIRONMENT "QT_QPA_PLATFORM=offscreen;CLAY_SOUND_MUTE=1;QT_DISABLE_SHADER_DISK_CACHE=1"
+        TIMEOUT 180
+    )
 endif()
