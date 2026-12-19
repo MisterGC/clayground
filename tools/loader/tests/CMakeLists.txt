@@ -241,4 +241,20 @@ if(Python3_FOUND)
         ENVIRONMENT "QT_QPA_PLATFORM=offscreen;CLAY_SOUND_MUTE=1;QT_DISABLE_SHADER_DISK_CACHE=1"
         TIMEOUT 180
     )
+
+    # A ClayWorld2d told to keep its entities by another property than
+    # objectName (entityKey) puts back enemies that share one objectName, by
+    # that key; an entity with keepState: false starts where its code puts
+    # it; a saved state no entity takes is dropped after stateWaitMs, the
+    # world then watches no entity, and one spawned later under the old key
+    # starts at its own place without raising Clayground.restoring (#657).
+    add_test(NAME loader_world2d_keys
+        COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/reload/run_world2d_keys_test.py
+                --loader $<TARGET_FILE:clayliveloader>
+    )
+    set_tests_properties(loader_world2d_keys PROPERTIES
+        LABELS "inspector;integration;plugins/clay_world;plugins/clay_physics;plugins/clay_common"
+        ENVIRONMENT "QT_QPA_PLATFORM=offscreen;CLAY_SOUND_MUTE=1;QT_DISABLE_SHADER_DISK_CACHE=1"
+        TIMEOUT 180
+    )
 endif()

@@ -111,7 +111,10 @@ component or the element's `properties` give it another name.
 
 In the Dojo a `ClayWorld2d` keeps its entities across a reload: every entity
 with an `objectName` and a dynamic or kinematic body comes back with its
-place, rotation and velocity, map entities under their SVG id.
+place, rotation and velocity, map entities under their SVG id. `entityKey`
+names another property to keep entities by, for a game that uses
+`objectName` as a type tag; `keepState: false` leaves an entity out; a saved
+state no entity takes is dropped after `stateWaitMs` (one second).
 `Clayground.restoring` is true until the first step of a world that put an
 entity back, so a contact handler can skip the effect of the contacts that begin
 again. See [Keeping State Across
