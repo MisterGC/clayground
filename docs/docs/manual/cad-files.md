@@ -309,10 +309,15 @@ the first time and after every new read.
   edge is shaded smooth; a sharper edge stays sharp. At 0 every triangle is
   flat. Corners at exactly the same place count as shared, also when the
   file writes them again for every face, as converters and `3DFACE`s do.
-  Where more than 64 faces meet at one corner, each is compared with their
-  mean direction instead of with every other face: the faces within
-  `creaseAngle` of it share one normal there, the others keep their own, and
-  the time to build stays in step with the number of triangles.
+  Where more than 64 faces meet at one corner, the faces that point the same
+  way (within about 0.06°) count as one direction, so the time to build
+  stays in step with the number of triangles. Up to 64 directions the rule
+  above holds unchanged: a fan in one plane or in two is shaded as it would
+  be with fewer faces. Past 64 directions - the tip of a finely divided cone,
+  say - each is compared with their mean instead of with every other: the
+  faces within `creaseAngle` of the mean share one normal there, the others
+  keep their own. At such a corner an edge between faces up to twice
+  `creaseAngle` apart can come out smooth.
 - A mesh shows the colour the file gives it, the same as the layer's lines:
   the file's colours are sRGB and are handed to Qt Quick 3D as the linear
   values it works in.
