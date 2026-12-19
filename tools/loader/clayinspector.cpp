@@ -139,6 +139,45 @@ static QJsonValue captureViewState(QQuickItem* root)
     return ClayScene::captureDeclaredState(root);
 }
 
+// Whether `v` holds, at any depth, `name` with exactly `part` as its value:
+// a root that put Clayground.captureState() into its viewState() - directly
+// or through Lab.viewState() - has it there, captured in the same turn and
+// through the same JSON.stringify, so it compares equal.
+static bool holdsPart(const QJsonValue& v, const QString& name, const QJsonValue& part)
+{
+    if (v.isObject()) {
+        const QJsonObject o = v.toObject();
+        if (o.value(name) == part)
+            return true;
+        for (auto it = o.begin(); it != o.end(); ++it)
+            if (holdsPart(it.value(), name, part))
+                return true;
+    } else if (v.isArray()) {
+        for (const QJsonValue& e : v.toArray())
+            if (holdsPart(e, name, part))
+                return true;
+    }
+    return false;
+}
+
+// The declared SceneState parts that a root carrying its own view state left
+// out of `viewState`: that root decides alone, so they start fresh after the
+// reload (#656). Empty for a root the loader hands the parts to itself.
+static QStringList partsLeftOut(QQuickItem* root, const QJsonValue& viewState)
+{
+    QStringList lost;
+    if (!rootCarriesViewState(root))
+        return lost;
+    const QJsonValue declared = ClayScene::captureDeclaredState(root);
+    if (!declared.isObject())
+        return lost;
+    const QJsonObject parts = declared.toObject();
+    for (auto it = parts.begin(); it != parts.end(); ++it)
+        if (!holdsPart(viewState, it.key(), it.value()))
+            lost << it.key();
+    return lost;
+}
+
 static void parseDiagnosticLocation(const QString& msg, QString& file, int& line)
 {
     static const QRegularExpression re(
@@ -274,6 +313,22 @@ void ClayInspector::markReloading()
                        << "viewState() and applyViewState(), so its view state is"
                        << "not carried - define both, or declare SceneState parts";
         QJsonValue vs = captureViewState(root);
+        // Once per part and loader run: a part the root's own view state
+        // leaves out is lost on every reload, and saying so each time would
+        // bury the rest of the log.
+        QStringList newlyLost;
+        for (const QString& name : partsLeftOut(root, vs))
+            if (!m_warnedLostParts.contains(name)) {
+                m_warnedLostParts.insert(name);
+                newlyLost << QStringLiteral("\"%1\"").arg(name);
+            }
+        if (!newlyLost.isEmpty())
+            qWarning().noquote()
+                << "ClayInspector: the sandbox root's viewState() does not carry"
+                << "the SceneState part" << newlyLost.join(QStringLiteral(", "))
+                << "of its scene, so it starts fresh after a reload - put"
+                << "Clayground.captureState() into viewState() and pass it to"
+                << "Clayground.applyState() in applyViewState(), as Lab.viewState() does";
         if (!vs.isNull()) {
             m_capturedViewState = vs;
             m_viewSource = QStringLiteral("reload");
