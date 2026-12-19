@@ -190,10 +190,11 @@ the last step walked and turned the viewer, in metres and degrees per
 second. Without a `Locomotion3D`, bind its `speed` and `turnRate` to your
 own movement.
 
-Anything nearer to the eye than the shell's `radius` - four times the
-camera's `clipNear` - shows in front of it. The shell may save some drawing
-work behind it, but nothing should rely on that. Whether it looks right with
-two eyes in a headset is not checked yet.
+The cover is drawn in front of everything in the scene, also a wall nearer
+to the eye than the shell - one the viewer slides along at `bodyRadius`, for
+example - so the shell's `radius` only says where the sphere sits. The shell
+may save some drawing work behind it, but nothing should rely on that.
+Whether it looks right with two eyes in a headset is not checked yet.
 
 To test it, set `running: false` on both types and step them together:
 
