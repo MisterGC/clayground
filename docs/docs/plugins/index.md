@@ -14,6 +14,7 @@ Essential utilities and data management.
 - **[Storage]({{ site.baseurl }}/docs/plugins/storage/)** - Persistent key-value storage for game data and settings
 - **[Text]({{ site.baseurl }}/docs/plugins/text/)** - CSV parsing, JSON transformations, and text highlighting
 - **[SVG]({{ site.baseurl }}/docs/plugins/svg/)** - Read/write SVG files and use SVG elements as image sources
+- **[CAD]({{ site.baseurl }}/docs/plugins/cad/)** - Reads CAD files (DXF) into a model a scene can draw: meshes, lines, arcs and circles
 - **[Algorithm]({{ site.baseurl }}/docs/plugins/algorithm/)** - Algorithm components for games and simulations, with no Clayground dependencies
 
 ## Rendering Plugins
@@ -22,6 +23,7 @@ Visual presentation for 2D and 3D games.
 
 - **[Canvas]({{ site.baseurl }}/docs/plugins/canvas/)** - 2D world coordinate system with camera and viewport management
 - **[Canvas3D]({{ site.baseurl }}/docs/plugins/canvas3d/)** - 3D primitives with toon shading and voxel maps
+- **[CAD 3D]({{ site.baseurl }}/docs/plugins/cad3d/)** - Shows a CAD file in a 3D scene: meshes as lit shapes, line work as lines
 - **[Character3D]({{ site.baseurl }}/docs/plugins/character3d/)** - Parametric 3D characters: a shader face, articulated hands, gaits, gestures, move sets and speech
 
 ## Game System Plugins
