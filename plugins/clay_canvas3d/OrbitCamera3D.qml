@@ -1020,7 +1020,7 @@ Node {
         _travelBack.restart()
     }
     property int _travelMs: 0
-    readonly property int _glideMs: gripped ? gripMs
+    readonly property int _glideMs: _jumping ? 0 : gripped ? gripMs
                                    : _travelMs > 0 ? _travelMs : smoothMs
     property Timer _travelBack: Timer {
         interval: root._glideMs + 40
@@ -1049,6 +1049,55 @@ Node {
                s.pitch !== undefined ? s.pitch : _goal.pitch,
                s.distance !== undefined ? s.distance : _goal.distance,
                s.px !== undefined ? Qt.vector3d(s.px, s.py, s.pz) : _goal.pivot)
+    }
+
+    /*!
+        \qmlproperty string OrbitCamera3D::stateName
+        \brief Preview: name of the SceneState part under which the rig keeps
+        its pose across a reload; empty keeps nothing.
+
+        Empty by default: the rig starts where its code puts it after every
+        reload. With a name, the rig declares a \c SceneState of that name
+        (from \c Clayground.Common): before a reload it saves the pose that
+        \l state() gives - the \e goal \l pivot, \l yaw, \l pitch and
+        \l distance, so a rig caught mid-glide comes back where it was going -
+        and after the reload it puts it back at once, without a glide. Give
+        each rig of a scene its own name.
+
+        A sandbox root with \c viewState() and \c applyViewState() of its own
+        - a Lab - keeps the rig through those instead and needs no name here.
+
+        \sa state(), applyState()
+    */
+    property string stateName: ""
+
+    // The part is made only when there is a name: an unnamed SceneState warns,
+    // and a static import of Clayground.Common would tie this module's tests,
+    // which import its sources by directory, to the built Common plugin.
+    property QtObject _statePart: null
+    function _syncStatePart() {
+        if (_statePart && _statePart.name === stateName) return
+        if (_statePart) { _statePart.destroy(); _statePart = null }
+        if (!stateName) return
+        // Initial properties: the part registers when it is completed, and
+        // takes a waiting state right then.
+        const comp = Qt.createQmlObject(
+            'import QtQuick\nimport Clayground.Common\n'
+            + 'Component { SceneState { property var rig: null\n'
+            + '    save: () => rig.state()\n'
+            + '    load: (s) => rig._restoreState(s) } }', root, "OrbitCamera3DState")
+        _statePart = comp.createObject(root, { rig: root, name: stateName })
+    }
+    onStateNameChanged: if (_completed) _syncStatePart()
+    property bool _completed: false
+    Component.onCompleted: { _completed = true; _syncStatePart() }
+
+    // A pose that comes back is where the camera is, not a place to glide to.
+    property bool _jumping: false
+    function _restoreState(s) {
+        _jumping = true
+        applyState(s)
+        _jumping = false
     }
 
     // --- where you have been -----------------------------------------------
