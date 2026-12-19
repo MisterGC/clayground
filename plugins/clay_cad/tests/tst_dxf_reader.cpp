@@ -11,6 +11,7 @@
 #include <QTest>
 
 #include <cmath>
+#include <limits>
 
 using namespace Clayground::Cad;
 
@@ -67,6 +68,8 @@ private slots:
     void counts_and_indices_that_do_not_fit_are_malformed_data();
     void counts_and_indices_that_do_not_fit_are_malformed();
     void a_face_of_many_corners_is_cut_as_a_fan();
+    void numbers_at_the_limits_read_without_harm();
+    void closed_polygon_meshes_wrap_around();
 };
 
 void TstDxfReader::meshes_counts_and_layers()
@@ -443,6 +446,12 @@ void TstDxfReader::counts_and_indices_that_do_not_fit_are_malformed_data()
                       " 92\n2000000000\n 10\n0\n 20\n0\n 30\n0\n"
                       " 93\n2000000000\n 90\n3\n 90\n0\n 90\n0\n 90\n0\n";
     QTest::newRow("MESH counts of two billion") << entities(mesh);
+
+    // An ARC whose two angles are so far apart that their difference
+    // overflows: the sweep is NaN
+    QTest::newRow("ARC sweep that overflows")
+        << entities("  0\nARC\n  8\n0\n 10\n0\n 20\n0\n 30\n0\n 40\n1\n"
+                    " 50\n1e308\n 51\n-1e308\n");
 }
 
 void TstDxfReader::counts_and_indices_that_do_not_fit_are_malformed()
@@ -451,8 +460,43 @@ void TstDxfReader::counts_and_indices_that_do_not_fit_are_malformed()
     const ReadResult r = readDxf(content);
     QVERIFY2(r.ok, qPrintable(r.error));
     QVERIFY(r.drawing.meshes.empty());
+    QVERIFY(r.drawing.polylines.empty());
     QCOMPARE(r.drawing.warnings,
              QStringList{QStringLiteral("malformed entities or faces, not read: 1")});
+}
+
+void TstDxfReader::numbers_at_the_limits_read_without_harm()
+{
+    // A colour number of the lowest int, on an entity and on a layer: its
+    // absolute value does not fit in int. Read as white, the layer off.
+    const QByteArray content =
+        "  0\nSECTION\n  2\nTABLES\n  0\nTABLE\n  2\nLAYER\n"
+        "  0\nLAYER\n  2\nLow\n 70\n0\n 62\n-2147483648\n  0\nENDTAB\n  0\nENDSEC\n"
+        "  0\nSECTION\n  2\nENTITIES\n"
+        "  0\nLINE\n  8\nLow\n 62\n-2147483648\n 10\n0\n 20\n0\n 30\n0\n"
+        " 11\n1\n 21\n0\n 31\n0\n"
+        "  0\nLINE\n  8\nLow\n 10\n0\n 20\n1\n 30\n0\n 11\n1\n 21\n1\n 31\n0\n"
+        // A bulge between two points at the limit of a double: its centre
+        // overflows, so the piece is drawn straight
+        "  0\nLWPOLYLINE\n  8\n0\n 90\n2\n 70\n0\n 10\n-1.7e308\n 20\n0\n 42\n1\n"
+        " 10\n1.7e308\n 20\n0\n"
+        "  0\nENDSEC\n  0\nEOF\n";
+    const ReadResult r = readDxf(content);
+    QVERIFY2(r.ok, qPrintable(r.error));
+    const Drawing &d = r.drawing;
+    QVERIFY(d.warnings.isEmpty());
+    QCOMPARE(int(d.polylines.size()), 3);
+    const int low = d.layerIndex(QStringLiteral("Low"));
+    QVERIFY(low > 0);
+    QCOMPARE(d.layers[size_t(low)].on, false);
+    QCOMPARE(d.layers[size_t(low)].color, rgb(255, 255, 255));
+    QCOMPARE(d.polylines[0].color, rgb(255, 255, 255));
+    QCOMPARE(d.polylines[0].colorFromLayer, false);
+    QCOMPARE(d.polylines[1].color, rgb(255, 255, 255));
+    QCOMPARE(d.polylines[1].colorFromLayer, true);
+    QCOMPARE(d.polylines[2].pointCount(), 2);
+    QVERIFY(std::isfinite(d.origin.x));
+    QCOMPARE(aciColor(std::numeric_limits<int>::min()), rgb(255, 255, 255));
 }
 
 void TstDxfReader::a_face_of_many_corners_is_cut_as_a_fan()
@@ -485,6 +529,74 @@ void TstDxfReader::a_face_of_many_corners_is_cut_as_a_fan()
     QCOMPARE(r.drawing.warnings,
              QStringList{QStringLiteral(
                  "faces with more than 64 corners, cut as a fan from their first corner: 1")});
+}
+
+void TstDxfReader::closed_polygon_meshes_wrap_around()
+{
+    const ReadResult r = readDxfFile(data("closed-meshes.dxf"));
+    QVERIFY2(r.ok, qPrintable(r.error));
+    const Drawing &d = r.drawing;
+    QVERIFY(d.warnings.isEmpty());
+    QCOMPARE(int(d.meshes.size()), 2);
+
+    auto area = [&](const Mesh &m) {
+        double sum = 0;
+        for (int t = 0; t < m.triangleCount(); ++t) {
+            const Vec3 a = at(d, m.positions, int(m.indices[size_t(t) * 3]));
+            const Vec3 b = at(d, m.positions, int(m.indices[size_t(t) * 3 + 1]));
+            const Vec3 c = at(d, m.positions, int(m.indices[size_t(t) * 3 + 2]));
+            const Vec3 u{b.x - a.x, b.y - a.y, b.z - a.z}, v{c.x - a.x, c.y - a.y, c.z - a.z};
+            sum += std::sqrt(std::pow(u.y * v.z - u.z * v.y, 2) + std::pow(u.z * v.x - u.x * v.z, 2)
+                             + std::pow(u.x * v.y - u.y * v.x, 2)) / 2;
+        }
+        return sum;
+    };
+    auto joins = [](const Mesh &m, quint32 p, quint32 q) {
+        for (int t = 0; t < m.triangleCount(); ++t) {
+            bool hasP = false, hasQ = false;
+            for (int k = 0; k < 3; ++k) {
+                hasP |= m.indices[size_t(t) * 3 + k] == p;
+                hasQ |= m.indices[size_t(t) * 3 + k] == q;
+            }
+            if (hasP && hasQ)
+                return true;
+        }
+        return false;
+    };
+
+    // The tube, closed in N only: one row of four sides, the fourth from
+    // the last column back to the first. Without the wrap it has three
+    // sides, 18 square units instead of 24.
+    const Mesh &tube = d.meshes[0];
+    QCOMPARE(tube.vertexCount(), 8);
+    QCOMPARE(tube.triangleCount(), 8);
+    QVERIFY2(std::abs(area(tube) - 24.0) < 1e-6, QByteArray::number(area(tube)));
+    QVERIFY(joins(tube, 3, 0));
+    QVERIFY(joins(tube, 7, 4));
+    QVERIFY(!joins(tube, 0, 6));   // not closed in M: no face from row 1 back to row 0's far side
+
+    // The torus, closed in M and N: three by three quads, with faces from
+    // the last ring back to the first and from each ring's last point back
+    // to its first
+    const Mesh &torus = d.meshes[1];
+    QCOMPARE(torus.vertexCount(), 9);
+    QCOMPARE(torus.triangleCount(), 18);
+    for (quint32 idx : torus.indices)
+        QVERIFY(int(idx) < torus.vertexCount());
+    QVERIFY(joins(torus, 6, 0));   // ring 2 to ring 0
+    QVERIFY(joins(torus, 2, 0));   // in ring 0, point 2 to point 0
+    // The quad that wraps both ways, points 8, 6, 0 and 2: two triangles
+    // lie wholly in it, whichever diagonal cuts it
+    int inCorner = 0;
+    for (int t = 0; t < torus.triangleCount(); ++t) {
+        bool all = true;
+        for (int k = 0; k < 3; ++k) {
+            const quint32 i = torus.indices[size_t(t) * 3 + k];
+            all &= i == 8 || i == 6 || i == 0 || i == 2;
+        }
+        inCorner += all ? 1 : 0;
+    }
+    QCOMPARE(inCorner, 2);
 }
 
 QTEST_GUILESS_MAIN(TstDxfReader)
