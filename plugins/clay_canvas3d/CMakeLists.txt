@@ -81,6 +81,7 @@ clay_plugin( Canvas3D
         Connector3D.qml
         ConnectorLayer3D.qml
         Label3D.qml
+        Locomotion3D.qml
         OrbitCamera3D.qml
         OrbitInput3D.qml
         Label3DRegistry.qml
