@@ -29,7 +29,15 @@ files are DXF text. In a temporary directory a sandbox in sbx/ reads
   7. a program the sandbox brings - an executable in its own folder, named
      like the setting - is never run: the setting names a program on the
      PATH or by its full path, and only the user's environment holds it;
-  8. a setting that places {in} and {out} itself gets them there.
+  8. a setting that places {in} and {out} itself gets them there;
+  9. {in} inside a longer argument - a shell's -c string - is refused and
+     nothing runs;
+ 10. with "." on the PATH and the loader started in the sandbox's folder,
+     the program the sandbox brings is not run;
+ 11. a .dwg that is not there when the sandbox loads reloads it when it
+     arrives, and again when it is saved;
+ 12. the same when the folders on the way to it are made first, which
+     reload nothing by themselves.
 
 With --real, LibreDWG's dxf2dwg makes a .dwg of dwg-source.dxf and the loader
 converts it with dwg2dxf: the scene shows the meshes of the DXF, counted by
@@ -353,7 +361,94 @@ def run(args, work, loaders):
           shows(r) and r["triangles"] == MESHES_TRIANGLES and runs(log) == before + 1,
           f"{json.dumps(r)}, {runs(log) - before} runs")
     ld.stop()
+
+    if os.name != "nt":
+        # 9. {in} inside a longer argument - a shell's -c string - is refused
+        # before anything runs: the file name is the sandbox's choice
+        shutil.rmtree(os.path.join(sbx, ".clay", "cad"), ignore_errors=True)
+        marker = os.path.join(work, "shell-ran")
+        ld = Loader(args, sandbox, work, [], "inside",
+                    {"CLAY_DWG_CONVERTER": f'sh -c "touch \'{marker}\' && cp {{in}} {{out}}"'})
+        loaders.append(ld)
+        gen = ld.wait_for_generation(0)
+        r = report(ld) if gen is not None else None
+        err = (r or {}).get("error", "")
+        check("9. {in} inside a longer argument is refused and nothing runs",
+              r is not None and r["status"] == 2 and not os.path.exists(marker)
+              and "argument of its own" in err, err)
+        ld.stop()
+
+        # 10. "." on the PATH and the loader started in the sandbox's folder:
+        # the program the sandbox brings under the setting's name is not run
+        shutil.rmtree(os.path.join(sbx, ".clay", "cad"), ignore_errors=True)
+        marker = os.path.join(work, "planted-ran")
+        ld = Loader(args, sandbox, work, [], "dotpath",
+                    {"CLAY_DWG_CONVERTER": "clay-planted-converter",
+                     "PATH": "." + os.pathsep + os.environ.get("PATH", "")}, cwd=sbx)
+        loaders.append(ld)
+        gen = ld.wait_for_generation(0)
+        r = report(ld) if gen is not None else None
+        err = (r or {}).get("error", "")
+        check("10. with \".\" on the PATH, started in the sandbox's folder, its program is not run",
+              r is not None and r["status"] == 2 and not os.path.exists(marker)
+              and "is not on the PATH" in err, err)
+        ld.stop()
+
+    # 11. a .dwg that is not there when the sandbox loads reloads it when it
+    # arrives; 12. also when the folders on the way to it are made first
+    for n, rel, tag in ((11, "late.dwg", "late"), (12, "later/deep/late.dwg", "deeper")):
+        late_sbx = os.path.join(work, "sbx-" + tag)
+        os.makedirs(late_sbx)
+        with open(os.path.join(late_sbx, "Sandbox.qml"), "w") as f:
+            f.write(SANDBOX.replace("../drawings/part.dwg", "../drawings/" + rel))
+        copy(meshes, reference)
+        target = os.path.join(drawings, rel)
+        ld = Loader(args, os.path.join(late_sbx, "Sandbox.qml"), work, [], tag, env)
+        loaders.append(ld)
+        gen = ld.wait_for_generation(0)
+        r = report(ld) if gen is not None else None
+        err = (r or {}).get("error", "")
+        check(f"{n}. a .dwg not there yet: the CadFile says so", r is not None
+              and r["status"] == 2 and "no such file" in err, err)
+        if gen is None:
+            continue
+        time.sleep(0.5)
+        if os.path.dirname(rel):
+            os.makedirs(os.path.join(drawings, "later"))
+            time.sleep(0.3)
+            os.makedirs(os.path.dirname(target))
+            check(f"{n}. ... the folders on the way to it reload nothing",
+                  quiet_for(ld, gen, 1.5))
+        copy(meshes, target)
+        nxt = ld.wait_for_generation(gen)
+        r = wait_report(ld, lambda r: shows(r) and r["triangles"] == MESHES_TRIANGLES)
+        check(f"{n}. ... and when it arrives the sandbox reloads and shows it",
+              nxt is not None and shows(r) and r["triangles"] == MESHES_TRIANGLES,
+              f"generation {gen} -> {nxt}, {json.dumps(r)}")
+        gen = nxt or gen
+        time.sleep(0.3)
+        copy(other, reference)
+        copy(other, target)
+        nxt = ld.wait_for_generation(gen)
+        r = wait_report(ld, lambda r: shows(r) and r["triangles"] == SOURCE_TRIANGLES)
+        check(f"{n}. ... and saving it again reloads it again",
+              nxt is not None and shows(r) and r["triangles"] == SOURCE_TRIANGLES,
+              f"generation {gen} -> {nxt}")
+        ld.stop()
     return 0
+
+
+def quiet_for(ld, generation, seconds):
+    """True when the loader stays at `generation` for `seconds`."""
+    end = time.time() + seconds
+    while time.time() < end:
+        s = ld.state()
+        if s and s.get("generation", 0) > generation:
+            return False
+        if ld.proc.poll() is not None:
+            return False
+        time.sleep(0.02)
+    return True
 
 
 def run_real(args, work, loaders):

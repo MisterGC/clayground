@@ -54,7 +54,7 @@ def check(name, ok, detail=""):
 class Loader:
     """One clayliveloader process on the sandbox, driven through .clay/inspect."""
 
-    def __init__(self, args, sandbox, work, extra, tag, env_changes=None):
+    def __init__(self, args, sandbox, work, extra, tag, env_changes=None, cwd=None):
         self.args = args
         self.inspect = os.path.join(os.path.dirname(sandbox), ".clay", "inspect")
         env = dict(os.environ)
@@ -69,7 +69,7 @@ class Loader:
         self.log_path = os.path.join(work, f"loader-{tag}.log")
         self.log = open(self.log_path, "w")
         self.proc = subprocess.Popen([args.loader, "--sbx", sandbox] + extra, env=env,
-                                     cwd=os.path.dirname(args.loader),
+                                     cwd=cwd or os.path.dirname(args.loader),
                                      stdout=self.log, stderr=subprocess.STDOUT)
         self.states = []    # every distinct state.json seen while waiting
 
