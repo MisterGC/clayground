@@ -180,3 +180,30 @@ ent(w, "LINE", "Sketch", aci=5); w.g(10, 1.0); w.g(20, 2.0); w.g(30, 0.0); w.g(1
 w.g(0, "ENDSEC")
 eof(w)
 open(os.path.join(out, "unitless.dxf"), "w", newline="").write(w.text("\r\n"))
+
+# --------------------------------------------------------- closed-meshes.dxf
+# Polygon meshes closed in one and in both directions: the faces that wrap
+# from the last row or column back to the first exist only through the flags
+import math
+w = W()
+header(w, 6)
+layers(w, [("0", 7, None), ("Tube", 3, None), ("Ring", 4, None)])
+w.g(0, "SECTION"); w.g(2, "ENTITIES")
+# A square tube, 2 by 2 and 3 high: two rows of four corners, closed in N
+# (flag 32) only, so the fourth side exists only through the wrap
+square = [(0, 0), (2, 0), (2, 2), (0, 2)]
+tube = [{"p": (x, y, z), "flags": 64} for z in (0, 3) for x, y in square]
+polyline(w, "Tube", 16 | 32, tube, m=2, n=4, sub="AcDbPolygonMesh")
+# A torus of three rings of three points, closed in M (flag 1) and N
+ring = []
+for i in range(3):
+    t = 2 * math.pi * i / 3
+    for j in range(3):
+        p = 2 * math.pi * j / 3
+        rr = 10 + 3 * math.cos(p)
+        ring.append({"p": (round(rr * math.cos(t), 6), round(rr * math.sin(t), 6),
+                           round(3 * math.sin(p), 6)), "flags": 64})
+polyline(w, "Ring", 16 | 1 | 32, ring, m=3, n=3, sub="AcDbPolygonMesh")
+w.g(0, "ENDSEC")
+eof(w)
+open(os.path.join(out, "closed-meshes.dxf"), "w", newline="").write(w.text())
