@@ -15,6 +15,10 @@ described on their [GitHub release pages](https://github.com/MisterGC/clayground
 
 - **A saved entity state waits one second for its entity, no longer for the rest of the session.** An entity the game spawned minutes after a reload under a name from before it used to jump to the old place and raise `Clayground.restoring` in the middle of play, and the world kept listening to every entity that entered it. Now a state no entity took is dropped `stateWaitMs` (1000 ms by default) after the state came back or the map finished loading, whichever is later; an entity created afterwards starts at its own place, and the world stops listening. ([#657](https://github.com/MisterGC/clayground/issues/657))
 
+### Fixed
+
+- **A 3D world stops while the Dojo is paused.** A `ClayWorld3d` kept simulating through a pause, so its bodies went on falling while a 2D world beside them stood still. Now its physics world stops while `Clayground.paused` is true and runs again with its own `running` value when the pause is lifted. Stepping by frames and slowing down still reach only the 2D world: the physics world of Qt Quick 3D has no step function and no time scale, which the manual's Inspector page now says. ([#660](https://github.com/MisterGC/clayground/issues/660))
+
 ## [2026.15] - 2026-12-08
 
 A situation in a game survives a hot reload. A scene declares which of its
