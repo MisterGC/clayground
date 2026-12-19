@@ -71,12 +71,19 @@ export CLAY_DWG_CONVERTER=dwg2dxf
 ./build/bin/claydojo --sbx src/Sandbox.qml
 ```
 
-- **The setting** names a program on the `PATH` or by its full path,
-  optionally with arguments, split like a shell command line; double quotes
-  keep a path with spaces together. `{in}` and `{out}` in the arguments
-  stand for the `.dwg` and the DXF to write. Without `{in}` the Dojo passes
-  `dwg2dxf`'s own `-o {out} {in}`. A converter with another command line is
-  named like this: `CLAY_DWG_CONVERTER='my-converter --to dxf {in} {out}'`.
+- **The setting** names a program by its name alone, looked up in the
+  absolute folders of the `PATH` - a relative entry such as `.` is skipped -
+  or by its full path, optionally with arguments, split like a shell command
+  line; double quotes keep a path with spaces together. An argument that is
+  `{in}` or `{out}` and nothing else stands for the `.dwg` and the DXF to
+  write. Without `{in}` the Dojo passes `dwg2dxf`'s own `-o {out} {in}`. A
+  converter with another command line is named like this:
+  `CLAY_DWG_CONVERTER='my-converter --to dxf {in} {out}'`.
+- **`{in}` and `{out}` are never replaced inside a longer argument**, and a
+  setting that has them there is refused: in a shell's `-c` string, the
+  file name a sandbox chose would become part of a command. A converter
+  that writes to its output instead of a file gets a small script of its
+  own that takes the two paths as arguments.
 - **The converted file** lands in the sandbox's `.clay/cad/`, named after the
   `.dwg` and a hash of its full path, such as `housing-1a2b3c4d.dxf`, so two
   drawings of the same name from two folders do not overwrite each other. It
@@ -85,7 +92,9 @@ export CLAY_DWG_CONVERTER=dwg2dxf
   nothing.
 - **A save** reloads the sandbox in the same loader process. A `.dwg` saved
   the way CAD programs do, as a new file moved over the old one, is followed
-  as well as one written in place.
+  as well as one written in place. A `.dwg` that is not there yet when the
+  sandbox loads - and folders on the way to it that are not either - is
+  waited for: the sandbox reloads when it arrives.
 - **When it fails** - no setting, a program that is not found, a converter
   that exits with an error or writes nothing - `status` is `CadFile.Error`
   and `errorString` says why, with the converter's last message. The same
@@ -96,7 +105,10 @@ export CLAY_DWG_CONVERTER=dwg2dxf
   started in does, read once when its loader starts; a program in the
   sandbox's folder is not run, even under the name the setting gives.
   Otherwise opening someone else's sandbox could start a program of their
-  choosing.
+  choosing. The drawing is the sandbox's choice, though: open someone
+  else's sandbox and your converter reads the `.dwg` it names, at once and
+  without asking - as safe as your converter is with a file from a
+  stranger.
 
 Outside the Dojo nothing converts a `.dwg`: a built app, the browser and
 `clayrender` read DXF only, and a `.dwg` there is an error that says so.
