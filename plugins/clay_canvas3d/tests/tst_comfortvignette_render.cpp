@@ -44,6 +44,7 @@ Item {
     id: root
     property alias walker: walker
     property alias vignette: vignette
+    property alias wall: wall
 
     function run(seconds) {
         const n = Math.round(seconds * 60)
@@ -76,6 +77,20 @@ Item {
                     id: vignette
                     locomotion: walker
                     running: false
+                }
+                // A grey wall nearer to the eye than the shell, as one walked
+                // along at the body's radius is; it moves with the head so a
+                // walk cannot leave it behind. Hidden unless a test shows it.
+                Model {
+                    id: wall
+                    visible: false
+                    source: "#Rectangle"
+                    z: -12
+                    scale: Qt.vector3d(10, 10, 1)
+                    materials: PrincipledMaterial {
+                        baseColor: Qt.rgba(0.6, 0.6, 0.6, 1)
+                        lighting: PrincipledMaterial.NoLighting
+                    }
                 }
             }
         }
@@ -111,6 +126,7 @@ private slots:
     void smoothTurnNarrowsByItsRate();
     void opensAgainAtRest();
     void gridLookShowsFaintLines();
+    void nearWallStaysBehindTheCover();
 
 private:
     QObject *walker() const;
@@ -375,6 +391,39 @@ void TestComfortVignetteRender::gridLookShowsFaintLines()
              qPrintable(QStringLiteral("the grid should be lines on black: %1 of the covered "
                                        "pixels are lit, expected between 1 and 30 percent")
                             .arg(share * 100, 0, 'f', 1)));
+}
+
+// A wall nearer to the eye than the shell - 12 units against a radius of 20 -
+// must still be covered: the cover is what hides the side of the view, and a
+// viewer sliding along a wall has it right there (#669 review).
+void TestComfortVignetteRender::nearWallStaysBehindTheCover()
+{
+    QObject *wall = m_view->rootObject()->property("wall").value<QObject *>();
+    QVERIFY(wall);
+    wall->setProperty("visible", true);
+    QVERIFY2(vignette()->property("radius").toDouble() > 12.0,
+             "the wall has to be nearer than the shell for this to mean anything");
+    walker()->setProperty("moveStick", QVariant::fromValue(QVector2D(0, 1)));
+    run(0.5);
+    const QImage image = grab(QStringLiteral("near_wall"));
+    const double centre = luminance(image.pixel(image.width() / 2, image.height() / 2));
+    QVERIFY2(centre > 0.2 && centre < 0.8,
+             qPrintable(QStringLiteral("the grey wall is not in the hole (centre luminance %1), "
+                                       "so this case says nothing").arg(centre)));
+    // Medium narrows to 45 degrees with a 10 degree soft edge, so from 50
+    // degrees out the view is covered. The wall cuts the shell at
+    // acos(12 / 20) = 53 degrees: a cover that the wall can draw over shows
+    // grey wall between 50 and 53 degrees, and the corners stay black.
+    const double r = expectedRadius(image, 51.0);
+    const double cx = image.width() / 2.0, cy = image.height() / 2.0;
+    const struct { double dx, dy; } rays[] = { { 1, 0 }, { -1, 0 }, { 0, 1 }, { 0, -1 } };
+    for (const auto &ray : rays) {
+        const QPoint p(int(cx + ray.dx * r), int(cy + ray.dy * r));
+        QVERIFY2(luminance(image.pixel(p)) < 0.05,
+                 qPrintable(QStringLiteral("a wall 12 units from the eye shows over the cover 51 "
+                                           "degrees off the centre, at (%1, %2): luminance %3")
+                                .arg(p.x()).arg(p.y()).arg(luminance(image.pixel(p)))));
+    }
 }
 
 // Hand-rolled instead of QTEST_MAIN so the no-display case degrades to a skip
