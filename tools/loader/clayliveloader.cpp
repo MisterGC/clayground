@@ -37,9 +37,9 @@ ClayLiveLoader::ClayLiveLoader(QObject *parent)
     if (auto* app = QCoreApplication::instance())
         app->setProperty(ClayDwgConverter::APP_PROPERTY,
                          QVariant::fromValue<QObject*>(&dwg_));
-    connect(&dwg_, &ClayDwgConverter::fileUsed, this, [this](const QString& dwg) {
-        fileObserver_.observeFile(dwg);
-    });
+    connect(&dwg_, &ClayDwgConverter::fileUsed, this, &Cll::watchDwg);
+    connect(&awaitedDirs_, &QFileSystemWatcher::directoryChanged,
+            this, &Cll::onAwaitedDirChanged);
     connect(&dwg_, &ClayDwgConverter::converted, this,
             [](const QString& dwg, const QString& dxf) {
         qInfo().noquote() << "Converted" << dwg << "to" << dxf;
@@ -212,6 +212,54 @@ bool isUnder(const QString &dir, const QString &path)
         && !QDir(dir).relativeFilePath(path).startsWith(QLatin1String(".."));
 }
 } // namespace
+
+void ClayLiveLoader::watchDwg(const QString &dwg)
+{
+    if (QFileInfo(dwg).isFile()) {
+        fileObserver_.observeFile(dwg);
+        return;
+    }
+    // Not there yet - a sandbox written before its drawing is delivered.
+    // The nearest existing folder above it is watched; when it changes, the
+    // drawing may have arrived, or a folder on the way to it.
+    awaitedDwgs_.insert(dwg);
+    // By path, not with QDir::cdUp(), which refuses to step into a parent
+    // that does not exist either
+    QString dir = QFileInfo(dwg).absolutePath();
+    while (!QFileInfo(dir).isDir()) {
+        const QString up = QFileInfo(dir).path();
+        if (up == dir)
+            return;
+        dir = up;
+    }
+    if (!awaitedDirs_.directories().contains(dir)) {
+        awaitedDirs_.addPath(dir);
+        qInfo().noquote() << "Waiting for" << dwg << "in" << dir;
+    }
+}
+
+void ClayLiveLoader::onAwaitedDirChanged()
+{
+    bool arrived = false;
+    const auto awaited = awaitedDwgs_;
+    for (auto const& dwg: awaited) {
+        if (QFileInfo(dwg).isFile()) {
+            awaitedDwgs_.remove(dwg);
+            fileObserver_.observeFile(dwg);
+            qInfo().noquote() << "Arrived:" << dwg;
+            arrived = true;
+        }
+    }
+    // Watch again from the nearest existing folder of what is still awaited:
+    // a folder on the way may have been created
+    if (!awaitedDirs_.directories().isEmpty())
+        awaitedDirs_.removePaths(awaitedDirs_.directories());
+    const auto still = awaitedDwgs_;
+    for (auto const& dwg: still)
+        watchDwg(dwg);
+    if (arrived)
+        reload_.start(RAPID_CHANGE_CATCHTIME);
+}
 
 bool ClayLiveLoader::isOutsideSandboxes(const QString &path) const
 {

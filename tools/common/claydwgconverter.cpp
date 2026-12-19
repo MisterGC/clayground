@@ -49,12 +49,31 @@ QString ClayDwgConverter::outputFile(const QString& outputDir, const QString& dw
         QStringLiteral("%1-%2.dxf").arg(fi.completeBaseName(), QString::fromLatin1(hash)));
 }
 
+QString ClayDwgConverter::findOnPath(const QString& program)
+{
+    // Only the absolute entries of PATH. A relative one - ".", an empty
+    // entry, "bin" - is resolved against the loader's working directory,
+    // which is often the sandbox's folder, and would run a program the
+    // sandbox brings under the name the setting gives.
+    QStringList dirs;
+    const QStringList entries = qEnvironmentVariable("PATH").split(QDir::listSeparator());
+    for (auto const& e : entries) {
+        if (!e.isEmpty() && QDir::isAbsolutePath(e))
+            dirs << e;
+    }
+    if (dirs.isEmpty())
+        return {};
+    return QStandardPaths::findExecutable(program, dirs);
+}
+
 QVariantMap ClayDwgConverter::convert(const QString& dwgPath)
 {
     const QFileInfo dwg(dwgPath);
+    // Before the check whether it exists: a .dwg that is not there yet is
+    // watched too, so the sandbox reloads when it arrives.
+    emit fileUsed(dwg.absoluteFilePath());
     if (!dwg.isFile())
         return failed(QStringLiteral("no such file: %1").arg(dwgPath));
-    emit fileUsed(dwg.absoluteFilePath());
 
     if (command_.isEmpty()) {
         return failed(QStringLiteral(
@@ -66,6 +85,24 @@ QVariantMap ClayDwgConverter::convert(const QString& dwgPath)
     if (outputDir_.isEmpty())
         return failed(QStringLiteral("no sandbox to convert it for"));
 
+    QStringList parts = QProcess::splitCommand(command_);
+    if (parts.isEmpty())
+        return failed(QStringLiteral("%1 names no program: \"%2\"")
+                          .arg(QLatin1String(SETTING), command_));
+    // {in} and {out} stand for a whole argument, never for a piece of one:
+    // inside a longer argument - a shell's -c string, say - the file name the
+    // sandbox chose would become part of a command.
+    for (auto const& a : parts.mid(1)) {
+        for (auto const& mark : {QStringLiteral("{in}"), QStringLiteral("{out}")}) {
+            if (a.contains(mark) && a != mark) {
+                return failed(QStringLiteral(
+                    "%1: %2 is replaced only as an argument of its own, not "
+                    "inside \"%3\"")
+                                  .arg(QLatin1String(SETTING), mark, a));
+            }
+        }
+    }
+
     const QString target = outputFile(outputDir_, dwg.absoluteFilePath());
     const QDateTime stamp = dwg.lastModified();
     {
@@ -74,14 +111,18 @@ QVariantMap ClayDwgConverter::convert(const QString& dwgPath)
             return {{QStringLiteral("file"), target}};
     }
 
-    QStringList parts = QProcess::splitCommand(command_);
-    if (parts.isEmpty())
-        return failed(QStringLiteral("%1 names no program: \"%2\"")
-                          .arg(QLatin1String(SETTING), command_));
     QString program = parts.takeFirst();
     const QString shown = QFileInfo(program).fileName();
     if (!QFileInfo(program).isAbsolute()) {
-        const QString found = QStandardPaths::findExecutable(program);
+        // A name alone, looked up on the PATH; a relative path such as
+        // ./dwg2dxf would be resolved against the working directory
+        if (program.contains(QLatin1Char('/')) || program.contains(QLatin1Char('\\'))) {
+            return failed(QStringLiteral(
+                "the converter %1 names, \"%2\", is a relative path: give a "
+                "program on the PATH or its full path")
+                              .arg(QLatin1String(SETTING), program));
+        }
+        const QString found = findOnPath(program);
         if (found.isEmpty()) {
             return failed(QStringLiteral(
                 "the converter %1 names, \"%2\", is not on the PATH: install it "
@@ -108,10 +149,12 @@ QVariantMap ClayDwgConverter::convert(const QString& dwgPath)
 
     bool named = false;
     for (auto& a : parts) {
-        if (a.contains(QLatin1String("{in}")))
+        if (a == QLatin1String("{in}")) {
             named = true;
-        a.replace(QLatin1String("{in}"), dwg.absoluteFilePath());
-        a.replace(QLatin1String("{out}"), partial);
+            a = dwg.absoluteFilePath();
+        } else if (a == QLatin1String("{out}")) {
+            a = partial;
+        }
     }
     if (!named)
         parts << QStringLiteral("-o") << partial << dwg.absoluteFilePath();

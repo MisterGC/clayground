@@ -40,9 +40,11 @@ public:
     static constexpr int TIMEOUT_MS = 120000;
 
     // `command` is the setting's value: a program, optionally with
-    // arguments, split like a shell command line. Arguments may name the
-    // input and the output as {in} and {out}; without {in}, dwg2dxf's
-    // "-o {out} {in}" is appended.
+    // arguments, split like a shell command line. An argument that is {in}
+    // or {out} and nothing else stands for the input and the output; either
+    // inside a longer argument is refused. Without {in}, dwg2dxf's
+    // "-o {out} {in}" is appended. A program given by name is looked up in
+    // the absolute entries of PATH only.
     explicit ClayDwgConverter(const QString& command, QObject* parent = nullptr);
 
     QString command() const { return command_; }
@@ -61,12 +63,16 @@ public:
     // to be shown as it is. Runs the program and waits for it.
     Q_INVOKABLE QVariantMap convert(const QString& dwgPath);
 
+    // `program` in the absolute entries of PATH, empty when none has it.
+    static QString findOnPath(const QString& program);
+
     // How often the program was started - for the tests.
     int runs() const { return runs_; }
 
 signals:
-    // A .dwg was asked for, converted or not: the loader watches it, also
-    // when it lies outside the sandbox's folder.
+    // A .dwg was asked for, converted or not, also one that is not there
+    // yet: the loader watches it, also when it lies outside the sandbox's
+    // folder.
     void fileUsed(const QString& dwgPath);
     // The program ran and wrote `dxfPath`.
     void converted(const QString& dwgPath, const QString& dxfPath);
