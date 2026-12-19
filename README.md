@@ -86,11 +86,13 @@ Each plugin comes with comprehensive documentation. Click the links to learn mor
 - **[Storage](plugins/clay_storage/README.md)**: Persistent key-value storage for game data and settings
 - **[Text](plugins/clay_text/README.md)**: CSV parsing, JSON transformations, and text highlighting
 - **[SVG](plugins/clay_svg/README.md)**: Read/write SVG files and use them as image sources for game assets
+- **[CAD](plugins/clay_cad/README.md)**: Read CAD files (DXF) into a model a scene can draw: meshes, lines, arcs and circles
 
 **Rendering Plugins:**
 
 - **[Canvas](plugins/clay_canvas/README.md)**: 2D world coordinate system with camera and viewport management
 - **[Canvas3D](plugins/clay_canvas3d/README.md)**: 3D primitives including boxes, lines, and voxel maps with toon shading
+- **[CAD 3D](plugins/clay_cad3d/README.md)**: Show a CAD file in a 3D scene: meshes as lit shapes, line work as lines
 
 **Game System Plugins:**
 
@@ -112,6 +114,7 @@ A bunch of example application allow you to try it out easily:
 - Platformer: Starting point for a platformer game.
 - TopDown: Starting point for a topdown game (for example a classical RPG), comes with network support
 - PluginLive: Demonstrates how to use the Clayground LiveLoader to develop a C++ plugin
+- CAD: A CAD file (DXF) in a 3D scene, with a list to switch its layers and a control for its scale
 
 ### How to build?
 

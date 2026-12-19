@@ -16,6 +16,7 @@
 
 ClayLiveLoader::ClayLiveLoader(QObject *parent)
     : QObject(parent),
+      dwg_(qEnvironmentVariable(ClayDwgConverter::SETTING)),
       statsDb_(QSqlDatabase::addDatabase("QSQLITE")),
       reload_(this),
       altMessage_("N/A")
@@ -30,11 +31,29 @@ ClayLiveLoader::ClayLiveLoader(QObject *parent)
     reload_.setSingleShot(true);
     connect(&reload_, &QTimer::timeout, this, &Cll::onTimeToRestart);
 
+    // CadFile finds the converter here, by name: the plugin links nothing of
+    // the tools. A .dwg it was asked for is watched wherever it lies, so
+    // saving it again reloads the sandbox, which converts it again.
+    if (auto* app = QCoreApplication::instance())
+        app->setProperty(ClayDwgConverter::APP_PROPERTY,
+                         QVariant::fromValue<QObject*>(&dwg_));
+    connect(&dwg_, &ClayDwgConverter::fileUsed, this, &Cll::watchDwg);
+    connect(&awaitedDirs_, &QFileSystemWatcher::directoryChanged,
+            this, &Cll::onAwaitedDirChanged);
+    connect(&dwg_, &ClayDwgConverter::converted, this,
+            [](const QString& dwg, const QString& dxf) {
+        qInfo().noquote() << "Converted" << dwg << "to" << dxf;
+    });
+    if (!dwg_.command().isEmpty())
+        qInfo().noquote() << "DWG converter:" << dwg_.command();
+
     clearCache();
 }
 
 ClayLiveLoader::~ClayLiveLoader()
 {
+    if (auto* app = QCoreApplication::instance())
+        app->setProperty(ClayDwgConverter::APP_PROPERTY, QVariant());
 }
 
 bool ClayLiveLoader::isQmlPlugin(const QString& path) const
@@ -186,6 +205,87 @@ void ClayLiveLoader::addDynImportDir(const QString &path)
     fileObserver_.observeDir(path);
 }
 
+namespace {
+bool isUnder(const QString &dir, const QString &path)
+{
+    return !dir.isEmpty()
+        && !QDir(dir).relativeFilePath(path).startsWith(QLatin1String(".."));
+}
+} // namespace
+
+void ClayLiveLoader::watchDwg(const QString &dwg)
+{
+    if (QFileInfo(dwg).isFile()) {
+        fileObserver_.observeFile(dwg);
+        return;
+    }
+    // Not there yet - a sandbox written before its drawing is delivered.
+    // The nearest existing folder above it is watched; when it changes, the
+    // drawing may have arrived, or a folder on the way to it.
+    awaitedDwgs_.insert(dwg);
+    // By path, not with QDir::cdUp(), which refuses to step into a parent
+    // that does not exist either
+    QString dir = QFileInfo(dwg).absolutePath();
+    while (!QFileInfo(dir).isDir()) {
+        const QString up = QFileInfo(dir).path();
+        if (up == dir)
+            return;
+        dir = up;
+    }
+    if (!awaitedDirs_.directories().contains(dir)) {
+        awaitedDirs_.addPath(dir);
+        qInfo().noquote() << "Waiting for" << dwg << "in" << dir;
+    }
+}
+
+void ClayLiveLoader::onAwaitedDirChanged()
+{
+    bool arrived = false;
+    const auto awaited = awaitedDwgs_;
+    for (auto const& dwg: awaited) {
+        if (QFileInfo(dwg).isFile()) {
+            awaitedDwgs_.remove(dwg);
+            fileObserver_.observeFile(dwg);
+            qInfo().noquote() << "Arrived:" << dwg;
+            arrived = true;
+        }
+    }
+    // Watch again from the nearest existing folder of what is still awaited:
+    // a folder on the way may have been created
+    if (!awaitedDirs_.directories().isEmpty())
+        awaitedDirs_.removePaths(awaitedDirs_.directories());
+    const auto still = awaitedDwgs_;
+    for (auto const& dwg: still)
+        watchDwg(dwg);
+    if (arrived)
+        reload_.start(RAPID_CHANGE_CATCHTIME);
+}
+
+bool ClayLiveLoader::isOutsideSandboxes(const QString &path) const
+{
+    // Every sandbox's folder, the one shown first among them: a new file in
+    // any of them is what the sandbox or a tool wrote there, not a delivery
+    for (auto const& url: allSbxs_) {
+        if (url.isLocalFile()
+            && isUnder(QFileInfo(url.toLocalFile()).absolutePath(), path))
+            return false;
+    }
+    return true;
+}
+
+void ClayLiveLoader::addWatchDirs(const QStringList &dirs)
+{
+    for (auto const& dir: dirs) {
+        const QFileInfo fi(dir);
+        if (!fi.isDir()) {
+            qWarning().noquote() << "--watch: no such directory:" << dir;
+            continue;
+        }
+        qInfo().noquote() << "Watching" << fi.absoluteFilePath();
+        fileObserver_.observeDir(fi.absoluteFilePath());
+    }
+}
+
 void ClayLiveLoader::setLabSource(const QString &importDir, const QString &sourceDir)
 {
     labSrcImportDir_ = importDir;
@@ -258,6 +358,14 @@ void ClayLiveLoader::onFileChanged(const QString &path)
     case DojoIgnore::Decision::NotIgnored:
         break;
     }
+    // A watched directory outside the sandbox's folder gets the same
+    // protection from editor and OS noise as the folder itself: a Finder
+    // writing .DS_Store into it must not reload the scene. Inside the folder
+    // ignore_ has decided already, a negation in .dojoignore included.
+    if (!isUnder(ignore_.rootDir(), path) && noise_.matches(path)) {
+        qInfo().noquote() << "Ignored (built-in default rule):" << path;
+        return;
+    }
 
     qInfo() << "File changed:" << path;
 
@@ -300,7 +408,17 @@ void ClayLiveLoader::onFileAdded(const QString &path)
 {
     if (ignore_.matches(path)) return;
     qInfo() << "++ FILE ADDED" << path;
-    if (isQmlPlugin(path)) QGuiApplication::quit();
+    if (isQmlPlugin(path)) {
+        QGuiApplication::quit();
+        return;
+    }
+    // In a watched folder outside the sandbox's own, a new file is what was
+    // delivered - a sound, a drawing - and the scene is to show it (#461).
+    // Inside a sandbox's folder - the shown one's or another --sbx's - an
+    // added file reloads nothing, as before: a screenshot written there must
+    // not restart the scene, nor switch to the other sandbox.
+    if (isOutsideSandboxes(path))
+        onFileChanged(path);
 }
 
 void ClayLiveLoader::onFileRemoved(const QString &path)
@@ -341,6 +459,7 @@ void ClayLiveLoader::setSbxIndex(int sbxIdx)
         auto sbxDir = QFileInfo(sandboxDir());
         if (sbxDir.exists()) addDynImportDir(sandboxDir());
         qputenv("CLAYGROUND_SBX_DIR", sandboxDir().toUtf8());
+        dwg_.setOutputDir(QDir(sandboxDir()).filePath(".clay/cad"));
         
         // Explicitly watch the sandbox file
         if (sbxIdx_ >= 0 && sbxIdx_ < allSbxs_.size()) {

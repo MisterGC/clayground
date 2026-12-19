@@ -1,10 +1,13 @@
 // (c) Clayground Contributors - MIT License, see "LICENSE" file
 #pragma once
 
+#include <claydwgconverter.h>
 #include <clayfilesysobserver.h>
 #include <dojoignore.h>
 #include <utilityfunctions.h>
+#include <QFileSystemWatcher>
 #include <QObject>
+#include <QSet>
 #include <QSqlDatabase>
 #include <QTimer>
 #include <QUrl>
@@ -28,6 +31,9 @@ public:
     void addSandboxes(const QStringList &sbxFiles);
     QStringList sandboxes() const;
     void addDynImportDirs(const QStringList &dirs);
+    // --watch (#461): directories the sandbox reads files from, watched for
+    // changes and nothing else - not put on the import path.
+    void addWatchDirs(const QStringList &dirs);
     void addDynPluginDir(const QString& path);
     QString altMessage() const;
     void setAltMessage(const QString &altMessage);
@@ -73,13 +79,31 @@ private:
     void storeValue(const QString& key, const QString& value);
     void storeErrors(const QString& errors);
     bool restartIfDifferentSbx(const QString &path);
+    // True for a path under no sandbox's folder: in a watched directory or
+    // beside a .dwg
+    bool isOutsideSandboxes(const QString &path) const;
 
 private:
     void reloadIgnoreFor(const QString &sandboxDir);
+    // Watch a .dwg a CadFile asked for: the file itself when it is there,
+    // else the nearest folder above it that is, until it shows up.
+    void watchDwg(const QString &dwg);
+    void onAwaitedDirChanged();
     void bakeShaders(const QString &sandboxDir);
 
     ClayFileSysObserver fileObserver_;
+    // Converts a .dwg a sandbox names (#665). Its program is read from the
+    // environment when the loader starts, never from the sandbox.
+    ClayDwgConverter dwg_;
+    // .dwg files asked for that did not exist yet, and the folders watched
+    // for them - not recursively, and apart from fileObserver_, so a new file
+    // there reloads only when it is one of these.
+    QSet<QString> awaitedDwgs_;
+    QFileSystemWatcher awaitedDirs_;
     DojoIgnore ignore_;
+    // The built-in noise rules alone, for a path outside the sandbox's
+    // folder - in a watched directory - where ignore_ never matches.
+    DojoIgnore noise_;
     QString ignoreFile_;
     QVector<QUrl> allSbxs_;
     int sbxIdx_ = USE_NONE_SBX_IDX;

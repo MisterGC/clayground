@@ -1,0 +1,146 @@
+  0
+SECTION
+  2
+HEADER
+  9
+$ACADVER
+  1
+AC1027
+  9
+$INSUNITS
+ 70
+4
+  0
+ENDSEC
+  0
+SECTION
+  2
+TABLES
+  0
+TABLE
+  2
+LAYER
+  5
+111
+ 70
+3
+  0
+LAYER
+  5
+112
+100
+AcDbSymbolTableRecord
+100
+AcDbLayerTableRecord
+  2
+0
+ 70
+0
+ 62
+7
+  6
+Continuous
+  0
+LAYER
+  5
+113
+100
+AcDbSymbolTableRecord
+100
+AcDbLayerTableRecord
+  2
+GreyMesh
+ 70
+0
+ 62
+8
+  6
+Continuous
+  0
+LAYER
+  5
+114
+100
+AcDbSymbolTableRecord
+100
+AcDbLayerTableRecord
+  2
+GreyLines
+ 70
+0
+ 62
+8
+  6
+Continuous
+  0
+ENDTAB
+  0
+ENDSEC
+  0
+SECTION
+  2
+ENTITIES
+  0
+3DFACE
+  5
+115
+100
+AcDbEntity
+  8
+GreyMesh
+420
+8421504
+100
+AcDbFace
+ 10
+-100.0
+ 20
+0.0
+ 30
+0.0
+ 11
+100.0
+ 21
+0.0
+ 31
+0.0
+ 12
+100.0
+ 22
+0.0
+ 32
+200.0
+ 13
+-100.0
+ 23
+0.0
+ 33
+200.0
+  0
+LINE
+  5
+116
+100
+AcDbEntity
+  8
+GreyLines
+420
+8421504
+100
+AcDbLine
+ 10
+-100.0
+ 20
+0.0
+ 30
+260.0
+ 11
+100.0
+ 21
+0.0
+ 31
+260.0
+  0
+ENDSEC
+  0
+EOF
