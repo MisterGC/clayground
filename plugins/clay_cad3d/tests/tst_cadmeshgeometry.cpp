@@ -93,8 +93,10 @@ QByteArray fanFile(int count)
 
 // Two half fans around (0,0,0), segments triangles each: one in z = 0, the
 // other folded up about the x axis by foldDeg. Every triangle starts at the
-// centre.
-void book(int segments, double foldDeg, QByteArray *pos, QByteArray *idx)
+// centre. With a wobble, every other rim point stands off its half's plane
+// by that much of the distance between rim points, so that each face points
+// a way of its own, tilted by about atan(wobble) from the plane.
+void book(int segments, double foldDeg, QByteArray *pos, QByteArray *idx, double wobble = 0)
 {
     const double c = std::cos(qDegreesToRadians(foldDeg));
     const double s = std::sin(qDegreesToRadians(foldDeg));
@@ -104,10 +106,12 @@ void book(int segments, double foldDeg, QByteArray *pos, QByteArray *idx)
         const auto start = quint32(p.size() / 3);
         for (int i = 0; i <= segments; ++i) {
             const double a = M_PI * i / segments;
+            const double off = (i % 2) * wobble * std::sin(M_PI / segments);
             if (half == 0)
-                p.insert(p.end(), {float(std::cos(a)), float(std::sin(a)), 0});
+                p.insert(p.end(), {float(std::cos(a)), float(std::sin(a)), float(off)});
             else
-                p.insert(p.end(), {float(std::cos(a)), float(-std::sin(a) * c), float(std::sin(a) * s)});
+                p.insert(p.end(), {float(std::cos(a)), float(-std::sin(a) * c + off * s),
+                                   float(std::sin(a) * s + off * c)});
         }
         for (int i = 0; i < segments; ++i) {
             const quint32 a = start + quint32(i), b = a + 1;
@@ -137,6 +141,8 @@ private slots:
     void manyFacesAtOneCorner();
     void wideCornerAsPairwise_data();
     void wideCornerAsPairwise();
+    void wideCornerByMean_data();
+    void wideCornerByMean();
     void geometryCountsTriangles();
 };
 
@@ -330,10 +336,11 @@ void TestCadMesh::wideCornerAsPairwise_data()
 {
     QTest::addColumn<int>("segments");
     QTest::addColumn<double>("fold");
-    // 2 x 20 faces at the centre are compared pair by pair, 2 x 40 with their
-    // mean direction.
+    // 2 x 20 faces at the centre are compared pair by pair, 2 x 40 as the
+    // two directions they point in. 45 degrees is past the crease angle and
+    // within twice it, where comparing with the mean would join the halves.
     for (int segments : {20, 40}) {
-        for (double fold : {20.0, 90.0}) {
+        for (double fold : {20.0, 45.0, 90.0}) {
             QTest::addRow("%d faces, fold %g", 2 * segments, fold) << segments << fold;
         }
     }
@@ -356,6 +363,45 @@ void TestCadMesh::wideCornerAsPairwise()
     for (int f = 0; f < 2 * segments; ++f) {
         const QVector3D want = fold < 30 ? mean : (f < segments ? a : b);
         QVERIFY2(near(corner(m, 3 * f).normal, want), qPrintable(QStringLiteral("face %1").arg(f)));
+    }
+}
+
+void TestCadMesh::wideCornerByMean_data()
+{
+    QTest::addColumn<int>("segments");
+    QTest::addColumn<bool>("joined");
+    // Folded by 45 degrees, and every face pointing a way of its own. 2 x 20
+    // faces are compared pair by pair: the edge stays sharp. 2 x 40 point
+    // more than 64 ways, so each is compared with their mean, 22.5 degrees
+    // from either half and within the crease angle: the edge comes out
+    // smooth, as the creaseAngle docs say.
+    QTest::addRow("40 faces") << 20 << false;
+    QTest::addRow("80 faces") << 40 << true;
+}
+
+void TestCadMesh::wideCornerByMean()
+{
+    QFETCH(int, segments);
+    QFETCH(bool, joined);
+    QByteArray pos, idx;
+    // Each face tilted by about 1.7 degrees, the next one the other way.
+    book(segments, 45, &pos, &idx, 0.03);
+    const CadMeshData m = buildCadMesh(pos, idx, {}, 30);
+    QCOMPARE(m.vertexCount, 6 * segments);
+
+    const QVector3D a = corner(m, 0).normal;
+    if (joined) {
+        for (int f = 0; f < 2 * segments; ++f)
+            QVERIFY2(near(corner(m, 3 * f).normal, a), qPrintable(QStringLiteral("face %1").arg(f)));
+    } else {
+        // Each half shares one normal, near its plane's; the two stay 45
+        // degrees apart, give or take the wobble.
+        const QVector3D b = corner(m, 3 * segments).normal;
+        for (int f = 0; f < 2 * segments; ++f)
+            QVERIFY2(near(corner(m, 3 * f).normal, f < segments ? a : b),
+                     qPrintable(QStringLiteral("face %1").arg(f)));
+        const double apart = qRadiansToDegrees(std::acos(double(QVector3D::dotProduct(a, b))));
+        QVERIFY2(apart > 40 && apart < 50, qPrintable(QStringLiteral("%1 degrees").arg(apart)));
     }
 }
 
