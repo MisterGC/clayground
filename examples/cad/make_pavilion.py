@@ -22,8 +22,12 @@ lines = []
 
 
 def g(code, value):
+    # Floats are rounded to 6 places, a micrometre in millimetres: cos and
+    # sin differ in their last digit between macOS, Linux and Windows, and
+    # the committed drawing has to be what this script writes on each of
+    # them. Adding 0.0 turns a -0.0 into 0.0.
     lines.append(f"{code:>3}")
-    lines.append(repr(value) if isinstance(value, float) else str(value))
+    lines.append(repr(round(value, 6) + 0.0) if isinstance(value, float) else str(value))
 
 
 def ent(kind, layer, aci=None):
