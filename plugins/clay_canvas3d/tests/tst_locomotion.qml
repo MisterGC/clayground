@@ -59,6 +59,22 @@ Item {
 
     function rot(pitch, yaw) { return Quaternion.fromEulerAngles(pitch, yaw, 0); }
 
+    // A stand-in for View3D: rayPick answers like View3D.rayPick - from the
+    // origin along the direction with no length limit, the nearest hit as
+    // objectHit/distance/scenePosition/sceneNormal - out of the same planes.
+    // A real View3D needs a GPU and a window.
+    QtObject {
+        id: fakeView
+        property int picks: 0
+        function rayPick(origin, direction) {
+            ++picks;
+            const r = top.castRay(origin, direction, Infinity);
+            return r.hit ? { objectHit: fakeView, distance: r.distance,
+                             scenePosition: r.position, sceneNormal: r.normal }
+                         : { objectHit: null, distance: 0 };
+        }
+    }
+
     // The rigs are made under a node, not the Item: a node created with an
     // Item for its parent warns that it was not placed in the scene.
     Node { id: holder }
@@ -411,6 +427,38 @@ Item {
             r.walker.handRotation = rot(-60, 0);
             r.walker.step(1 / 60);
             verify(r.walker.target.z > first.z, "aiming steeper lands nearer");
+        }
+
+        // ------------------------------------------------------------ rayPick path
+
+        function test_view_raypick_stops_walk_at_wall() {
+            const r = makeRig({ castRay: null, view: fakeView,
+                                moveStick: Qt.vector2d(0, 1) });
+            fakeView.picks = 0;
+            run(r.walker, 4);
+            verify(fakeView.picks > 0, "the walls were asked of the view");
+            near(r.walker.headScenePosition().z, -275, 1e-3,
+                 "head stops 25 cm from the wall, as with castRay");
+        }
+
+        function test_view_raypick_teleport_matches_castray() {
+            // rayPick has no length; a hit beyond a ray's length must not
+            // count, or the arc would stop on the floor far ahead of it
+            const byCast = makeRig();
+            aimDown(byCast);
+            byCast.walker.teleportAiming = true;
+            const byView = makeRig({ castRay: null, view: fakeView });
+            aimDown(byView);
+            byView.walker.teleportAiming = true;
+            verify(byView.walker.targetValid, "the floor is valid through rayPick");
+            nearVec(byView.walker.target, byCast.walker.target, 1e-3,
+                    "the same landing point as castRay");
+            compare(byView.walker.arcPoints.length, byCast.walker.arcPoints.length,
+                    "the same arc");
+            byView.walker.handPosition = Qt.vector3d(0, 130, 0);
+            byView.walker.handRotation = rot(0, 0);
+            byView.walker.step(0);
+            verify(!byView.walker.targetValid, "a wall is refused through rayPick too");
         }
 
         function test_no_rays_no_teleport() {
