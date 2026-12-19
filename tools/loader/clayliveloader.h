@@ -5,7 +5,9 @@
 #include <clayfilesysobserver.h>
 #include <dojoignore.h>
 #include <utilityfunctions.h>
+#include <QFileSystemWatcher>
 #include <QObject>
+#include <QSet>
 #include <QSqlDatabase>
 #include <QTimer>
 #include <QUrl>
@@ -83,12 +85,21 @@ private:
 
 private:
     void reloadIgnoreFor(const QString &sandboxDir);
+    // Watch a .dwg a CadFile asked for: the file itself when it is there,
+    // else the nearest folder above it that is, until it shows up.
+    void watchDwg(const QString &dwg);
+    void onAwaitedDirChanged();
     void bakeShaders(const QString &sandboxDir);
 
     ClayFileSysObserver fileObserver_;
     // Converts a .dwg a sandbox names (#665). Its program is read from the
     // environment when the loader starts, never from the sandbox.
     ClayDwgConverter dwg_;
+    // .dwg files asked for that did not exist yet, and the folders watched
+    // for them - not recursively, and apart from fileObserver_, so a new file
+    // there reloads only when it is one of these.
+    QSet<QString> awaitedDwgs_;
+    QFileSystemWatcher awaitedDirs_;
     DojoIgnore ignore_;
     // The built-in noise rules alone, for a path outside the sandbox's
     // folder - in a watched directory - where ignore_ never matches.
