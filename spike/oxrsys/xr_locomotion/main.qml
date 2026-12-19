@@ -1,0 +1,199 @@
+// (c) Clayground Contributors - MIT License, see "LICENSE" file
+// Throwaway (#698): the room of examples/locomotion, shown through an OpenXR
+// runtime instead of a window. Locomotion3D moves the XrOrigin from the
+// Quest sticks: left stick walks, right stick sideways turns, right stick
+// forward aims a teleport and letting go jumps. A panel in the room shows
+// the frame rate and what the controllers send; once a second the same goes
+// to stdout as one "xrspike:" line, so a run leaves a record.
+// Not the design of the VR plugin (#672): no teleport fade, no settings.
+
+import QtQuick
+import QtQuick3D
+import QtQuick3D.Xr
+import Clayground.Canvas3D
+
+XrView {
+    id: xrView
+    referenceSpace: XrView.ReferenceSpaceLocalFloor
+
+    XrErrorDialog { id: err }
+    onInitializeFailed: (errorString) => {
+        console.log("xrspike: initializeFailed " + errorString);
+        err.run("XRView", errorString);
+    }
+
+    environment: SceneEnvironment {
+        clearColor: "#1b2030"
+        backgroundMode: SceneEnvironment.Color
+    }
+
+    // ---------------------------------------------------- the viewer
+
+    xrOrigin: room
+    XrOrigin {
+        id: room
+        position: Qt.vector3d(0, 0, 300)
+        camera: head
+
+        XrCamera {
+            id: head
+            clipNear: 5
+            clipFar: 5000
+            ComfortVignette3D {
+                id: vignette
+                locomotion: walker
+            }
+        }
+
+        XrController {
+            id: leftHand
+            controller: XrController.LeftController
+            poseSpace: XrController.AimPose
+            HandCube { color: "#3d7be0" }
+        }
+        XrController {
+            id: rightHand
+            controller: XrController.RightController
+            poseSpace: XrController.AimPose
+            HandCube { color: "#e0483d" }
+        }
+    }
+
+    component HandCube: Model {
+        property alias color: cubeMaterial.baseColor
+        source: "#Cube"
+        scale: Qt.vector3d(0.05, 0.05, 0.05)
+        materials: PrincipledMaterial { id: cubeMaterial; lighting: PrincipledMaterial.NoLighting }
+    }
+
+    // ---------------------------------------------------- the controllers
+
+    component Act: XrInputAction {}
+    Act { id: leftX; controller: XrInputAction.LeftController; actionId: [XrInputAction.ThumbstickX] }
+    Act { id: leftY; controller: XrInputAction.LeftController; actionId: [XrInputAction.ThumbstickY] }
+    Act { id: rightX; controller: XrInputAction.RightController; actionId: [XrInputAction.ThumbstickX] }
+    Act { id: rightY; controller: XrInputAction.RightController; actionId: [XrInputAction.ThumbstickY] }
+    Act { id: leftTrigger; controller: XrInputAction.LeftController; actionId: [XrInputAction.TriggerPressed] }
+    Act { id: rightTrigger; controller: XrInputAction.RightController; actionId: [XrInputAction.TriggerPressed] }
+    Act { id: leftSqueeze; controller: XrInputAction.LeftController; actionId: [XrInputAction.SqueezePressed] }
+    Act { id: rightSqueeze; controller: XrInputAction.RightController; actionId: [XrInputAction.SqueezePressed] }
+    Act { id: buttonX; controller: XrInputAction.LeftController; actionId: [XrInputAction.Button1Pressed] }
+    Act { id: buttonY; controller: XrInputAction.LeftController; actionId: [XrInputAction.Button2Pressed] }
+    Act { id: buttonA; controller: XrInputAction.RightController; actionId: [XrInputAction.Button1Pressed] }
+    Act { id: buttonB; controller: XrInputAction.RightController; actionId: [XrInputAction.Button2Pressed] }
+
+    readonly property string buttons:
+        (leftTrigger.pressed ? " LT" : "") + (leftSqueeze.pressed ? " LG" : "") +
+        (buttonX.pressed ? " X" : "") + (buttonY.pressed ? " Y" : "") +
+        (rightTrigger.pressed ? " RT" : "") + (rightSqueeze.pressed ? " RG" : "") +
+        (buttonA.pressed ? " A" : "") + (buttonB.pressed ? " B" : "")
+    onButtonsChanged: console.log("xrspike: buttons [" + buttons.trim() + "]")
+
+    function v3(v) { return "(" + v.x.toFixed(0) + " " + v.y.toFixed(0) + " " + v.z.toFixed(0) + ")"; }
+    function st(x, y) { return "(" + x.toFixed(2) + " " + y.toFixed(2) + ")"; }
+
+    readonly property string status:
+        "fps " + (xrView.renderStats ? xrView.renderStats.fps : 0) +
+        "  head " + v3(head.position) +
+        "  left " + v3(leftHand.position) + " stick " + st(leftX.value, leftY.value) +
+        "  right " + v3(rightHand.position) + " stick " + st(rightX.value, rightY.value) +
+        "  buttons [" + buttons.trim() + "]" +
+        (walker.walking ? "  walking" : "") + (walker.turning ? "  turning" : "") +
+        (walker.teleportAiming ? (walker.targetValid ? "  target ok" : "  no target") : "")
+
+    Timer {
+        interval: 1000; running: true; repeat: true
+        onTriggered: console.log("xrspike: " + xrView.status)
+    }
+
+    // ---------------------------------------------------- the movement
+
+    Locomotion3D {
+        id: walker
+        origin: room
+        view: xrView
+        headPosition: head.position
+        headRotation: head.rotation
+        handPosition: rightHand.position
+        handRotation: rightHand.rotation
+        moveStick: Qt.vector2d(leftX.value, leftY.value)
+        turnStick: rightX.value
+        teleportAiming: rightY.value > 0.7
+    }
+
+    DirectionalLight {
+        eulerRotation: Qt.vector3d(-60, -30, 0)
+        castsShadow: true
+        shadowFactor: 60
+        brightness: 1.2
+    }
+    DirectionalLight {
+        eulerRotation: Qt.vector3d(-20, 150, 0)
+        brightness: 0.4
+    }
+
+    // ---------------------------------------------------- the panel
+
+    Node {
+        position: Qt.vector3d(-150, 190, -385)
+        Rectangle {
+            width: 300; height: 70
+            color: "#c0101420"
+            radius: 4
+            Text {
+                anchors.fill: parent
+                anchors.margins: 6
+                color: "#e8e8e8"
+                font.pixelSize: 6
+                wrapMode: Text.Wrap
+                text: "On " + xrView.runtimeInfo.runtimeName + " " +
+                      xrView.runtimeInfo.runtimeVersion + " with " +
+                      xrView.runtimeInfo.graphicsApiName + "\n" +
+                      xrView.status.split("  ").join("\n")
+            }
+        }
+    }
+
+    // ---------------------------------------------------- the room, 8 m x 8 m (as examples/locomotion)
+
+    component Block: Box3D {
+        pickable: true
+        useToonShading: true
+        showEdges: true
+        edgeColorFactor: 0.6
+    }
+
+    Block {   // floor, its top at y = 0
+        y: -2
+        width: 800; depth: 800; height: 2
+        color: "#3a4a63"
+        showEdges: false
+    }
+    Repeater3D {
+        model: 64
+        Model {
+            required property int index
+            source: "#Rectangle"
+            visible: (index + Math.floor(index / 8)) % 2 === 0
+            eulerRotation.x: -90
+            position: Qt.vector3d(-350 + (index % 8) * 100, 0.2,
+                                  -350 + Math.floor(index / 8) * 100)
+            materials: PrincipledMaterial { baseColor: "#45587a"; roughness: 1 }
+        }
+    }
+
+    Block { z: -400; width: 800; height: 250; depth: 20; color: "#c9b79c" }
+    Block { z:  400; width: 800; height: 250; depth: 20; color: "#c9b79c" }
+    Block { x: -400; width: 20; height: 250; depth: 800; color: "#b8a68b" }
+    Block { x:  400; width: 20; height: 250; depth: 800; color: "#b8a68b" }
+
+    Block { x: 220; z: -220; width: 150; height: 40; depth: 150; color: "#5fb38a" }
+    Block {
+        x: -220; y: 30; z: -180
+        width: 220; height: 10; depth: 160
+        eulerRotation.z: 30
+        color: "#d8705a"
+    }
+    Block { x: 170; z: 60; width: 40; height: 250; depth: 40; color: "#8c7fd0" }
+    Block { x: -170; z: 0; width: 40; height: 250; depth: 40; color: "#8c7fd0" }
+}
