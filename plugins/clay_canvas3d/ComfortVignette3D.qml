@@ -66,7 +66,8 @@ import QtQuick3D
     cover, but nothing should rely on that. Whether the shell looks right with
     two eyes in a headset is not checked yet.
 
-    Anything nearer to the eye than \l radius shows in front of the cover.
+    The cover is drawn in front of everything in the scene, also a wall
+    nearer to the eye than the shell, such as one the viewer slides along.
 
     \section2 Driven by frames, or by a test
 
@@ -174,8 +175,11 @@ Node {
     /*!
         \qmlproperty real ComfortVignette3D::radius
         \brief The shell's radius in scene units. Default four times the
-        parent camera's \c clipNear, so the shell is never cut by the near
-        plane anywhere in the view.
+        parent camera's \c clipNear.
+
+        The cover is drawn at the near end of the depth range whatever the
+        radius, so neither something nearer to the eye than the shell nor
+        the near plane can cut into it.
     */
     property real radius: (parent && parent.clipNear > 0) ? parent.clipNear * 4 : 40
 
