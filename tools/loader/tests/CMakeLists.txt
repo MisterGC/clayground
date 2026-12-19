@@ -224,6 +224,21 @@ if(Python3_FOUND)
         TIMEOUT 180
     )
 
+    # A lab scene keeps the SceneState parts it declares across a reload and
+    # an edit of its file: a lab's root carries its own view state, and
+    # Lab.viewState() carries the parts in it; a root whose viewState()
+    # leaves a part out gets it named in the loader's log once (#656). The
+    # Lab is Clayground.Lab, the parts Clayground.Common.
+    add_test(NAME loader_lab_scene_state
+        COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/reload/run_lab_scene_state_test.py
+                --loader $<TARGET_FILE:clayliveloader>
+    )
+    set_tests_properties(loader_lab_scene_state PROPERTIES
+        LABELS "inspector;integration;plugins/clay_lab;plugins/clay_common"
+        ENVIRONMENT "QT_QPA_PLATFORM=offscreen;CLAY_SOUND_MUTE=1;QT_DISABLE_SHADER_DISK_CACHE=1"
+        TIMEOUT 120
+    )
+
     # A ClayWorld2d keeps its named moving entities across a reload and an
     # edit of the sandbox file - within 1 px, at their velocity - for a scene
     # declared in QML and one loaded from an SVG map, with no viewState() in
@@ -238,6 +253,68 @@ if(Python3_FOUND)
     )
     set_tests_properties(loader_world2d_reload PROPERTIES
         LABELS "inspector;integration;plugins/clay_world;plugins/clay_physics;plugins/clay_common"
+        ENVIRONMENT "QT_QPA_PLATFORM=offscreen;CLAY_SOUND_MUTE=1;QT_DISABLE_SHADER_DISK_CACHE=1"
+        TIMEOUT 180
+    )
+
+    # A ClayWorld2d told to keep its entities by another property than
+    # objectName (entityKey) puts back enemies that share one objectName, by
+    # that key; an entity with keepState: false starts where its code puts
+    # it; a saved state no entity takes is dropped after stateWaitMs, the
+    # world then watches no entity, and one spawned later under the old key
+    # starts at its own place without raising Clayground.restoring (#657).
+    add_test(NAME loader_world2d_keys
+        COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/reload/run_world2d_keys_test.py
+                --loader $<TARGET_FILE:clayliveloader>
+    )
+    set_tests_properties(loader_world2d_keys PROPERTIES
+        LABELS "inspector;integration;plugins/clay_world;plugins/clay_physics;plugins/clay_common"
+        ENVIRONMENT "QT_QPA_PLATFORM=offscreen;CLAY_SOUND_MUTE=1;QT_DISABLE_SHADER_DISK_CACHE=1"
+        TIMEOUT 180
+    )
+
+    # A ClayWorld3d keeps its named dynamic and kinematic bodies and its
+    # character controller across a reload and an edit of the sandbox file -
+    # within 1 cm and 1 degree, a dynamic body within 5 % of its speed - for
+    # a scene declared in QML and one loaded from an SVG map, a ball the game
+    # creates a turn after the restore too; a static body stands where the
+    # code puts it (#661). The world part is Clayground.World, restoring is
+    # Clayground.Common: a change to either runs it.
+    add_test(NAME loader_world3d_reload
+        COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/reload/run_world3d_reload_test.py
+                --loader $<TARGET_FILE:clayliveloader>
+    )
+    set_tests_properties(loader_world3d_reload PROPERTIES
+        LABELS "inspector;integration;plugins/clay_world;plugins/clay_common"
+        ENVIRONMENT "QT_QPA_PLATFORM=offscreen;CLAY_SOUND_MUTE=1;QT_DISABLE_SHADER_DISK_CACHE=1"
+        TIMEOUT 180
+    )
+
+    # The cameras of a 3D scene look where they looked after a reload, an
+    # edit of the file and a restart: a ClayWorld3d's free camera, an
+    # OrbitCamera3D with a stateName and a PerspectiveCamera kept by the
+    # manual's part; one without starts fresh (#662). The camera part is
+    # Clayground.World and Clayground.Canvas3D, restoring is Clayground.Common.
+    add_test(NAME loader_camera3d_reload
+        COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/reload/run_camera3d_reload_test.py
+                --loader $<TARGET_FILE:clayliveloader>
+    )
+    set_tests_properties(loader_camera3d_reload PROPERTIES
+        LABELS "inspector;integration;plugins/clay_world;plugins/clay_canvas3d;plugins/clay_common"
+        ENVIRONMENT "QT_QPA_PLATFORM=offscreen;CLAY_SOUND_MUTE=1;QT_DISABLE_SHADER_DISK_CACHE=1"
+        TIMEOUT 120
+    )
+
+    # The neoncity example keeps its camera and its toggles through two
+    # SceneState parts, no viewState() (#662). It reads examples/neoncity
+    # outside its command, so it carries that label by hand.
+    add_test(NAME loader_neoncity_reload
+        COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/reload/run_neoncity_reload_test.py
+                --loader $<TARGET_FILE:clayliveloader>
+                --example ${CMAKE_SOURCE_DIR}/examples/neoncity
+    )
+    set_tests_properties(loader_neoncity_reload PROPERTIES
+        LABELS "inspector;integration;examples/neoncity;plugins/clay_canvas3d;plugins/clay_common"
         ENVIRONMENT "QT_QPA_PLATFORM=offscreen;CLAY_SOUND_MUTE=1;QT_DISABLE_SHADER_DISK_CACHE=1"
         TIMEOUT 180
     )

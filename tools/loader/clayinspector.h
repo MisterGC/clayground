@@ -11,6 +11,7 @@
 #include <QStringList>
 #include <QQuickItem>
 #include <QRectF>
+#include <QSet>
 #include <QVariantMap>
 #include <QElapsedTimer>
 #include <functional>
@@ -259,6 +260,9 @@ private:
     // Set for the length of a reload request that asked for a fresh root:
     // markReloading() then captures nothing.
     bool m_freshReload = false;
+    // SceneState parts a root with its own viewState() left out, each named
+    // in the log once per loader run, not on every reload (#656).
+    QSet<QString> m_warnedLostParts;
     // Where the view of the current root stands: "" (none to restore),
     // "restoring" (ready, the view not back yet), "restored" or "failed".
     // state.json and the status envelope carry it - "ready" alone came long
