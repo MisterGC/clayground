@@ -12,7 +12,8 @@ import Clayground.World
 // a new world; here a second world built after the first is gone stands in
 // for it, and Clayground.captureState()/applyState() carry the state as the
 // loader does. The worlds step by hand (running: false), one 1/60 s step at
-// a time.
+// a time. Which entities a world keeps - entityKey, keepState - and how long
+// a state waits for its entity - stateWaitMs - are #657.
 TestCase {
     id: testCase
     name: "World2dSceneState"
@@ -26,6 +27,9 @@ TestCase {
         linearDamping: 0; angularDamping: 0
         color: "#c58b3c"
     }
+
+    // objectName is the type tag of a game like that, stateKey the key
+    component KeyedCrate: Crate { objectName: "enemy"; property string stateKey: "" }
 
     Component { id: crateComp; Crate {} }
     Component { id: namedCrateComp; Crate { objectName: "declared-in-component" } }
@@ -52,6 +56,28 @@ TestCase {
             Crate { objectName: "c2"; xWu: 30; yWu: 6; widthWu: 1; heightWu: 2; linearVelocity: Qt.point(-4, -7); angularVelocity: 15 }
             RectBoxBody { objectName: "wall"; xWu: 0; yWu: 1; widthWu: 40; heightWu: 1; bodyType: Body.Static }
             Crate { xWu: 10; yWu: 10; widthWu: 1; heightWu: 1; linearVelocity: Qt.point(1, 1) }
+        }
+    }
+
+    // A world told to keep its entities by stateKey: four enemies of one
+    // objectName, one that opts out, one without a key.
+    Component {
+        id: keyedWorld
+        ClayWorld2d {
+            width: 800; height: 600
+            components: new Map()
+            gravity: Qt.point(0, 0)
+            running: false
+            xWuMin: 0; xWuMax: 40; yWuMin: 0; yWuMax: 30
+            pixelPerUnit: 20
+            entityKey: "stateKey"
+
+            KeyedCrate { stateKey: "e0"; xWu: 4; yWu: 26; widthWu: 1; heightWu: 1; linearVelocity: Qt.point(7, 3); angularVelocity: 40 }
+            KeyedCrate { stateKey: "e1"; xWu: 20; yWu: 15; widthWu: 2; heightWu: 1; linearVelocity: Qt.point(-5, 6); angularVelocity: -90 }
+            KeyedCrate { stateKey: "e2"; xWu: 30; yWu: 6; widthWu: 1; heightWu: 2; linearVelocity: Qt.point(-4, -7); angularVelocity: 15 }
+            KeyedCrate { stateKey: "decoy"; keepState: false; xWu: 10; yWu: 10; widthWu: 1; heightWu: 1; linearVelocity: Qt.point(3, 3) }
+            KeyedCrate { xWu: 15; yWu: 20; widthWu: 1; heightWu: 1; linearVelocity: Qt.point(-2, 1) }
+            Crate { objectName: "named-but-no-key"; xWu: 25; yWu: 20; widthWu: 1; heightWu: 1; linearVelocity: Qt.point(1, -2) }
         }
     }
 
@@ -270,6 +296,130 @@ TestCase {
         Clayground.applyState(state);
         loadMap(world);
         for (const n of names) compareSnap(snap(entity(world, n)), before[n], n);
+        world.destroy();
+    }
+
+    function keyed(world, key) {
+        for (const c of world.room.children)
+            if (c && c.stateKey === key) return c;
+        return null;
+    }
+
+    function test_entityKeyNamesAnotherProperty() {
+        let world = keyedWorld.createObject(testCase);
+        stepWorld(world, 45);
+        const keys = ["e0", "e1", "e2"];
+        const before = {};
+        for (const k of keys) before[k] = snap(keyed(world, k));
+
+        const state = Clayground.captureState();
+        compare(Object.keys(state.world.entities).sort(), keys,
+                "filed by stateKey although all are named 'enemy'; no decoy, no entity without a key");
+        world.destroy();
+        wait(0);
+
+        world = keyedWorld.createObject(testCase);
+        Clayground.applyState(state);
+        for (const k of keys) compareSnap(snap(keyed(world, k)), before[k], k);
+        world.destroy();
+    }
+
+    function test_keepStateFalseOptsOut() {
+        const saved = { xWu: 12.5, yWu: 9.25, rotation: 33, linearVelocity: [3, -2], angularVelocity: 25 };
+        let world = declaredWorld.createObject(testCase);
+        // a state under its name, as if it had been kept before the opt-out
+        Clayground.applyState({ world: { entities: { opted: saved, kept: saved } } });
+        const opted = crateComp.createObject(world.room, {
+            objectName: "opted", keepState: false, xWu: 2, yWu: 3, widthWu: 1, heightWu: 1 });
+        fuzzyCompare(opted.xWu, 2, 1e-6, "an entity that opts out starts at its own place");
+        fuzzyCompare(opted.yWu, 3, 1e-6, "... y too");
+        const kept = crateComp.createObject(world.room, {
+            objectName: "kept", xWu: 2, yWu: 3, widthWu: 1, heightWu: 1 });
+        fuzzyCompare(kept.xWu, saved.xWu, 1e-6, "one of the same kind without the opt-out takes its state");
+        stepWorld(world, 10);
+        verify(!("opted" in Clayground.captureState().world.entities),
+               "the opted-out entity is not saved either");
+        world.destroy();
+    }
+
+    function test_aStateNoEntityTookIsDroppedAfterStateWaitMs() {
+        const saved = { xWu: 12.5, yWu: 9.25, rotation: 33, linearVelocity: [3, -2], angularVelocity: 25 };
+        const world = declaredWorld.createObject(testCase, { stateWaitMs: 200 });
+        Clayground.applyState({ world: { entities: { c0: saved, gone: saved } } });
+        stepWorld(world, 1);
+        verify(!Clayground.restoring, "the restore of c0 ended with the first step");
+        compare(world.clayInspect().entityStates.waiting, 1, "the state of 'gone' waits");
+        verify(world.clayInspect().entityStates.watched > 0, "the world watches its entities meanwhile");
+
+        wait(100);
+        compare(world.clayInspect().entityStates.waiting, 1, "it still waits before stateWaitMs is over");
+        tryVerify(() => world.clayInspect().entityStates.waiting === 0, 1000,
+                  "it is dropped after stateWaitMs");
+        compare(world.clayInspect().entityStates.watched, 0, "the world watches no entity any more");
+
+        const late = crateComp.createObject(world.room, {
+            objectName: "gone", xWu: 2, yWu: 3, widthWu: 1, heightWu: 1,
+            linearVelocity: Qt.point(1, 1) });
+        fuzzyCompare(late.xWu, 2, 1e-6, "an entity created later under the old name starts at its own place");
+        fuzzyCompare(late.body.linearVelocity.x, 1, 1e-6, "... with its own velocity");
+        verify(!Clayground.restoring, "... and does not raise Clayground.restoring");
+
+        for (let i = 0; i < 20; ++i)
+            crateComp.createObject(world.room, { objectName: "p" + i, xWu: 5 + i, yWu: 5 });
+        stepWorld(world, 2);
+        compare(world.clayInspect().entityStates.watched, 0,
+                "entities that enter during play are not watched: the list does not grow");
+        world.destroy();
+    }
+
+    function test_takingTheLastStateEndsTheWatch() {
+        const saved = { xWu: 12.5, yWu: 9.25, rotation: 0, linearVelocity: [0, 0], angularVelocity: 0 };
+        const world = declaredWorld.createObject(testCase);
+        Clayground.applyState({ world: { entities: { late: saved } } });
+        verify(world.clayInspect().entityStates.watched > 0, "watching while 'late' waits");
+        crateComp.createObject(world.room, { objectName: "late", xWu: 1, yWu: 1 });
+        compare(world.clayInspect().entityStates.waiting, 0, "its state was taken");
+        compare(world.clayInspect().entityStates.watched, 0,
+                "nothing waits any more: the world lets go of every watched entity at once");
+        world.destroy();
+    }
+
+    function test_theWaitCountsFromTheEndOfTheMapLoad() {
+        const saved = { xWu: 12.5, yWu: 9.25, rotation: 0, linearVelocity: [0, 0], angularVelocity: 0 };
+        const world = mapWorld.createObject(testCase, { stateWaitMs: 150 });
+        tryVerify(() => world._sceneLoader.active, 1000, "the map loader is active");
+        Clayground.applyState({ world: { entities: { ghost: saved } } });
+        // a map that takes longer than stateWaitMs to load
+        world.mapAboutToBeLoaded();
+        wait(400);
+        compare(world.clayInspect().entityStates.waiting, 1, "the state waits while the map loads");
+        world.mapLoaded();
+        wait(50);
+        compare(world.clayInspect().entityStates.waiting, 1,
+                "... and for stateWaitMs after the map finished loading");
+        tryVerify(() => world.clayInspect().entityStates.waiting === 0, 1000, "then it is dropped");
+        world.destroy();
+    }
+
+    // The rule lives in ClayWorldBase: a 3D world has it without a copy.
+    // Its entity here is anything with the key property, as a 3D body is.
+    Component { id: entity3dComp; QtObject { property string stateKey: ""; property bool keepState: true } }
+
+    function test_world3dSharesTheRule() {
+        const world = Qt.createQmlObject(
+            'import Clayground.World; ClayWorld3d { components: new Map(); stateWaitMs: 100 }', testCase);
+        compare(world.entityKey, "objectName", "a 3D world keys by objectName by default");
+        world.entityKey = "stateKey";
+        const e = entity3dComp.createObject(null, { stateKey: "k1" });
+        compare(world._entityKeyOf(e), "k1", "and by the property entityKey names");
+        e.keepState = false;
+        compare(world._entityKeyOf(e), "", "an entity with keepState: false has no key");
+        e.keepState = true;
+        world._waitForEntities({ k1: { a: 1 }, k2: { a: 2 } });
+        compare(world._takeWaitingState(e), { a: 1 }, "a waiting state is handed out by key");
+        compare(world._takeWaitingState(e), undefined, "... once");
+        tryVerify(() => !world._anyEntityWaiting(), 1000, "what no entity took is dropped after stateWaitMs");
+        e.destroy();
         world.destroy();
     }
 }
