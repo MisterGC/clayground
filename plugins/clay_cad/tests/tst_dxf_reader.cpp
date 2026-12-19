@@ -11,6 +11,7 @@
 #include <QTest>
 
 #include <cmath>
+#include <limits>
 
 using namespace Clayground::Cad;
 
@@ -67,6 +68,7 @@ private slots:
     void counts_and_indices_that_do_not_fit_are_malformed_data();
     void counts_and_indices_that_do_not_fit_are_malformed();
     void a_face_of_many_corners_is_cut_as_a_fan();
+    void numbers_at_the_limits_read_without_harm();
 };
 
 void TstDxfReader::meshes_counts_and_layers()
@@ -443,6 +445,12 @@ void TstDxfReader::counts_and_indices_that_do_not_fit_are_malformed_data()
                       " 92\n2000000000\n 10\n0\n 20\n0\n 30\n0\n"
                       " 93\n2000000000\n 90\n3\n 90\n0\n 90\n0\n 90\n0\n";
     QTest::newRow("MESH counts of two billion") << entities(mesh);
+
+    // An ARC whose two angles are so far apart that their difference
+    // overflows: the sweep is NaN
+    QTest::newRow("ARC sweep that overflows")
+        << entities("  0\nARC\n  8\n0\n 10\n0\n 20\n0\n 30\n0\n 40\n1\n"
+                    " 50\n1e308\n 51\n-1e308\n");
 }
 
 void TstDxfReader::counts_and_indices_that_do_not_fit_are_malformed()
@@ -451,8 +459,43 @@ void TstDxfReader::counts_and_indices_that_do_not_fit_are_malformed()
     const ReadResult r = readDxf(content);
     QVERIFY2(r.ok, qPrintable(r.error));
     QVERIFY(r.drawing.meshes.empty());
+    QVERIFY(r.drawing.polylines.empty());
     QCOMPARE(r.drawing.warnings,
              QStringList{QStringLiteral("malformed entities or faces, not read: 1")});
+}
+
+void TstDxfReader::numbers_at_the_limits_read_without_harm()
+{
+    // A colour number of the lowest int, on an entity and on a layer: its
+    // absolute value does not fit in int. Read as white, the layer off.
+    const QByteArray content =
+        "  0\nSECTION\n  2\nTABLES\n  0\nTABLE\n  2\nLAYER\n"
+        "  0\nLAYER\n  2\nLow\n 70\n0\n 62\n-2147483648\n  0\nENDTAB\n  0\nENDSEC\n"
+        "  0\nSECTION\n  2\nENTITIES\n"
+        "  0\nLINE\n  8\nLow\n 62\n-2147483648\n 10\n0\n 20\n0\n 30\n0\n"
+        " 11\n1\n 21\n0\n 31\n0\n"
+        "  0\nLINE\n  8\nLow\n 10\n0\n 20\n1\n 30\n0\n 11\n1\n 21\n1\n 31\n0\n"
+        // A bulge between two points at the limit of a double: its centre
+        // overflows, so the piece is drawn straight
+        "  0\nLWPOLYLINE\n  8\n0\n 90\n2\n 70\n0\n 10\n-1.7e308\n 20\n0\n 42\n1\n"
+        " 10\n1.7e308\n 20\n0\n"
+        "  0\nENDSEC\n  0\nEOF\n";
+    const ReadResult r = readDxf(content);
+    QVERIFY2(r.ok, qPrintable(r.error));
+    const Drawing &d = r.drawing;
+    QVERIFY(d.warnings.isEmpty());
+    QCOMPARE(int(d.polylines.size()), 3);
+    const int low = d.layerIndex(QStringLiteral("Low"));
+    QVERIFY(low > 0);
+    QCOMPARE(d.layers[size_t(low)].on, false);
+    QCOMPARE(d.layers[size_t(low)].color, rgb(255, 255, 255));
+    QCOMPARE(d.polylines[0].color, rgb(255, 255, 255));
+    QCOMPARE(d.polylines[0].colorFromLayer, false);
+    QCOMPARE(d.polylines[1].color, rgb(255, 255, 255));
+    QCOMPARE(d.polylines[1].colorFromLayer, true);
+    QCOMPARE(d.polylines[2].pointCount(), 2);
+    QVERIFY(std::isfinite(d.origin.x));
+    QCOMPARE(aciColor(std::numeric_limits<int>::min()), rgb(255, 255, 255));
 }
 
 void TstDxfReader::a_face_of_many_corners_is_cut_as_a_fan()
