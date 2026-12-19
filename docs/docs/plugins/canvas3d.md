@@ -459,8 +459,16 @@ Locomotion3D {
 }
 ```
 
-The manual page [VR Movement](/docs/manual/vr-movement/) covers every movement
-and how to test it; `examples/locomotion` is a room to walk on the desktop.
+`ComfortVignette3D`, put inside the camera, covers the edge of the view while
+the stick moves the viewer, by how fast it moves, to keep motion sickness down:
+
+```qml
+PerspectiveCamera { ComfortVignette3D { locomotion: walker; strength: "medium" } }
+```
+
+The manual page [VR Movement](/docs/manual/vr-movement/) covers every movement,
+the narrowed view and how to test them; `examples/locomotion` is a room to walk
+on the desktop.
 
 ## Toon Shading
 

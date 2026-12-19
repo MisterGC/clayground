@@ -74,10 +74,13 @@ clay_plugin( Canvas3D
         box3d.vert
         poly3d.frag
         poly3d.vert
+        comfort_vignette.frag
+        comfort_vignette.vert
 
     QML_FILES
         Box3D.qml
         BoxLine3D.qml
+        ComfortVignette3D.qml
         Connector3D.qml
         ConnectorLayer3D.qml
         Label3D.qml
