@@ -37,7 +37,9 @@ int Drawing::segmentCount() const
 
 Rgb aciColor(int index)
 {
-    index = std::abs(index);
+    // In 64 bits: the absolute value of the lowest int does not fit in int,
+    // and a colour number comes straight from the file
+    const qint64 i = qAbs(qint64(index));
     static const Rgb fixed[10] = {
         rgb(0, 0, 0),       rgb(255, 0, 0),     rgb(255, 255, 0),
         rgb(0, 255, 0),     rgb(0, 255, 255),   rgb(0, 0, 255),
@@ -46,10 +48,11 @@ Rgb aciColor(int index)
     static const Rgb grays[6] = {
         rgb(51, 51, 51),    rgb(80, 80, 80),    rgb(105, 105, 105),
         rgb(130, 130, 130), rgb(190, 190, 190), rgb(255, 255, 255)};
-    if (index < 10)
-        return fixed[index];
-    if (index >= 250)
-        return index <= 255 ? grays[index - 250] : fixed[7];
+    if (i < 10)
+        return fixed[i];
+    if (i >= 250)
+        return i <= 255 ? grays[i - 250] : fixed[7];
+    index = int(i);
 
     // 10..249: 24 hues 15 degrees apart, each in five shades, every second
     // one paler. Computed rather than tabled; AutoCAD's own table rounds a
@@ -563,12 +566,21 @@ void Reader::readEntities(size_t b, size_t e)
 
 int Reader::segments(double radius, double sweep) const
 {
-    if (radius <= 0)
+    // Radius and sweep are computed from the file's numbers and can
+    // overflow to infinity or NaN: such a curve is one straight piece, and
+    // no count is cast to int before it is known to fit
+    if (!(radius > 0) || !std::isfinite(radius) || !std::isfinite(sweep))
         return 1;
     const double tol = opt_.tolerance > 0 ? opt_.tolerance : 0.01 * radius;
     double step = tol >= radius ? kPi / 2 : 2.0 * std::acos(1.0 - tol / radius);
+    if (!std::isfinite(step))
+        return 1;
     step = std::clamp(step, 2.0 * kPi / 4096.0, kPi / 2);
-    return std::max(1, int(std::ceil(std::abs(sweep) / step - 1e-9)));
+    const double n = std::ceil(std::abs(sweep) / step - 1e-9);
+    if (!(n >= 1))
+        return 1;
+    // A sweep is at most a full turn: 4096 pieces of the smallest step
+    return int(std::min(n, 4096.0));
 }
 
 void Reader::appendArc(std::vector<double> &out, const Ocs &ocs, double cx, double cy,
@@ -626,6 +638,12 @@ void Reader::readCircle(size_t b, size_t e, const Shape &s, const Common &c, boo
         sweep = std::fmod(end - start, 360.0);
         if (sweep <= 0)
             sweep += 360.0;
+        // Two angles of the file far enough apart overflow their
+        // difference, and the sweep is NaN: no curve can be drawn from it
+        if (!std::isfinite(sweep)) {
+            ++malformed_;
+            return;
+        }
     } else {
         start = 0;
     }
@@ -661,7 +679,10 @@ std::vector<double> Reader::bulgePolyline(const std::vector<Vertex2d> &v, bool c
             const double cx = (a.x + b.x) / 2.0 - dy / chord * off;
             const double cy = (a.y + b.y) / 2.0 + dx / chord * off;
             const double a0 = std::atan2(a.y - cy, a.x - cx);
-            const int n = segments(r, angle);
+            // Coordinates near the limit of a double overflow the centre:
+            // the segment is then drawn straight
+            const int n = std::isfinite(cx) && std::isfinite(cy) && std::isfinite(a0)
+                              ? segments(r, angle) : 1;
             for (int k = 1; k < n; ++k) {
                 const double t = a0 + angle * k / n;
                 put(cx + r * std::cos(t), cy + r * std::sin(t));
@@ -1065,7 +1086,9 @@ void Reader::finish()
     if (d_.hasExtents) {
         d_.extentsMin = lo;
         d_.extentsMax = hi;
-        d_.origin = {(lo.x + hi.x) / 2, (lo.y + hi.y) / 2, (lo.z + hi.z) / 2};
+        // Halved first: the sum of two coordinates near the limit of a
+        // double overflows
+        d_.origin = {lo.x / 2 + hi.x / 2, lo.y / 2 + hi.y / 2, lo.z / 2 + hi.z / 2};
     }
     const Vec3 o = d_.origin;
     auto relative = [&](const std::vector<double> &v) {
