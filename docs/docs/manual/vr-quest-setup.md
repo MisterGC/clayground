@@ -73,7 +73,7 @@ log carries the simulator's own lines too, mostly harmless warnings such as
 supported by the simulator. An Xbox controller shows as disconnected on
 macOS, because the simulator reads it through a Windows-only API.
 
-## The Android tools
+## The Android tools (checked)
 
 Java 21 is needed only for the Android build. Homebrew's `openjdk@21` is
 keg-only, so it does not replace the Java your shell uses; pass it to the
@@ -91,7 +91,9 @@ export PATH="$ANDROID_SDK_ROOT/platform-tools:$PATH"    # adb
 
 `sdkmanager` asks to accept the Android licences the first time.
 
-## Qt for Android
+The build below found the SDK, the NDK and Java 21 at these paths.
+
+## Qt for Android (checked)
 
 The Android kit has to be the same version as the macOS kit, which provides
 the host tools for it. Install it with Qt's maintenance tool, or in its window
@@ -100,6 +102,10 @@ under Qt 6.11.1 > Android:
 ```bash
 ~/Qt/MaintenanceTool.app/Contents/MacOS/MaintenanceTool install qt.qt6.6111.android
 ```
+
+It installs all four Android kits; the Quest needs only
+`~/Qt/6.11.1/android_arm64_v8a`. Qt's VR module and its OpenXR loader are
+in that kit, so the app needs no loader from Meta.
 
 ## The Quest 3 in developer mode
 
@@ -114,6 +120,9 @@ under Qt 6.11.1 > Android:
 
 ## The example on the Quest 3
 
+Building the apk is checked: with `JAVA_HOME` and `ANDROID_SDK_ROOT` set as
+above, the first build takes about a minute.
+
 ```bash
 ~/Qt/6.11.1/android_arm64_v8a/bin/qt-cmake \
     -S ~/Qt/Examples/Qt-6.11.1/quick3d/xr_simple -B xr_simple-quest -G Ninja \
@@ -122,13 +131,39 @@ under Qt 6.11.1 > Android:
     -DANDROID_NDK_ROOT=$ANDROID_SDK_ROOT/ndk/27.2.12479018 \
     -DCMAKE_BUILD_TYPE=Release
 cmake --build xr_simple-quest --target apk
-adb install -r "$(find xr_simple-quest -name '*.apk' | head -n 1)"
+```
+
+A Release build makes an unsigned apk,
+`xr_simple-quest/android-build/build/outputs/apk/release/android-build-release-unsigned.apk`,
+and the headset installs only signed ones. For testing, sign it with a
+development key of your own. Keep the key outside the repository; it is
+not the key a store upload is signed with.
+
+```bash
+BT=$ANDROID_SDK_ROOT/build-tools/36.0.0
+keytool -genkeypair -keystore ~/dev-keys/quest-dev.keystore -alias dev \
+    -keyalg RSA -keysize 2048 -validity 10000 \
+    -storepass android -keypass android -dname "CN=Android Debug,O=Android,C=US"
+$BT/apksigner sign --ks ~/dev-keys/quest-dev.keystore --ks-pass pass:android \
+    --ks-key-alias dev --out xr_simple-quest.apk \
+    xr_simple-quest/android-build/build/outputs/apk/release/android-build-release-unsigned.apk
+$BT/apksigner verify xr_simple-quest.apk
+```
+
+The key only has to be made once (`keytool` is in `$JAVA_HOME/bin`). The
+apk is for `arm64-v8a` only, needs Android API 28 and targets API 36. Its
+manifest comes from the example's `android/AndroidManifest.xml` and carries
+what the Quest needs: the VR category `com.oculus.intent.category.VR` and
+the head tracking feature.
+
+Installing and starting it (not checked yet):
+
+```bash
+adb install -r xr_simple-quest.apk
 adb shell am start -n org.qtproject.example.xr_simple/org.qtproject.qt.android.bindings.QtActivity
 ```
 
-The example's own `android/AndroidManifest.xml` carries what the Quest needs:
-the VR category `com.oculus.intent.category.VR` and the head tracking
-feature. In the headset the app is listed under Library > Unknown Sources.
+In the headset the app is listed under Library > Unknown Sources.
 Its log, while it runs:
 
 ```bash
