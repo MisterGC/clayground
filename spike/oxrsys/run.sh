@@ -18,7 +18,9 @@
 #
 # Qt's OpenXR loader on macOS reads only XR_RUNTIME_JSON and
 # /usr/local/share/openxr/1/, never ~/.config/openxr/1/ (#698), so the
-# runtime is always named here.
+# runtime is always named here. OXRSys Home does not have to run: the runtime
+# loads into the app, reads the toml beside its manifest and waits for the
+# headset on Wi-Fi and on USB at once (seen 20 Dec).
 set -euo pipefail
 
 here="$(cd "$(dirname "$0")" && pwd)"
@@ -65,6 +67,21 @@ collapse() {
            print; fflush(); prev = $0; n = 0 }
          END { if (n) print "    (the line above " n " more times)" }'
 }
+
+# Over USB the headset reaches the runtime through adb reverse on four ports.
+# OXRSys Home would set them; the runtime itself runs without Home.
+if [[ "$label" == "usb" ]]; then
+    if command -v adb > /dev/null; then
+        for port in 9944 9945 9946 9948; do
+            adb reverse "tcp:$port" "tcp:$port" > /dev/null \
+                || echo "adb reverse tcp:$port failed - is the headset on the cable and allowed?"
+        done
+        echo "adb reverse: $(adb reverse --list | tr '\n' ' ')"
+    else
+        echo "no adb on PATH - put the Android platform-tools on PATH for a USB run"
+        exit 1
+    fi
+fi
 
 mkdir -p "$out/runs"
 stem="$out/runs/$(date +%Y%m%d-%H%M%S)-$app-$label"
