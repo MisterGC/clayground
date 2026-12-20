@@ -163,13 +163,15 @@ Quest 3 runs Android API 34, below the apk's target of 36, and takes it):
 adb install -r xr_simple-quest.apk
 ```
 
-Starting it (not checked yet), from the headset or from the Mac:
+Starting it (checked), from the Mac:
 
 ```bash
 adb shell am start -n org.qtproject.example.xr_simple/org.qtproject.qt.android.bindings.QtActivity
 ```
 
-In the headset the app is listed under Library > Unknown Sources.
+or in the headset: Library, then the filter at the top > Unknown Sources.
+The example shows in the headset; that turning the head turns the view is
+not checked yet.
 Its log, while it runs:
 
 ```bash
