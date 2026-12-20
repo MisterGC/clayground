@@ -18,7 +18,7 @@ and the same two clayground types inside an `XrView`, with the Quest sticks as
 input. It is a stand-in for this test, not the design of the VR plugin (#672):
 it has no teleport fade and no settings.
 
-## What was checked without a headset (19 Dec)
+## What was checked without a headset (19 and 20 Dec)
 
 - The three apps build with the Qt 6.11.1 macOS kit (`run.sh build`, exit 0),
   and start; without a runtime each stops at
@@ -46,37 +46,53 @@ it has no teleport fade and no settings.
   for apps started from the Finder (OXRSys `docs/platforms/macos-home.md`).
   Only the last reaches a Qt app. Registration is not needed for this test.
 
-Not checked: anything with OXRSys running. It is not installed.
+With OXRSys 1.3.0 unpacked in `~/Applications/OXRSys-macOS/`, not registered,
+OXRSys Home not running and no headset attached, `run.sh <app> mac` for all
+three apps, 20 to 25 seconds each (20 Dec):
+
+- OXRSys loads into the app, creates the instance and a Metal session,
+  stores 32 bindings for `/interaction_profiles/oculus/touch_controller`,
+  creates a Metal swapchain of 1512x1680 with two layers (one per eye), starts
+  its streaming server on Wi-Fi and on the USB ports 9944, 9945, 9946, 9948,
+  and logs "waiting for headset connection".
+- The session goes to state 5 (focused) and the frame loop runs: OXRSys
+  paces it at 72 Hz (mean 13.89 ms a frame), and `xr_locomotion` reports
+  72 fps (median, 71 to 73) with the head at 1.60 m, so the floor Qt builds
+  from STAGE sits where it should without a headset.
+- `runtime_status.json` says `"state": "idle"` with the app's name; no
+  streaming numbers until a headset connects.
+- Qt's only complaints: OXRSys has no `xrGetHandMeshFB` and no Microsoft
+  hand interaction profile. Neither is used by these apps.
+- OXRSys Home is not needed: the runtime reads the `oxrsys-runtime.toml`
+  beside its manifest. Home's part over USB is four `adb reverse` port
+  mappings, which `run.sh ... usb` sets itself.
+
+Not checked: anything with a headset, the `adb reverse` step (no device yet),
+and whether macOS asks for local network access on the first Wi-Fi run.
 
 ## Before the look
 
-From #670: `adb` and the headset in developer mode, on the cable, with
-"Always allow from this computer" accepted.
+The Mac side is in place: OXRSys 1.3.0 in `~/Applications/OXRSys-macOS/`
+(zip SHA-256 `d378cee9c42d0291a19214e1cf74ad224677742340ba4ef4e0770c314f951589`),
+and the apps built with `spike/oxrsys/run.sh build`. Left to do:
 
-1. **OXRSys for the Mac.** Download `OXRSys-Home+Runtime-1.3.0-signed.zip`
-   from github.com/demonixis/oxrsys/releases/tag/1.3.0 and unpack it into
-   `~/Applications/`, which gives `~/Applications/OXRSys-macOS/` with
-   `OXRSys Home.app` and `runtime/`. SHA-256 of the zip as downloaded on
-   19 Dec: `d378cee9c42d0291a19214e1cf74ad224677742340ba4ef4e0770c314f951589`.
-   Risk: low; nothing outside that folder changes until Home is started.
-2. **OXRSys on the headset.** Download `oxrsys-metaquest-1.3.0.apk` from the
-   same release and run `adb install -r oxrsys-metaquest-1.3.0.apk`. Risk:
-   low; `adb uninstall net.demonixis.oxrsys.android` removes it.
-3. **Start OXRSys Home** from `~/Applications/OXRSys-macOS/`. On its first
-   start it offers to register itself as the OpenXR runtime: decline. While
-   registered, every OpenXR app started from the Finder uses OXRSys, Meta's
-   simulator from #670 included, because `XR_RUNTIME_JSON` wins over the
-   simulator's own runtime file. Risk: low when declined.
-4. **Build** in this checkout, after clayground's own build:
-   `spike/oxrsys/run.sh build`.
+1. **Developer mode and `adb`** from #670: the headset on the cable,
+   "Always allow from this computer" accepted, `adb devices` lists it, and
+   the Android platform-tools are on `PATH`.
+2. **OXRSys on the headset:** `adb install -r oxrsys-metaquest-1.3.0.apk`,
+   the apk from github.com/demonixis/oxrsys/releases/tag/1.3.0. Risk: low;
+   `adb uninstall net.demonixis.oxrsys.android` removes it.
+
+OXRSys Home does not have to be started. If it is, decline its offer to
+register itself as the OpenXR runtime: while registered, every OpenXR app
+started from the Finder uses OXRSys, Meta's simulator from #670 included.
 
 ## The look
 
 On the headset, start OXRSys from Library > Unknown Sources. It shows a grid
-floor and a status panel until the Mac sends a picture. In Home, the
-transport control picks USB or Wi-Fi.
+floor and a status panel until the Mac sends a picture.
 
-Over USB (cable in, Home on USB):
+Over USB (cable in; the script sets the `adb reverse` ports):
 
 1. `spike/oxrsys/run.sh xr_simple usb` - the green cube about a metre and a
    half up in front, the text "On OXRSys Runtime ... with Metal". Turn your
@@ -91,7 +107,7 @@ Over USB (cable in, Home on USB):
    one after another: the panel on the far wall shows each, and so does the
    terminal.
 
-Over Wi-Fi (cable out, Home on Wi-Fi, headset and Mac on the same network):
+Over Wi-Fi (cable out, headset and Mac on the same network):
 repeat 1 and 3 with `wifi` instead of `usb`. macOS may ask whether the app
 may find devices on the local network: allow it, OXRSys finds the headset
 that way.
