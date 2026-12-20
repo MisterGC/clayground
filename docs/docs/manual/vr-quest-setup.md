@@ -1,0 +1,184 @@
+---
+layout: docs
+title: VR Setup on a Mac
+permalink: /docs/manual/vr-quest-setup/
+---
+
+This page sets up a Mac with Apple Silicon to build a Qt VR app, run it in
+Meta's XR Simulator and install it on a Meta Quest 3 over USB. It uses Qt's
+own example `xr_simple`, so the tools are proven before any clayground code
+goes into the headset. Movement in a scene is on [VR Movement](../vr-movement/).
+
+> **Status.** Steps marked *checked* were run on a Mac with Qt 6.11.1 and
+> macOS 27.2. The others are prepared from Qt's and Meta's documentation and
+> have not been run yet; they are corrected here once they have.
+
+## What you need
+
+| Tool | Version | Why |
+|---|---|---|
+| Qt for macOS with Qt Quick 3D | 6.11.1 | the desktop build, and the host tools for Android |
+| Qt for Android | 6.11.1, the same as the macOS kit | the Quest build |
+| Java | 21 | Qt 6.11's Android build needs JDK 21 or newer |
+| Android command line tools, SDK and NDK | API 36, NDK 27.2.12479018 | what Qt 6.11 builds against |
+| Meta XR Simulator for Mac | 207.1 | a headset on the desktop |
+| A Quest 3 in developer mode | | installing your own apps |
+
+Qt's VR module is in the macOS kit already: `QtQuick3DXr.framework`, an OpenXR
+loader built into Qt and the Metal backend. macOS is not on Qt's list of
+supported VR platforms. Qt still builds and runs a VR app there, but it needs
+an OpenXR runtime to show it in, and the simulator is one.
+
+## The example on the Mac (checked)
+
+```bash
+cmake -S ~/Qt/Examples/Qt-6.11.1/quick3d/xr_simple -B xr_simple-macos -G Ninja \
+      -DCMAKE_PREFIX_PATH=$HOME/Qt/6.11.1/macos -DCMAKE_BUILD_TYPE=Release
+cmake --build xr_simple-macos
+./xr_simple-macos/xr_simple.app/Contents/MacOS/xr_simple
+```
+
+Without a runtime the app starts and reports
+`xrCreateInstance failed: no OpenXR runtime found`. This is the expected
+result: the build is fine and only the runtime is missing. The line
+`XrErrorDialog.qml:25: TypeError: Cannot read property 'Ok' of undefined`
+after it comes from Qt's own error dialog and can be ignored.
+
+## Meta XR Simulator
+
+Steps 1 to 3 are checked.
+
+1. Download "Meta XR Simulator (Mac ARM)" from Meta's developer downloads,
+   version 207.1, and install it. It goes to
+   `/Applications/MetaXRSimulator.app`.
+2. Open the simulator and switch it on with the switch at the top of its
+   window; it then says "XR Simulator runtime enabled". This makes
+   `/usr/local/share/openxr/1/active_runtime.json` a link to the
+   simulator's
+   `Contents/Resources/MetaXRSimulator/meta_openxr_simulator.json`, and
+   switching it off puts the previous runtime back. Qt's OpenXR loader on
+   macOS looks there, so the app needs no environment variable.
+3. Start the example as above. Its scene shows in the simulator's window:
+   the title "Qt 6 in VR", the line "On Meta XR Simulator 207.1.0 with
+   Metal", "Multiview rendering enabled", and three cubes. The simulator
+   presents itself as a Meta Quest 3 at 72 frames per second.
+4. Hold the right mouse button and move the mouse, or press the arrow keys:
+   the head turns and the view turns with it. W A S D move. The bindings are
+   in the simulator's "Inputs binding" panel. (Not checked yet.)
+
+Qt renders through Metal, its default on macOS; the simulator takes the
+Metal pictures into its own Vulkan compositor through MoltenVK. The app's
+log carries the simulator's own lines too, mostly harmless warnings such as
+`Metal does not support disabling primitive restart`. OpenGL is not
+supported by the simulator. An Xbox controller shows as disconnected on
+macOS, because the simulator reads it through a Windows-only API.
+
+## The Android tools (checked)
+
+Java 21 is needed only for the Android build. Homebrew's `openjdk@21` is
+keg-only, so it does not replace the Java your shell uses; pass it to the
+build instead:
+
+```bash
+brew install openjdk@21
+brew install --cask android-commandlinetools
+export JAVA_HOME=/opt/homebrew/opt/openjdk@21/libexec/openjdk.jdk/Contents/Home
+export ANDROID_SDK_ROOT=/opt/homebrew/share/android-commandlinetools
+sdkmanager --sdk_root="$ANDROID_SDK_ROOT" \
+    "platform-tools" "platforms;android-36" "build-tools;36.0.0" "ndk;27.2.12479018"
+export PATH="$ANDROID_SDK_ROOT/platform-tools:$PATH"    # adb
+```
+
+`sdkmanager` asks to accept the Android licences the first time.
+
+The build below found the SDK, the NDK and Java 21 at these paths.
+
+## Qt for Android (checked)
+
+The Android kit has to be the same version as the macOS kit, which provides
+the host tools for it. Install it with Qt's maintenance tool, or in its window
+under Qt 6.11.1 > Android:
+
+```bash
+~/Qt/MaintenanceTool.app/Contents/MacOS/MaintenanceTool install qt.qt6.6111.android
+```
+
+It installs all four Android kits; the Quest needs only
+`~/Qt/6.11.1/android_arm64_v8a`. Qt's VR module and its OpenXR loader are
+in that kit, so the app needs no loader from Meta.
+
+## The Quest 3 in developer mode (checked)
+
+1. Join or create an organization in the Meta Horizon Developer Dashboard and
+   verify the account (SMS two-factor, or a payment method).
+2. In the Meta Horizon phone app: the headset icon > your headset > Headset
+   Settings > Developer Mode, and switch it on.
+3. Connect the headset with a USB-C data cable. In the headset accept the USB
+   debugging prompt with "Always allow from this computer".
+4. `adb devices` lists the headset as `device`. If it says `unauthorized`,
+   the prompt in the headset is still open.
+
+## The example on the Quest 3
+
+Building the apk is checked: with `JAVA_HOME` and `ANDROID_SDK_ROOT` set as
+above, the first build takes about a minute.
+
+```bash
+~/Qt/6.11.1/android_arm64_v8a/bin/qt-cmake \
+    -S ~/Qt/Examples/Qt-6.11.1/quick3d/xr_simple -B xr_simple-quest -G Ninja \
+    -DQT_HOST_PATH=$HOME/Qt/6.11.1/macos \
+    -DANDROID_SDK_ROOT=$ANDROID_SDK_ROOT \
+    -DANDROID_NDK_ROOT=$ANDROID_SDK_ROOT/ndk/27.2.12479018 \
+    -DCMAKE_BUILD_TYPE=Release
+cmake --build xr_simple-quest --target apk
+```
+
+A Release build makes an unsigned apk,
+`xr_simple-quest/android-build/build/outputs/apk/release/android-build-release-unsigned.apk`,
+and the headset installs only signed ones. For testing, sign it with a
+development key of your own. Keep the key outside the repository; it is
+not the key a store upload is signed with.
+
+```bash
+BT=$ANDROID_SDK_ROOT/build-tools/36.0.0
+keytool -genkeypair -keystore ~/dev-keys/quest-dev.keystore -alias dev \
+    -keyalg RSA -keysize 2048 -validity 10000 \
+    -storepass android -keypass android -dname "CN=Android Debug,O=Android,C=US"
+$BT/apksigner sign --ks ~/dev-keys/quest-dev.keystore --ks-pass pass:android \
+    --ks-key-alias dev --out xr_simple-quest.apk \
+    xr_simple-quest/android-build/build/outputs/apk/release/android-build-release-unsigned.apk
+$BT/apksigner verify xr_simple-quest.apk
+```
+
+The key only has to be made once (`keytool` is in `$JAVA_HOME/bin`). The
+apk is for `arm64-v8a` only, needs Android API 28 and targets API 36. Its
+manifest comes from the example's `android/AndroidManifest.xml` and carries
+what the Quest needs: the VR category `com.oculus.intent.category.VR` and
+the head tracking feature.
+
+Installing it over USB (checked: `adb install` prints `Success`; the
+Quest 3 runs Android API 34, below the apk's target of 36, and takes it):
+
+```bash
+adb install -r xr_simple-quest.apk
+```
+
+Starting it (checked), from the Mac:
+
+```bash
+adb shell am start -n org.qtproject.example.xr_simple/org.qtproject.qt.android.bindings.QtActivity
+```
+
+or in the headset: Library, then the filter at the top > Unknown Sources.
+The example shows in the headset, and turning the head turns the view
+(checked).
+Its log, while it runs:
+
+```bash
+adb logcat --pid="$(adb shell pidof org.qtproject.example.xr_simple)"
+```
+
+## Qt 6.11.1 or Qt 6.12
+
+Everything on this page is for Qt 6.11.1. Nothing found so far needs
+Qt 6.12; a step that turns out to need it is noted here with its reason.

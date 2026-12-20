@@ -39,6 +39,8 @@
       url: /docs/manual/cad-files/
     - title: VR Movement
       url: /docs/manual/vr-movement/
+    - title: VR Setup on a Mac
+      url: /docs/manual/vr-quest-setup/
 
 - title: Plugin Reference
   url: /docs/plugins/
