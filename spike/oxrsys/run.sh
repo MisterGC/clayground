@@ -6,6 +6,8 @@
 #   spike/oxrsys/run.sh build
 #   spike/oxrsys/run.sh <xr_simple|xr_input|xr_locomotion> <usb|wifi|mac>
 #
+# "mac" sets nothing for the headset, but if the OXRSys client runs on a
+# headset that can reach the Mac, the app streams to it all the same.
 # A run lasts until the app is closed (Ctrl-C here works too). Afterwards it
 # prints the frame rate the app saw and OXRSys's latencies, from the files
 # it leaves under build-xrspike/runs/.
@@ -19,7 +21,7 @@
 # Qt's OpenXR loader on macOS reads only XR_RUNTIME_JSON and
 # /usr/local/share/openxr/1/, never ~/.config/openxr/1/ (#698), so the
 # runtime is always named here. OXRSys Home does not have to run: the runtime
-# loads into the app, reads the toml beside its manifest and waits for the
+# loads into the app, reads the toml beside its library and waits for the
 # headset on Wi-Fi and on USB at once (seen 20 Dec).
 set -euo pipefail
 
@@ -32,6 +34,10 @@ clay_build="${CLAY_BUILD:-$repo/build}"
 status_file="$HOME/Library/Application Support/OXRSys/runtime_status.json"
 
 build_one() {   # name source_dir
+    # a build dir configured from another source (before the STAGE copies) starts over
+    if [[ -f "$out/$1/CMakeCache.txt" ]] && ! grep -q "^CMAKE_HOME_DIRECTORY:INTERNAL=$2\$" "$out/$1/CMakeCache.txt"; then
+        rm -rf "${out:?}/$1"
+    fi
     cmake -S "$2" -B "$out/$1" -G Ninja -DCMAKE_PREFIX_PATH="$qt" \
         -DCMAKE_BUILD_TYPE=Release > "$out/$1-configure.log" 2>&1 \
         || { echo "$1: configure failed, see $out/$1-configure.log"; return 1; }
@@ -40,11 +46,24 @@ build_one() {   # name source_dir
     echo "$1: built, $out/$1/$1.app"
 }
 
+# Qt's examples ask for the floor Qt builds from STAGE. With OXRSys that floor
+# ends at eye height: OXRSys moves LOCAL to the head when the headset connects
+# and Qt ignores the event saying so (6.11.1 to dev). STAGE itself carries the
+# headset's height above the floor, so the copies built here ask for STAGE.
+stage_copy() {   # name -> prints the patched source dir
+    local src="$examples/$1" dst="$out/src/$1"
+    rm -rf "$dst"; mkdir -p "$out/src"; cp -R "$src" "$dst"
+    sed -i '' 's/XrView.ReferenceSpaceLocalFloor/XrView.ReferenceSpaceStage/' "$dst/main.qml"
+    grep -q "XrView.ReferenceSpaceStage" "$dst/main.qml" \
+        || { echo "$1: no reference space line to patch" >&2; return 1; }
+    echo "$dst"
+}
+
 if [[ "${1:-}" == "build" ]]; then
     mkdir -p "$out"
     examples="$HOME/Qt/Examples/Qt-$(basename "$(dirname "$qt")")/quick3d"
-    build_one xr_simple "$examples/xr_simple"
-    build_one xr_input "$examples/xr_input"
+    build_one xr_simple "$(stage_copy xr_simple)"
+    build_one xr_input "$(stage_copy xr_input)"
     build_one xr_locomotion "$here/xr_locomotion"
     [[ -d "$clay_build/bin/qml/Clayground/Canvas3D" ]] \
         || echo "note: $clay_build/bin/qml has no Clayground.Canvas3D; build clayground for xr_locomotion"
@@ -52,8 +71,8 @@ if [[ "${1:-}" == "build" ]]; then
 fi
 
 app="${1:-}"; label="${2:-}"
-case "$app" in xr_simple|xr_input|xr_locomotion) ;; *) sed -n 5,17p "$0"; exit 2 ;; esac
-case "$label" in usb|wifi|mac) ;; *) sed -n 5,17p "$0"; exit 2 ;; esac
+case "$app" in xr_simple|xr_input|xr_locomotion) ;; *) sed -n 5,19p "$0"; exit 2 ;; esac
+case "$label" in usb|wifi|mac) ;; *) sed -n 5,19p "$0"; exit 2 ;; esac
 
 bin="$out/$app/$app.app/Contents/MacOS/$app"
 [[ -x "$bin" ]] || { echo "no $bin - run: $0 build"; exit 1; }
@@ -83,6 +102,29 @@ if [[ "$label" == "usb" ]]; then
     fi
 fi
 
+# USB gets settings of its own: OXRSys's adaptive bitrate walked down to its
+# 10 Mbps floor within seconds in every run, and 0.75 of the render size is
+# encoded; the owner found the picture blurry. Over USB the bandwidth is
+# there, so: a fixed 50 Mbps, the full render size, light sharpening. The
+# runtime reads the toml beside its library and follows a link to the real
+# file, so a copy of the library next to a toml of our own carries them;
+# OXRSys's own files stay as they are.
+if [[ "$label" == "usb" ]]; then
+    rt_src="$(dirname "$runtime_json")"
+    rt="$out/oxrsys-usb"
+    mkdir -p "$rt"
+    for f in liboxrsys-runtime.dylib oxrsys-encoder-helper; do
+        rm -f "$rt/$f"; cp -p "$rt_src/$f" "$rt/$f"
+    done
+    cp "$runtime_json" "$rt/oxrsys-runtime.json"
+    sed -e 's/^resolution_scale = .*/resolution_scale = 1.0/' \
+        -e 's/^abr_mode = .*/abr_mode = "off"/' \
+        -e 's/^bitrate_mbps = .*/bitrate_mbps = 50/' \
+        -e 's/^client_sharpening = .*/client_sharpening = 0.3/' \
+        "$rt_src/oxrsys-runtime.toml" > "$rt/oxrsys-runtime.toml"
+    runtime_json="$rt/oxrsys-runtime.json"
+fi
+
 mkdir -p "$out/runs"
 stem="$out/runs/$(date +%Y%m%d-%H%M%S)-$app-$label"
 echo "run: $app over $label, runtime $runtime_json"
@@ -95,6 +137,9 @@ echo "log: $stem.log, OXRSys samples: $stem-oxrsys.jsonl"
 sampler=$!
 trap 'kill $sampler 2>/dev/null || true' EXIT
 
+# -NSAppSleepDisabled: macOS puts an app without a window in front to App Nap
+# after about 30 seconds, and its frames drop from 72 to 9 a second (seen in
+# every run until 20 Dec). The argument keeps it awake, nothing is stored.
 # Ctrl-C ends the app; this script stays to write the summary. A handler,
 # not an ignore, so the app still gets the signal.
 trap 'true' INT
@@ -102,7 +147,7 @@ set +e
 env XR_RUNTIME_JSON="$runtime_json" \
     QML_IMPORT_PATH="$clay_build/bin/qml" \
     CLAY_SOUND_MUTE=1 QT_DISABLE_SHADER_DISK_CACHE=1 \
-    "$bin" 2>&1 | collapse | tee "$stem.log"
+    "$bin" -NSAppSleepDisabled YES 2>&1 | collapse | tee "$stem.log"
 code=${PIPESTATUS[0]}
 set -e
 kill $sampler 2>/dev/null || true

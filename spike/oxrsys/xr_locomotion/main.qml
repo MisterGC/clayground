@@ -7,12 +7,12 @@
 // to stdout as one "xrspike:" line, so a run leaves a record.
 // Not the design of the VR plugin (#672): no teleport fade, no settings.
 //
-// Y on the left controller switches the reference space between the floor
-// Qt builds from STAGE and STAGE itself. OXRSys moves its LOCAL space to the
-// head when the headset connects and says so with an event Qt 6.11 ignores,
-// so the floor Qt built before the connection ends up at eye height (seen
-// 20 Dec: the head at y = 0). Setting the space again makes Qt build the
-// floor anew.
+// It asks for the STAGE space. The floor Qt builds from STAGE (Qt's
+// examples use it) ends at eye height with OXRSys: OXRSys moves its LOCAL
+// space to the head when the headset connects and says so with an event Qt
+// ignores (6.11.1 to dev), so the head sat at y = 0 (seen 20 Dec). Y on the
+// left controller switches to that floor and back; setting the space again
+// makes Qt build the floor anew.
 
 import QtQuick
 import QtQuick3D
@@ -21,7 +21,7 @@ import Clayground.Canvas3D
 
 XrView {
     id: xrView
-    referenceSpace: XrView.ReferenceSpaceLocalFloor
+    referenceSpace: XrView.ReferenceSpaceStage
 
     XrErrorDialog { id: err }
     onInitializeFailed: (errorString) => {
