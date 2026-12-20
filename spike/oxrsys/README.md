@@ -77,31 +77,57 @@ woken over `adb`, OXRSys client started with `am start`, `run.sh <app> usb`,
 | `xr_input` | connected, streamed `usb_adb` | 72 Hz | 71.9 | 7.7 ms | 13.7 ms | 15.1 ms | 15.0 ms |
 | `xr_locomotion` | connected, streamed `usb_adb` | 72 Hz | 71.9 | 7.5 ms | 6.9 ms | 9.3 ms | 7.9 ms |
 
-Medians over about 42 one-second samples; the lowest second (about 9
-frames) is the one in which the app was stopped. `xr_locomotion` rendered
-72 fps. The four `adb reverse` ports were set by `run.sh` and the client
-connected over them; H.265 through VideoToolbox, 2272x1264 encoded.
+Medians over about 42 one-second samples. The lowest second, about 9 frames,
+was App Nap (below), not the stop. The four `adb reverse` ports were set by
+`run.sh` and the client connected over them; H.265 through VideoToolbox,
+2272x1264 encoded.
 
-Found on the way:
+With the owner wearing it (20 Dec evening, settings as above):
 
-- **The floor ends up at eye height.** When the headset connects, OXRSys
-  moves its LOCAL space to the head (it logged an eye height of 1.217 m above
-  its STAGE floor) and sends the reference space change event. Qt ignores
-  that event (6.11.1, and still in 6.12.1 and `dev`), so the floor Qt built
-  from STAGE before the connection stays, and `xr_locomotion` reported the
-  head at y = 0 while streaming. In the headset the scene should sit about
-  one eye height too high. Y on the left controller in `xr_locomotion`
-  switches to the STAGE space and back, which makes Qt set its space up
-  again; not tried yet.
+- `xr_simple` over USB (20:07): it showed, but "I need to look up extremely".
+  72 Hz, but only 9.7 frames encoded a second (median), frame age 57 ms.
+- `xr_locomotion` (20:09, started as "mac", it streamed over USB because the
+  client was running): the room showed, the head "on floor level", the picture
+  "a little bit blurry". Y was not pressed.
+
+Found, and changed in `run.sh` on 20 Dec:
+
+- **About 10 frames a second after 30 seconds: App Nap.** The frame time went
+  from 13.9 ms to about 108 ms 31 s after the start, in the worn run and in
+  every unattended one; the encoder stayed at about 7 ms. Reproduced on the
+  Mac alone: `xr_locomotion` 72 fps for 27 s, then 9. With AppKit's
+  `NSAppSleepDisabled` it held 72 fps for 60 s, so `run.sh` now starts every
+  app with `-NSAppSleepDisabled YES` (nothing stored; checked for 45 s over
+  USB, 72 fps throughout).
+- **The floor at eye height.** When the headset connects, OXRSys moves its
+  LOCAL space to the head (eye height 1.217 m above its STAGE floor) and sends
+  the reference space change event. Qt ignores that event (6.11.1, and still
+  in 6.12.1 and `dev`, so 6.12 does not help) and keeps the floor it built
+  from STAGE before the connection: the head reads y = 0 and the scene sits
+  one eye height too high. OXRSys's STAGE space already carries the headset's
+  height above the floor, so `run.sh build` now builds Qt's two examples from
+  a copy that asks for STAGE, and `xr_locomotion` starts in STAGE (Y switches
+  to Qt's floor and back). Not seen in the headset yet.
+- **Blur.** OXRSys's adaptive bitrate walked down to its 10 Mbps floor within
+  seconds in every run, and only 0.75 of the 1512x1680 render size per eye
+  was encoded. A USB run now uses a copy of the runtime under
+  `build-xrspike/oxrsys-usb/` with its own toml: 50 Mbps fixed
+  (`abr_mode = "off"`), `resolution_scale = 1.0` (3024x1680 encoded),
+  `client_sharpening = 0.3`. The runtime confirms it reads that file.
+  OXRSys's own files are unchanged; Wi-Fi keeps its defaults. Not seen in the
+  headset yet.
+- **"mac" is not off the headset:** with the OXRSys client running, a "mac"
+  run streams to the headset too.
 - **With nobody wearing the headset**, the system's boundary dialog takes the
   foreground and pauses the OXRSys client; a second `am start` brought it
-  back. With someone wearing it, the boundary is confirmed as usual.
+  back.
 - `adb exec-out screencap` shows the camera view of the room, not the
   streamed picture, so it is no evidence of what OXRSys displays.
 
-Not checked: what the headset displays, head turning, controllers and
-buttons, the delay felt, Wi-Fi, and whether macOS asks for local network
-access on the first Wi-Fi run.
+Not checked: the STAGE floor, the sharper picture and the steady frame rate
+in the headset; head turning, controllers and buttons, the delay felt;
+Wi-Fi, and whether macOS asks for local network access on the first Wi-Fi
+run.
 
 ## Before the look
 
@@ -136,7 +162,7 @@ Over USB (cable in; the script sets the `adb reverse` ports):
    the arc and letting go jumps. Press A, B, X, Y, both triggers and both grips
    one after another: the panel on the far wall shows each, and so does the
    terminal. Note where the floor is, then press Y on the left controller
-   (the panel says "space stage") and note it again.
+   (the panel says "space floor", Qt's own floor) and note it again.
 
 Over Wi-Fi (cable out, headset and Mac on the same network):
 repeat 1 and 3 with `wifi` instead of `usb`. macOS may ask whether the app
@@ -149,9 +175,10 @@ saw (`xr_locomotion` only), the headset's refresh rate, the frames OXRSys
 encoded per second, and its latencies.
 
 What to write down for each run: whether it showed; how the delay feels when
-you turn your head (none, slight, the picture swims); where the floor is
-(expected about one eye height too high, see above); anything odd: one eye dark, stutter, the picture breaking up. Paste back the
-summaries, `cat build-xrspike/runs/*-summary.txt`.
+you turn your head (none, slight, the picture swims); where the floor is;
+whether the picture is still blurry; anything odd: one eye dark, stutter,
+the picture breaking up. Paste back the summaries,
+`cat build-xrspike/runs/*-summary.txt`.
 
 ## When it does not show
 
