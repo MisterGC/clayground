@@ -67,21 +67,51 @@ three apps, 20 to 25 seconds each (20 Dec):
   beside its manifest. Home's part over USB is four `adb reverse` port
   mappings, which `run.sh ... usb` sets itself.
 
-Not checked: anything with a headset, the `adb reverse` step (no device yet),
-and whether macOS asks for local network access on the first Wi-Fi run.
+Over USB with the Quest 3 on the desk, nobody wearing it (20 Dec, headset
+woken over `adb`, OXRSys client started with `am start`, `run.sh <app> usb`,
+40 seconds each):
+
+| Run | Client | Refresh | Frames encoded/s | OXRSys server | Client decode | Client total | Frame age |
+|---|---|---|---|---|---|---|---|
+| `xr_simple` | connected, streamed `usb_adb` | 72 Hz | 71.9 | 7.6 ms | 10.8 ms | 12.6 ms | 11.7 ms |
+| `xr_input` | connected, streamed `usb_adb` | 72 Hz | 71.9 | 7.7 ms | 13.7 ms | 15.1 ms | 15.0 ms |
+| `xr_locomotion` | connected, streamed `usb_adb` | 72 Hz | 71.9 | 7.5 ms | 6.9 ms | 9.3 ms | 7.9 ms |
+
+Medians over about 42 one-second samples; the lowest second (about 9
+frames) is the one in which the app was stopped. `xr_locomotion` rendered
+72 fps. The four `adb reverse` ports were set by `run.sh` and the client
+connected over them; H.265 through VideoToolbox, 2272x1264 encoded.
+
+Found on the way:
+
+- **The floor ends up at eye height.** When the headset connects, OXRSys
+  moves its LOCAL space to the head (it logged an eye height of 1.217 m above
+  its STAGE floor) and sends the reference space change event. Qt ignores
+  that event (6.11.1, and still in 6.12.1 and `dev`), so the floor Qt built
+  from STAGE before the connection stays, and `xr_locomotion` reported the
+  head at y = 0 while streaming. In the headset the scene should sit about
+  one eye height too high. Y on the left controller in `xr_locomotion`
+  switches to the STAGE space and back, which makes Qt set its space up
+  again; not tried yet.
+- **With nobody wearing the headset**, the system's boundary dialog takes the
+  foreground and pauses the OXRSys client; a second `am start` brought it
+  back. With someone wearing it, the boundary is confirmed as usual.
+- `adb exec-out screencap` shows the camera view of the room, not the
+  streamed picture, so it is no evidence of what OXRSys displays.
+
+Not checked: what the headset displays, head turning, controllers and
+buttons, the delay felt, Wi-Fi, and whether macOS asks for local network
+access on the first Wi-Fi run.
 
 ## Before the look
 
-The Mac side is in place: OXRSys 1.3.0 in `~/Applications/OXRSys-macOS/`
+Everything is in place: OXRSys 1.3.0 in `~/Applications/OXRSys-macOS/`
 (zip SHA-256 `d378cee9c42d0291a19214e1cf74ad224677742340ba4ef4e0770c314f951589`),
-and the apps built with `spike/oxrsys/run.sh build`. Left to do:
+the apps built with `spike/oxrsys/run.sh build`, developer mode on, and the
+OXRSys client installed on the headset (`adb uninstall
+net.demonixis.oxrsys.android` removes it). `adb` has to be on `PATH`:
 
-1. **Developer mode and `adb`** from #670: the headset on the cable,
-   "Always allow from this computer" accepted, `adb devices` lists it, and
-   the Android platform-tools are on `PATH`.
-2. **OXRSys on the headset:** `adb install -r oxrsys-metaquest-1.3.0.apk`,
-   the apk from github.com/demonixis/oxrsys/releases/tag/1.3.0. Risk: low;
-   `adb uninstall net.demonixis.oxrsys.android` removes it.
+    export PATH="/opt/homebrew/share/android-commandlinetools/platform-tools:$PATH"
 
 OXRSys Home does not have to be started. If it is, decline its offer to
 register itself as the OpenXR runtime: while registered, every OpenXR app
@@ -105,7 +135,8 @@ Over USB (cable in; the script sets the `adb reverse` ports):
    right stick to the side turns in 45 degree steps, right stick forward aims
    the arc and letting go jumps. Press A, B, X, Y, both triggers and both grips
    one after another: the panel on the far wall shows each, and so does the
-   terminal.
+   terminal. Note where the floor is, then press Y on the left controller
+   (the panel says "space stage") and note it again.
 
 Over Wi-Fi (cable out, headset and Mac on the same network):
 repeat 1 and 3 with `wifi` instead of `usb`. macOS may ask whether the app
@@ -118,8 +149,8 @@ saw (`xr_locomotion` only), the headset's refresh rate, the frames OXRSys
 encoded per second, and its latencies.
 
 What to write down for each run: whether it showed; how the delay feels when
-you turn your head (none, slight, the picture swims); anything odd: floor too
-high or low, one eye dark, stutter, the picture breaking up. Paste back the
+you turn your head (none, slight, the picture swims); where the floor is
+(expected about one eye height too high, see above); anything odd: one eye dark, stutter, the picture breaking up. Paste back the
 summaries, `cat build-xrspike/runs/*-summary.txt`.
 
 ## When it does not show
