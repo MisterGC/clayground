@@ -170,8 +170,8 @@ adb shell am start -n org.qtproject.example.xr_simple/org.qtproject.qt.android.b
 ```
 
 or in the headset: Library, then the filter at the top > Unknown Sources.
-The example shows in the headset; that turning the head turns the view is
-not checked yet.
+The example shows in the headset, and turning the head turns the view
+(checked).
 Its log, while it runs:
 
 ```bash
