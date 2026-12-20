@@ -6,6 +6,13 @@
 // the frame rate and what the controllers send; once a second the same goes
 // to stdout as one "xrspike:" line, so a run leaves a record.
 // Not the design of the VR plugin (#672): no teleport fade, no settings.
+//
+// Y on the left controller switches the reference space between the floor
+// Qt builds from STAGE and STAGE itself. OXRSys moves its LOCAL space to the
+// head when the headset connects and says so with an event Qt 6.11 ignores,
+// so the floor Qt built before the connection ends up at eye height (seen
+// 20 Dec: the head at y = 0). Setting the space again makes Qt build the
+// floor anew.
 
 import QtQuick
 import QtQuick3D
@@ -78,7 +85,16 @@ XrView {
     Act { id: leftSqueeze; controller: XrInputAction.LeftController; actionId: [XrInputAction.SqueezePressed] }
     Act { id: rightSqueeze; controller: XrInputAction.RightController; actionId: [XrInputAction.SqueezePressed] }
     Act { id: buttonX; controller: XrInputAction.LeftController; actionId: [XrInputAction.Button1Pressed] }
-    Act { id: buttonY; controller: XrInputAction.LeftController; actionId: [XrInputAction.Button2Pressed] }
+    Act {
+        id: buttonY
+        controller: XrInputAction.LeftController
+        actionId: [XrInputAction.Button2Pressed]
+        onPressedChanged: if (pressed) {
+            xrView.referenceSpace = xrView.referenceSpace === XrView.ReferenceSpaceStage
+                    ? XrView.ReferenceSpaceLocalFloor : XrView.ReferenceSpaceStage;
+            console.log("xrspike: reference space " + xrView.spaceName);
+        }
+    }
     Act { id: buttonA; controller: XrInputAction.RightController; actionId: [XrInputAction.Button1Pressed] }
     Act { id: buttonB; controller: XrInputAction.RightController; actionId: [XrInputAction.Button2Pressed] }
 
@@ -89,11 +105,16 @@ XrView {
         (buttonA.pressed ? " A" : "") + (buttonB.pressed ? " B" : "")
     onButtonsChanged: console.log("xrspike: buttons [" + buttons.trim() + "]")
 
+    readonly property string spaceName:
+        referenceSpace === XrView.ReferenceSpaceStage ? "stage" :
+        referenceSpace === XrView.ReferenceSpaceLocalFloor ? "floor" : "other"
+
     function v3(v) { return "(" + v.x.toFixed(0) + " " + v.y.toFixed(0) + " " + v.z.toFixed(0) + ")"; }
     function st(x, y) { return "(" + x.toFixed(2) + " " + y.toFixed(2) + ")"; }
 
     readonly property string status:
         "fps " + (xrView.renderStats ? xrView.renderStats.fps : 0) +
+        "  space " + xrView.spaceName +
         "  head " + v3(head.position) +
         "  left " + v3(leftHand.position) + " stick " + st(leftX.value, leftY.value) +
         "  right " + v3(rightHand.position) + " stick " + st(rightX.value, rightY.value) +
