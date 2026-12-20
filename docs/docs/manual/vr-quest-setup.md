@@ -46,24 +46,31 @@ after it comes from Qt's own error dialog and can be ignored.
 
 ## Meta XR Simulator
 
+Steps 1 to 3 are checked.
+
 1. Download "Meta XR Simulator (Mac ARM)" from Meta's developer downloads,
-   version 207.1, and install it.
-2. Open the simulator and switch it on with the slider at its top left. This
-   makes it the active OpenXR runtime by writing
-   `/usr/local/share/openxr/1/active_runtime.json`; switching it off puts
-   the previous runtime back. Qt's OpenXR loader on macOS looks in
-   `/usr/local/share/openxr/` (checked: the path is in Qt 6.11.1's loader),
-   so the app needs no environment variable. If it does not find the
-   runtime, point it at the simulator's runtime file by hand:
-   `XR_RUNTIME_JSON=<path to the simulator's json> ./xr_simple-macos/...`.
-3. Start the example as above. It shows in the simulator's window once it
-   has made its OpenXR instance.
+   version 207.1, and install it. It goes to
+   `/Applications/MetaXRSimulator.app`.
+2. Open the simulator and switch it on with the switch at the top of its
+   window; it then says "XR Simulator runtime enabled". This makes
+   `/usr/local/share/openxr/1/active_runtime.json` a link to the
+   simulator's
+   `Contents/Resources/MetaXRSimulator/meta_openxr_simulator.json`, and
+   switching it off puts the previous runtime back. Qt's OpenXR loader on
+   macOS looks there, so the app needs no environment variable.
+3. Start the example as above. Its scene shows in the simulator's window:
+   the title "Qt 6 in VR", the line "On Meta XR Simulator 207.1.0 with
+   Metal", "Multiview rendering enabled", and three cubes. The simulator
+   presents itself as a Meta Quest 3 at 72 frames per second.
 4. Hold the right mouse button and move the mouse, or press the arrow keys:
    the head turns and the view turns with it. W A S D move. The bindings are
-   in the simulator's "Inputs binding" panel.
+   in the simulator's "Inputs binding" panel. (Not checked yet.)
 
-The simulator renders through Metal or Vulkan on macOS, not OpenGL. Qt uses
-Metal on macOS by default. An Xbox controller shows as disconnected on
+Qt renders through Metal, its default on macOS; the simulator takes the
+Metal pictures into its own Vulkan compositor through MoltenVK. The app's
+log carries the simulator's own lines too, mostly harmless warnings such as
+`Metal does not support disabling primitive restart`. OpenGL is not
+supported by the simulator. An Xbox controller shows as disconnected on
 macOS, because the simulator reads it through a Windows-only API.
 
 ## The Android tools
