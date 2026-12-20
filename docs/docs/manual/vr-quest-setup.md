@@ -107,7 +107,7 @@ It installs all four Android kits; the Quest needs only
 `~/Qt/6.11.1/android_arm64_v8a`. Qt's VR module and its OpenXR loader are
 in that kit, so the app needs no loader from Meta.
 
-## The Quest 3 in developer mode
+## The Quest 3 in developer mode (checked)
 
 1. Join or create an organization in the Meta Horizon Developer Dashboard and
    verify the account (SMS two-factor, or a payment method).
@@ -156,10 +156,16 @@ manifest comes from the example's `android/AndroidManifest.xml` and carries
 what the Quest needs: the VR category `com.oculus.intent.category.VR` and
 the head tracking feature.
 
-Installing and starting it (not checked yet):
+Installing it over USB (checked: `adb install` prints `Success`; the
+Quest 3 runs Android API 34, below the apk's target of 36, and takes it):
 
 ```bash
 adb install -r xr_simple-quest.apk
+```
+
+Starting it (not checked yet), from the headset or from the Mac:
+
+```bash
 adb shell am start -n org.qtproject.example.xr_simple/org.qtproject.qt.android.bindings.QtActivity
 ```
 
