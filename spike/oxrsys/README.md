@@ -162,9 +162,18 @@ white in Qt XR (`9c04ade`), and a View3D placed in the XR scene turned the
 whole room grey (`031f4ad`); `e1cce99` is back without it. Doing it right
 needs C++ (a render extension or a second render control).
 
-Not checked: the narrowing and the shadows in the headset, the delay felt,
-Wi-Fi, and whether macOS asks for local network access on the first Wi-Fi
-run.
+Later the same day: "edges (incl. shadows) are better", walking better;
+"slow walking with grid feels better" (grid at 1.0 m/s over 1.4 m/s); "head
+turns work, stage floor feels right".
+
+Wi-Fi (21 Dec, `xr_simple wifi`, cable out, headset and Mac on the same
+network, the Mac's firewall off): the runtime started its server on the
+Mac's Wi-Fi address and waited for a headset; the OXRSys client stayed at
+"waiting for server"; no error in either log. Started from a tmux session
+and from a terminal outside tmux, the same. Suspected, not proven: macOS's
+local network permission for the process that sends the discovery
+broadcast. Not looked into further: the owner decided the cable is fine for
+working through OXRSys, Wi-Fi may come later.
 
 ## Before the look
 
@@ -194,10 +203,8 @@ Next, over USB (cable in; the script sets the `adb reverse` ports):
    edges smooth, which floor feels right (Y switches between STAGE and Qt's
    floor; the panel names it).
 
-Then over Wi-Fi (cable out, headset and Mac on the same network):
-`spike/oxrsys/run.sh xr_simple wifi` and `spike/oxrsys/run.sh xr_locomotion wifi`.
-macOS may ask whether the app may find devices on the local network: allow
-it, OXRSys finds the headset that way.
+Over Wi-Fi (cable out, same network) `run.sh <app> wifi` started the runtime,
+but the headset never connected (see above); deferred.
 
 Seen already (21 Dec, USB): `xr_simple` (cube height, controllers, frame
 rate), `xr_input` (trigger on the panel buttons), `xr_locomotion` (walking,
