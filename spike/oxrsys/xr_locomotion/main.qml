@@ -25,6 +25,16 @@
 // switches the covered edge between black and a grid that stands still; B on
 // the right one switches the walk between 1.4 and 1.0 m/s. The vignette's
 // full speed follows the walk speed, so "high" still closes fully at 1.0.
+//
+// A on the right controller switches a monitor mode (21 Dec, the owner's
+// idea: "like a monitor in front ... just for the walk"). While the left
+// stick walks, the viewer stands still: Locomotion3D moves a stand-in node,
+// a camera on it renders the room into a flat screen 1 m ahead, fixed where
+// the head faced when the walk started, and the room around dims. When the
+// stick lets go, the viewer jumps to where the stand-in got to, like a
+// teleport without fade. Teleport, step turns and room-scale walking are
+// unchanged; the narrowing is off while the mode is on (it would cover the
+// screen).
 
 import QtQuick
 import QtQuick3D
@@ -63,8 +73,24 @@ XrView {
             ComfortVignette3D {
                 id: vignette
                 locomotion: walker
-                strength: "high"
+                strength: xrView.monitorMode ? "off" : "high"
                 fullSpeed: walker.walkSpeed
+            }
+        }
+
+        // the dimmed surround while the screen shows the walk; the screen is
+        // at 1 m, inside this 1.5 m shell, so it stays bright
+        Model {
+            position: head.position
+            source: "#Sphere"
+            scale: Qt.vector3d(3, 3, 3)
+            visible: xrView.monitoring
+            materials: PrincipledMaterial {
+                baseColor: "black"
+                lighting: PrincipledMaterial.NoLighting
+                cullMode: Material.NoCulling
+                alphaMode: PrincipledMaterial.Blend
+                opacity: 0.6
             }
         }
 
@@ -119,7 +145,16 @@ XrView {
             console.log("xrspike: reference space " + xrView.spaceName);
         }
     }
-    Act { id: buttonA; controller: XrInputAction.RightController; actionId: [XrInputAction.Button1Pressed] }
+    Act {
+        id: buttonA
+        controller: XrInputAction.RightController
+        actionId: [XrInputAction.Button1Pressed]
+        onPressedChanged: if (pressed) {
+            if (xrView.monitoring) xrView.stopMonitor();
+            xrView.monitorMode = !xrView.monitorMode;
+            console.log("xrspike: monitor " + (xrView.monitorMode ? "on" : "off"));
+        }
+    }
     Act {
         id: buttonB
         controller: XrInputAction.RightController
@@ -149,6 +184,7 @@ XrView {
         "  space " + xrView.spaceName +
         "  look " + vignette.look +
         "  walk " + walker.walkSpeed.toFixed(1) +
+        "  monitor " + (monitorMode ? (monitoring ? "showing" : "on") : "off") +
         "  head " + v3(head.position) +
         "  left " + v3(leftHand.position) + " stick " + st(leftX.value, leftY.value) +
         "  right " + v3(rightHand.position) + " stick " + st(rightX.value, rightY.value) +
@@ -161,11 +197,69 @@ XrView {
         onTriggered: console.log("xrspike: " + xrView.status)
     }
 
+    // ---------------------------------------------------- the monitor mode
+
+    property bool monitorMode: false
+    property bool monitoring: false
+    readonly property bool stickWalks: Math.hypot(leftX.value, leftY.value) > walker.deadZone
+    onStickWalksChanged: {
+        if (!monitorMode) return;
+        if (stickWalks) { monitorStop.stop(); startMonitor(); }
+        else monitorStop.restart();
+    }
+    // a short grace, so a stick that wobbles through the dead zone does not jump
+    Timer { id: monitorStop; interval: 150; onTriggered: if (!xrView.stickWalks) xrView.stopMonitor() }
+
+    function startMonitor() {
+        if (monitoring) return;
+        stand.position = room.position;
+        stand.rotation = room.rotation;
+        const yaw = head.eulerRotation.y;
+        monitorCam.eulerRotation = Qt.vector3d(0, yaw, 0);
+        const sceneYaw = (room.eulerRotation.y + yaw) * Math.PI / 180;
+        const eye = room.mapPositionToScene(head.position);
+        screen.position = Qt.vector3d(eye.x - Math.sin(sceneYaw) * 100, eye.y,
+                                      eye.z - Math.cos(sceneYaw) * 100);
+        screen.eulerRotation = Qt.vector3d(0, room.eulerRotation.y + yaw, 0);
+        monitoring = true;
+    }
+    function stopMonitor() {
+        if (!monitoring) return;
+        room.position = stand.position;
+        room.rotation = stand.rotation;
+        monitoring = false;
+    }
+
+    // the screen: fixed in the scene, never inside world (it shows world)
+    Model {
+        id: screen
+        visible: xrView.monitoring
+        source: "#Rectangle"
+        scale: Qt.vector3d(1.2, 0.675, 1)
+        materials: PrincipledMaterial {
+            lighting: PrincipledMaterial.NoLighting
+            baseColorMap: Texture {
+                sourceItem: View3D {
+                    id: monitorView
+                    width: 1280; height: 720
+                    importScene: world
+                    camera: monitorCam
+                    environment: SceneEnvironment {
+                        clearColor: "#1b2030"
+                        backgroundMode: SceneEnvironment.Color
+                        antialiasingMode: SceneEnvironment.MSAA
+                        antialiasingQuality: SceneEnvironment.High
+                    }
+                }
+            }
+        }
+    }
+
     // ---------------------------------------------------- the movement
 
     Locomotion3D {
         id: walker
-        origin: room
+        origin: xrView.monitoring ? stand : room
         view: xrView
         headPosition: head.position
         headRotation: head.rotation
@@ -176,19 +270,79 @@ XrView {
         teleportAiming: rightY.value > 0.7
     }
 
-    DirectionalLight {
-        eulerRotation: Qt.vector3d(-60, -30, 0)
-        castsShadow: true
-        shadowFactor: 60
-        shadowMapQuality: Light.ShadowMapQualityHigh
-        shadowMapFar: 1200
-        lockShadowmapTexels: true
-        brightness: 1.2
-    }
-    DirectionalLight {
-        eulerRotation: Qt.vector3d(-20, 150, 0)
-        brightness: 0.4
-    }
+    // everything the screen shows: the lights, the room, and the stand-in
+    // that walks for the viewer in monitor mode (with the screen's camera)
+    Node {
+        id: world
+
+        Node {
+            id: stand
+            PerspectiveCamera {
+                id: monitorCam
+                position: head.position
+                fieldOfView: 45
+                clipNear: 5
+                clipFar: 5000
+            }
+        }
+
+        DirectionalLight {
+            eulerRotation: Qt.vector3d(-60, -30, 0)
+            castsShadow: true
+            shadowFactor: 60
+            shadowMapQuality: Light.ShadowMapQualityHigh
+            shadowMapFar: 1200
+            lockShadowmapTexels: true
+            brightness: 1.2
+        }
+        DirectionalLight {
+            eulerRotation: Qt.vector3d(-20, 150, 0)
+            brightness: 0.4
+        }
+
+        // ---------------------------------------------------- the room, 8 m x 8 m (as examples/locomotion)
+
+        component Block: Box3D {
+            pickable: true
+            useToonShading: true
+            showEdges: true
+            edgeColorFactor: 0.6
+        }
+
+        Block {   // floor, its top at y = 0
+            y: -2
+            width: 800; depth: 800; height: 2
+            color: "#3a4a63"
+            showEdges: false
+        }
+        Repeater3D {
+            model: 64
+            Model {
+                required property int index
+                source: "#Rectangle"
+                visible: (index + Math.floor(index / 8)) % 2 === 0
+                eulerRotation.x: -90
+                position: Qt.vector3d(-350 + (index % 8) * 100, 0.2,
+                                      -350 + Math.floor(index / 8) * 100)
+                materials: PrincipledMaterial { baseColor: "#45587a"; roughness: 1 }
+            }
+        }
+
+        Block { z: -400; width: 800; height: 250; depth: 20; color: "#c9b79c" }
+        Block { z:  400; width: 800; height: 250; depth: 20; color: "#c9b79c" }
+        Block { x: -400; width: 20; height: 250; depth: 800; color: "#b8a68b" }
+        Block { x:  400; width: 20; height: 250; depth: 800; color: "#b8a68b" }
+
+        Block { x: 220; z: -220; width: 150; height: 40; depth: 150; color: "#5fb38a" }
+        Block {
+            x: -220; y: 30; z: -180
+            width: 220; height: 10; depth: 160
+            eulerRotation.z: 30
+            color: "#d8705a"
+        }
+        Block { x: 170; z: 60; width: 40; height: 250; depth: 40; color: "#8c7fd0" }
+        Block { x: -170; z: 0; width: 40; height: 250; depth: 40; color: "#8c7fd0" }
+    }   // world
 
     // ---------------------------------------------------- the panel
 
@@ -211,47 +365,4 @@ XrView {
             }
         }
     }
-
-    // ---------------------------------------------------- the room, 8 m x 8 m (as examples/locomotion)
-
-    component Block: Box3D {
-        pickable: true
-        useToonShading: true
-        showEdges: true
-        edgeColorFactor: 0.6
-    }
-
-    Block {   // floor, its top at y = 0
-        y: -2
-        width: 800; depth: 800; height: 2
-        color: "#3a4a63"
-        showEdges: false
-    }
-    Repeater3D {
-        model: 64
-        Model {
-            required property int index
-            source: "#Rectangle"
-            visible: (index + Math.floor(index / 8)) % 2 === 0
-            eulerRotation.x: -90
-            position: Qt.vector3d(-350 + (index % 8) * 100, 0.2,
-                                  -350 + Math.floor(index / 8) * 100)
-            materials: PrincipledMaterial { baseColor: "#45587a"; roughness: 1 }
-        }
-    }
-
-    Block { z: -400; width: 800; height: 250; depth: 20; color: "#c9b79c" }
-    Block { z:  400; width: 800; height: 250; depth: 20; color: "#c9b79c" }
-    Block { x: -400; width: 20; height: 250; depth: 800; color: "#b8a68b" }
-    Block { x:  400; width: 20; height: 250; depth: 800; color: "#b8a68b" }
-
-    Block { x: 220; z: -220; width: 150; height: 40; depth: 150; color: "#5fb38a" }
-    Block {
-        x: -220; y: 30; z: -180
-        width: 220; height: 10; depth: 160
-        eulerRotation.z: 30
-        color: "#d8705a"
-    }
-    Block { x: 170; z: 60; width: 40; height: 250; depth: 40; color: "#8c7fd0" }
-    Block { x: -170; z: 0; width: 40; height: 250; depth: 40; color: "#8c7fd0" }
 }
