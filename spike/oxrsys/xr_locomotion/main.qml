@@ -20,6 +20,11 @@
 // Qt's defaults the sun's shadow map is 256x256 over up to 50 m and fitted
 // to the view anew each frame, so with a head that never stops moving the
 // shadow edges crawl. Locked texels, 12 m and 1024x1024 keep them still.
+//
+// Two comfort switches for a comparison (21 Dec): X on the left controller
+// switches the covered edge between black and a grid that stands still; B on
+// the right one switches the walk between 1.4 and 1.0 m/s. The vignette's
+// full speed follows the walk speed, so "high" still closes fully at 1.0.
 
 import QtQuick
 import QtQuick3D
@@ -59,6 +64,7 @@ XrView {
                 id: vignette
                 locomotion: walker
                 strength: "high"
+                fullSpeed: walker.walkSpeed
             }
         }
 
@@ -94,7 +100,15 @@ XrView {
     Act { id: rightTrigger; controller: XrInputAction.RightController; actionId: [XrInputAction.TriggerPressed] }
     Act { id: leftSqueeze; controller: XrInputAction.LeftController; actionId: [XrInputAction.SqueezePressed] }
     Act { id: rightSqueeze; controller: XrInputAction.RightController; actionId: [XrInputAction.SqueezePressed] }
-    Act { id: buttonX; controller: XrInputAction.LeftController; actionId: [XrInputAction.Button1Pressed] }
+    Act {
+        id: buttonX
+        controller: XrInputAction.LeftController
+        actionId: [XrInputAction.Button1Pressed]
+        onPressedChanged: if (pressed) {
+            vignette.look = vignette.look === "grid" ? "black" : "grid";
+            console.log("xrspike: look " + vignette.look);
+        }
+    }
     Act {
         id: buttonY
         controller: XrInputAction.LeftController
@@ -106,7 +120,15 @@ XrView {
         }
     }
     Act { id: buttonA; controller: XrInputAction.RightController; actionId: [XrInputAction.Button1Pressed] }
-    Act { id: buttonB; controller: XrInputAction.RightController; actionId: [XrInputAction.Button2Pressed] }
+    Act {
+        id: buttonB
+        controller: XrInputAction.RightController
+        actionId: [XrInputAction.Button2Pressed]
+        onPressedChanged: if (pressed) {
+            walker.walkSpeed = walker.walkSpeed > 1.2 ? 1.0 : 1.4;
+            console.log("xrspike: walk " + walker.walkSpeed.toFixed(1));
+        }
+    }
 
     readonly property string buttons:
         (leftTrigger.pressed ? " LT" : "") + (leftSqueeze.pressed ? " LG" : "") +
@@ -125,6 +147,8 @@ XrView {
     readonly property string status:
         "fps " + (xrView.renderStats ? xrView.renderStats.fps : 0) +
         "  space " + xrView.spaceName +
+        "  look " + vignette.look +
+        "  walk " + walker.walkSpeed.toFixed(1) +
         "  head " + v3(head.position) +
         "  left " + v3(leftHand.position) + " stick " + st(leftX.value, leftY.value) +
         "  right " + v3(rightHand.position) + " stick " + st(rightX.value, rightY.value) +
