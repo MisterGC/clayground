@@ -124,8 +124,38 @@ Found, and changed in `run.sh` on 20 Dec:
 - `adb exec-out screencap` shows the camera view of the room, not the
   streamed picture, so it is no evidence of what OXRSys displays.
 
-Not checked: the STAGE floor, the sharper picture and the steady frame rate
-in the headset; head turning, controllers and buttons, the delay felt;
+The owner's looks on 21 Dec morning, over USB, with the three changes above
+(STAGE, no App Nap, 50 Mbps fixed at full size):
+
+| Run | What the owner saw | Frames encoded/s | Frame age | OXRSys server | Client decode |
+|---|---|---|---|---|---|
+| `xr_simple`, 104 s | "the cube is definitely lower", the controllers' cubes "move smoothly", text readable but large, "clear aliasing" on the edges, no performance drop | 72.0 (lowest 71.1) | 14.7 ms | 15.5 ms | 14.0 ms |
+| `xr_input`, 113 s | "edges are smoother" (it has 4x MSAA), buttons react to the trigger, height fine, one controller (the example only has the right one) | 72.0 (lowest 66.7) | 13.4 ms | 15.1 ms | 12.6 ms |
+| `xr_locomotion`, 240 s | walking and teleporting work; the narrowing while walking should be strong; the shadows, the ramp's most, jitter at their ends | 71.9 (lowest 65.9); app 72 fps | 16.0 ms | 14.2 ms | 15.1 ms |
+
+In `xr_locomotion` the head started at 1.13 m in STAGE, the buttons A, B, X,
+Y and pairs of them reached the app, and Y was pressed (which floor felt
+right was not said). The full-size encode doubled OXRSys's server time from
+about 7.6 to about 15 ms; the frame age stayed under 17 ms.
+
+Changed afterwards (21 Dec):
+
+- **4x MSAA** in the `xr_simple` copy (`run.sh build` adds it where an
+  example has none) and in `xr_locomotion`. Qt XR's only switch for it is
+  the environment's `antialiasingMode`; Qt resolves into OXRSys's swapchain.
+- **Narrowing "high"** in `xr_locomotion`: a 35 degree hole at full speed,
+  the strongest `ComfortVignette3D` offers. Narrower needs a change in the
+  plugin, where the angle per strength is fixed.
+- **Still shadows** in `xr_locomotion`: the sun used Qt's defaults, a 256x256
+  shadow map over up to 50 m, fitted to the view anew every frame, so with a
+  head that never stops moving the shadow edges crawl. Now
+  `lockShadowmapTexels: true` (Qt 6.9+), `shadowMapFar: 1200` and
+  `shadowMapQuality: Light.ShadowMapQualityHigh` (1024x1024).
+  `examples/locomotion` has the same defaults.
+- Checked on the Mac without a headset: `xr_locomotion` 72 fps for 60 s with
+  all three.
+
+Not checked: the narrowing and the shadows in the headset, the delay felt,
 Wi-Fi, and whether macOS asks for local network access on the first Wi-Fi
 run.
 
@@ -148,37 +178,31 @@ started from the Finder uses OXRSys, Meta's simulator from #670 included.
 On the headset, start OXRSys from Library > Unknown Sources. It shows a grid
 floor and a status panel until the Mac sends a picture.
 
-Over USB (cable in; the script sets the `adb reverse` ports):
+Next, over USB (cable in; the script sets the `adb reverse` ports):
 
-1. `spike/oxrsys/run.sh xr_simple usb` - the green cube about a metre and a
-   half up in front, the text "On OXRSys Runtime ... with Metal". Turn your
-   head: the view turns. Move the controllers: the blue and red cubes follow.
-   Close the app's window (or Ctrl-C in the terminal).
-2. `spike/oxrsys/run.sh xr_input usb` - point the right controller at the
-   panel; hold the trigger: the ray turns blue; trigger on "Red", "Green" or
-   "Blue": the teapot changes colour.
-3. `spike/oxrsys/run.sh xr_locomotion usb` - the room. Left stick walks,
-   right stick to the side turns in 45 degree steps, right stick forward aims
-   the arc and letting go jumps. Press A, B, X, Y, both triggers and both grips
-   one after another: the panel on the far wall shows each, and so does the
-   terminal. Note where the floor is, then press Y on the left controller
-   (the panel says "space floor", Qt's own floor) and note it again.
+1. `spike/oxrsys/run.sh xr_locomotion usb` - walk with the left stick: the
+   view narrows strongly while moving and opens again when you stop. Look at
+   the shadows, the ramp's most, while you move your head: do their ends
+   stay still now? Also: are the edges smooth, which floor feels right
+   (Y switches between STAGE and Qt's floor; the panel names it).
 
-Over Wi-Fi (cable out, headset and Mac on the same network):
-repeat 1 and 3 with `wifi` instead of `usb`. macOS may ask whether the app
-may find devices on the local network: allow it, OXRSys finds the headset
-that way.
+Then over Wi-Fi (cable out, headset and Mac on the same network):
+`spike/oxrsys/run.sh xr_simple wifi` and `spike/oxrsys/run.sh xr_locomotion wifi`.
+macOS may ask whether the app may find devices on the local network: allow
+it, OXRSys finds the headset that way.
+
+Seen already (21 Dec, USB): `xr_simple` (cube height, head turn, controllers,
+frame rate), `xr_input` (trigger on the panel buttons), `xr_locomotion`
+(walking, teleport, buttons).
 
 After each run the script prints a summary and keeps it, with the app's log
 and OXRSys's samples, under `build-xrspike/runs/`: the frame rate the app
 saw (`xr_locomotion` only), the headset's refresh rate, the frames OXRSys
 encoded per second, and its latencies.
 
-What to write down for each run: whether it showed; how the delay feels when
-you turn your head (none, slight, the picture swims); where the floor is;
-whether the picture is still blurry; anything odd: one eye dark, stutter,
-the picture breaking up. Paste back the summaries,
-`cat build-xrspike/runs/*-summary.txt`.
+What to write down for each run: whether it showed, how the delay feels when
+you turn your head (none, slight, the picture swims), and anything odd. Paste
+back the summaries, `cat build-xrspike/runs/*-summary.txt`.
 
 ## When it does not show
 
