@@ -155,6 +155,13 @@ Changed afterwards (21 Dec):
 - Checked on the Mac without a headset: `xr_locomotion` 72 fps for 60 s with
   all three.
 
+Then, the same day: X switches the covered edge to a still grid ("helped a
+bit"), B the walk to 1.0 m/s (not tried yet). A "monitor while walking"
+mode on A was tried twice and dropped: a View3D as a texture source stayed
+white in Qt XR (`9c04ade`), and a View3D placed in the XR scene turned the
+whole room grey (`031f4ad`); `e1cce99` is back without it. Doing it right
+needs C++ (a render extension or a second render control).
+
 Not checked: the narrowing and the shadows in the headset, the delay felt,
 Wi-Fi, and whether macOS asks for local network access on the first Wi-Fi
 run.
