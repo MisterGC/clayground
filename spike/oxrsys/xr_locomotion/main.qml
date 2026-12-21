@@ -13,6 +13,13 @@
 // ignores (6.11.1 to dev), so the head sat at y = 0 (seen 20 Dec). Y on the
 // left controller switches to that floor and back; setting the space again
 // makes Qt build the floor anew.
+//
+// Changed after the first looks (21 Dec): 4x MSAA, as Qt's xr_input has
+// (the edges of xr_simple stair-stepped without it); the narrowing at
+// "high", the strongest ComfortVignette3D offers; and still shadows. With
+// Qt's defaults the sun's shadow map is 256x256 over up to 50 m and fitted
+// to the view anew each frame, so with a head that never stops moving the
+// shadow edges crawl. Locked texels, 12 m and 1024x1024 keep them still.
 
 import QtQuick
 import QtQuick3D
@@ -32,6 +39,8 @@ XrView {
     environment: SceneEnvironment {
         clearColor: "#1b2030"
         backgroundMode: SceneEnvironment.Color
+        antialiasingMode: SceneEnvironment.MSAA
+        antialiasingQuality: SceneEnvironment.High
     }
 
     // ---------------------------------------------------- the viewer
@@ -49,6 +58,7 @@ XrView {
             ComfortVignette3D {
                 id: vignette
                 locomotion: walker
+                strength: "high"
             }
         }
 
@@ -146,6 +156,9 @@ XrView {
         eulerRotation: Qt.vector3d(-60, -30, 0)
         castsShadow: true
         shadowFactor: 60
+        shadowMapQuality: Light.ShadowMapQualityHigh
+        shadowMapFar: 1200
+        lockShadowmapTexels: true
         brightness: 1.2
     }
     DirectionalLight {
