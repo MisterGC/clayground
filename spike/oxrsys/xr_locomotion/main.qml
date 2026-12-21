@@ -230,27 +230,29 @@ XrView {
         monitoring = false;
     }
 
-    // the screen: fixed in the scene, never inside world (it shows world)
-    Model {
+    // the screen: fixed in the scene, never inside world (it shows world).
+    // The View3D sits as a Qt Quick item directly under the node, the way the
+    // panel's text does, at 1280x720 pixels scaled to 120x67.5 cm. Used as a
+    // Texture.sourceItem instead it stayed white in the headset (21 Dec): an
+    // inline source item is put into Qt XR's window hidden, and nothing there
+    // renders the View3D's picture, which happens in the scene graph's
+    // preprocess step. Items under a node are drawn by Qt Quick 3D's own
+    // renderer, which runs that step.
+    Node {
         id: screen
         visible: xrView.monitoring
-        source: "#Rectangle"
-        scale: Qt.vector3d(1.2, 0.675, 1)
-        materials: PrincipledMaterial {
-            lighting: PrincipledMaterial.NoLighting
-            baseColorMap: Texture {
-                sourceItem: View3D {
-                    id: monitorView
-                    width: 1280; height: 720
-                    importScene: world
-                    camera: monitorCam
-                    environment: SceneEnvironment {
-                        clearColor: "#1b2030"
-                        backgroundMode: SceneEnvironment.Color
-                        antialiasingMode: SceneEnvironment.MSAA
-                        antialiasingQuality: SceneEnvironment.High
-                    }
-                }
+        scale: Qt.vector3d(120 / 1280, 120 / 1280, 1)
+        View3D {
+            id: monitorView
+            x: -640; y: -360
+            width: 1280; height: 720
+            importScene: world
+            camera: monitorCam
+            environment: SceneEnvironment {
+                clearColor: "#1b2030"
+                backgroundMode: SceneEnvironment.Color
+                antialiasingMode: SceneEnvironment.MSAA
+                antialiasingQuality: SceneEnvironment.High
             }
         }
     }
