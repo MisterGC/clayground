@@ -183,17 +183,19 @@ Next, over USB (cable in; the script sets the `adb reverse` ports):
 1. `spike/oxrsys/run.sh xr_locomotion usb` - walk with the left stick: the
    view narrows strongly while moving and opens again when you stop. Look at
    the shadows, the ramp's most, while you move your head: do their ends
-   stay still now? Also: are the edges smooth, which floor feels right
-   (Y switches between STAGE and Qt's floor; the panel names it).
+   stay still now? Also: does turning your head turn the view, are the
+   edges smooth, which floor feels right (Y switches between STAGE and Qt's
+   floor; the panel names it).
 
 Then over Wi-Fi (cable out, headset and Mac on the same network):
 `spike/oxrsys/run.sh xr_simple wifi` and `spike/oxrsys/run.sh xr_locomotion wifi`.
 macOS may ask whether the app may find devices on the local network: allow
 it, OXRSys finds the headset that way.
 
-Seen already (21 Dec, USB): `xr_simple` (cube height, head turn, controllers,
-frame rate), `xr_input` (trigger on the panel buttons), `xr_locomotion`
-(walking, teleport, buttons).
+Seen already (21 Dec, USB): `xr_simple` (cube height, controllers, frame
+rate), `xr_input` (trigger on the panel buttons), `xr_locomotion` (walking,
+teleport, buttons). Not yet said in words: that turning the head turns the
+view.
 
 After each run the script prints a summary and keeps it, with the app's log
 and OXRSys's samples, under `build-xrspike/runs/`: the frame rate the app
