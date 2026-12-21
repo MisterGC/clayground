@@ -56,6 +56,16 @@ stage_copy() {   # name -> prints the patched source dir
     sed -i '' 's/XrView.ReferenceSpaceLocalFloor/XrView.ReferenceSpaceStage/' "$dst/main.qml"
     grep -q "XrView.ReferenceSpaceStage" "$dst/main.qml" \
         || { echo "$1: no reference space line to patch" >&2; return 1; }
+    # 4x MSAA where the example has none (xr_simple): its edges stair-stepped
+    # in the headset, xr_input's with MSAA did not (21 Dec); the examples end
+    # their lines with CR LF, so no end-of-line anchor
+    if ! grep -q "antialiasingMode" "$dst/main.qml"; then
+        sed -i '' 's/^\( *\)backgroundMode: SceneEnvironment.Color/&\
+\1antialiasingMode: SceneEnvironment.MSAA\
+\1antialiasingQuality: SceneEnvironment.High/' "$dst/main.qml"
+        grep -q "antialiasingMode" "$dst/main.qml" \
+            || { echo "$1: no environment to add MSAA to" >&2; return 1; }
+    fi
     echo "$dst"
 }
 
