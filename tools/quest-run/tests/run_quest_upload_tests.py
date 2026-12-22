@@ -11,13 +11,14 @@ page says only that it prints the build's id.
 import json
 import os
 import shutil
+import signal
 import subprocess
 import sys
 import time
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from desk import FAILED, Desk, check  # noqa: E402
+from desk import FAILED, TOOLS, Desk, check  # noqa: E402
 
 # aapt2's print of the manifest a QUEST app gets, cut down to what is checked
 A = "http://schemas.android.com/apk/res/android:"
@@ -61,8 +62,13 @@ else: print(open(ROOT + "/manifest").read().replace("VERSION_CODE", open(ROOT + 
 '''
 
 FAKE_UPLOAD = r'''#!%(python)s
-import json, os, sys, time
+import json, os, signal, sys, time
 ROOT = %(root)r
+def end(*_):
+    open(ROOT + "/asked-to-stop", "w").close()
+    time.sleep(float(open(ROOT + "/slow").read()))
+    sys.exit(1)
+signal.signal(signal.SIGTERM, end)
 json.dump({"args": sys.argv[1:], "env": dict(os.environ)}, open(ROOT + "/upload.part", "w"))
 os.rename(ROOT + "/upload.part", ROOT + "/upload.json")
 print("Using app secret " + sys.argv[sys.argv.index("--app-secret") + 1], flush=True)
@@ -254,17 +260,38 @@ with UploadDesk(answer="done") as desk:
     check("no build id in the answer: said so", code == 0 and result["build_id"] is None
           and "named no build id" in result["upload"], str(result))
 
-with UploadDesk() as desk:
-    desk.file("slow")
-    p = desk.start("my_room")
+
+
+def wait_for(path):
     for _ in range(300):
-        if desk.sent() is not None:
-            break
+        if os.path.exists(path):
+            return
         time.sleep(0.1)
-    p.terminate()
-    out, err = p.communicate(timeout=20)
-    check("stopped during the upload: exit 1, says to look at the dashboard",
-          p.returncode == 1 and "dashboard" in out, out + err)
+
+
+for interrupts in (1, 2, 4):
+    with UploadDesk() as desk:
+        desk.file("slow", "2")      # seconds Meta's tool takes to end
+        p = desk.start("my_room")
+        wait_for(desk.path("upload.json"))
+        p.send_signal(signal.SIGINT)
+        wait_for(desk.path("asked-to-stop"))
+        for _ in range(interrupts - 1):
+            p.send_signal(signal.SIGINT)
+            time.sleep(0.05)
+        out, err = p.communicate(timeout=20)
+        check(f"interrupted {interrupts}x during the upload: exit 1, says to look at the dashboard",
+              p.returncode == 1 and "during the upload" in out and "dashboard" in out, out + err)
+
+# -- a wrong call ------------------------------------------------------------
+with UploadDesk() as desk:
+    missing = desk.path("nowhere")
+    p = subprocess.run([sys.executable, os.path.join(TOOLS, desk.command), "my_room", "--dry-run", "--json",
+                        "--source", missing], env=desk.env, stdout=subprocess.PIPE,
+                       stderr=subprocess.PIPE, text=True)
+    result = json.loads(p.stdout or "{}")
+    check("a --source that is not there: exit 2 and which", p.returncode == 2 and result.get("exit") == 2
+          and missing in result["error"], p.stdout + p.stderr)
 
 print(f"\n{len(FAILED)} failed")
 sys.exit(1 if FAILED else 0)

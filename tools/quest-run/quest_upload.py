@@ -276,23 +276,35 @@ def upload(cmd, secret, log):
     def clean(text):
         return text.replace(secret, "***")
 
+    # From here on Meta may have the build, so an interrupt no longer ends the
+    # run by an exception, which would be reported as "before the upload": it
+    # stops Meta's tool, a second one at once
+    interrupts, running = [], []
+
+    def interrupt(*_):
+        interrupts.append(True)
+        for p in running:
+            p.kill() if len(interrupts) > 1 else p.terminate()
+
+    signal.signal(signal.SIGINT, interrupt)
+    signal.signal(signal.SIGTERM, interrupt)
     lines = []
     with open(log, "w", encoding="utf-8") as f:
         f.write("$ " + " ".join(shlex.quote(clean(c)) for c in cmd) + "\n")
         p = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                              stderr=subprocess.STDOUT)
-        try:
-            for raw in p.stdout:
-                line = clean(raw.decode("utf-8", "replace").rstrip())
-                f.write(line + "\n")
-                say("  " + line)
-                lines.append(line)
-            code = p.wait()
-        except KeyboardInterrupt:
+        running.append(p)
+        if interrupts:      # while the tool was being started
             p.terminate()
-            p.wait()
-            raise Stop(UPLOAD_FAILED, "stopped by you during the upload. Whether Meta has the build "
-                                      "is on the dashboard, under Distribution > Builds.")
+        for raw in p.stdout:
+            line = clean(raw.decode("utf-8", "replace").rstrip())
+            f.write(line + "\n")
+            say("  " + line)
+            lines.append(line)
+        code = p.wait()
+    if interrupts:
+        raise Stop(UPLOAD_FAILED, "stopped by you during the upload. Whether Meta has the build "
+                                  "is on the dashboard, under Distribution > Builds.")
     text = "\n".join(lines)
     if code != 0:
         raise Stop(UPLOAD_FAILED, f"the upload failed, ovr-platform-util ended with {code}; "
@@ -304,6 +316,8 @@ def upload(cmd, secret, log):
 
 def run(args, result):
     source = os.path.abspath(args.source)
+    if not os.path.isfile(os.path.join(source, "CMakeLists.txt")):
+        raise Stop(SETUP, f"no CMakeLists.txt in {source}")
     name = app_name(args.app)
     config = read_config(args.app)
     # All that is missing, before a build that can take minutes
