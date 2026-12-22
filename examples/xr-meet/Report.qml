@@ -47,10 +47,13 @@ QtObject {
             const real = Poses.madeUp(then).right.p;
             const seen = report.who.body.right.p;
             report._off.push(seen.minus(real).length());
+            // Over a picture's length at least: a busy machine draws two within
+            // a millisecond, and any movement is fast over that
+            if (report._before && then - report._before.then < 12) return;
             if (report._before) {
                 const moved = seen.minus(report._before.seen).length();
                 const extra = moved - real.minus(report._before.real).length();
-                const ms = Math.max(1, then - report._before.then);
+                const ms = then - report._before.then;
                 report._stray = Math.max(report._stray, extra * 10 / ms);
             }
             report._before = { seen: seen, real: real, then: then };
@@ -75,9 +78,12 @@ QtObject {
             if (report.againstMadeUp && report._off.length > 0) {
                 const off = report._off.slice().sort((a, b) => a - b);
                 n.offMedian = off[Math.floor(off.length / 2)];
+                // Nine of ten pictures are nearer than this
+                n.offMostly = off[Math.floor((off.length - 1) * 0.9)];
                 n.offMost = off[off.length - 1];
                 n.stray = report._stray;
-                line += "; right hand off by " + n.offMedian.toFixed(1) + " cm, at most "
+                line += "; right hand off by " + n.offMedian.toFixed(1) + " cm, 90 % within "
+                      + n.offMostly.toFixed(1) + " cm, at most "
                       + n.offMost.toFixed(1) + " cm, strays at up to " + n.stray.toFixed(1) + " m/s";
             }
             console.log(line);

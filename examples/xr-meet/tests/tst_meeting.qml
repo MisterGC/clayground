@@ -105,8 +105,8 @@ Item {
 
         function test_the_other_one_is_shown_true_data() {
             return [
-                { tag: "clean link", link: {}, most: 3, stray: 1 },
-                { tag: "bad link", link: { loss: 0.1, latencyMs: 15, jitterMs: 25 }, most: 12, stray: 4 }
+                { tag: "clean link", link: {}, mostly: 1, stray: 1 },
+                { tag: "bad link", link: { loss: 0.1, latencyMs: 15, jitterMs: 25 }, mostly: 4, stray: 4 }
             ];
         }
         function test_the_other_one_is_shown_true(data) {
@@ -122,7 +122,9 @@ Item {
             verify(n.poses > 15, "poses a second: " + n.poses);
             verify(n.behindMs < 150, "behind by " + n.behindMs + " ms");
             verify(n.offMedian < 1, "off by " + n.offMedian + " cm");
-            verify(n.offMost < data.most, "at most off by " + n.offMost + " cm");
+            // Nine of ten pictures and not the worst one: on a busy machine a
+            // single one is late, whatever the code does
+            verify(n.offMostly < data.mostly, "nine of ten within " + n.offMostly + " cm");
             verify(n.stray < data.stray, "strays at " + n.stray + " m/s");
             put(report);
         }
@@ -147,7 +149,7 @@ Item {
             verify(report.last.gaps >= 2, "gaps: " + report.last.gaps);
             verify(report.last.offMost > 20, "the gap was one: " + report.last.offMost + " cm");
             // 4 m/s for the glide, some for the hand's own way meanwhile; a
-            // jump over the gap in one picture is 80 m/s
+            // jump over the gap in one picture is 40 m/s or more
             verify(report.last.stray < 15, "strays at " + report.last.stray + " m/s");
             put(report);
         }

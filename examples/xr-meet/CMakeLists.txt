@@ -37,4 +37,9 @@ if (NOT (ANDROID OR IOS OR EMSCRIPTEN))
     include (claytest)
     clay_add_qml_test(xr_meet_qml IMPORTS_BUILT_MODULE
         DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/tests)
+    # Real connections, two or three nodes at a time, held against the clock:
+    # room for them among ctest's parallel slots, and a repeat in CI, as for
+    # the other network tests
+    set_property(TEST qml_xr_meet_qml APPEND PROPERTY LABELS "network" "integration")
+    set_tests_properties(qml_xr_meet_qml PROPERTIES PROCESSORS 3)
 endif()
