@@ -16,6 +16,18 @@ add_subdirectory (clay_svg)
 add_subdirectory (clay_cad)
 add_subdirectory (clay_cad3d)
 
+# clay_xr: a scene in a VR headset. Needs Qt Quick 3D Xr, which not every Qt
+# kit has; without it everything else builds as before (#672).
+option(CLAYGROUND_WITH_XR "Build Clayground.Xr when Qt has its VR module" ON)
+if (CLAYGROUND_WITH_XR)
+    find_package(Qt6 QUIET OPTIONAL_COMPONENTS Quick3DXr)
+endif()
+if (CLAYGROUND_WITH_XR AND TARGET Qt6::Quick3DXr)
+    add_subdirectory (clay_xr)
+else()
+    message(STATUS "Clayground: clay_xr is not built, Qt Quick 3D Xr is missing or switched off (#672)")
+endif()
+
 # clay_network: WebRTC/PeerJS on WASM, TCP/UDP on native. Not on iOS yet:
 # libdatachannel needs an OpenSSL, and a Mac has none built for iOS (#476).
 # Nor for Android, where every app links every plugin, so its absence would
