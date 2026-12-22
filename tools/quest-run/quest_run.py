@@ -439,7 +439,14 @@ def build_app(args, sdk, result):
     open(log, "w").close()
 
     kit = configure(source, build, args.qt, sdk, env, log)
-    app = find_app(build, args.app)
+    try:
+        app = find_app(build, args.app)
+    except Stop:
+        # Added since the last configure, or QUEST was: Ninja would run CMake
+        # again, but it needs a target to build first
+        say("quest-run: running CMake again to look for it")
+        must("the CMake configure", [cmake, build], log, env=env)
+        app = find_app(build, args.app)
     before = mtime(app["apk"])
     say(f"quest-run: building {app['name']}")
     started = time.monotonic()

@@ -245,6 +245,16 @@ with Desk() as desk:
 # -- the same build folder, later ---------------------------------------------
 with Desk() as desk:
     desk.run("my_room", "--build-only")
+    desk.file("project/CMakeLists.txt", "my_room my_garden\n")
+    code, result, _ = desk.result("my_garden", "--build-only")
+    check("an app added after the first build is found",
+          code == 0 and result["app"]["name"] == "my_garden", str(result))
+    code, result, _ = desk.result("nothing", "--build-only")
+    check("one that does not exist is still refused, with the list",
+          code == 2 and "my_garden, my_room" in result["error"], str(result))
+
+with Desk() as desk:
+    desk.run("my_room", "--build-only")
     desk.file("other.keystore", "other key")
     os.utime(desk.path("other.keystore"), (1, 1))
     desk.env["QUEST_KEYSTORE"] = desk.path("other.keystore")
