@@ -336,7 +336,8 @@ Node {
 
         Turning it off, like taking the \l origin away, stops the viewer:
         \l walking, \l turning, \l speed and \l turnRate go to false and 0
-        until the next \l step().
+        until the next \l step(). A teleport being aimed is given up, as with
+        \l cancelTeleport().
     */
     property bool running: true
 
@@ -460,7 +461,7 @@ Node {
         _stepTurn(dt);
         _stepWalk(dt);
         _stepGround();
-        if (teleportAiming) _updateArc();
+        if (teleportAiming && !_aimGivenUp) _updateArc();
         _stepFade(dt);
     }
 
@@ -492,6 +493,19 @@ Node {
             return;
         }
         _fadePhase = 1;
+    }
+
+    /*!
+        \qmlmethod void Locomotion3D::cancelTeleport()
+        \brief Gives up the teleport being aimed: the arc goes, and letting go
+        does not jump. The next aim starts when \l teleportAiming goes true
+        again. For whatever takes the viewer's hands off the movement, such as
+        a menu that opens. A jump whose fade has begun is not called back.
+    */
+    function cancelTeleport() {
+        _aimGivenUp = teleportAiming;
+        _arc = [];
+        _targetValid = false;
     }
 
     /*!
@@ -573,6 +587,8 @@ Node {
     // 0 none, 1 fading out, 2 fading in
     property int _fadePhase: 0
     property vector3d _pending: Qt.vector3d(0, 0, 0)
+    // True from cancelTeleport() until the aim that was given up is let go
+    property bool _aimGivenUp: false
     // A step turn fires once per push; the stick has to come back first.
     property bool _turnArmed: true
     // The lift that is in origin.position.y right now, in scene units, and
@@ -600,6 +616,7 @@ Node {
     }
 
     onTeleportAimingChanged: {
+        _aimGivenUp = false;
         if (teleportAiming) {
             _updateArc();
             return;
@@ -615,7 +632,13 @@ Node {
         _groundedAt = null;
         _syncLift();
     }
-    onRunningChanged: if (!running) _halt()
+    onRunningChanged: {
+        if (running) return;
+        _halt();
+        // Whoever feeds the inputs may stop with the frames: an aim left
+        // standing would jump at the first value read afterwards.
+        cancelTeleport();
+    }
     Component.onCompleted: _syncLift()
 
     // Once frames stop stepping it - running off, the origin gone - nothing
