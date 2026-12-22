@@ -196,7 +196,8 @@ another start of the command, with no new install.
 
 - **What needs a new install.** Your sandbox's own QML and JS never do. A change in
   Clayground's own code does, whether it is C++, JS or QML, because all of it is
-  built into the app; so does one in any plugin. The terminal and a board in the
+  built into the app. So does one in any plugin that has to be built; for your own,
+  see the next point. The terminal and a board in the
   headset say so while you work. Ctrl+C and the same command again build and
   install it.
 - **Plugins of your own.** A module of QML and JS only comes along when it lies in
@@ -204,7 +205,7 @@ another start of the command, with no new install.
   sandbox. A plugin that has to be built cannot get into the app yet: the board
   and the terminal name it and say why, and the last scene stays. Such a sandbox
   shows in the headset through the [Dojo](#in-the-dojo-on-a-mac), with
-  [`--dynplugin`](../dojo/#dynamic-plugin-development).
+  `QML_IMPORT_PATH` set to the folder your plugin's build puts its modules in.
 - **When the connection breaks** the last scene stays around you, and a board
   says that the computer does not answer. Plug the cable in again, and it goes on
   where it was. When the app itself ends, you start under the camera again.

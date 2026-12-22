@@ -250,7 +250,7 @@ class LiveServer:
         if plugin:
             tell(f"{os.path.relpath(plugin, sandbox.folder)} has to be built and cannot get into the "
                  "app. A sandbox that imports a plugin made of it does not load there; in the dojo it "
-                 "does, with --dynplugin.")
+                 "does, with QML_IMPORT_PATH set to where the plugin is built.")
         self.port = self.http.server_address[1]
         self.threads = [threading.Thread(target=self.http.serve_forever, kwargs={"poll_interval": 0.1},
                                          daemon=True),
