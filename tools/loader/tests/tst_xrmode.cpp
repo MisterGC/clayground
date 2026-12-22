@@ -37,6 +37,8 @@ private slots:
     void beforeItsWidgetShows();
     void aSaveThatDoesNotLoadTouchesNothing();
     void anotherSandboxStartsAnew();
+    void anotherSandboxThatDoesNotLoadEmptiesTheHeadset();
+    void aFirstLoadThatFailsIsSaid();
     void aSandboxWithoutAViewStaysInTheWindow();
     void aViewWithAFunctionOfItsOwnIsFound();
     void theSessionEnds();
@@ -152,6 +154,34 @@ void TestXrMode::anotherSandboxStartsAnew()
     m_container->setSource(first);
     m_container->setSource(other);
     QCOMPARE(calls(), QStringList({"let go", "start first", "let go", "start other"}));
+}
+
+// Unlike a save of the sandbox that is shown: its old scene is gone here
+void TestXrMode::anotherSandboxThatDoesNotLoadEmptiesTheHeadset()
+{
+    const QUrl first = sandbox("A.qml", "first");
+    const QUrl broken = write("B.qml", "import QtQuick\nItem { nonsense: 1 }\n");
+    m_container->setSource(first);
+    QVERIFY(m_xr->inHeadset());
+    m_container->setSource(broken);
+    QVERIFY(!m_container->rootObject());
+    QVERIFY(!m_xr->inHeadset());
+    QVERIFY2(!m_xr->line().contains("A.qml") && m_xr->line().contains("B.qml did not load"),
+             qPrintable(m_xr->line()));
+
+    sandbox("B.qml", "mended");
+    QVERIFY(reload());
+    QVERIFY(m_xr->inHeadset());
+    QCOMPARE(calls().last(), QStringLiteral("start mended"));
+}
+
+void TestXrMode::aFirstLoadThatFailsIsSaid()
+{
+    QSignalSpy changed(m_xr.get(), &XrMode::changed);
+    m_container->setSource(write("A.qml", "import QtQuick\nItem { nonsense: 1 }\n"));
+    QCOMPARE(changed.count(), 1);
+    QVERIFY(!m_xr->inHeadset());
+    QVERIFY2(m_xr->line().contains("A.qml did not load"), qPrintable(m_xr->line()));
 }
 
 void TestXrMode::aSandboxWithoutAViewStaysInTheWindow()

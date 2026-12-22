@@ -51,6 +51,7 @@ signals:
 private slots:
     void takeOver();
     void letGo();
+    void onLoadFailed();
     void onArrived();
     void onSessionEnded();
     void onInitializeFailed(const QString& error);

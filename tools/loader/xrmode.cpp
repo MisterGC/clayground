@@ -22,6 +22,7 @@ XrMode::XrMode(HotReloadContainer* container, QObject* parent)
     // The scene is about to be destroyed, by a reload or by another sandbox
     connect(m_container, &HotReloadContainer::engineAboutToBeDestroyed, this, &XrMode::letGo);
     connect(m_container, &HotReloadContainer::sourceChanged, this, &XrMode::letGo);
+    connect(m_container, &HotReloadContainer::loadFailed, this, &XrMode::onLoadFailed);
 }
 
 XrMode::~XrMode()
@@ -106,6 +107,17 @@ void XrMode::letGo()
 {
     if (m_stage)
         QMetaObject::invokeMethod(m_stage.get(), "letGo");
+}
+
+void XrMode::onLoadFailed()
+{
+    // A save that does not load leaves the old scene where it is. A sandbox
+    // that is loaded for the first time has none: the headset is empty.
+    if (m_container->rootObject())
+        return;
+    tell(false, m_stage
+         ? QStringLiteral("%1 did not load, so the headset is empty").arg(sandboxName())
+         : QStringLiteral("%1 did not load").arg(sandboxName()));
 }
 
 void XrMode::onArrived()
