@@ -221,6 +221,14 @@ pictures a second it reaches; the headset's own count is in the `VrApi` lines:
 adb logcat -v time | grep -E "xr-room:|VrApi.*FPS="
 ```
 
+### A CAD file in the headset
+
+`examples/xr-cad`, a CAD file to walk around at a scale you choose, is built,
+signed and installed the same way, with `xr_cad` in place of `xr_room` and
+`xr-cad` in the folder's name. Its log lines begin with `xr-cad:`. What the
+buttons do, and how a file of your own gets onto the headset, is in
+[CAD Files](../cad-files/#a-cad-file-in-the-headset).
+
 ### A Quest app of your own
 
 `QUEST` in the `clay_app()` call is all an app needs. It gives the Android
