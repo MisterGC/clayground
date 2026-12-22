@@ -45,8 +45,10 @@ Item {
     readonly property bool shown: still.shown
     function walk() {
         walker.walking = true;
-        still.standIn.position = Qt.vector3d(5000, 0, 0);
+        still.standIn.position = Qt.vector3d(5000, -head.y, 0);
     }
+    // The eyes 20 above the ground, at the same place
+    function crouch() { head.y = 20; room.position = Qt.vector3d(0, -20, 0); }
     function stop() { walker.walking = false; }
 
     // What StillScreen asks of a Locomotion3D
@@ -69,14 +71,16 @@ Item {
         id: scene
         Node {
             id: room
+            y: -160
             PerspectiveCamera {
                 id: head
+                y: 160
                 clipNear: 5; clipFar: 1000
                 ComfortVignette3D { running: false; strength: "off"; fade: root.dimmed ? 0.6 : 0 }
             }
             // Held in the hand: beside the screen for the viewer, right in
             // front of the stand-in on the picture if it were not hidden
-            Plain { x: 5000; z: -50; scale: Qt.vector3d(20, 20, 1); color: "white" }
+            Plain { x: 5000; y: 160; z: -50; scale: Qt.vector3d(20, 20, 1); color: "white" }
         }
         Plain { position: Qt.vector3d(5000, 500, -300); scale: Qt.vector3d(20, 10, 1); color: "#c04020" }
         Plain { position: Qt.vector3d(5000, -500, -300); scale: Qt.vector3d(20, 10, 1); color: "#2040c0" }
@@ -98,11 +102,11 @@ Item {
             distance: 100
             fade: root.fade
         }
-        // The picture as Qt's own material shows it, below the screen
+        // The picture as Qt's own material shows it, below the screen and beside the stand
         Model {
             source: "#Rectangle"
             visible: root.plainMaterial
-            position: Qt.vector3d(0, -38, -100)
+            position: Qt.vector3d(30, -40, -100)
             scale: Qt.vector3d(0.3, 0.3, 1)
             layers: 1 << 23
             materials: PrincipledMaterial {
@@ -138,6 +142,8 @@ private slots:
     void staysBrightInADimmedRoom();
     void aNearWallDoesNotCoverIt();
     void fadesWithATeleport();
+    void hasTheFrameOfAMonitor();
+    void hasNoStandNearTheGround();
     void goesWithTheWalk();
 
 private:
@@ -246,7 +252,7 @@ void TestStillScreen::showsWhatTheStandInSees()
     // a view's picture upside down. If this fails, Qt has mended it.
     m_view->rootObject()->setProperty("plainMaterial", true);
     const QImage plain = grab(QStringLiteral("qt_material"));
-    const QColor above = at(plain, 0, -30), below = at(plain, 0, -46);
+    const QColor above = at(plain, 30, -32), below = at(plain, 30, -48);
     const bool upright = above.red() > above.blue();
     QVERIFY2(upright != (below.red() > below.blue()),
              qPrintable(above.name() + QStringLiteral(" over ") + below.name()));
@@ -276,6 +282,41 @@ void TestStillScreen::fadesWithATeleport()
     m_view->rootObject()->setProperty("fade", 1.0);
     const QColor faded = at(grab(QStringLiteral("faded")), 0, 8);
     QVERIFY2(faded.red() < 4 && faded.green() < 4 && faded.blue() < 4, qPrintable(faded.name()));
+}
+
+void TestStillScreen::hasTheFrameOfAMonitor()
+{
+    // The picture is 60 x 33.75 here. The bar beside it, the bar below, the
+    // light on that one, and the column of the stand under it.
+    const auto parts = [](const QImage &image) {
+        return QList<QColor>{ at(image, 31, 5, 98.7), at(image, 0, -19, 98.7),
+                              at(image, 20, -18.98, 98.7), at(image, 0, -30, 102) };
+    };
+    const QList<QColor> bright = parts(grab(QStringLiteral("frame")));
+    const QString seen = QStringLiteral("side %1, below %2, light %3, stand %4")
+        .arg(bright[0].name(), bright[1].name(), bright[2].name(), bright[3].name());
+    for (int i : { 0, 1, 3 })
+        QVERIFY2(bright[i].lightness() < 60, qPrintable(seen));
+    QVERIFY2(bright[2].green() > 180 && bright[2].green() > bright[2].red() + 60, qPrintable(seen));
+
+    // As bright as before when the room is not, and in front of a near wall
+    m_view->rootObject()->setProperty("dimmed", true);
+    QCOMPARE(parts(grab(QStringLiteral("frame_dimmed"))), bright);
+    m_view->rootObject()->setProperty("nearWall", true);
+    QCOMPARE(parts(grab(QStringLiteral("frame_near_wall"))), bright);
+    m_view->rootObject()->setProperty("fade", 1.0);
+    for (const QColor &part : parts(grab(QStringLiteral("frame_faded"))))
+        QVERIFY2(part.lightness() < 4, qPrintable(part.name()));
+}
+
+void TestStillScreen::hasNoStandNearTheGround()
+{
+    QObject *root = m_view->rootObject();
+    QMetaObject::invokeMethod(root, "stop");
+    QTRY_VERIFY(!root->property("shown").toBool());
+    QMetaObject::invokeMethod(root, "crouch");
+    QMetaObject::invokeMethod(root, "walk");
+    redAboveBlueBelow(grab(QStringLiteral("crouching")));
 }
 
 void TestStillScreen::goesWithTheWalk()
