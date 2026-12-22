@@ -33,6 +33,7 @@ import os
 import re
 import secrets
 import subprocess
+import sys
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -214,6 +215,15 @@ class AppSources:
         return None
 
 
+class Http(ThreadingHTTPServer):
+    daemon_threads = True
+
+    def handle_error(self, request, client_address):
+        # The cable came out: said by quest-run, and no reason for a traceback
+        if not isinstance(sys.exc_info()[1], ConnectionError):
+            super().handle_error(request, client_address)
+
+
 class LiveServer:
     """Serves one sandbox until close()."""
 
@@ -232,8 +242,7 @@ class LiveServer:
         self.turn = secrets.token_hex(16)
         self.base = ""
         self._publish(sandbox.signature())
-        self.http = ThreadingHTTPServer(("127.0.0.1", port), self._handler())
-        self.http.daemon_threads = True
+        self.http = Http(("127.0.0.1", port), self._handler())
         self.port = self.http.server_address[1]
         self.threads = [threading.Thread(target=self.http.serve_forever, kwargs={"poll_interval": 0.1},
                                          daemon=True),

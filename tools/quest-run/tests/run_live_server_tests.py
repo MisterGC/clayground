@@ -6,10 +6,12 @@
 """
 
 import hashlib
+import io
 import json
 import os
 import shutil
 import socket
+import struct
 import subprocess
 import sys
 import tempfile
@@ -171,6 +173,20 @@ time.sleep(0.5)
 put("games/room/assets/map.svg", "another")
 check("changed since it was listed: 409", ask(server, "/file/" + target["sha256"])[0] == 409)
 L.SCAN = scan
+
+# The cable comes out: the connection is cut and not closed
+stderr, sys.stderr = sys.stderr, io.StringIO()
+for sent in (b"", b"GET /turn HTTP/1.1\r\nHost: x\r\nClay-Nonce: n\r\n\r\n"):
+    cut = socket.create_connection(("127.0.0.1", server.port))
+    cut.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack("ii", 1, 0))
+    cut.sendall(sent)
+    time.sleep(0.2)
+    cut.close()
+time.sleep(0.5)
+said, sys.stderr = sys.stderr.getvalue(), stderr
+check("a connection that is cut is not worth a word", said == "", said)
+check("and the next one is answered", ask(server, "/state?known=")[0] == 200)
+
 with socket.create_connection(("127.0.0.1", server.port)) as open_one:
     target = f"/state?known={state(server)['stamp']}"
     question = (f"GET {target} HTTP/1.1\r\nHost: x\r\nClay-Nonce: n\r\n"
