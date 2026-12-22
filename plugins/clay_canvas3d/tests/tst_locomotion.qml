@@ -391,6 +391,32 @@ Item {
             nearVec(r.room.position, Qt.vector3d(140, 7, 0), 1e-3, "constant height");
         }
 
+        // ------------------------------------------------------------ placing the viewer
+
+        function test_place_head_data() {
+            return [
+                { tag: "looking ahead", rotation: rot(0, 0) },
+                { tag: "looking left and down", rotation: rot(-40, 70) },
+                { tag: "looking back", rotation: rot(10, 180) },
+                { tag: "looking straight down, turned", rotation: rot(0, 70).times(rot(-90, 0)) }
+            ];
+        }
+
+        function test_place_head(d) {
+            // the person stands 1 m east and 2 m south of the room's centre
+            const r = makeRig({ headPosition: Qt.vector3d(100, 150, 200), headRotation: d.rotation });
+            r.room.position = Qt.vector3d(33, 0, 44);
+            r.walker.placeHead(Qt.vector3d(-50, 20, 10), 90);
+            nearVec(r.walker.headScenePosition(), Qt.vector3d(-50, 170, 10), 1e-3,
+                    "the head over the point, at its own height");
+            // yaw 90 is to the left: -X; the top of the head when looking down
+            const up = d.tag.indexOf("straight") >= 0;
+            const f = r.room.rotation.times(d.rotation.times(up ? Qt.vector3d(0, 1, 0)
+                                                                : Qt.vector3d(0, 0, -1)));
+            const flat = Qt.vector3d(f.x, 0, f.z).normalized();
+            nearVec(flat, Qt.vector3d(-1, 0, 0), 1e-3, "facing -X");
+        }
+
         // ------------------------------------------------------------ turning
 
         function test_step_turn_default_45() {

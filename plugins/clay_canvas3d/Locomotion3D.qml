@@ -516,6 +516,30 @@ Node {
     }
 
     /*!
+        \qmlmethod void Locomotion3D::placeHead(vector3d point, real yaw)
+        \brief Puts the head over \a point - the ground under it, scene space -
+        looking \a yaw degrees to the left of -Z, at once and without a fade.
+
+        Where the person stands and looks in the real room does not matter, so
+        this is how a headset app starts at its start: the room is turned and
+        moved until the head is there. Looking up or down is left alone.
+    */
+    function placeHead(point, yaw) {
+        if (!origin) return;
+        let f = headRotation.times(Qt.vector3d(0, 0, -1));
+        // Looking straight down or up says nothing about the direction; the
+        // top of the head does.
+        if (Math.hypot(f.x, f.z) < 0.1)
+            f = headRotation.times(Qt.vector3d(0, f.y < 0 ? 1 : -1, 0));
+        const headYaw = Math.atan2(-f.x, -f.z) * 180 / Math.PI;
+        const rot = Quaternion.fromAxisAndAngle(Qt.vector3d(0, 1, 0), yaw - headYaw);
+        origin.rotation = rot;
+        const head = rot.times(headPosition);
+        placeRoom(Qt.vector3d(point.x - head.x, point.y, point.z - head.z));
+        _groundedAt = null;
+    }
+
+    /*!
         \qmlmethod vector3d Locomotion3D::groundPosition()
         \brief The origin's position with the seated lift taken out: the
         ground the room stands on. What a save keeps, to hand back to
