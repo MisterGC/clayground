@@ -33,6 +33,8 @@ import Clayground.Xr
   kept across a restart. `XrScene` has one as `comfort`.
 - **ComfortPanel** - The page that shows and changes them. `XrScene` brings it
   up on the first start and with the menu button.
+- **XrStage** - An `XrScene` for tools that exchange the scene while the person
+  stays where they are; the Dojo with `--xr` uses it. An app needs `XrScene`.
 - **XrSticks** - Turns the two sticks into walking, turning and aiming, so
   that one push of the right stick means one thing. `XrScene` has one.
 

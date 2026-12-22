@@ -29,6 +29,7 @@ Dojo is the primary development tool for Clayground projects. It monitors your s
 | `--import <dir>` | Add QML import directory |
 | `--watch <dir>` | Watch a folder the sandbox reads files from, also outside its own; see [Files Outside the Sandbox's Folder](#files-outside-the-sandboxs-folder) |
 | `--guistyle <style>` | Set Qt Quick GUI style |
+| `--xr` | Show the sandbox's 3D scene in a VR headset and keep hot reload; see [Editing a Scene While You Stand in It]({{ site.baseurl }}/docs/manual/vr/#editing-a-scene-while-you-stand-in-it) |
 
 ## Keyboard Shortcuts
 

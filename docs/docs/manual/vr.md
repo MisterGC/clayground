@@ -160,21 +160,86 @@ for both eyes, or how fast the Quest draws it. For the first, `xr-room` has a
 [comfort check](../vr-quest-setup/#claygrounds-example-room) of two minutes that
 ends in a mark from 0 to 10.
 
+## Editing a scene while you stand in it
+
+On a Mac the Dojo can show a sandbox in the headset. You save the file, and the
+scene changes around you:
+
+```bash
+./build/bin/claydojo --xr --sbx examples/xr-room/Sandbox.qml
+```
+
+This is an optional way to work. Qt does not support macOS as a VR platform, and
+no app you ship needs any of it: on the Quest an app runs by itself.
+
+- **Which file.** The one that shows the scene in a window, with a `View3D`. A
+  file that is an `XrScene` itself, like `Headset.qml` in the examples, is
+  refused; use the `Sandbox.qml` beside it.
+- **Where you start.** Under the sandbox's camera, looking its way: on the ground
+  below it, or at height 0 when there is no `pickable` ground. What counts is
+  where the camera is when the file is loaded; a map that moves it later comes too
+  late.
+- **After a save** you stand where you stood, in the scene and in your room, and
+  face the same way. A save with an error leaves the old scene standing until the
+  next good one. After a change in C++ the Dojo restarts the loader, and you start
+  under the camera again.
+- **How you move** is `XrScene`'s: the sticks, the teleport and the comfort
+  settings above. The sandbox's own keyboard control does not move you.
+- **What stays in the window** on the Mac: the sandbox's 2D parts, such as a help
+  text, buttons, or a sky painted behind a transparent view. A line at the bottom
+  says where the 3D scene is.
+- **Effects** of an `ExtendedSceneEnvironment` were not tried in the headset.
+
+Without a VR runtime the line says so, and the sandbox shows and reloads in the
+window as it does without `--xr`.
+
+### Through OXRSys to a Quest 3
+
+The Dojo uses the VR runtime that `XR_RUNTIME_JSON` names, else the one that is
+active on the Mac, for example Meta's simulator. To reach a real headset you need
+[OXRSys](https://github.com/demonixis/oxrsys), an open-source runtime by an
+independent project that streams the picture to the Quest over the cable. Its client is
+installed on the headset, which has to be in
+[developer mode](../vr-quest-setup/).
+
+1. In `oxrsys-runtime.toml`, in the `runtime` folder of OXRSys, set
+   `abr_mode = "off"`, `bitrate_mbps = 50`, `resolution_scale = 1.0` and
+   `client_sharpening = 0.3`. With its own settings the picture was blurry.
+2. Connect the headset with the cable and pass on the four ports OXRSys uses:
+
+   ```bash
+   for port in 9944 9945 9946 9948; do adb reverse tcp:$port tcp:$port; done
+   ```
+
+3. Start the Dojo, then the OXRSys client in the headset:
+
+   ```bash
+   XR_RUNTIME_JSON=~/Applications/OXRSys-macOS/runtime/oxrsys-runtime.json \
+     ./build/bin/claydojo --xr --sbx examples/xr-room/Sandbox.qml
+   ```
+
+> **Status.** The Dojo with `--xr` was run in Meta's simulator, and through
+> OXRSys 1.3.0 without a headset connected. Nobody has worn a headset with it
+> yet. Other apps were seen in a Quest 3 through OXRSys over the cable; over
+> Wi-Fi the headset never connected.
+
 ## What is not supported
 
 - **macOS as a VR platform.** Qt does not list it as one. A VR app runs there in
-  Meta's simulator, which is for checking.
+  Meta's simulator, which is for checking, and
+  [through OXRSys](#through-oxrsys-to-a-quest-3), which is for developing.
 - **Other headsets.** Nothing has been tried on any but the Quest 3.
 - **Networking and AI on the Quest.** `Clayground.Network` and `Clayground.Ai`
   are left out of Android builds, so two people cannot meet in one scene yet.
 - **The monitor before Qt 6.11.** The panel does not offer it there, and a
   stored *Monitor* is the still grid.
-- **`ClayWorld3d` in a headset.** It has a window of its own, and its gravity is
-  meant for metres. A physics world in an `XrScene` needs a gravity of 981.
+- **`ClayWorld3d` in an app for the headset.** It has a window of its own, and
+  its gravity is meant for metres. A physics world in an `XrScene` needs a gravity
+  of 981. The Dojo with `--xr` does show such a world, one unit a centimetre.
 - **Hand tracking and the camera's view of the real room.** `XrScene` is used
   with the controllers and has nothing for either.
-- **Hot reload in the headset.** The Dojo shows a scene in a window; a change
-  reaches the headset with a new build.
+- **Hot reload in an app that runs on the Quest itself.** There a change needs a
+  new build. [On a Mac](#editing-a-scene-while-you-stand-in-it) the Dojo has it.
 
 Qt calls its VR module a preview and may still change it. The module needs Qt
 Quick 3D, which is under the GPL.
