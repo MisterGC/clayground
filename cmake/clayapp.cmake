@@ -31,6 +31,8 @@ include(CMakeParseArguments)
 #                 tools/quest-run/quest-run <name> then builds it, installs it
 #                 on the headset, starts it and shows its log;
 #                 tools/quest-run/quest-upload <name> brings it to testers.
+#   DEVELOPMENT - The app is a tool for whoever develops with it and must not
+#                 reach anyone else: quest-upload refuses it.
 #
 # CLAY_QUEST_VERSION_CODE, a cache variable, is the version code of the QUEST
 # apps; a release channel refuses one it has had. quest-upload sets it.
@@ -60,7 +62,7 @@ macro(clay_app CLAY_APP_NAME)
     cmake_minimum_required(VERSION ${CLAY_CMAKE_MIN_VERSION})
 
     # Argument Parsing
-    set (_clay_app_options QUEST)
+    set (_clay_app_options QUEST DEVELOPMENT)
     set (oneValueArgs STYLE VERSION CUSTOM_MAIN APP_ID APP_NAME)
     set (multiValueArgs
             SOURCES
@@ -311,11 +313,16 @@ macro(clay_app CLAY_APP_NAME)
             else()
                 set(_clay_app_apk_dir "${CMAKE_CURRENT_BINARY_DIR}/android-build")
             endif()
+            set(_clay_app_development false)
+            if(CLAY_APP_DEVELOPMENT)
+                set(_clay_app_development true)
+            endif()
             file(CONFIGURE OUTPUT "${CMAKE_BINARY_DIR}/quest-apps/${PROJECT_NAME}.json" CONTENT
 "{
   \"name\": \"${PROJECT_NAME}\",
   \"id\": \"${_clay_app_id}\",
   \"version\": \"${CLAY_APP_VERSION}\",
+  \"development\": ${_clay_app_development},
   \"target\": \"${PROJECT_NAME}_make_apk\",
   \"apk\": \"${_clay_app_apk_dir}/${PROJECT_NAME}.apk\"
 }

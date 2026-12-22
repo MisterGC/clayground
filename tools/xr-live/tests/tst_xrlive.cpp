@@ -1,0 +1,535 @@
+// (c) Clayground Contributors - MIT License, see "LICENSE" file
+//
+// The app that shows a sandbox from the Mac (#676), without a headset: what it
+// fetches, what it refuses, and which scene is on the stage when. The stage is
+// a stand-in that writes down what is asked of it; the real one is tested in
+// plugins/clay_xr, the real server in tools/quest-run.
+
+#include "livescene.h"
+#include "livesource.h"
+
+#include <QCryptographicHash>
+#include <QDir>
+#include <QDirIterator>
+#include <QFile>
+#include <QGuiApplication>
+#include <QJSValue>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QQmlComponent>
+#include <QQmlEngine>
+#include <QQuickItem>
+#include <QSignalSpy>
+#include <QTcpServer>
+#include <QTcpSocket>
+#include <QTemporaryDir>
+#include <QTest>
+#include <memory>
+
+namespace {
+
+const char* kStage = R"(import QtQuick
+QtObject {
+    property var calls: []
+    function takeOver(view, start) { calls.push((start ? "start " : "stay ") + view.objectName); }
+    function letGo() { calls.push("let go"); }
+    function place() { return "1 2 3"; }
+}
+)";
+
+const char* kSandbox = R"(import QtQuick
+import QtQuick3D
+Item { View3D { objectName: "%1"; anchors.fill: parent } }
+)";
+
+QByteArray sha256(const QByteArray& content)
+{
+    return QCryptographicHash::hash(content, QCryptographicHash::Sha256).toHex();
+}
+
+// Answers as quest-run's server does, or worse
+class Mac : public QTcpServer
+{
+public:
+    QMap<QString, QByteArray> files;
+    QString entry = QStringLiteral("room/Sandbox.qml");
+    bool install = false;
+    bool lies = false;              // sends other content than it says
+    bool silent = false;            // breaks off every connection
+    int breakAfter = -1;            // files to send before the connection breaks
+    QStringList asked;
+    QList<QByteArray> words;
+
+    Mac()
+    {
+        listen(QHostAddress::LocalHost);
+        connect(this, &QTcpServer::newConnection, this, [this] {
+            auto* socket = nextPendingConnection();
+            connect(socket, &QTcpSocket::readyRead, this, [this, socket] { read(socket); });
+            connect(socket, &QTcpSocket::disconnected, socket, &QObject::deleteLater);
+        });
+    }
+
+    QUrl url() const { return QUrl(QStringLiteral("http://127.0.0.1:%1").arg(serverPort())); }
+
+    QJsonObject state() const
+    {
+        QJsonArray list;
+        QByteArray all = entry.toUtf8();
+        for (auto it = files.begin(); it != files.end(); ++it) {
+            const QString hash = QString::fromLatin1(sha256(it.value()));
+            list.append(QJsonObject{{"path", it.key()}, {"size", it.value().size()}, {"sha256", hash}});
+            all += it.key().toUtf8() + hash.toUtf8();
+        }
+        const QString version = QString::fromLatin1(sha256(all));
+        return {{"version", version}, {"stamp", version + (install ? "-1" : "-0")},
+                {"install", install}, {"entry", entry}, {"files", list}};
+    }
+
+    // Something changed: whoever waits is told
+    void tell()
+    {
+        const auto waiting = std::exchange(m_waiting, {});
+        for (const auto& socket : waiting)
+            if (socket)
+                answer(socket, 200, QJsonDocument(state()).toJson());
+    }
+
+private:
+    void read(QTcpSocket* socket)
+    {
+        auto& text = m_read[socket];
+        text += socket->readAll();
+        const qsizetype end = text.indexOf("\r\n\r\n");
+        if (end < 0)
+            return;
+        const QByteArray head = std::exchange(text, {}).left(end);
+        const QString path = QString::fromUtf8(head.split(' ').value(1));
+        for (const QByteArray& line : head.split('\n'))
+            if (line.toLower().startsWith("authorization:"))
+                words << line.mid(14).trimmed();
+        asked << path;
+        if (silent) {
+            socket->abort();
+            return;
+        }
+        if (path.startsWith("/state")) {
+            if (path.endsWith("known=" + state().value("stamp").toString()))
+                m_waiting << socket;
+            else
+                answer(socket, 200, QJsonDocument(state()).toJson());
+            return;
+        }
+        for (const QByteArray& content : std::as_const(files)) {
+            if (path != "/file/" + sha256(content))
+                continue;
+            if (breakAfter == 0) {
+                socket->abort();
+                return;
+            }
+            --breakAfter;
+            answer(socket, 200, lies ? "something else" : content);
+            return;
+        }
+        answer(socket, 404, {});
+    }
+
+    void answer(QTcpSocket* socket, int code, const QByteArray& body)
+    {
+        socket->write("HTTP/1.1 " + QByteArray::number(code) + " X\r\nContent-Length: "
+                      + QByteArray::number(body.size()) + "\r\n\r\n" + body);
+    }
+
+    QHash<QTcpSocket*, QByteArray> m_read;
+    QList<QPointer<QTcpSocket>> m_waiting;
+};
+
+} // namespace
+
+class TestXrLive : public QObject
+{
+    Q_OBJECT
+
+private slots:
+    void init();
+    void cleanup();
+
+    void onlyThisDevice_data();
+    void onlyThisDevice();
+    void namesStayInTheFolder_data();
+    void namesStayInTheFolder();
+
+    void aVersionArrivesWhole();
+    void onlyWhatIsNewIsFetched();
+    void anEscapingNameWritesNothing();
+    void contentThatIsAnotherIsNotTaken();
+    void aBreakHalfwayIsNoVersion();
+    void theMacGoesAndComesBack();
+    void aNewInstallIsNoNewVersion();
+    void whatAnEarlierRunLeftGoes();
+
+    void aSaveKeepsThePersonThere();
+    void aVersionThatDoesNotLoadTouchesNothing();
+    void aSandboxWithoutAViewTouchesNothing();
+    void theNewestOfTwoWins();
+    void declaredStateComesBack();
+    void resourcesAreFoundAsInTheDojo();
+
+    void manySavesLeaveNothingBehind();
+
+private:
+    QString write(const QString& version, const QString& qml, const QString& name = "Sandbox.qml");
+    QStringList calls() const
+    {
+        return m_stage->property("calls").value<QJSValue>().toVariant().toStringList();
+    }
+    std::unique_ptr<LiveSource> source() const
+    {
+        return std::make_unique<LiveSource>(m_mac->url(), "word", copy());
+    }
+    QString copy() const { return m_dir->filePath("copy"); }
+
+    std::unique_ptr<QTemporaryDir> m_dir;
+    std::unique_ptr<Mac> m_mac;
+    std::unique_ptr<QQmlEngine> m_engine;
+    std::unique_ptr<QObject> m_stage;
+};
+
+void TestXrLive::init()
+{
+    m_dir = std::make_unique<QTemporaryDir>();
+    m_mac = std::make_unique<Mac>();
+    m_mac->files = {{"room/Sandbox.qml", QByteArray(kSandbox).replace("%1", "first")},
+                    {"kits/Wall.qml", "import QtQuick\nItem {}\n"}};
+    m_engine = std::make_unique<QQmlEngine>();
+    QQmlComponent component(m_engine.get());
+    component.setData(kStage, QUrl());
+    m_stage.reset(component.create());
+    QVERIFY(m_stage);
+}
+
+void TestXrLive::cleanup()
+{
+    m_stage.reset();
+    m_engine.reset();
+    m_mac.reset();
+}
+
+QString TestXrLive::write(const QString& version, const QString& qml, const QString& name)
+{
+    const QString folder = m_dir->filePath(version);
+    QDir().mkpath(folder);
+    QFile file(folder + '/' + name);
+    if (!file.open(QIODevice::WriteOnly))
+        qFatal("cannot write %s", qPrintable(file.fileName()));
+    file.write(qml.toUtf8());
+    return folder;
+}
+
+// ------------------------------------------------------------ what is refused
+
+void TestXrLive::onlyThisDevice_data()
+{
+    QTest::addColumn<QString>("url");
+    QTest::addColumn<bool>("allowed");
+    QTest::newRow("adb's port") << "http://127.0.0.1:4711" << true;
+    QTest::newRow("the network") << "http://192.168.1.20:4711" << false;
+    QTest::newRow("a name") << "http://localhost:4711" << false;
+    QTest::newRow("a name that begins so") << "http://127.0.0.1.example.org:4711" << false;
+    QTest::newRow("a user that looks so") << "http://127.0.0.1:80@example.org:4711" << false;
+    QTest::newRow("no port") << "http://127.0.0.1" << false;
+    QTest::newRow("a file") << "file:///sdcard/Sandbox.qml" << false;
+    QTest::newRow("nothing") << "" << false;
+}
+
+void TestXrLive::onlyThisDevice()
+{
+    QFETCH(QString, url);
+    QFETCH(bool, allowed);
+    QCOMPARE(LiveSource::isAllowed(QUrl(url)), allowed);
+}
+
+void TestXrLive::namesStayInTheFolder_data()
+{
+    QTest::addColumn<bool>("safe");
+    QTest::newRow("room/Sandbox.qml") << true;
+    QTest::newRow("room/..hidden/a b.qml") << true;
+    QTest::newRow("../Sandbox.qml") << false;
+    QTest::newRow("room/../../x") << false;
+    QTest::newRow("room/..") << false;
+    QTest::newRow("/etc/hosts") << false;
+    QTest::newRow("room//x") << false;
+    QTest::newRow("./x") << false;
+    QTest::newRow("C:/x") << false;
+    QTest::newRow("..\\x") << false;
+    QTest::newRow("") << false;
+}
+
+void TestXrLive::namesStayInTheFolder()
+{
+    QFETCH(bool, safe);
+    QCOMPARE(LiveSource::isSafePath(QString::fromUtf8(QTest::currentDataTag())), safe);
+}
+
+// ------------------------------------------------------------------- the copy
+
+void TestXrLive::aVersionArrivesWhole()
+{
+    auto live = source();
+    QSignalSpy ready(live.get(), &LiveSource::ready);
+    live->start();
+    QVERIFY(ready.wait(5000));
+    const QString folder = ready[0][0].toString();
+    QCOMPARE(ready[0][1].toString(), folder + "/room/Sandbox.qml");
+    for (auto it = m_mac->files.cbegin(); it != m_mac->files.cend(); ++it) {
+        QFile file(folder + '/' + it.key());
+        QVERIFY2(file.open(QIODevice::ReadOnly), qPrintable(it.key()));
+        QCOMPARE(file.readAll(), it.value());
+    }
+    QVERIFY(live->connected());
+    for (const QByteArray& word : std::as_const(m_mac->words))
+        QCOMPARE(word, QByteArray("Bearer word"));
+}
+
+void TestXrLive::onlyWhatIsNewIsFetched()
+{
+    auto live = source();
+    QSignalSpy ready(live.get(), &LiveSource::ready);
+    live->start();
+    QVERIFY(ready.wait(5000));
+    m_mac->asked.clear();
+    m_mac->files["room/Sandbox.qml"] = "import QtQuick\nItem { width: 1 }\n";
+    m_mac->tell();
+    QVERIFY(ready.wait(5000));
+    QCOMPARE(m_mac->asked.filter("/file/"),
+             QStringList("/file/" + sha256(m_mac->files["room/Sandbox.qml"])));
+    // Another folder, so that Qt compiles it anew
+    QVERIFY(ready[0][0] != ready[1][0]);
+}
+
+void TestXrLive::anEscapingNameWritesNothing()
+{
+    m_mac->files["../../escaped.qml"] = "x";
+    auto live = source();
+    QSignalSpy ready(live.get(), &LiveSource::ready);
+    QTest::ignoreMessage(QtWarningMsg, "xr-live: refused a file named ../../escaped.qml");
+    live->start();
+    QVERIFY(!ready.wait(800));
+    QCOMPARE(m_mac->asked.filter("/file/"), QStringList());
+    QVERIFY(!QFile::exists(m_dir->filePath("escaped.qml")));
+}
+
+void TestXrLive::contentThatIsAnotherIsNotTaken()
+{
+    m_mac->lies = true;
+    auto live = source();
+    QSignalSpy ready(live.get(), &LiveSource::ready);
+    live->start();
+    QVERIFY(!ready.wait(800));
+    QCOMPARE(QDir(copy() + "/files").entryList(QDir::Files), QStringList());
+    m_mac->lies = false;
+    QVERIFY(ready.wait(5000));
+}
+
+void TestXrLive::aBreakHalfwayIsNoVersion()
+{
+    m_mac->breakAfter = 1;
+    auto live = source();
+    QSignalSpy ready(live.get(), &LiveSource::ready);
+    live->start();
+    QTRY_VERIFY(m_mac->asked.filter("/file/").size() >= 2);
+    QCOMPARE(ready.size(), 0);
+    m_mac->breakAfter = -1;
+    QVERIFY(ready.wait(5000));
+    QVERIFY(QFile::exists(ready[0][0].toString() + "/kits/Wall.qml"));
+}
+
+void TestXrLive::theMacGoesAndComesBack()
+{
+    auto live = source();
+    QSignalSpy ready(live.get(), &LiveSource::ready);
+    live->start();
+    QVERIFY(ready.wait(5000));
+    // A warning says it, once
+    int warnings = 0;
+    static int* counter = nullptr;
+    counter = &warnings;
+    auto* before = qInstallMessageHandler([](QtMsgType, const QMessageLogContext&, const QString& text) {
+        if (text.contains("does not answer")) ++*counter;
+    });
+    m_mac->silent = true;
+    m_mac->install = true;      // wakes the one that waits
+    m_mac->tell();
+    QTRY_VERIFY_WITH_TIMEOUT(!live->connected(), 5000);
+    QTest::qWait(1500);
+    qInstallMessageHandler(before);
+    QCOMPARE(warnings, 1);
+
+    m_mac->silent = false;
+    QTRY_VERIFY_WITH_TIMEOUT(live->connected(), 5000);
+    QTest::qWait(200);
+    QCOMPARE(ready.size(), 1);      // the same version is not loaded again
+    m_mac->files["room/Sandbox.qml"] = "import QtQuick\nItem { width: 2 }\n";
+    m_mac->tell();
+    QVERIFY(ready.wait(5000));
+}
+
+void TestXrLive::aNewInstallIsNoNewVersion()
+{
+    auto live = source();
+    QSignalSpy ready(live.get(), &LiveSource::ready);
+    QSignalSpy install(live.get(), &LiveSource::needsInstallChanged);
+    live->start();
+    QVERIFY(ready.wait(5000));
+    QTRY_VERIFY(m_mac->asked.filter("/state").size() == 2);
+    m_mac->install = true;
+    m_mac->tell();
+    QVERIFY(install.wait(5000));
+    QVERIFY(live->needsInstall());
+    QCOMPARE(ready.size(), 1);
+}
+
+void TestXrLive::whatAnEarlierRunLeftGoes()
+{
+    QDir().mkpath(copy() + "/version-7/room");
+    QFile old(copy() + "/version-7/room/Private.qml");
+    QVERIFY(old.open(QIODevice::WriteOnly));
+    old.close();
+    auto live = source();
+    QVERIFY(!QFile::exists(old.fileName()));
+}
+
+// ------------------------------------------------------------------ the scene
+
+void TestXrLive::aSaveKeepsThePersonThere()
+{
+    LiveScene scene(m_stage.get());
+    QSignalSpy shown(&scene, &LiveScene::shown);
+    const QString one = write("1", QString(kSandbox).arg("first"));
+    scene.load(one, one + "/Sandbox.qml");
+    QVERIFY(shown.wait(5000));
+    const QString two = write("2", QString(kSandbox).arg("second"));
+    scene.load(two, two + "/Sandbox.qml");
+    QVERIFY(shown.wait(5000));
+    QCOMPARE(calls(), QStringList({"let go", "start first", "let go", "stay second"}));
+    QCOMPARE(shown[1][0].toString(), two);
+    // Never in a window: a view that was drawn once cannot be handed over
+    QVERIFY(!scene.root()->window());
+}
+
+void TestXrLive::aVersionThatDoesNotLoadTouchesNothing()
+{
+    LiveScene scene(m_stage.get());
+    QSignalSpy shown(&scene, &LiveScene::shown), failed(&scene, &LiveScene::failed);
+    const QString one = write("1", QString(kSandbox).arg("first"));
+    scene.load(one, one + "/Sandbox.qml");
+    QVERIFY(shown.wait(5000));
+    auto* root = scene.root();
+    const QString two = write("2", "import QtQuick\nItem {\n  nonsense: 1\n}\n");
+    scene.load(two, two + "/Sandbox.qml");
+    QVERIFY(failed.wait(5000));
+    // File and line, without the folder on the device
+    QVERIFY2(failed[0][0].toString().startsWith("Sandbox.qml:3"), qPrintable(failed[0][0].toString()));
+    QCOMPARE(scene.root(), root);
+    QCOMPARE(calls(), QStringList({"let go", "start first"}));
+    const QString three = write("3", QString(kSandbox).arg("third"));
+    scene.load(three, three + "/Sandbox.qml");
+    QVERIFY(shown.wait(5000));
+    QCOMPARE(calls().last(), "stay third");
+}
+
+void TestXrLive::aSandboxWithoutAViewTouchesNothing()
+{
+    LiveScene scene(m_stage.get());
+    QSignalSpy failed(&scene, &LiveScene::failed);
+    const QString one = write("1", "import QtQuick\nItem {}\n");
+    scene.load(one, one + "/Sandbox.qml");
+    QVERIFY(failed.wait(5000));
+    QVERIFY(failed[0][0].toString().contains("no View3D"));
+    QCOMPARE(calls(), QStringList());
+}
+
+void TestXrLive::theNewestOfTwoWins()
+{
+    LiveScene scene(m_stage.get());
+    QSignalSpy shown(&scene, &LiveScene::shown);
+    const QString one = write("1", QString(kSandbox).arg("first"));
+    const QString two = write("2", QString(kSandbox).arg("second"));
+    scene.load(one, one + "/Sandbox.qml");
+    scene.load(two, two + "/Sandbox.qml");
+    QVERIFY(shown.wait(5000));
+    QTest::qWait(200);
+    QCOMPARE(shown.size(), 1);
+    QCOMPARE(calls(), QStringList({"let go", "start second"}));
+}
+
+void TestXrLive::declaredStateComesBack()
+{
+    const QString qml = R"(import QtQuick
+import QtQuick3D
+import Clayground.Common
+Item {
+    property int points: 0
+    property int version: %1
+    View3D { objectName: "v%1" }
+    SceneState { name: "game"; save: () => ({ points: points }); load: (s) => { points = s.points; } }
+}
+)";
+    LiveScene scene(m_stage.get());
+    QSignalSpy shown(&scene, &LiveScene::shown);
+    const QString one = write("1", qml.arg(1));
+    scene.load(one, one + "/Sandbox.qml");
+    QVERIFY(shown.wait(5000));
+    scene.root()->setProperty("points", 42);
+    const QString two = write("2", qml.arg(2));
+    scene.load(two, two + "/Sandbox.qml");
+    QVERIFY(shown.wait(5000));
+    QCOMPARE(scene.root()->property("version").toInt(), 2);
+    QTRY_COMPARE(scene.root()->property("points").toInt(), 42);
+}
+
+void TestXrLive::resourcesAreFoundAsInTheDojo()
+{
+    LiveScene scene(m_stage.get());
+    QSignalSpy shown(&scene, &LiveScene::shown);
+    const QString one = write("1", R"(import QtQuick
+import QtQuick3D
+import Clayground.Common
+Item { property string map: Clayground.resource("map.svg"); View3D {} }
+)");
+    scene.load(one, one + "/Sandbox.qml");
+    QVERIFY(shown.wait(5000));
+    QCOMPARE(scene.root()->property("map").toString(), one + "/map.svg");
+}
+
+// ----------------------------------------------------------------------- both
+
+void TestXrLive::manySavesLeaveNothingBehind()
+{
+    auto live = source();
+    LiveScene scene(m_stage.get());
+    connect(live.get(), &LiveSource::ready, &scene, &LiveScene::load);
+    connect(&scene, &LiveScene::shown, live.get(), &LiveSource::keepOnly);
+    QSignalSpy shown(&scene, &LiveScene::shown);
+    live->start();
+    QVERIFY(shown.wait(5000));
+
+    int gone = 0;
+    for (int i = 1; i <= 50; ++i) {
+        connect(scene.root(), &QObject::destroyed, this, [&gone] { ++gone; });
+        m_mac->files["room/Sandbox.qml"] = QByteArray(kSandbox).replace("%1", "save " + QByteArray::number(i));
+        m_mac->tell();
+        QTRY_COMPARE_WITH_TIMEOUT(shown.size(), i + 1, 5000);
+    }
+    QCOMPARE(gone, 50);
+    QCOMPARE(calls().last(), "stay save 50");
+    QCOMPARE(QDir(copy()).entryList({"version-*"}, QDir::Dirs).size(), 1);
+    int files = 0;
+    for (QDirIterator it(copy(), QDir::Files, QDirIterator::Subdirectories); it.hasNext(); it.next())
+        ++files;
+    QCOMPARE(files, 4);     // two of the sandbox, each stored and in the version
+}
+
+QTEST_MAIN(TestXrLive)
+#include "tst_xrlive.moc"

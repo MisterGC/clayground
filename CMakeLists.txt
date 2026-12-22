@@ -126,6 +126,11 @@ add_subdirectory (plugins)
 if(CLAYGROUND_WITH_TOOLS)
     if(NOT (ANDROID OR IOS OR EMSCRIPTEN))
         add_subdirectory (tools)
+    elseif(ANDROID AND TARGET ClayXr AND PROJECT_IS_TOP_LEVEL)
+        # What quest-run --sbx installs on the headset (#676). A game that
+        # pulls Clayground in gets no part of it.
+        add_subdirectory (tools/scene)
+        add_subdirectory (tools/xr-live)
     endif()
 endif()
 
