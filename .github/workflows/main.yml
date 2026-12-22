@@ -220,6 +220,9 @@ jobs:
         "$PY" ../tools/ci/ctest_retry.py --label network --retries 2 -- --output-on-failure ${{ matrix.shard.ctest }}
       env:
         QT_QPA_PLATFORM: ${{ runner.os == 'Linux' && 'offscreen' || '' }}
+        # On Windows a Qt test without a console writes its log to the
+        # debugger: a red one said nothing about why
+        QT_FORCE_STDERR_LOGGING: 1
 
     # A passing test prints nothing above, so whether a lab's records were
     # regenerated or NOT RUN was nowhere in the log; ctest keeps every test's
