@@ -161,6 +161,14 @@ runtime. `labs/CMakeLists.txt` exists only to register the kits' node suites.
   `--crop`. Exit 1 = never loaded, 2 = loaded with scene errors, 3 = `--wait-for`
   never satisfied. Prefer querying the scene over screenshotting for anything
   numeric.
+- `tools/quest-run/quest-run <app>` builds a `clay_app(... QUEST)`, installs it
+  on the connected Quest, starts it and prints its log; `--seconds N` ends the
+  run, `--json` gives the result as one document, `--build-only` needs no
+  headset. Exit 3 = no headset. Manual: `docs/docs/manual/vr-quest-setup.md`.
+- `tools/quest-run/quest-upload <app> --dry-run` signs a Quest app with the
+  owner's release key and checks it against Meta's packaging rules; exit 6 =
+  Meta would refuse it. Without `--dry-run` it uploads to Meta: only when the
+  owner asked for that upload. Manual: `docs/docs/manual/vr-quest-testers.md`.
 - The dojo/loader inspector speaks a file protocol under `.clay/` in the
   sandbox's directory (`request.json` → `response.json`, one request in flight
   at a time). Normative contract: `docs/docs/manual/inspector.md`. The

@@ -13,9 +13,13 @@ clay_plugin(Xr
     SOURCES
         keepawake.cpp
         keepawake.h
+    RESOURCES
+        monitor_screen.vert
+        monitor_screen.frag
     QML_FILES
         ComfortPanel.qml
         ComfortSettings.qml
+        StillScreen.qml
         XrScene.qml
         XrSticks.qml
     LINK_LIBS
@@ -38,3 +42,26 @@ clay_add_qml_test(xr_qml IMPORTS_BUILT_MODULE
     DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/tests)
 set_property(TEST qml_xr_qml APPEND PROPERTY ENVIRONMENT
     "XR_RUNTIME_JSON=${CMAKE_CURRENT_BINARY_DIR}/no-runtime.json")
+
+# The picture on the still screen (#706), with the platform's graphics API and
+# with OpenGL, which a Quest app uses and where a view's picture is stored the
+# other way up.
+if(BUILD_TESTING)
+    find_package(Qt6 REQUIRED COMPONENTS Test)
+    add_executable(tst_xr_stillscreen tests/tst_stillscreen.cpp)
+    set_target_properties(tst_xr_stillscreen PROPERTIES AUTOMOC ON)
+    target_compile_definitions(tst_xr_stillscreen PRIVATE
+        XR_QML_DIR="${CMAKE_CURRENT_SOURCE_DIR}"
+        CANVAS3D_QML_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../clay_canvas3d"
+    )
+    target_link_libraries(tst_xr_stillscreen PRIVATE
+        Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick Qt6::Quick3D Qt6::Test
+    )
+    foreach(_api native opengl)
+        add_test(NAME xr_stillscreen_${_api} COMMAND tst_xr_stillscreen)
+        set_tests_properties(xr_stillscreen_${_api} PROPERTIES
+            LABELS "xr;render"
+            ENVIRONMENT "QT_DISABLE_SHADER_DISK_CACHE=1")
+    endforeach()
+    set_property(TEST xr_stillscreen_opengl APPEND PROPERTY ENVIRONMENT "QSG_RHI_BACKEND=opengl")
+endif()

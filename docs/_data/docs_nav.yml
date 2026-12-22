@@ -37,10 +37,14 @@
       url: /docs/manual/building-a-lab/
     - title: CAD Files
       url: /docs/manual/cad-files/
+    - title: VR
+      url: /docs/manual/vr/
     - title: VR Movement
       url: /docs/manual/vr-movement/
     - title: VR Setup on a Mac
       url: /docs/manual/vr-quest-setup/
+    - title: Quest Apps for Testers
+      url: /docs/manual/vr-quest-testers/
 
 - title: Plugin Reference
   url: /docs/plugins/

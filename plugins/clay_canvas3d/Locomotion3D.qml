@@ -239,6 +239,17 @@ Node {
     property real bodyRadius: 0.25
 
     /*!
+        \qmlproperty bool Locomotion3D::wallsHoldSteps
+        \brief Whether a real step into a wall is held as a stick walk is.
+        Default false: a wall stops the stick, never the person.
+
+        For a viewer who cannot see the wall, such as one who watches the walk
+        on a screen: a step into it moves the room back by as much, so the
+        head stays \l bodyRadius away from the wall.
+    */
+    property bool wallsHoldSteps: false
+
+    /*!
         \qmlproperty int Locomotion3D::fadeMs
         \brief Milliseconds of the teleport fade, each way: the view fades
         out over this time, jumps, and fades back in. Default 150; 0 jumps
@@ -458,6 +469,7 @@ Node {
     function step(seconds) {
         if (!origin) { _halt(); return; }
         const dt = Math.max(0, Math.min(seconds, 0.1));
+        _holdSteps();
         _stepTurn(dt);
         _stepWalk(dt);
         _stepGround();
@@ -731,6 +743,24 @@ Node {
                          position: r.scenePosition, normal: r.sceneNormal };
         }
         return { hit: false };
+    }
+
+    // Where the head was in the room when its steps were last looked at. In
+    // the room and not in the scene: a teleport or a turn is no step.
+    property var _steppedFrom: null
+    onWallsHoldStepsChanged: _steppedFrom = wallsHoldSteps ? _headInRoom() : null
+    function _headInRoom() { return Qt.vector3d(headPosition.x, headPosition.y, headPosition.z); }
+
+    function _holdSteps() {
+        if (!wallsHoldSteps) return;
+        const was = _steppedFrom;
+        _steppedFrom = _headInRoom();
+        if (!was) return;
+        const moved = origin.rotation.times(_steppedFrom.minus(was));
+        const step = Qt.vector3d(moved.x, 0, moved.z);
+        if (step.length() < 1e-4) return;
+        const held = _slide(headScenePosition().minus(step), step).minus(step);
+        if (held.length() > 1e-6) _place(origin.position.plus(held));
     }
 
     // The ground a person at \a pos (the head, scene space) can stand on
