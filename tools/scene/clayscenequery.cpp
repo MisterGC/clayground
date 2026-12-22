@@ -536,7 +536,9 @@ bool typeMatches(const QObject* obj, const QString& wanted)
     if (cls.compare(wanted, Qt::CaseInsensitive) == 0)
         return true;
     if (wanted.compare(QLatin1String("View3D"), Qt::CaseInsensitive) == 0)
-        return cls == QLatin1String("QQuick3DViewport");
+        // Not by its name: a View3D that declares a property or a function in
+        // the sandbox is of a type made for it, QQuick3DViewport_QML_12 (#700)
+        return obj->inherits("QQuick3DViewport");
 
     // Base types count. A sandbox root is its own QML type deriving from
     // ClayWorld2d, and every body in it derives from PhysicsItem - asking for

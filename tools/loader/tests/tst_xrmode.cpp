@@ -38,6 +38,7 @@ private slots:
     void aSaveThatDoesNotLoadTouchesNothing();
     void anotherSandboxStartsAnew();
     void aSandboxWithoutAViewStaysInTheWindow();
+    void aViewWithAFunctionOfItsOwnIsFound();
     void theSessionEnds();
     void headsetFiles_data();
     void headsetFiles();
@@ -159,6 +160,15 @@ void TestXrMode::aSandboxWithoutAViewStaysInTheWindow()
     QVERIFY(!m_xr->inHeadset());
     QVERIFY2(m_xr->line().contains("no View3D"), qPrintable(m_xr->line()));
     QCOMPARE(calls(), QStringList({"let go"}));
+}
+
+// Such a View3D is of a type QML makes for it; voxelworld and ClayWorld3d have one
+void TestXrMode::aViewWithAFunctionOfItsOwnIsFound()
+{
+    m_container->setSource(write("A.qml", "import QtQuick\nimport QtQuick3D\n"
+                                          "Item { View3D { objectName: \"own\"; property int n: 1\n"
+                                          "function f() {} } }\n"));
+    QCOMPARE(calls().last(), QStringLiteral("start own"));
 }
 
 void TestXrMode::theSessionEnds()
