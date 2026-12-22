@@ -7,7 +7,8 @@
 //
 // The room: 6 m x 6 m, floor at y = 0, four walls 2.5 m high at x, z = +-300,
 // one unit a centimetre. A ramp too steep to stand on rises from x = 60
-// towards +x, in the back third of the room (z > 100). The viewer starts in the middle, facing -Z, eyes at 1.6 m.
+// towards +x, in the back third of the room (z > 100). `extra` adds planes for
+// the cases that go up and down. The viewer starts in the middle, facing -Z, eyes at 1.6 m.
 //
 // `import ".."` picks up the plugin's QML sources directly, so the suite needs
 // no compiled plugin and runs anywhere qmltestrunner does.
@@ -38,11 +39,26 @@ Item {
     }
 
     property int casts: 0
+    // more planes, for one test at a time
+    property var extra: []
+    function slope(degrees, x0, y0, min, max) {
+        const s = Math.sin(degrees * Math.PI / 180), c = Math.cos(degrees * Math.PI / 180);
+        return { n: Qt.vector3d(-s, c, 0), d: -s * x0 + c * y0, min: min, max: max };
+    }
+    // a block from x0 to x1, h high, right across the front of the room
+    function block(x0, x1, h) {
+        return [
+            { n: Qt.vector3d(0, 1, 0), d: h, min: [x0, h - 1, -300], max: [x1, h + 1, 100] },
+            { n: Qt.vector3d(-1, 0, 0), d: -x0, min: [x0 - 1, 0, -300], max: [x0 + 1, h, 100] },
+            { n: Qt.vector3d(1, 0, 0), d: x1, min: [x1 - 1, 0, -300], max: [x1 + 1, h, 100] },
+            { n: Qt.vector3d(0, 0, 1), d: 100, min: [x0, 0, 99], max: [x1, h, 101] }
+        ];
+    }
 
     function castRay(from, dir, length) {
         ++casts;
         let best = { hit: false, distance: Infinity };
-        for (const p of planes) {
+        for (const p of planes.concat(extra)) {
             const denom = p.n.dotProduct(dir);
             if (denom > -1e-9) continue;
             const t = (p.d - p.n.dotProduct(from)) / denom;
@@ -99,6 +115,8 @@ Item {
 
     TestCase {
         name: "Locomotion3D"
+
+        function cleanup() { top.extra = []; }
 
         function makeRig(props) {
             const rig = createTemporaryObject(rigComponent, holder);
@@ -241,6 +259,162 @@ Item {
             run(r.walker, 4);
             near(r.walker.headScenePosition().x, 275, 1e-3, "head keeps the radius");
             near(r.room.position.x, 175, 1e-3, "the room stops 1 m short of it");
+        }
+
+        // ------------------------------------------------------------ up and down
+
+        // A ramp of 15 degrees from x = 60 up to x = 160, then a platform at
+        // the height it ends at.
+        readonly property real rampTop: 100 * Math.tan(15 * Math.PI / 180)
+        function ramp() {
+            return [ top.slope(15, 60, 0, [60, -1, -300], [160, 250, 100]),
+                     { n: Qt.vector3d(0, 1, 0), d: rampTop, min: [160, 0, -300], max: [300, 250, 100] } ];
+        }
+
+        function test_stick_walks_up_a_ramp_and_down_again() {
+            top.extra = ramp();
+            const r = makeRig({ moveStick: Qt.vector2d(1, 0) });
+            run(r.walker, 0.5);                  // x = 70, 10 cm onto the ramp
+            near(r.room.position.x, 70, 1e-3, "the ramp does not slow the walk");
+            near(r.room.position.y, 10 * Math.tan(15 * Math.PI / 180), 1e-3, "on the ramp");
+            run(r.walker, 1);                    // x = 210, on the platform
+            near(r.room.position.y, rampTop, 1e-3, "on the platform");
+            near(r.walker.headScenePosition().y, rampTop + 160, 1e-3, "eyes 1.6 m above it");
+            r.walker.moveStick = Qt.vector2d(-1, 0);
+            run(r.walker, 1.5);
+            near(r.room.position.x, 0, 1e-3, "back where it began");
+            near(r.room.position.y, 0, 1e-3, "and down again");
+        }
+
+        function test_real_walking_goes_up_the_ramp() {
+            top.extra = ramp();
+            const r = makeRig();
+            r.walker.step(1 / 60);
+            r.walker.headPosition = Qt.vector3d(110, 160, 0);
+            r.walker.step(1 / 60);
+            nearVec(r.room.position, Qt.vector3d(0, 50 * Math.tan(15 * Math.PI / 180), 0), 1e-3,
+                    "the room rises under the person and moves nowhere else");
+            r.walker.headPosition = Qt.vector3d(0, 160, 0);
+            r.walker.step(1 / 60);
+            nearVec(r.room.position, Qt.vector3d(0, 0, 0), 1e-3, "and comes down again");
+        }
+
+        function test_nodding_does_not_move_the_room() {
+            const r = makeRig();
+            r.room.position = Qt.vector3d(0, 20, 0);
+            r.walker.step(1 / 60);
+            r.walker.headPosition = Qt.vector3d(0, 120, 0);
+            r.walker.step(1 / 60);
+            near(r.room.position.y, 20, 1e-6, "a head going down is not a walk");
+        }
+
+        function test_low_step_is_walked_up() {
+            top.extra = top.block(100, 200, 25);
+            const r = makeRig({ moveStick: Qt.vector2d(1, 0) });
+            run(r.walker, 1);
+            near(r.room.position.x, 140, 1e-3, "no stop at a 25 cm step");
+            near(r.room.position.y, 25, 1e-3, "on it");
+            run(r.walker, 0.75);
+            near(r.room.position.y, 0, 1e-3, "and off it again");
+        }
+
+        function test_high_block_below_the_eyes_stops_the_walk() {
+            top.extra = top.block(100, 200, 40);
+            const r = makeRig({ moveStick: Qt.vector2d(1, 0) });
+            run(r.walker, 2);
+            nearVec(r.room.position, Qt.vector3d(75, 0, 0), 1e-3, "stops 25 cm short of a 40 cm block");
+            r.walker.moveStick = Qt.vector2d(1, 1);
+            run(r.walker, 0.5);
+            near(r.room.position.x, 75, 1e-3, "at an angle it keeps the gap");
+            verify(r.room.position.z < -40, "and slides on beside it, z " + r.room.position.z);
+        }
+
+        function test_steep_ramp_stops_the_walk() {
+            // the room's own 40 degree ramp, from its foot at x = 60
+            const r = makeRig({ moveStick: Qt.vector2d(1, 0),
+                                headPosition: Qt.vector3d(0, 160, 200) });
+            run(r.walker, 2);
+            verify(r.room.position.x <= 60 && r.room.position.x > 30,
+                   "stops at the foot, x " + r.room.position.x);
+            near(r.room.position.y, 0, 1e-3, "without climbing");
+        }
+
+        function test_edge_stops_the_walk_and_is_walked_along() {
+            top.extra = top.block(-50, 100, 40);
+            const r = makeRig({ moveStick: Qt.vector2d(1, 0) });
+            r.walker.placeRoom(Qt.vector3d(0, 40, 0));
+            run(r.walker, 2);
+            verify(r.room.position.x > 95 && r.room.position.x <= 100,
+                   "stops at the edge, x " + r.room.position.x);
+            near(r.room.position.y, 40, 1e-3, "without falling");
+            r.walker.moveStick = Qt.vector2d(1, 1);
+            run(r.walker, 0.5);
+            verify(r.room.position.x <= 100 && r.room.position.z < -20,
+                   "carries on beside it " + r.room.position);
+            near(r.room.position.y, 40, 1e-3, "still on top");
+        }
+
+        function test_real_walking_over_an_edge_keeps_the_height() {
+            top.extra = top.block(-50, 100, 40);
+            const r = makeRig();
+            r.walker.placeRoom(Qt.vector3d(0, 40, 0));
+            r.walker.step(1 / 60);
+            r.walker.headPosition = Qt.vector3d(150, 160, 0);
+            r.walker.step(1 / 60);
+            near(r.room.position.y, 40, 1e-6, "no fall");
+            r.walker.moveStick = Qt.vector2d(-1, 0);
+            run(r.walker, 0.5);
+            near(r.room.position.x, -70, 1e-3, "the stick leads back");
+            near(r.room.position.y, 40, 1e-3, "onto the block");
+        }
+
+        function test_seated_lift_stays_on_the_ramp() {
+            top.extra = ramp();
+            const r = makeRig({ moveStick: Qt.vector2d(1, 0), seated: true });
+            run(r.walker, 1.5);
+            near(r.room.position.y, rampTop + 40, 1e-3, "the platform plus the lift");
+            near(r.walker.groundPosition().y, rampTop, 1e-3, "the ground is the platform");
+        }
+
+        function test_follow_ground_off_keeps_the_height() {
+            top.extra = ramp();
+            const r = makeRig({ moveStick: Qt.vector2d(1, 0), followGround: false });
+            run(r.walker, 1.5);
+            nearVec(r.room.position, Qt.vector3d(210, 0, 0), 1e-3, "straight through");
+        }
+
+        function test_no_ground_is_walked_freely() {
+            const r = makeRig({ moveStick: Qt.vector2d(1, 0) });
+            r.walker.castRay = () => ({ hit: false });
+            r.room.position = Qt.vector3d(0, 7, 0);
+            run(r.walker, 1);
+            nearVec(r.room.position, Qt.vector3d(140, 7, 0), 1e-3, "constant height");
+        }
+
+        // ------------------------------------------------------------ placing the viewer
+
+        function test_place_head_data() {
+            return [
+                { tag: "looking ahead", rotation: rot(0, 0) },
+                { tag: "looking left and down", rotation: rot(-40, 70) },
+                { tag: "looking back", rotation: rot(10, 180) },
+                { tag: "looking straight down, turned", rotation: rot(0, 70).times(rot(-90, 0)) }
+            ];
+        }
+
+        function test_place_head(d) {
+            // the person stands 1 m east and 2 m south of the room's centre
+            const r = makeRig({ headPosition: Qt.vector3d(100, 150, 200), headRotation: d.rotation });
+            r.room.position = Qt.vector3d(33, 0, 44);
+            r.walker.placeHead(Qt.vector3d(-50, 20, 10), 90);
+            nearVec(r.walker.headScenePosition(), Qt.vector3d(-50, 170, 10), 1e-3,
+                    "the head over the point, at its own height");
+            // yaw 90 is to the left: -X; the top of the head when looking down
+            const up = d.tag.indexOf("straight") >= 0;
+            const f = r.room.rotation.times(d.rotation.times(up ? Qt.vector3d(0, 1, 0)
+                                                                : Qt.vector3d(0, 0, -1)));
+            const flat = Qt.vector3d(f.x, 0, f.z).normalized();
+            nearVec(flat, Qt.vector3d(-1, 0, 0), 1e-3, "facing -X");
         }
 
         // ------------------------------------------------------------ turning

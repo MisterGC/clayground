@@ -1,0 +1,28 @@
+// (c) Clayground Contributors - MIT License, see "LICENSE" file
+
+/*!
+    \qmlmodule Clayground.Xr
+    \title Clayground XR Module
+    \brief Shows a 3D scene in a VR headset and moves the viewer through it.
+
+    The XR module is built only when Qt has its VR module, Qt Quick 3D Xr.
+    Nothing else in Clayground depends on it.
+
+    \section1 Usage
+
+    \qml
+    import Clayground.Xr
+
+    XrScene {
+        startPosition: Qt.vector3d(0, 0, 250)
+        Room {}
+    }
+    \endqml
+
+    \section1 Types
+
+    \list
+    \li XrScene - shows the scene inside it in the headset, with movement
+    \li XrSticks - what the two sticks mean
+    \endlist
+*/

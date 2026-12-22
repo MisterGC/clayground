@@ -34,6 +34,7 @@ plugins=(
     "svg:SVG"
     "cad:CAD"
     "cad3d:CAD 3D"
+    "xr:XR"
     "canvas:Canvas"
     "canvas3d:Canvas3D"
     "character3d:Character3D"

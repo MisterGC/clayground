@@ -1,0 +1,129 @@
+# Clay XR Plugin
+
+The Clay XR plugin shows a 3D scene in a VR headset and moves the viewer
+through it with the headset's controllers. The first headset it is made for is
+the Meta Quest 3.
+
+It is built only when Qt has its VR module, Qt Quick 3D Xr, which Qt still
+calls a preview. Nothing else in Clayground depends on it, so a build without
+that module is the same as before. An app that uses it needs Qt Quick 3D,
+which is under the GPL.
+
+> **Status.** The scene, the start position and the movement were run in
+> Meta's XR Simulator on a Mac. In a headset the plugin has not been checked
+> yet.
+
+## Getting Started
+
+```qml
+import Clayground.Xr
+```
+
+## Core Components
+
+- **XrScene** - Shows the scene inside it in the headset, one unit a
+  centimetre, and brings the movement with it: real walking, stick walking
+  with the edge of the view covered, step turns and teleport.
+- **XrSticks** - Turns the two sticks into walking, turning and aiming, so
+  that one push of the right stick means one thing. `XrScene` has one.
+
+## Usage Examples
+
+### A scene for headset and window
+
+The scene is one file with a plain `Node` as its root. It names no view and no
+camera:
+
+```qml
+// Room.qml
+import QtQuick3D
+import Clayground.Canvas3D
+
+Node {
+    DirectionalLight {
+        eulerRotation: Qt.vector3d(-60, -30, 0)
+        castsShadow: true
+        shadowMapQuality: Light.ShadowMapQualityHigh
+        shadowMapFar: 1200              // no larger than the scene
+        lockShadowmapTexels: true       // edges stay still while the head moves
+    }
+    Box3D { y: -20; width: 800; height: 20; depth: 800; pickable: true }
+}
+```
+
+The headset shows it like this:
+
+```qml
+import Clayground.Xr
+
+XrScene {
+    startPosition: Qt.vector3d(0, 0, 250)
+    Room {}
+}
+```
+
+and a `View3D { Room {} }` shows the same file in a window.
+`examples/xr-room` does both.
+
+### The default movement
+
+| Input | What it does |
+|---|---|
+| walking in the real room | moves you one to one |
+| left stick | walks at 1 m/s where the right controller points |
+| right stick sideways | turns by 45 degrees |
+| right stick forward | aims a teleport; letting go jumps |
+
+While the stick walks, the edge of the view is covered by a grid that stands
+still, as far in as `ComfortVignette3D` goes. Everything can be changed
+through the two objects behind it:
+
+```qml
+XrScene {
+    locomotion.walkSpeed: 1.4
+    locomotion.turnStep: 30
+    vignette.strength: "medium"
+    Room {}
+}
+```
+
+What they offer is on the manual page
+[VR Movement](/docs/manual/vr-movement/).
+
+### Lines and labels
+
+`LineBatch3D` and `LabelBatch3D` need the size of the picture in pixels:
+
+```qml
+XrScene {
+    id: scene
+    LineBatch3D {
+        viewportSize: Qt.vector2d(scene.eyePixelSize.width, scene.eyePixelSize.height)
+    }
+}
+```
+
+## Good to know
+
+- **Ground and walls** answer the viewer's rays only with `pickable: true`.
+- **The start.** Wherever you stand in the real room, the scene is placed so
+  that you begin over `startPosition`, looking along `startYaw`.
+  `recenter()` puts you back there.
+- **The real room's edge** is the headset's business: nothing here switches
+  its boundary off, and a virtual wall never holds you back when you walk for
+  real.
+- **Shadows** need the three settings above. With Qt's defaults their edges
+  crawl whenever the head moves.
+- **Physics.** One unit is a centimetre, so a physics world needs a gravity of
+  981. `ClayWorld3d` sets 9.81 and has a window of its own; it cannot be shown
+  in a headset yet.
+- **No headset.** `error` says why nothing is shown and `initializeFailed` is
+  emitted; the app runs on.
+- **On a Mac** the app keeps macOS from slowing it down while no window of its
+  own is in front.
+
+## Building for the Quest
+
+An app that adds `QUEST` to its `clay_app()` call builds as a Quest app; the
+steps are on the manual page
+[VR Setup on a Mac](/docs/manual/vr-quest-setup/).

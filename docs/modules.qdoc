@@ -38,6 +38,12 @@
 */
 
 /*!
+    \qmlmodule Clayground.Xr
+    \title Clayground XR Module
+    \brief Shows a 3D scene in a VR headset and moves the viewer through it.
+*/
+
+/*!
     \qmlmodule Clayground.Canvas
     \title Clayground Canvas Module
     \brief 2D world coordinate system with camera and viewport management.
