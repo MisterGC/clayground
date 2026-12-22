@@ -51,6 +51,13 @@ Rectangle {
     property bool asking: false
 
     /*!
+        \qmlproperty bool ComfortPanel::offersMonitor
+        \brief Whether \c "monitor" can be picked for the cover. Default
+        false: \l XrScene can show it, a window cannot.
+    */
+    property bool offersMonitor: false
+
+    /*!
         \qmlproperty string ComfortPanel::hint
         \brief A line at the bottom, such as which button opens the page.
     */
@@ -137,6 +144,7 @@ Rectangle {
         property string setting: ""
         property var values: []
         property var names: []
+        property var current: setting ? panel.settings[setting] : undefined
         property var pick: (value) => { panel.settings[setting] = value; }
         width: parent.width
         height: 60
@@ -153,7 +161,7 @@ Rectangle {
                            - chips.spacing
                     objectName: choice.setting + ":" + choice.values[index]
                     text: choice.names[index]
-                    chosen: panel.settings[choice.setting] === choice.values[index]
+                    chosen: choice.current === choice.values[index]
                     onPicked: choice.pick(choice.values[index])
                 }
             }
@@ -312,8 +320,11 @@ Rectangle {
                 text: qsTr("Cover with")
                 setting: "narrowingLook"
                 opacity: panel.settings.narrowing === "off" ? 0.4 : 1
-                values: ["grid", "black"]
-                names: [qsTr("Still grid"), qsTr("Black")]
+                values: panel.offersMonitor ? ["grid", "black", "monitor"] : ["grid", "black"]
+                names: [qsTr("Still grid"), qsTr("Black"), qsTr("Monitor")]
+                // What a stored "monitor" is where there is none
+                current: panel.settings.narrowingLook === "monitor" && !panel.offersMonitor
+                         ? "grid" : panel.settings.narrowingLook
             }
             Choice {
                 text: qsTr("Walk where")

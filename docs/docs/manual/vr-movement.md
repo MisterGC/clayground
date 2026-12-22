@@ -214,6 +214,10 @@ example - so the shell's `radius` only says where the sphere sits. The shell
 may save some drawing work behind it, but nothing should rely on that.
 Whether it looks right with two eyes in a headset is not checked yet.
 
+`XrScene` offers a third way beside black and the grid: the person stands
+still and watches the walk on a flat screen; see
+["Walking on a still screen"](../../plugins/xr/#walking-on-a-still-screen).
+
 `fade` covers the whole view, for the teleport: a window can lay a black
 rectangle over the scene, a headset cannot. Bind it to the `Locomotion3D`'s
 `fade` there and leave the rectangle out.
@@ -329,7 +333,8 @@ Locomotion3D {
 ComfortVignette3D {
     // ...
     strength: comfort.narrowing
-    look: comfort.narrowingLook
+    // "monitor", the still screen, is XrScene's alone
+    look: comfort.narrowingLook === "black" ? "black" : "grid"
 }
 ```
 
