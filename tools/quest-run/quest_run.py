@@ -35,6 +35,8 @@ import time
 
 OK, APP_FAILED, SETUP, NO_HEADSET, BUILD_FAILED, NOT_STARTED = range(6)
 
+COMMAND = "quest-run"           # what the progress lines and the output folder are named after
+
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 ACTIVITY = "org.qtproject.qt.android.bindings.QtActivity"
 NDK_VERSION = "27.2.12479018"   # what Qt 6.11 is built with
@@ -53,6 +55,10 @@ class Stop(Exception):
 def say(text):
     # stderr, so --json leaves stdout to the one document
     print(text, file=sys.stderr, flush=True)
+
+
+def note(text):
+    say(f"{COMMAND}: {text}")
 
 
 # -- the tools on this computer ----------------------------------------------
@@ -90,10 +96,11 @@ def numbers(text):
     return [int(n) for n in re.findall(r"\d+", text)]
 
 
-def find_apksigner(sdk):
-    found = glob.glob(os.path.join(sdk, "build-tools", "*", "apksigner"))
+def find_build_tool(sdk, name):
+    """apksigner or aapt2, from the newest build-tools."""
+    found = glob.glob(os.path.join(sdk, "build-tools", "*", name))
     if not found:
-        raise Stop(SETUP, f"no apksigner in {sdk}. Install it with:\n"
+        raise Stop(SETUP, f"no {name} in {sdk}. Install it with:\n"
                           f"  sdkmanager --sdk_root={sdk} \"build-tools;36.0.0\"")
     return max(found, key=lambda p: numbers(os.path.basename(os.path.dirname(p))))
 
@@ -241,7 +248,7 @@ def pick_wifi(adb, devices):
     except OSError:
         address = ""
     if address:
-        say(f"quest-run: connecting to {address}")
+        note(f"connecting to {address}")
         found = connect(adb, address)
         if found and is_quest(found):
             return [found]
@@ -257,7 +264,7 @@ def pick_wifi(adb, devices):
     if not ip:
         raise Stop(NO_HEADSET, "the headset on the cable is in no Wi-Fi network.")
     address = f"{ip.group(1)}:{WIFI_PORT}"
-    say(f"quest-run: switching the headset to Wi-Fi, {address}")
+    note(f"switching the headset to Wi-Fi, {address}")
     code, out = adb.run("tcpip", str(WIFI_PORT), serial=serial)
     if code != 0:
         raise Stop(NO_HEADSET, f"the headset did not switch to Wi-Fi: {out.strip()}")
@@ -268,7 +275,7 @@ def pick_wifi(adb, devices):
     os.makedirs(os.path.dirname(wifi_file()), exist_ok=True)
     with open(wifi_file(), "w", encoding="utf-8") as f:
         f.write(address + "\n")
-    say("quest-run: connected; the cable can go")
+    note("connected; the cable can go")
     return [found]
 
 
@@ -368,7 +375,7 @@ def configure(source, build, qt, sdk, env, log):
         if any(line.startswith(b"-") for line in p.stdout.splitlines()):
             must("fetching the submodules", ["git", "submodule", "update", "--init", "--recursive"],
                  log, cwd=source)
-    say(f"quest-run: setting up {build}; the first build takes some minutes")
+    note(f"setting up {build}; the first build takes some minutes")
     must("the CMake configure",
          [os.path.join(kit, "bin", "qt-cmake"), "-S", source, "-B", build, "-G", "Ninja",
           f"-DQT_HOST_PATH={host_kit(kit)}", f"-DANDROID_SDK_ROOT={sdk}",
@@ -380,38 +387,46 @@ def mtime(path):
     return os.stat(path).st_mtime_ns if os.path.exists(path) else 0
 
 
-def sign(apk, signed, sdk, java, env, log):
-    """Signs with a development key kept outside the repository. A Release apk
-    is unsigned, and the headset takes only signed ones."""
-    key = os.path.expanduser(os.environ.get("QUEST_KEYSTORE") or "~/dev-keys/quest-dev.keystore")
-    # Handed over in the environment, where the process list does not show it.
-    # Without a setting it is the one Android's own debug keys have
-    env = dict(env, QUEST_KEYSTORE_PASS=os.environ.get("QUEST_KEYSTORE_PASS") or "android")
-    if not os.path.exists(key):
-        say(f"quest-run: making a development key, {key}")
-        os.makedirs(os.path.dirname(key), mode=0o700, exist_ok=True)
-        must("making the key",
-             [os.path.join(java, "bin", "keytool"), "-genkeypair", "-keystore", key,
-              "-alias", "dev", "-keyalg", "RSA", "-keysize", "2048", "-validity", "10000",
-              "-storepass:env", "QUEST_KEYSTORE_PASS", "-keypass:env", "QUEST_KEYSTORE_PASS",
-              "-dname", "CN=Android Debug,O=Android,C=US"], log, env=env)
+def sign_with(key, alias, password, apk, signed, sdk, env, log, extra=()):
+    """Signs an apk, unless this key has signed it already."""
     # Which key signed the last one is written beside it: a key file's time does
     # not tell, as another key is mostly older than the apk
     with open(key, "rb") as f:
-        digest = hashlib.sha256(f.read()).hexdigest()
+        digest = f"{hashlib.sha256(f.read()).hexdigest()} {alias}"
     mark = signed + ".key"
     if mtime(signed) > mtime(apk) and os.path.exists(mark):
         with open(mark, encoding="utf-8") as f:
             if f.read() == digest:
                 return
     part = signed + ".part"
-    must("signing", [find_apksigner(sdk), "sign", "--ks", key, "--ks-key-alias", "dev",
-                     "--ks-pass", "env:QUEST_KEYSTORE_PASS", "--out", part, apk], log, env=env)
+    # The password goes over in the environment, where the process list does
+    # not show it
+    must("signing", [find_build_tool(sdk, "apksigner"), "sign", "--ks", key, "--ks-key-alias", alias,
+                     "--ks-pass", "env:QUEST_KEYSTORE_PASS", *extra, "--out", part, apk],
+         log, env=dict(env, QUEST_KEYSTORE_PASS=password))
     if os.path.exists(mark):
         os.remove(mark)
     os.replace(part, signed)
     with open(mark, "w", encoding="utf-8") as f:
         f.write(digest)
+
+
+def sign_for_development(apk, signed, sdk, java, env, log):
+    """Signs with a development key kept outside the repository. A Release apk
+    is unsigned, and the headset takes only signed ones."""
+    key = os.path.expanduser(os.environ.get("QUEST_KEYSTORE") or "~/dev-keys/quest-dev.keystore")
+    # Without a setting it is the password Android's own debug keys have
+    password = os.environ.get("QUEST_KEYSTORE_PASS") or "android"
+    if not os.path.exists(key):
+        note(f"making a development key, {key}")
+        os.makedirs(os.path.dirname(key), mode=0o700, exist_ok=True)
+        must("making the key",
+             [os.path.join(java, "bin", "keytool"), "-genkeypair", "-keystore", key,
+              "-alias", "dev", "-keyalg", "RSA", "-keysize", "2048", "-validity", "10000",
+              "-storepass:env", "QUEST_KEYSTORE_PASS", "-keypass:env", "QUEST_KEYSTORE_PASS",
+              "-dname", "CN=Android Debug,O=Android,C=US"], log,
+             env=dict(env, QUEST_KEYSTORE_PASS=password))
+    sign_with(key, "dev", password, apk, signed, sdk, env, log)
 
 
 def source_state(source):
@@ -423,7 +438,8 @@ def source_state(source):
     return commit, bool(commit and git("status", "--porcelain"))
 
 
-def build_app(args, sdk, result):
+def build_app(args, sdk, result, sign=sign_for_development, version_code=None):
+    """Builds and signs the app: its entry, the signed apk, the folder it is in."""
     source = os.path.abspath(args.source)
     build = os.path.abspath(args.build or os.path.join(source, "build-quest"))
     if not os.path.exists(os.path.join(source, "CMakeLists.txt")):
@@ -433,22 +449,25 @@ def build_app(args, sdk, result):
         raise Stop(SETUP, "cmake is not on the PATH")
     java = find_java()
     env = dict(os.environ, JAVA_HOME=java, ANDROID_SDK_ROOT=sdk, ANDROID_HOME=sdk)
-    out = os.path.join(build, "quest-run")
+    out = os.path.join(build, COMMAND)
     os.makedirs(out, exist_ok=True)
     log = os.path.join(out, "build.log")
     open(log, "w").close()
 
     kit = configure(source, build, args.qt, sdk, env, log)
+    if version_code:
+        must("the CMake configure", [cmake, f"-DCLAY_QUEST_VERSION_CODE={version_code}", build],
+             log, env=env)
     try:
         app = find_app(build, args.app)
     except Stop:
         # Added since the last configure, or QUEST was: Ninja would run CMake
         # again, but it needs a target to build first
-        say("quest-run: running CMake again to look for it")
+        note("running CMake again to look for it")
         must("the CMake configure", [cmake, build], log, env=env)
         app = find_app(build, args.app)
     before = mtime(app["apk"])
-    say(f"quest-run: building {app['name']}")
+    note(f"building {app['name']}")
     started = time.monotonic()
     # Read before the build: what is edited while it runs may not be in it
     commit, changed = source_state(source)
@@ -457,7 +476,7 @@ def build_app(args, sdk, result):
     signed = os.path.join(out, app["name"] + ".apk")
     sign(app["apk"], signed, sdk, java, env, log)
     rebuilt = mtime(app["apk"]) != before
-    say(f"quest-run: {'built' if rebuilt else 'nothing to rebuild'}, "
+    note(f"{'built' if rebuilt else 'nothing to rebuild'}, "
         f"{time.monotonic() - started:.0f} s")
     with open(signed, "rb") as f:
         digest = hashlib.sha256(f.read()).hexdigest()
@@ -465,7 +484,7 @@ def build_app(args, sdk, result):
     result["build"] = {"commit": commit, "uncommitted_changes": changed, "rebuilt": rebuilt,
                        "qt": os.path.basename(os.path.dirname(kit)) if kit else None,
                        "sha256": digest, "apk": signed}
-    return app, signed, os.path.join(out, app["name"] + ".log")
+    return app, signed, out
 
 
 # -- the run -----------------------------------------------------------------
@@ -605,7 +624,7 @@ def run_app(adb, serial, app, app_args, log_path, seconds, show, result):
             code, out = adb.run("shell", start, serial=serial)
             if code != 0 or "Error" in out:
                 raise Stop(NOT_STARTED, f"the app did not start: {out.strip()}")
-            say(f"quest-run: {app_id} started; Ctrl+C stops it")
+            note(f"{app_id} started; Ctrl+C stops it")
 
             began = time.monotonic()
             silent = 0
@@ -712,12 +731,12 @@ def main(argv):
             # Before the build, which can take minutes
             headset = pick_headset(adb, args.device, args.wifi)
             result["headset"] = {k: headset[k] for k in ("model", "serial", "connection", "android")}
-        app, apk, log_path = build_app(args, sdk, result)
+        app, apk, out_dir = build_app(args, sdk, result)
         if args.build_only:
             result["ended"] = "built, not installed"
         else:
             serial = headset["serial"]
-            say(f"quest-run: installing on {headset['model']} over {headset['connection']}")
+            note(f"installing on {headset['model']} over {headset['connection']}")
             code, out = adb.run("install", "-r", apk, serial=serial, timeout=600)
             if code != 0 or "Success" not in out:
                 hint = ""
@@ -725,6 +744,7 @@ def main(argv):
                     hint = "\nThe installed app was signed with another key. This removes it and " \
                            f"its data:\n  {adb.path} -s {serial} uninstall {app['id']}"
                 raise Stop(NOT_STARTED, f"the headset did not take the app: {out.strip()}{hint}")
+            log_path = os.path.join(out_dir, app["name"] + ".log")
             run_app(adb, serial, app, app_args, log_path, args.seconds, show, result)
         result["ok"] = True
     except Stop as stop:

@@ -11,118 +11,15 @@ its answers is not covered here.
     python3 tools/quest-run/tests/run_quest_run_tests.py
 """
 
-import json
 import os
-import shutil
 import signal
-import subprocess
 import sys
-import tempfile
 import time
 
-HERE = os.path.dirname(os.path.abspath(__file__))
-TOOL = os.path.join(os.path.dirname(HERE), "quest_run.py")
 sys.dont_write_bytecode = True
-sys.path.insert(0, os.path.dirname(HERE))
-import quest_run as Q  # noqa: E402
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from desk import APP, CABLE, FAILED, Desk, check  # noqa: E402
 
-FAILED = []
-
-
-def check(name, ok, detail=""):
-    print(("PASS  " if ok else "FAIL  ") + name + (f"  ({detail})" if detail and not ok else ""))
-    if not ok:
-        FAILED.append(name)
-
-
-# The headset: scene.json says what it is and does, state.json what happened
-FAKE_ADB = r'''#!%(python)s
-import json, os, sys, time
-ROOT = %(root)r
-scene = json.load(open(ROOT + "/scene.json"))
-args = sys.argv[1:]
-with open(ROOT + "/calls", "a") as f:
-    f.write(" ".join(args) + "\n")
-def has(name): return os.path.exists(ROOT + "/" + name)
-def put(name): open(ROOT + "/" + name, "w").close()
-if args[0] == "devices":
-    print("* daemon not running; starting now at tcp:5037\nList of devices attached")
-    for d in scene["devices"]: print(d)
-    if has("wifi-on"): print(scene["wifi"] + " device product:eureka model:Quest_3 device:eureka")
-    sys.exit()
-if args[0] == "connect":
-    if has("listening") or scene.get("listening"): put("wifi-on"); print("connected to " + args[1])
-    else: print("failed to connect to " + args[1])
-    sys.exit()
-serial, args = args[1], args[2:]
-if args[0] == "tcpip": put("listening"); print("restarting in TCP mode port: 5555"); sys.exit()
-if args[0] == "install":
-    print(scene.get("install", "Performing Streamed Install\nSuccess"))
-    sys.exit(0 if "install" not in scene else 1)
-if args[0] == "logcat":
-    print("--------- beginning of main\n12-22 10:00:00.000   900   900 I Old: a line from before", flush=True)
-    while not has("started"): time.sleep(0.02)
-    for line in scene["log"]:
-        print("12-22 10:00:01.000 " + line, flush=True)
-    put("logged")
-    if scene.get("lost"): put("gone"); sys.exit()
-    while True: time.sleep(1)
-if has("gone"): print("error: device not found"); sys.exit(1)
-line = args[1]
-if line.startswith("getprop"): print(scene["ids"].get(serial, "ID1") + "\n14")
-elif line.startswith("ip "): print(scene.get("ip", ""))
-elif line.startswith("am start"):
-    print(scene.get("start", "Starting: Intent { cmp=x }"))
-    if "start" not in scene: put("started")
-elif line.startswith("am force-stop"):
-    if has("started"): put("stopped")
-elif line.startswith("pidof"):
-    ended = scene.get("exit") is not None and has("logged")
-    if has("started") and not has("stopped") and not ended and not scene.get("no_process"): print("4242")
-    print("answered")
-elif line.startswith("dumpsys"): print(scene["exit"])
-else: sys.exit("stand-in adb: " + line)
-'''
-
-FAKE_CMAKE = r'''#!%(python)s
-import json, os, sys
-ROOT = %(root)r
-args = sys.argv[1:]
-with open(ROOT + "/calls", "a") as f:
-    f.write("cmake " + " ".join(args) + " JAVA_HOME=" + os.environ["JAVA_HOME"] + "\n")
-if args[0] != "--build":     # a configure: -S <source> -B <build> ..., or <build>
-    build = args[3] if args[0] == "-S" else args[0]
-    os.makedirs(build + "/quest-apps", exist_ok=True)
-    open(build + "/build.ninja", "w").close()
-    open(build + "/CMakeCache.txt", "w").write("Qt6_DIR:PATH=" + ROOT + "/Qt/6.11.1/android_arm64_v8a/lib/cmake/Qt6\n")
-    for app in open(ROOT + "/project/CMakeLists.txt").read().split():
-        json.dump({"name": app, "id": "org.clayground." + app, "version": "1.2",
-                   "target": app + "_make_apk", "apk": build + "/" + app + ".apk"},
-                  open(build + "/quest-apps/" + app + ".json", "w"))
-elif os.path.exists(ROOT + "/broken"):
-    print("Room.qml:7: error: expected token"); sys.exit(1)
-else:
-    apk = args[1] + "/" + args[3].replace("_make_apk", ".apk")
-    if not os.path.exists(apk): open(apk, "w").write("apk")
-'''
-
-FAKE_SIGNER = r'''#!%(python)s
-import sys
-with open(%(root)r + "/calls", "a") as f:
-    f.write("sign " + " ".join(sys.argv[1:]) + "\n")
-open(sys.argv[sys.argv.index("--out") + 1], "w").write("signed apk")
-'''
-
-FAKE_KEYTOOL = r'''#!%(python)s
-import sys
-open(sys.argv[sys.argv.index("-keystore") + 1], "w").write("key")
-'''
-
-CABLE = "2G0YC1 device usb:1-1 product:eureka model:Quest_3 device:eureka transport_id:1"
-APP = ["  800   810 I ActivityManager: Start proc 4242:org.clayground.my_room/u0a99 for activity",
-       " 4242  4250 I my_room : room is up",
-       "  900   900 W OtherApp: not ours",
-       " 4242  4250 W my_room : Room.qml:3: a warning"]
 CRASH = ["  777   777 F DEBUG   : Build fingerprint: 'oculus/eureka'",
          "  778   778 F DEBUG   : pid: 1111, tid: 1111, name: other  >>> com.other <<<",
          "  777   777 F DEBUG   : pid: 4242, tid: 4250, name: my_room  >>> org.clayground.my_room <<<",
@@ -138,64 +35,6 @@ def exit_info(reason, status=0):
             "        ApplicationExitInfo #1:\n"
             "          timestamp=2026-12-21 10:00:05.000 pid=17 realUid=10099 user=0\n"
             "          process=org.clayground.my_room reason=5 (CRASH(NATIVE)) status=11\n")
-
-
-class Desk:
-    """A computer with the stand-ins, thrown away after the check."""
-
-    def __init__(self, **scene):
-        self.root = os.path.realpath(tempfile.mkdtemp(prefix="quest-run-"))
-        scene = dict({"devices": [CABLE], "log": APP, "ids": {}, "wifi": "10.0.0.7:5555"}, **scene)
-        with open(self.path("scene.json"), "w") as f:
-            json.dump(scene, f)
-        self.tool("sdk/platform-tools/adb", FAKE_ADB)
-        self.tool("bin/cmake", FAKE_CMAKE)
-        self.tool("Qt/6.11.1/android_arm64_v8a/bin/qt-cmake", FAKE_CMAKE)
-        self.tool("sdk/build-tools/36.0.0/apksigner", FAKE_SIGNER)
-        self.tool("jdk/bin/keytool", FAKE_KEYTOOL)
-        self.file("jdk/release", 'JAVA_VERSION="21.0.2"\n')
-        self.file("Qt/6.11.1/macos/lib/cmake/Qt6/x")
-        self.file(f"sdk/ndk/{Q.NDK_VERSION}/build/cmake/android.toolchain.cmake")
-        self.file("project/CMakeLists.txt", "my_room\n")     # the names of its apps
-        self.env = {"HOME": self.root, "PATH": self.path("bin") + ":/usr/bin:/bin",
-                    "ANDROID_SDK_ROOT": self.path("sdk"), "JAVA_HOME": self.path("jdk")}
-
-    def __enter__(self):
-        return self
-
-    def __exit__(self, *_):
-        shutil.rmtree(self.root)
-
-    def path(self, name):
-        return os.path.join(self.root, name)
-
-    def file(self, name, text=""):
-        os.makedirs(os.path.dirname(self.path(name)), exist_ok=True)
-        with open(self.path(name), "w") as f:
-            f.write(text)
-
-    def tool(self, name, text):
-        self.file(name, text % {"python": sys.executable, "root": self.root})
-        os.chmod(self.path(name), 0o755)
-
-    def start(self, *args):
-        cut = args.index("--") if "--" in args else len(args)
-        return subprocess.Popen(
-            [sys.executable, TOOL, *args[:cut], "--source", self.path("project"), *args[cut:]],
-            env=self.env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
-
-    def run(self, *args):
-        p = self.start(*args)
-        out, err = p.communicate(timeout=60)
-        return p.returncode, out, err
-
-    def result(self, *args):
-        code, out, err = self.run("--json", *args)
-        return code, json.loads(out), err
-
-    def calls(self):
-        with open(self.path("calls")) as f:
-            return f.read()
 
 
 # -- a run that goes well ----------------------------------------------------
