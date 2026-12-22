@@ -600,8 +600,8 @@ XrView {
         turnMode: comfortSettings.turning
         turnStep: comfortSettings.turnAngle
         speedByStick: comfortSettings.speedByStick
-        seated: comfortSettings.seated
-        seatedLift: comfortSettings.seatedLift
+        seated: comfortSettings.raised
+        seatedLift: comfortSettings.raisedBy
         moveStick: xr._awaitRest ? Qt.vector2d(0, 0) : sticks.moveStick
         turnStick: sticks.turnStick
         teleportAiming: sticks.teleportAiming

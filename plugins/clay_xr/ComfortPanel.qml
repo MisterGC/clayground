@@ -39,14 +39,15 @@ Rectangle {
     /*!
         \qmlproperty Locomotion3D ComfortPanel::locomotion
         \brief The movement that knows where the head is: with it, choosing
-        \e Sitting measures how far to raise the person. Optional.
+        \e Raised measures how far a person who sits has to be raised to see
+        from a standing height. Optional.
     */
     property Locomotion3D locomotion: null
 
     /*!
         \qmlproperty bool ComfortPanel::asking
         \brief True shows the question of the first start - the presets, the
-        main hand, sitting or standing - in place of every setting.
+        main hand - in place of every setting.
     */
     property bool asking: false
 
@@ -78,19 +79,19 @@ Rectangle {
     // Nothing behind the page is for the pointer
     MouseArea { anchors.fill: parent }
 
-    // Someone who sits is raised to a standing height; someone who still
-    // stands while choosing it gives no measure, and the stored one holds.
-    function _sit() {
-        settings.seated = true;
+    // Someone who sits starts at a standing height; someone who stands gives
+    // no measure, and the stored one holds.
+    function _raiseUp() {
+        settings.raised = true;
         if (!locomotion) return;
         const lift = locomotion.standingEyeHeight
                    - locomotion.headPosition.y / locomotion.unitsPerMeter;
-        if (lift >= 0.1) settings.seatedLift = Math.min(1.2, Math.round(lift * 100) / 100);
+        if (lift >= 0.1) settings.raisedBy = Math.min(1.2, Math.round(lift * 100) / 100);
     }
 
     function _raise(by) {
-        settings.seatedLift = Math.max(0, Math.min(1.2,
-            Math.round((settings.seatedLift + by) * 100) / 100));
+        settings.raisedBy = Math.max(0, Math.min(1.2,
+            Math.round((settings.raisedBy + by) * 100) / 100));
     }
 
     readonly property var _presetNames: ({
@@ -175,19 +176,11 @@ Rectangle {
         names: [qsTr("Left"), qsTr("Right")]
     }
 
-    component PostureChoice: Choice {
-        text: qsTr("I am")
-        setting: "seated"
-        values: [false, true]
-        names: [qsTr("Standing"), qsTr("Sitting")]
-        pick: (sits) => { if (sits) panel._sit(); else panel.settings.seated = false; }
-    }
-
-    // How far a sitting person is raised
-    component HeightChoice: Item {
+    // How far the person is raised
+    component RaisedBy: Item {
         width: parent.width
         height: 60
-        visible: panel.settings.seated
+        visible: panel.settings.raised
         Label { text: qsTr("Raised by"); height: 52; width: 200 }
         Row {
             x: 200
@@ -196,7 +189,7 @@ Rectangle {
             Label {
                 width: 110; height: 52
                 horizontalAlignment: Text.AlignHCenter
-                text: qsTr("%1 cm").arg(Math.round(panel.settings.seatedLift * 100))
+                text: qsTr("%1 cm").arg(Math.round(panel.settings.raisedBy * 100))
             }
             Chip { objectName: "raise"; text: "+"; onPicked: panel._raise(0.05) }
         }
@@ -253,8 +246,6 @@ Rectangle {
                 }
             }
             HandChoice {}
-            PostureChoice {}
-            HeightChoice {}
         }
 
         // ---------------------------------------- every setting
@@ -333,8 +324,16 @@ Rectangle {
                 names: [qsTr("My hand points"), qsTr("I look")]
             }
             HandChoice {}
-            PostureChoice {}
-            HeightChoice {}
+            // Sitting or standing, the ground is where the real floor is. It
+            // moves away only from who asks for it.
+            Choice {
+                text: qsTr("My height")
+                setting: "raised"
+                values: [false, true]
+                names: [qsTr("As I am"), qsTr("Raised")]
+                pick: (up) => { if (up) panel._raiseUp(); else panel.settings.raised = false; }
+            }
+            RaisedBy {}
         }
     }
 

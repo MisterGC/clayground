@@ -102,9 +102,12 @@ the panel is open. The choices are stored and hold on the next start.
 | Advanced | stick and teleport | smooth | by stick | covered, may be off |
 
 Besides the preset there are the angle of one step (30, 45 or 90 degrees),
-black or a still grid for the covered edge or a still screen in its place, walking where the hand points or
-where the head looks, the main hand, and sitting. Choosing *Sitting* measures
-how far to raise the person to a standing height; minus and plus change it.
+black or a still grid for the covered edge or a still screen in its place,
+walking where the hand points or where the head looks, the main hand, and the
+height. *As I am*, the default, has the scene's ground where the real floor is,
+standing or sitting. *Raised* lets a person look from higher up; picking it
+while sitting measures how far to a standing height, and minus and plus change
+it.
 
 An app sets what a person starts with; what the person chose wins over it:
 

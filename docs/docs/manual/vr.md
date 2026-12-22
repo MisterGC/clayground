@@ -115,12 +115,18 @@ settings later. They are stored and hold on the next start.
 | Cover with | **still grid**, black, monitor | `narrowingLook` |
 | Walk where | **my hand points**, I look | `steering` |
 | Main hand | left, **right**; it aims and turns, the other one walks | `mainHand` |
-| I am | **standing**, sitting | `seated` |
-| Raised by | 0 to 120 cm, there while sitting; choosing *Sitting* measures it | `seatedLift` |
+| My height | **as I am**, raised | `raised` |
+| Raised by | 0 to 120 cm, there while raised | `raisedBy` |
 
 *Monitor* covers nothing: you stand still while the stick walks, and watch the
 walk on a flat screen in front of you. *Cover the edge* set to *Off* switches
 the grid, the black and the monitor off.
+
+*As I am* puts the scene's ground where the real floor is, whether you stand or
+sit. *Raised* lets you look from higher up, for instance to see from a standing
+height while you sit: the ground is then below the real floor. Picking it while
+you sit measures how much that takes, and minus and plus change it. The app does
+not ask about this on its first start.
 
 Three presets set several of these at once:
 
@@ -132,7 +138,7 @@ Three presets set several of these at once:
 
 Picking a preset also puts the step, the speed and the two cover settings back
 to their defaults where it does not decide them. The way to walk, the main hand
-and sitting stay as they are.
+and your height stay as they are.
 
 An app sets what a person starts with, for example `comfort.turnAngle: 30` in
 the `XrScene`; what the person chose wins over it. More is on

@@ -132,8 +132,8 @@ Item {
             compare(s.vignette.look, "black");
             s.comfort.steering = "head";
             compare(s.locomotion.steering, "head");
-            s.comfort.seatedLift = 0.5;
-            s.comfort.seated = true;
+            s.comfort.raisedBy = 0.5;
+            s.comfort.raised = true;
             fuzzyCompare(s.xrOrigin.position.y, 50, 1e-3, "raised");
 
             s.leftHand.position = Qt.vector3d(-20, 100, 0);
@@ -314,11 +314,11 @@ Item {
         }
 
         function test_monitor_shows_the_walk_and_leaves_me_standing_data() {
-            return [{ tag: "standing", seated: false, eye: 165 },
-                    { tag: "sitting", seated: true, eye: 205 }];
+            return [{ tag: "as I am", raised: false, eye: 165 },
+                    { tag: "raised", raised: true, eye: 205 }];
         }
         function test_monitor_shows_the_walk_and_leaves_me_standing(d) {
-            const s = monitorScene({ seated: d.seated });
+            const s = monitorScene({ raised: d.raised });
             verify(!s.monitorShown);
             const before = at(s.head);
             compareVec(before, Qt.vector3d(0, d.eye, 300), "before");

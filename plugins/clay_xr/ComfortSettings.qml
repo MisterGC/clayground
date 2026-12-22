@@ -114,17 +114,18 @@ QtObject {
     property string mainHand: "right"
 
     /*!
-        \qmlproperty bool ComfortSettings::seated
-        \brief Whether the person sits and is raised by \l seatedLift. Default
-        false.
+        \qmlproperty bool ComfortSettings::raised
+        \brief Whether the person sees the scene from \l raisedBy higher than
+        they are. Default false: the ground is where the real floor is.
     */
-    property bool seated: false
+    property bool raised: false
 
     /*!
-        \qmlproperty real ComfortSettings::seatedLift
-        \brief Metres a sitting person is raised by, 0 to 1.2. Default 0.4.
+        \qmlproperty real ComfortSettings::raisedBy
+        \brief Metres the person is raised by while \l raised, 0 to 1.2.
+        Default 0.4.
     */
-    property real seatedLift: 0.4
+    property real raisedBy: 0.4
 
     /*!
         \qmlproperty bool ComfortSettings::asked
@@ -197,8 +198,8 @@ QtObject {
         narrowingLook: v => ["grid", "black", "monitor"].includes(v),
         steering: v => ["hand", "head"].includes(v),
         mainHand: v => ["left", "right"].includes(v),
-        seated: v => typeof v === "boolean",
-        seatedLift: v => typeof v === "number" && v >= 0 && v <= 1.2,
+        raised: v => typeof v === "boolean",
+        raisedBy: v => typeof v === "number" && v >= 0 && v <= 1.2,
         asked: v => typeof v === "boolean"
     })
 
@@ -226,6 +227,10 @@ QtObject {
         } catch (e) {
             console.warn("ComfortSettings: the stored settings cannot be read - " + e);
         }
+        // Until #706 the choice was between standing and sitting, and sitting
+        // raised the person: who chose that is still raised.
+        if (stored.raised === undefined) stored.raised = stored.seated;
+        if (stored.raisedBy === undefined) stored.raisedBy = stored.seatedLift;
         _take(stored);
         // A preset is kept by name: what it stands for may be tuned in a
         // later version, and who chose it gets the tuned one.
@@ -252,8 +257,8 @@ QtObject {
     onNarrowingLookChanged: _changed()
     onSteeringChanged: _changed()
     onMainHandChanged: _changed()
-    onSeatedChanged: _changed()
-    onSeatedLiftChanged: _changed()
+    onRaisedChanged: _changed()
+    onRaisedByChanged: _changed()
     onAskedChanged: _changed()
 
     Component.onCompleted: {
