@@ -7,6 +7,7 @@
 // - float holeAngle      // degrees off the view axis where the edge is half covered
 // - float feather        // degrees over which the edge goes from clear to covered
 // - vec4 coverColor      // the cover
+// - float fade           // 0..1, how far the whole view is covered, the hole too
 // - float gridLook       // 1 draws the grid on the cover, 0 plain
 // - vec4 gridColor       // the grid lines; alpha is how faint they are
 // - float gridCells      // grid cells along one face of the grid's cube
@@ -48,5 +49,10 @@ void MAIN()
         float line = clamp(1.5 - min(px.x, px.y), 0.0, 1.0);
         color = mix(color, gridColor.rgb, line * gridColor.a);
     }
-    FRAGCOLOR = vec4(color, cover * coverColor.a);
+    // The fade is a plain layer over the cover, not a stronger cover: that
+    // would draw the grid into the hole while a teleport fades.
+    float under = cover * coverColor.a * (1.0 - fade);
+    float alpha = under + fade;
+    color = (color * under + coverColor.rgb * fade) / max(alpha, 1.0e-6);
+    FRAGCOLOR = vec4(color, alpha);
 }
