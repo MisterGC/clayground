@@ -557,7 +557,11 @@ LanRooms {
 
 Repeater {
     model: rooms.found                      // [{name, code, address}], by name
-    Button { text: modelData.name; onClicked: net.join(modelData.code) }
+    Text {
+        text: modelData.name
+        textFormat: Text.PlainText          // it comes from another device
+        TapHandler { onTapped: net.join(modelData.code) }
+    }
 }
 ```
 

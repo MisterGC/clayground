@@ -37,7 +37,11 @@
 
     Repeater {
         model: rooms.found                      // [{name, code, address}]
-        Button { text: modelData.name; onClicked: net.join(modelData.code) }
+        Text {
+            text: modelData.name
+            textFormat: Text.PlainText          // it comes from another device
+            TapHandler { onTapped: net.join(modelData.code) }
+        }
     }
     \endqml
 
@@ -106,6 +110,9 @@ class LanRooms : public QObject
         \readonly
         \brief The open networks: objects with \c name, \c code and
         \c address, by name. One that has not answered for 3.5 s is gone.
+
+        A name comes from outside, from whatever device answered. Show it as
+        plain text: \c {textFormat: Text.PlainText} on a \c Text.
     */
     Q_PROPERTY(QVariantList found READ found NOTIFY foundChanged)
     /*!

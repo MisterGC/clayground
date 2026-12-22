@@ -167,6 +167,23 @@ Item {
             tryCompare(guest, "stage", "together", 3000);
         }
 
+        // What another device calls its room is shown letter by letter
+        function test_a_room_is_shown_by_the_name_it_has() {
+            const host = createTemporaryObject(meetingComponent, scene);
+            const guest = createTemporaryObject(meetingComponent, scene);
+            const board = boardComponent.createObject(test.parent, { meeting: guest });
+            const name = "<b>Blue</b> & <i>red</i>";
+            host.rooms.name = name;
+            host.openRoom();
+            tryVerify(() => guest.rooms.found.length === 1, 10000);
+            compare(guest.rooms.found[0].name, name);
+            const caption = findChild(findChild(board, "found:0"), "caption");
+            verify(caption, "the button has a caption");
+            verify(caption.text.indexOf(name) >= 0, caption.text);
+            compare(caption.textFormat, Text.PlainText);
+            put(board);
+        }
+
         function test_the_board_does_it_all() {
             const host = createTemporaryObject(meetingComponent, scene, { madeUp: true });
             const guest = createTemporaryObject(meetingComponent, scene);

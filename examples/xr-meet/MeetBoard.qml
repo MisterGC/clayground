@@ -36,7 +36,14 @@ Rectangle {
         width: 370; height: 72
         radius: 10
         color: area.containsMouse ? "#3d7bd9" : "#2a3449"
-        Text { id: caption; anchors.centerIn: parent; color: "white"; font.pixelSize: 28 }
+        Text {
+            id: caption
+            objectName: "caption"
+            anchors.centerIn: parent
+            textFormat: Text.PlainText      // a room's name comes from another device
+            color: "white"
+            font.pixelSize: 28
+        }
         MouseArea { id: area; anchors.fill: parent; hoverEnabled: true; onClicked: button.picked() }
     }
 

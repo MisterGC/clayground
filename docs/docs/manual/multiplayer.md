@@ -348,6 +348,9 @@ LanRooms {
 // rooms.found: [{name, code, address}] - network.join(found[0].code)
 ```
 
+A name in `found` comes from another device: show it with
+`textFormat: Text.PlainText`.
+
 An open network hands its code to anybody there who asks with the same `appId`.
 Set a `password` on the `Network` when not everybody on the Wi-Fi may join. What
 to do where the search finds nothing, and what Android needs, is on the
