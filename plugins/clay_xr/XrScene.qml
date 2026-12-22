@@ -241,7 +241,7 @@ XrView {
         if (Math.hypot(ahead.x, ahead.z) < 0.1)
             ahead = look.times(Qt.vector3d(0, ahead.y < 0 ? 1 : -1, 0));
         ahead = Qt.vector3d(ahead.x, 0, ahead.z).normalized();
-        const wall = xr.rayPick(eye, ahead);
+        const wall = _drawing ? xr.rayPick(eye, ahead) : null;
         const free = wall && wall.objectHit ? Math.max(30, wall.distance * 0.85) : distance;
         const nearer = Math.min(1, free / distance);
         const place = eye.plus(ahead.times(distance * nearer))
@@ -274,6 +274,9 @@ XrView {
     }
 
     property string _error: ""
+    // Whether there is a picture to cast rays into. Without a VR session Qt
+    // 6.10 crashes on one; from 6.11 on it answers that nothing was hit.
+    readonly property bool _drawing: _error === "" && eyePixelSize.width > 0
     property bool _tracking: false
     property bool _settingsOpen: false
     property bool _asking: false
@@ -411,7 +414,7 @@ XrView {
         id: mouse
         view: xr
         source: xr._pointer
-        enabled: xr._pointerOn
+        enabled: xr._pointerOn && xr._drawing
     }
 
     XrInputAction {
