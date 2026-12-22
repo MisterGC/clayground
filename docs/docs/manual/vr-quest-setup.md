@@ -7,7 +7,8 @@ permalink: /docs/manual/vr-quest-setup/
 This page sets up a Mac with Apple Silicon to build a Qt VR app, run it in
 Meta's XR Simulator and install it on a Meta Quest 3 over USB. It uses Qt's
 own example `xr_simple`, so the tools are proven before any clayground code
-goes into the headset. Movement in a scene is on [VR Movement](../vr-movement/).
+goes into the headset; [Clayground's own example](#claygrounds-example-room)
+comes after it. Movement in a scene is on [VR Movement](../vr-movement/).
 
 > **Status.** Steps marked *checked* were run on a Mac with Qt 6.11.1 and
 > macOS 27.2. The others are prepared from Qt's and Meta's documentation and
@@ -177,6 +178,70 @@ Its log, while it runs:
 ```bash
 adb logcat --pid="$(adb shell pidof org.qtproject.example.xr_simple)"
 ```
+
+## Clayground's example room
+
+`examples/xr-room` is a room of 8 m x 8 m with a ramp and a few loose boxes,
+shown by `XrScene` from [`Clayground.Xr`](../../plugins/xr/).
+
+On the Mac (checked): built with the rest of clayground, it opens in a window,
+and with `--xr` in the simulator, once that is switched on.
+
+```bash
+cmake --preset default && cmake --build --preset default
+./build/bin/xr_room.app/Contents/MacOS/xr_room          # a window
+./build/bin/xr_room.app/Contents/MacOS/xr_room --xr     # the simulator
+```
+
+For the Quest (building and signing are checked, the headset is not): the
+whole of clayground is configured with the Android kit, and one app is built
+from it. `JAVA_HOME`, `ANDROID_SDK_ROOT`, `BT` and the key are those from
+above.
+
+```bash
+~/Qt/6.11.1/android_arm64_v8a/bin/qt-cmake -S . -B build-quest -G Ninja \
+    -DQT_HOST_PATH=$HOME/Qt/6.11.1/macos \
+    -DANDROID_SDK_ROOT=$ANDROID_SDK_ROOT \
+    -DANDROID_NDK_ROOT=$ANDROID_SDK_ROOT/ndk/27.2.12479018 \
+    -DCMAKE_BUILD_TYPE=Release
+cmake --build build-quest --target xr_room_make_apk
+
+$BT/apksigner sign --ks ~/dev-keys/quest-dev.keystore --ks-pass pass:android \
+    --ks-key-alias dev --out build-quest/xr_room.apk \
+    build-quest/examples/xr-room/android-build/build/outputs/apk/release/android-build-release-unsigned.apk
+adb install -r build-quest/xr_room.apk
+adb shell am start -n org.clayground.xr_room/org.qtproject.qt.android.bindings.QtActivity
+```
+
+In the room, A on the right controller lets the boxes and the ball fall again,
+and B puts you back at the start. Every five seconds the app logs how many
+pictures a second it reaches; the headset's own count is in the `VrApi` lines:
+
+```bash
+adb logcat -v time | grep -E "xr-room:|VrApi.*FPS="
+```
+
+### A Quest app of your own
+
+`QUEST` in the `clay_app()` call is all an app needs. It gives the Android
+build Meta's VR manifest, target level 34 and lowest level 32; on other
+platforms it does nothing.
+
+```cmake
+clay_app( my_room
+    VERSION 1.0
+    QUEST
+    APP_ID com.example.myroom       # org.clayground.my_room without it
+    LINK_LIBS Qt::Core Qt::Qml Qt::Quick Qt::Quick3D Qt::Quick3DXr
+    QML_FILES Main.qml
+)
+```
+
+The app asks for network access and nothing else. One that needs more - the
+microphone, hand tracking - brings its own `AndroidManifest.xml` in a folder
+named by `ANDROID_DIR`; `cmake/clay_app/quest/AndroidManifest.xml` is the one
+to start from. `Clayground.Network` and `Clayground.Ai` are not part of
+Android builds yet.
 
 ## Qt 6.11.1 or Qt 6.12
 
