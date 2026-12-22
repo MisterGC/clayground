@@ -326,8 +326,8 @@ jobs:
         path: build/clayground-starter.zip
         retention-days: 7
 
-  # Builds the two VR examples for the Quest, so that build cannot break
-  # unnoticed (#675): the libraries, and the package with Meta's manifest that
+  # Builds the two VR examples and the app behind quest-run --sbx (#676) for the
+  # Quest, so that build cannot break unnoticed (#675): the libraries, and the package with Meta's manifest that
   # Gradle makes of them. It starts nothing. The packages are unsigned and are
   # thrown away with the runner: no key, no secret and no upload in this job.
   quest:
@@ -389,7 +389,7 @@ jobs:
       env:
         CCACHE_COMPILERCHECK: content
         CCACHE_BASEDIR: ${{ github.workspace }}
-      run: cmake --build build --target xr_room_make_apk xr_cad_make_apk
+      run: cmake --build build --target xr_room_make_apk xr_cad_make_apk xr_live_make_apk
 
     - name: Save Compiler Cache
       if: github.event_name != 'pull_request'
