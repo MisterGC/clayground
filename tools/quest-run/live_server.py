@@ -177,7 +177,8 @@ class Sandbox:
 
 
 class AppSources:
-    """What the installed app was built from. A change here is not in it."""
+    """What the installed app was built from. A change here is not in it: not in
+    Clayground's own code, be it C++, JS or QML."""
 
     FOLDERS = ("cmake", "plugins", "thirdparty", "tools/scene", "tools/xr-live")
     LEAVE_OUT = {"tests", "docs", "demo", ".git"}
@@ -201,10 +202,12 @@ class AppSources:
                         out[path] = os.stat(path).st_mtime_ns
                     except OSError:
                         pass
-        for path, at, _ in self.sandbox.signature():
-            if path.endswith(CPP):
-                out[path] = at
         return out
+
+    def own_plugin(self):
+        """C++ in the sandbox's files, or None. A plugin built from it is in no
+        app this command installs."""
+        return next((path for path, _, _ in self.sandbox.signature() if path.endswith(CPP)), None)
 
     def changed(self):
         """The first file that is another one than at the start, or None."""
@@ -243,6 +246,11 @@ class LiveServer:
         self.base = ""
         self._publish(sandbox.signature())
         self.http = Http(("127.0.0.1", port), self._handler())
+        plugin = sources and sources.own_plugin()
+        if plugin:
+            tell(f"{os.path.relpath(plugin, sandbox.folder)} has to be built and cannot get into the "
+                 "app. A sandbox that imports a plugin made of it does not load there; in the dojo it "
+                 "does, with --dynplugin.")
         self.port = self.http.server_address[1]
         self.threads = [threading.Thread(target=self.http.serve_forever, kwargs={"poll_interval": 0.1},
                                          daemon=True),
@@ -330,8 +338,9 @@ class LiveServer:
                 except Refused:
                     changed = None
                 if changed:
-                    self.tell(f"{os.path.relpath(changed, self.sources.source)} changed. It is built "
-                              "into the app: end this and start it again to install a new one.")
+                    self.tell(f"{os.path.relpath(changed, self.sources.source)} changed. It is "
+                              "Clayground's own code and built into the app: end this and start it "
+                              "again to install a new one.")
                     with self.news:
                         self.install = changed
                         self._stamp()

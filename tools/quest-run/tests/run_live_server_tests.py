@@ -231,10 +231,12 @@ check("a missing file is refused", "there is no" in refusal(os.path.join(REPO, "
 put("plugins/clay_x/X.qml")
 put("plugins/clay_x/tests/tst_x.qml")
 put("plugins/clay_x/x.cpp")
+put("plugins/clay_x/x.js")
 put("games/room/native.cpp")
 sandbox = L.Sandbox(entry)
 for name, counts in (("plugins/clay_x/tests/tst_x.qml", False), ("plugins/clay_x/X.qml", True),
-                     ("plugins/clay_x/x.cpp", True), ("games/room/native.cpp", True),
+                     ("plugins/clay_x/x.cpp", True), ("plugins/clay_x/x.js", True),
+                     ("games/room/native.cpp", False),
                      ("games/room/Block.qml", False)):
     sources = L.AppSources(REPO, sandbox)
     os.utime(os.path.join(REPO, name), (1, 1))
@@ -244,13 +246,16 @@ for name, counts in (("plugins/clay_x/tests/tst_x.qml", False), ("plugins/clay_x
 
 told = []
 server = L.LiveServer(sandbox, WORD, L.AppSources(REPO, sandbox), tell=told.append)
+check("a plugin of the sandbox's own that has to be built is named at the start, with the reason",
+      any("native.cpp" in t and "cannot get into the app" in t for t in told), str(told))
 before = state(server)
 put("plugins/clay_x/x.cpp", "other")
 check("it is told to the headset", wait(lambda: state(server, before["stamp"])["install"]))
 after = state(server)
 check("with another stamp and the same version", after["stamp"] != before["stamp"]
       and after["version"] == before["version"])
-check("and said here, with the file", any("plugins/clay_x/x.cpp" in t for t in told), str(told))
+check("and said here, with the file and why", any("plugins/clay_x/x.cpp" in t and "Clayground's own code" in t
+                                                  for t in told), str(told))
 check("the word is in nothing that is said", not any(WORD in t for t in told))
 server.close()
 

@@ -85,8 +85,8 @@ int main(int argc, char* argv[])
                                                  "that came over.")
                                 : QStringLiteral("Waiting for the sandbox from your computer.");
         else if (source.needsInstall())
-            text = QStringLiteral("Clayground itself changed. End quest-run and start it again: it "
-                                  "installs a new app.") + (problem.isEmpty() ? QString() : "\n\n" + problem);
+            text = QStringLiteral("Clayground's own code changed, and it is built into this app. End "
+                                  "quest-run and start it again: it installs a new one.") + (problem.isEmpty() ? QString() : "\n\n" + problem);
         stage->setProperty("message", text);
     };
     QObject::connect(&source, &LiveSource::ready, &scene, &LiveScene::load);

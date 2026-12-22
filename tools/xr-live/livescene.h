@@ -46,6 +46,10 @@ public:
 
     QQuickItem* root() const;
 
+    // What to add to Qt's "module ... is not installed", for somebody who
+    // does not know what is built into this app. Empty for any other error.
+    static QString whyMissing(const QString& error);
+
 signals:
     // The scene of this folder is on the stage
     void shown(const QString& versionFolder);

@@ -194,10 +194,17 @@ This installs one app, *Clayground Live*, and starts it. The app fetches the
 sandbox from your computer and fetches what you change. Another sandbox is
 another start of the command, with no new install.
 
-- **A new install is needed** after a change in C++, and also after one in
-  Clayground's own QML or shaders, which are built into the app. The terminal
-  and a board in the headset say so while you work. Ctrl+C and the same command
-  again build and install it.
+- **What needs a new install.** Your sandbox's own QML and JS never do. A change in
+  Clayground's own code does, whether it is C++, JS or QML, because all of it is
+  built into the app; so does one in any plugin. The terminal and a board in the
+  headset say so while you work. Ctrl+C and the same command again build and
+  install it.
+- **Plugins of your own.** A module of QML and JS only comes along when it lies in
+  the sandbox's folder or is imported by a relative path, and it changes like the
+  sandbox. A plugin that has to be built cannot get into the app yet: the board
+  and the terminal name it and say why, and the last scene stays. Such a sandbox
+  shows in the headset through the [Dojo](#in-the-dojo-on-a-mac), with
+  [`--dynplugin`](../dojo/#dynamic-plugin-development).
 - **When the connection breaks** the last scene stays around you, and a board
   says that the computer does not answer. Plug the cable in again, and it goes on
   where it was. When the app itself ends, you start under the camera again.
@@ -254,8 +261,9 @@ The Dojo itself runs on the Mac and sends the picture to the headset:
 This is an optional way to work. Qt does not support macOS as a VR platform, and
 no app you ship needs any of it: on the Quest an app runs by itself.
 
-- **After a change in C++** the Dojo restarts the loader, and you start under the
-  camera again.
+- **After a change in Clayground's own code** build it and start the Dojo again.
+  When a plugin given with `--dynplugin` was built, the Dojo restarts the loader
+  by itself. Either way you start under the camera again.
 - **What stays in the window** on the Mac: the sandbox's 2D parts, such as a help
   text, buttons, or a sky painted behind a transparent view. A line at the bottom
   says where the 3D scene is.

@@ -221,6 +221,10 @@ private slots:
     void theNewestOfTwoWins();
     void declaredStateComesBack();
     void resourcesAreFoundAsInTheDojo();
+    void aModuleOfQmlComesAlong_data();
+    void aModuleOfQmlComesAlong();
+    void aPluginThatHasToBeBuiltIsNamed_data();
+    void aPluginThatHasToBeBuiltIsNamed();
 
     void manySavesLeaveNothingBehind();
 
@@ -604,6 +608,56 @@ Item { property string map: Clayground.resource("map.svg"); View3D {} }
     scene.load(one, one + "/Sandbox.qml");
     QVERIFY(shown.wait(5000));
     QCOMPARE(scene.root()->property("map").toString(), one + "/map.svg");
+}
+
+void TestXrLive::aModuleOfQmlComesAlong_data()
+{
+    QTest::addColumn<QString>("import");
+    QTest::newRow("by its folder") << "\"MyKit\"";
+    QTest::newRow("by its name") << "MyKit";
+}
+
+void TestXrLive::aModuleOfQmlComesAlong()
+{
+    QFETCH(QString, import);
+    LiveScene scene(m_stage.get());
+    QSignalSpy shown(&scene, &LiveScene::shown);
+    const QString one = write("1", "import QtQuick\nimport QtQuick3D\nimport " + import
+                                       + "\nItem { Wheel {} View3D {} }\n");
+    write("1/MyKit", "module MyKit\nWheel 1.0 Wheel.qml\n", "qmldir");
+    write("1/MyKit", "import QtQuick\nItem {}\n", "Wheel.qml");
+    scene.load(one, one + "/Sandbox.qml");
+    QVERIFY(shown.wait(5000));
+}
+
+void TestXrLive::aPluginThatHasToBeBuiltIsNamed_data()
+{
+    QTest::addColumn<QString>("import");
+    QTest::addColumn<QString>("says");
+    QTest::newRow("from elsewhere") << "MyPhysics" << "MyPhysics is not in this app";
+    QTest::newRow("in the sandbox's folder") << "MyBuilt" << "MyBuilt is not in this app";
+    QTest::newRow("in the folder, by path") << "\"MyBuilt\"" << "MyBuilt is not in this app";
+    QTest::newRow("a Qt module") << "QtNoSuchThing" << "not one of the Qt modules in this app";
+}
+
+void TestXrLive::aPluginThatHasToBeBuiltIsNamed()
+{
+    QFETCH(QString, import);
+    QFETCH(QString, says);
+    LiveScene scene(m_stage.get());
+    QSignalSpy failed(&scene, &LiveScene::failed);
+    const QString one = write("1", "import QtQuick\nimport QtQuick3D\nimport " + import
+                                       + "\nItem { Wheel {} View3D {} }\n");
+    write("1/MyBuilt", "module MyBuilt\nplugin mybuilt\nclassname MyBuiltPlugin\n", "qmldir");
+    scene.load(one, one + "/Sandbox.qml");
+    QVERIFY(failed.wait(5000));
+    const QString why = failed[0][0].toString();
+    QVERIFY2(why.startsWith("Sandbox.qml:3") && why.contains(says), qPrintable(why));
+    QCOMPARE(why.contains("has to be built"), !import.startsWith("Qt"));
+    // The Mac has this one, the Quest does not
+    QVERIFY(LiveScene::whyMissing("module \"Clayground.Network\" is not installed")
+                .contains("not part of Clayground's builds for the Quest"));
+    QCOMPARE(LiveScene::whyMissing("Sandbox.qml:3: Wheel is not a type"), QString());
 }
 
 // ----------------------------------------------------------------------- both

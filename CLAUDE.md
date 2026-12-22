@@ -167,8 +167,8 @@ runtime. `labs/CMakeLists.txt` exists only to register the kits' node suites.
   headset. Exit 3 = no headset. Manual: `docs/docs/manual/vr-quest-setup.md`.
 - `tools/quest-run/quest-run --sbx path/Sandbox.qml` shows a sandbox on the
   Quest itself and exchanges it on every save, through the app in
-  `tools/xr-live`. After a change in a plugin, its QML included, that app has
-  to be built and installed again. Manual: `docs/docs/manual/vr.md`.
+  `tools/xr-live`. After a change in Clayground's own code, C++, JS or QML, that
+  app has to be built and installed again. Manual: `docs/docs/manual/vr.md`.
 - `tools/quest-run/quest-upload <app> --dry-run` signs a Quest app with the
   owner's release key and checks it against Meta's packaging rules; exit 6 =
   Meta would refuse it. Without `--dry-run` it uploads to Meta: only when the

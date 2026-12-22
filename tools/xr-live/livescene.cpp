@@ -12,6 +12,7 @@
 #include <QQmlContext>
 #include <QQmlEngine>
 #include <QQuickItem>
+#include <QRegularExpression>
 #include <QTimer>
 #include <QVariant>
 
@@ -46,9 +47,32 @@ struct LiveScene::Loaded
         const auto errors = component->errors();
         for (const auto& error : errors)
             lines << error.toString().remove(QUrl::fromLocalFile(folder).toString() + '/');
+        const QString why = whyMissing(lines.join('\n'));
+        if (!why.isEmpty())
+            lines << why;
         return lines.join('\n');
     }
 };
+
+QString LiveScene::whyMissing(const QString& error)
+{
+    // module "X" is not installed / module "X" plugin "x" not found /
+    // plugin cannot be loaded for module "X": ...
+    static const QRegularExpression missing(QStringLiteral(
+        "module \"([^\"]+)\" (?:is not installed|plugin \"[^\"]*\" not found)"
+        "|plugin cannot be loaded for module \"([^\"]+)\""));
+    const auto match = missing.match(error);
+    if (!match.hasMatch())
+        return {};
+    const QString module = match.captured(1) + match.captured(2);
+    if (module == QLatin1String("Clayground.Network") || module == QLatin1String("Clayground.Ai"))
+        return QStringLiteral("%1 is not part of Clayground's builds for the Quest.").arg(module);
+    if (module.startsWith(QLatin1String("Qt")))
+        return QStringLiteral("%1 is not one of the Qt modules in this app.").arg(module);
+    return QStringLiteral("%1 is not in this app. A plugin that has to be built cannot come over "
+                          "with the sandbox, only one of QML and JS can, from the sandbox's folder.")
+        .arg(module);
+}
 
 LiveScene::LiveScene(QObject* stage, QObject* parent)
     : QObject(parent)
@@ -87,6 +111,8 @@ void LiveScene::load(const QString& versionFolder, const QString& entryFile)
 #ifndef Q_OS_ANDROID
     next.engine->addImportPath(QCoreApplication::applicationDirPath() + "/qml");
 #endif
+    // As in the dojo: a module in the sandbox's folder is found by its name
+    next.engine->addImportPath(next.info.dir);
     next.engine->rootContext()->setContextProperty(QStringLiteral("ClayLiveLoader"), &next.info);
     // Compiled beside the running scene, which goes on being drawn
     next.component = std::make_unique<QQmlComponent>(next.engine.get(), next.info.url,
