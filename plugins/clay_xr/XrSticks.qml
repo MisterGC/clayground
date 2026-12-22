@@ -46,7 +46,9 @@ QtObject {
 
     /*!
         \qmlmethod void XrSticks::read(real leftX, real leftY, real rightX, real rightY)
-        \brief Takes the four stick values of one frame, each in [-1, 1].
+        \brief Takes the four stick values of one frame, each in [-1, 1]:
+        \a leftX and \a leftY of the left stick, \a rightX and \a rightY of
+        the right one.
 
         All four at once: a push that arrives one axis after the other would
         be taken for the axis that came first.

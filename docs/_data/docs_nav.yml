@@ -57,6 +57,8 @@
       url: /docs/plugins/cad/
     - title: CAD 3D
       url: /docs/plugins/cad3d/
+    - title: XR
+      url: /docs/plugins/xr/
     - title: Canvas
       url: /docs/plugins/canvas/
     - title: Canvas3D
