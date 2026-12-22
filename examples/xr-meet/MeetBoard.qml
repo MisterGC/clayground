@@ -5,6 +5,7 @@
 // pad is for a Wi-Fi in which the search finds nothing.
 
 import QtQuick
+import Clayground.Network
 
 Rectangle {
     id: board
@@ -57,11 +58,16 @@ Rectangle {
     Say {
         objectName: "text"
         y: 84
-        color: board.meeting.notice !== "" ? "#ffcc80" : "#dfe6f3"
+        color: board.meeting.notice !== "" || board.stage === "waiting" && board.meeting.trouble
+               ? "#ffcc80" : "#dfe6f3"
         text: board.stage === "waiting"
               ? (board.meeting.notice !== "" ? board.meeting.notice + "\n" : "")
-                + qsTr("The other one sees \"Room %1\" on their board, or joins by the number %1.\nWaiting ...")
-                    .arg(board.meeting.number)
+                + (board.meeting.trouble === LanRooms.PortTaken
+                   ? qsTr("Nobody can find it: another app on this device is in the way. Close the room and the other app, then open the room again.")
+                   : board.meeting.trouble === LanRooms.NoBroadcasts
+                   ? qsTr("The other one will not see it on their board, only join by the number %1.\nWaiting ...")
+                   : qsTr("The other one sees \"Room %1\" on their board, or joins by the number %1.\nWaiting ...")
+                  ).replace(/%1/g, board.meeting.number)
             : board.meeting.notice !== "" ? board.meeting.notice
             : board.stage === "together" ? qsTr("The A button brings this board back.")
             : board.stage !== "alone" ? qsTr("A moment ...")

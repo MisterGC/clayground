@@ -578,6 +578,10 @@ Repeater {
   `CHANGE_WIFI_MULTICAST_STATE`: write `ANDROID_PERMISSIONS
   CHANGE_WIFI_MULTICAST_STATE` in the `clay_app()` call. Android grants it
   without asking the person.
+- **When a host is not found**, `rooms.trouble` on the host says why, for the
+  app to show: `LanRooms.PortTaken` when another program has the port, so that
+  nobody finds it, or `LanRooms.NoBroadcasts` when Android holds broadcasts back
+  and only `ask()` gets through.
 - The search sends small UDP messages to port 47702 (`port`). It is not there in
   the browser, where a page cannot send any.
 

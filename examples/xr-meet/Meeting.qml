@@ -31,6 +31,9 @@ Node {
     // This room's number: the last one of the device's address, so that it can
     // also be asked for where the search finds nothing
     readonly property int number: lanRooms.ownNumber
+    // Why others may not find the open room. Not readonly for the test, which
+    // cannot take the port away
+    property int trouble: lanRooms.trouble
 
     function openRoom() {
         notice = "";

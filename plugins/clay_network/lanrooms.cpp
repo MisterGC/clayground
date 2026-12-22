@@ -73,7 +73,8 @@ struct LanRooms::Broadcasts
         }
         if (lock.isValid())
             lock.callMethod<void>("acquire");
-        if (!lock.isValid() || !lock.callMethod<jboolean>("isHeld"))
+        held = lock.isValid() && lock.callMethod<jboolean>("isHeld");
+        if (!held)
             qWarning() << "LanRooms: Android holds broadcasts back, so others find this device by"
                           " its number only. Does the app have the permission"
                           " CHANGE_WIFI_MULTICAST_STATE?";
@@ -84,6 +85,9 @@ struct LanRooms::Broadcasts
             lock.callMethod<void>("release");
     }
     QJniObject lock;
+    bool held = false;
+#else
+    const bool held = true;
 #endif
 };
 
@@ -146,6 +150,7 @@ void LanRooms::setOpen(bool open)
     } else {
         host_.reset();
         broadcasts_.reset();
+        setTrouble(NoTrouble);
     }
     emit openChanged();
 }
@@ -156,12 +161,22 @@ void LanRooms::listen()
     connect(host_.get(), &QUdpSocket::readyRead, this, &LanRooms::answer);
     // On every address: a socket bound to one gets no broadcast on Android.
     // Shared, so that two hosts on one computer do not shut each other out.
-    if (!host_->bind(QHostAddress::AnyIPv4, quint16(port_),
-                     QUdpSocket::ShareAddress | QUdpSocket::ReuseAddressHint))
+    const bool bound = host_->bind(QHostAddress::AnyIPv4, quint16(port_),
+                                   QUdpSocket::ShareAddress | QUdpSocket::ReuseAddressHint);
+    if (!bound)
         qWarning() << "LanRooms: cannot be found, port" << port_ << "is taken:"
                    << host_->errorString();
     if (!broadcasts_)
         broadcasts_ = std::make_unique<Broadcasts>();
+    setTrouble(!bound ? PortTaken : !broadcasts_->held ? NoBroadcasts : NoTrouble);
+}
+
+void LanRooms::setTrouble(Trouble trouble)
+{
+    if (trouble_ == trouble)
+        return;
+    trouble_ = trouble;
+    emit troubleChanged();
 }
 
 void LanRooms::answer()

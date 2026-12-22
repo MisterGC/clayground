@@ -9,6 +9,7 @@
 import QtQuick
 import QtQuick3D
 import QtTest
+import Clayground.Network
 import ".."
 import "../poses.js" as Poses
 
@@ -183,6 +184,26 @@ Item {
             verify(caption, "the button has a caption");
             verify(caption.text.indexOf(name) >= 0, caption.text);
             compare(caption.textFormat, Text.PlainText);
+            put(board);
+        }
+
+        // An open room nobody can find: the board says so, not only the log
+        function test_the_board_says_when_a_room_is_not_found_data() {
+            return [ { tag: "port taken", trouble: LanRooms.PortTaken, says: "Nobody can find it", number: false },
+                     { tag: "no broadcasts", trouble: LanRooms.NoBroadcasts, says: "only join by the number", number: true } ];
+        }
+        function test_the_board_says_when_a_room_is_not_found(data) {
+            const host = createTemporaryObject(meetingComponent, scene);
+            const board = boardComponent.createObject(test.parent, { meeting: host });
+            const text = findChild(board, "text");
+            host.openRoom();
+            tryCompare(host, "stage", "waiting", 10000);
+            verify(text.text.indexOf("sees") >= 0, text.text);
+            const calm = String(text.color);
+            host.trouble = data.trouble;
+            verify(text.text.indexOf(data.says) >= 0, text.text);
+            compare(text.text.indexOf(String(host.number)) >= 0, data.number, text.text);
+            verify(String(text.color) !== calm, "in another colour");
             put(board);
         }
 

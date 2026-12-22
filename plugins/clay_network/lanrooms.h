@@ -123,6 +123,22 @@ class LanRooms : public QObject
     */
     Q_PROPERTY(int ownNumber READ ownNumber NOTIFY ownNumberChanged)
     /*!
+        \qmlproperty enumeration LanRooms::trouble
+        \readonly
+        \brief Why others may not find this open network; for the app to say.
+
+        \value LanRooms.NoTrouble
+            It is found, or it is not \l open.
+        \value LanRooms.PortTaken
+            Another program on this device has the \l port: nobody finds the
+            network, with \l ask() neither. Open it again once that program
+            has ended.
+        \value LanRooms.NoBroadcasts
+            Android holds broadcasts back, for example because the app lacks
+            the permission above: only \l ask() finds the network.
+    */
+    Q_PROPERTY(Trouble trouble READ trouble NOTIFY troubleChanged)
+    /*!
         \qmlproperty int LanRooms::port
         \brief The UDP port the search uses, 47702 by default. The same on
         every device.
@@ -130,6 +146,9 @@ class LanRooms : public QObject
     Q_PROPERTY(int port READ port WRITE setPort NOTIFY portChanged)
 
 public:
+    enum Trouble { NoTrouble, PortTaken, NoBroadcasts };
+    Q_ENUM(Trouble)
+
     explicit LanRooms(QObject *parent = nullptr);
     ~LanRooms() override;
 
@@ -145,6 +164,7 @@ public:
     void setSearching(bool searching);
     QVariantList found() const { return found_; }
     int ownNumber() const { return ownNumber_; }
+    Trouble trouble() const { return trouble_; }
     int port() const { return port_; }
     void setPort(int port);
 
@@ -166,6 +186,7 @@ signals:
     void foundChanged();
     void ownNumberChanged();
     void portChanged();
+    void troubleChanged();
 
 private:
     struct Room {
@@ -181,6 +202,7 @@ private:
     void hear();
     void publish();
     void updateOwnNumber();
+    void setTrouble(Trouble trouble);
 
     QString appId_;
     QString code_;
@@ -189,6 +211,7 @@ private:
     bool searching_ = false;
     int port_ = 47702;
     int ownNumber_ = 0;
+    Trouble trouble_ = NoTrouble;
     QVariantList found_;
     // By what stays the same when a host answers on two addresses
     QHash<QString, Room> rooms_;

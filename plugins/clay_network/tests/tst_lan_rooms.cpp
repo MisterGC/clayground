@@ -151,6 +151,28 @@ private slots:
         QCOMPARE(seeker.found().first().toMap()["address"].toString(), QString("127.0.0.1"));
     }
 
+    // A program that keeps the port to itself: the host can say so, and is
+    // found once the port is free and it opens again
+    void aTakenPortIsSaid()
+    {
+        Pair p;
+        QUdpSocket other;
+        QVERIFY(other.bind(QHostAddress::AnyIPv4, quint16(p.host.port()),
+                           QUdpSocket::DontShareAddress));
+        QSignalSpy said(&p.host, &LanRooms::troubleChanged);
+        p.host.setOpen(true);
+        QCOMPARE(p.host.trouble(), LanRooms::PortTaken);
+        QCOMPARE(said.count(), 1);
+        p.host.setOpen(false);
+        QCOMPARE(p.host.trouble(), LanRooms::NoTrouble);
+
+        other.close();
+        p.host.setOpen(true);
+        QCOMPARE(p.host.trouble(), LanRooms::NoTrouble);
+        p.seeker.setSearching(true);
+        QTRY_COMPARE_WITH_TIMEOUT(p.seeker.found().size(), 1, 3000);
+    }
+
     void oneDeviceIsAskedDirectly()
     {
         // Found at 127.0.0.1 first; a host with a second address is found
