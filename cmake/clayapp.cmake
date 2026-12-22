@@ -26,6 +26,8 @@ include(CMakeParseArguments)
 #                 store ties an app to its id for good.
 #   QUEST       - Builds the Android app for Meta's Quest headsets: their VR
 #                 manifest, target level 34. Does nothing on other platforms.
+#                 tools/quest-run/quest-run <name> then builds it, installs it
+#                 on the headset, starts it and shows its log.
 #
 # Requirements:
 #   Qt6 with components Core, Qml, and Quick.
@@ -276,6 +278,23 @@ macro(clay_app CLAY_APP_NAME)
                 message(WARNING "clay_app: ${PROJECT_NAME} is a QUEST app, and a Quest runs "
                                 "arm64-v8a only, not ${ANDROID_ABI}")
             endif()
+
+            # What tools/quest-run needs to build, install and start the app
+            # (#699). The folder and the file name are androiddeployqt's.
+            if(QT_USE_TARGET_ANDROID_BUILD_DIR)
+                set(_clay_app_apk_dir "${CMAKE_CURRENT_BINARY_DIR}/android-build-${PROJECT_NAME}")
+            else()
+                set(_clay_app_apk_dir "${CMAKE_CURRENT_BINARY_DIR}/android-build")
+            endif()
+            file(CONFIGURE OUTPUT "${CMAKE_BINARY_DIR}/quest-apps/${PROJECT_NAME}.json" CONTENT
+"{
+  \"name\": \"${PROJECT_NAME}\",
+  \"id\": \"${_clay_app_id}\",
+  \"version\": \"${CLAY_APP_VERSION}\",
+  \"target\": \"${PROJECT_NAME}_make_apk\",
+  \"apk\": \"${_clay_app_apk_dir}/${PROJECT_NAME}.apk\"
+}
+")
         endif()
 
     elseif(EMSCRIPTEN)
