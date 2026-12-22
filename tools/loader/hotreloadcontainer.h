@@ -58,6 +58,10 @@ signals:
     void engineAboutToBeDestroyed();
     // A new engine has become the current one.
     void engineCreated();
+    // The new scene is the current one and has not been drawn yet: showing its
+    // widget draws it at once, and what the headset takes over must not have
+    // been drawn in the window (#700). Comes before loadSucceeded.
+    void rootAboutToShow();
     void loadingStarted();
     void loadingFinished();
     void loadSucceeded();
