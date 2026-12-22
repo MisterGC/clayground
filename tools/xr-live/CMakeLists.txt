@@ -57,3 +57,13 @@ if(BUILD_TESTING AND NOT (ANDROID OR WIN32))
         ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software;QML_IMPORT_PATH=${CMAKE_BINARY_DIR}/bin/qml"
         TIMEOUT 120)
 endif()
+
+# The app's own stage, without a headset: as in plugins/clay_xr, the runtime
+# named here does not exist, so no simulator is opened
+if(NOT ANDROID)
+    include(claytest)
+    clay_add_qml_test(xr_live_stage IMPORTS_BUILT_MODULE
+        DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/tests)
+    set_property(TEST qml_xr_live_stage APPEND PROPERTY ENVIRONMENT
+        "XR_RUNTIME_JSON=${CMAKE_CURRENT_BINARY_DIR}/no-runtime.json;XR_LOADER_DEBUG=none")
+endif()

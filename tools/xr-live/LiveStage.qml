@@ -18,13 +18,16 @@ XrStage {
 
     // Where the person looks when it comes up, and then it stays there: text
     // that moves with the head is hard to read and makes people sick.
-    onMessageChanged: _show()
-    onTrackingChanged: _show()
-    onArrived: _show()
-    function _show() { if (tracking && message !== "") placeInFront(board, 130); }
+    onMessageChanged: _showBoard()
+    onTrackingChanged: _showBoard()
+    onArrived: _showBoard()
+    // Not _show(): that is how XrStage puts up the sandbox's sky, and a function
+    // of the same name here takes its place there too
+    function _showBoard() { if (tracking && message !== "") placeInFront(messageBoard, 130); }
 
+    readonly property Node board: messageBoard
     Node {
-        id: board
+        id: messageBoard
         visible: stage.tracking && stage.message !== ""
         Node {
             // A pixel is a millimetre
