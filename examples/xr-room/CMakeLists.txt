@@ -6,6 +6,7 @@ include (clayapp)
 clay_app( xr_room
 
     VERSION 1.0
+    APP_NAME "Clayground Room"
     QUEST
 
     LINK_LIBS

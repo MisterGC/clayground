@@ -12,6 +12,10 @@
   boundaryless and no pass-through entry: the headset's own boundary stays
   in charge of the room's edge.
 
+  excludeFromRecents and networkSecurityConfig are there because Meta checks
+  every upload for them, one to a test channel too (#701);
+  tools/quest-run/quest-upload checks the built app for the whole list.
+
   https://developers.meta.com/horizon/resources/publish-mobile-manifest/
 -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
@@ -28,6 +32,7 @@
         android:label="-- %%INSERT_APP_NAME%% --"
         android:icon="-- %%INSERT_APP_ICON%% --"
         android:allowNativeHeapPointerTagging="false"
+        android:networkSecurityConfig="@xml/network_security_config"
         android:allowBackup="true"
         android:fullBackupOnly="false">
         <meta-data android:name="com.oculus.intent.category.VR" android:value="vr_only"/>
@@ -40,6 +45,7 @@
             android:screenOrientation="landscape"
             android:theme="@android:style/Theme.Black.NoTitleBar.Fullscreen"
             android:resizeableActivity="false"
+            android:excludeFromRecents="true"
             android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN"/>

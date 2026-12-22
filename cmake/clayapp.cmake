@@ -24,10 +24,16 @@ include(CMakeParseArguments)
 #                 gives one brings its own manifest and icon.
 #   APP_ID      - The app's id on Android, org.clayground.<name> by default. A
 #                 store ties an app to its id for good.
+#   APP_NAME    - The name people see on Android, in the app library for
+#                 example; <name> by default.
 #   QUEST       - Builds the Android app for Meta's Quest headsets: their VR
 #                 manifest, target level 34. Does nothing on other platforms.
 #                 tools/quest-run/quest-run <name> then builds it, installs it
-#                 on the headset, starts it and shows its log.
+#                 on the headset, starts it and shows its log;
+#                 tools/quest-run/quest-upload <name> brings it to testers.
+#
+# CLAY_QUEST_VERSION_CODE, a cache variable, is the version code of the QUEST
+# apps; a release channel refuses one it has had. quest-upload sets it.
 #
 # Requirements:
 #   Qt6 with components Core, Qml, and Quick.
@@ -55,7 +61,7 @@ macro(clay_app CLAY_APP_NAME)
 
     # Argument Parsing
     set (_clay_app_options QUEST)
-    set (oneValueArgs STYLE VERSION CUSTOM_MAIN APP_ID)
+    set (oneValueArgs STYLE VERSION CUSTOM_MAIN APP_ID APP_NAME)
     set (multiValueArgs
             SOURCES
             LINK_LIBS
@@ -245,6 +251,8 @@ macro(clay_app CLAY_APP_NAME)
             if(CLAY_APP_QUEST)
                 configure_file("${CLAY_APP_TEMPLATE_DIR}/quest/AndroidManifest.xml"
                                "${_clay_app_android_dir}/AndroidManifest.xml" COPYONLY)
+                configure_file("${CLAY_APP_TEMPLATE_DIR}/quest/res/xml/network_security_config.xml"
+                               "${_clay_app_android_dir}/res/xml/network_security_config.xml" COPYONLY)
             else()
                 file(REMOVE "${_clay_app_android_dir}/AndroidManifest.xml")
             endif()
@@ -259,10 +267,16 @@ macro(clay_app CLAY_APP_NAME)
             string(REPLACE "-" "_" _clay_app_id "org.clayground.${PROJECT_NAME}")
         endif()
 
+        if(CLAY_APP_APP_NAME)
+            set(_clay_app_label "${CLAY_APP_APP_NAME}")
+        else()
+            set(_clay_app_label "${PROJECT_NAME}")
+        endif()
+
         set_target_properties(${PROJECT_NAME} PROPERTIES
             QT_ANDROID_PACKAGE_SOURCE_DIR "${_clay_app_android_dir}"
             QT_ANDROID_PACKAGE_NAME "${_clay_app_id}"
-            QT_ANDROID_APP_NAME "${PROJECT_NAME}")
+            QT_ANDROID_APP_NAME "${_clay_app_label}")
         if(CLAY_APP_VERSION)
             set_target_properties(${PROJECT_NAME} PROPERTIES
                 QT_ANDROID_VERSION_NAME "${CLAY_APP_VERSION}")
@@ -274,6 +288,10 @@ macro(clay_app CLAY_APP_NAME)
             set_target_properties(${PROJECT_NAME} PROPERTIES
                 QT_ANDROID_TARGET_SDK_VERSION 34
                 QT_ANDROID_MIN_SDK_VERSION 32)
+            if(CLAY_QUEST_VERSION_CODE)
+                set_target_properties(${PROJECT_NAME} PROPERTIES
+                    QT_ANDROID_VERSION_CODE "${CLAY_QUEST_VERSION_CODE}")
+            endif()
             if(NOT ANDROID_ABI STREQUAL "arm64-v8a")
                 message(WARNING "clay_app: ${PROJECT_NAME} is a QUEST app, and a Quest runs "
                                 "arm64-v8a only, not ${ANDROID_ABI}")
