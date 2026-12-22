@@ -7,8 +7,8 @@ import QtQuick3D.Helpers
 /*!
     \internal
     What makes the still screen of XrScene look like a monitor (#706): a
-    bezel around the picture, a power button with its light, and a stand down
-    to the ground. Decoration only.
+    bezel around the picture and a power button with its light. Decoration
+    only. It had a stand, which was better without.
 
     The picture lies in the plane z = 0 around this node's origin; the frame
     goes around it and leaves its size alone. All of it is one mesh drawn once,
@@ -21,10 +21,9 @@ import QtQuick3D.Helpers
 Model {
     id: frame
 
-    // The picture's size, and how far below its middle the ground is
+    // The picture's size
     property real width: 120
     property real height: 67.5
-    property real standHeight: 160
     // The colour a teleport fades to, and how far it has
     property color coverColor: "black"
     property real fade: 0
@@ -36,7 +35,7 @@ Model {
     depthBias: -1e6
 
     geometry: ProceduralMesh {
-        readonly property var parts: frame._build(frame.width, frame.height, frame.standHeight)
+        readonly property var parts: frame._build(frame.width, frame.height)
         positions: parts.positions
         normals: parts.normals
         colors: parts.colors
@@ -53,7 +52,7 @@ Model {
         fragmentShader: "monitor_frame.frag"
     }
 
-    function _build(width, height, standHeight) {
+    function _build(width, height) {
         const positions = [], normals = [], colors = [], indexes = [];
         const v = (x, y, z) => Qt.vector3d(x, y, z);
         // Dark, since a headset shows them lighter than a window does. An
@@ -84,14 +83,6 @@ Model {
                 face([from[i], from[j], to[j], to[i]], normalAt(i, j), color);
             }
         }
-        // The sides that can be seen from the front: a box without its back
-        function box(x0, x1, y0, y1, z0, z1, color) {
-            face([v(x0, y0, z0), v(x0, y1, z0), v(x0, y1, z1), v(x0, y0, z1)], v(-1, 0, 0), color);
-            face([v(x1, y0, z0), v(x1, y1, z0), v(x1, y1, z1), v(x1, y0, z1)], v(1, 0, 0), color);
-            face([v(x0, y1, z0), v(x1, y1, z0), v(x1, y1, z1), v(x0, y1, z1)], v(0, 1, 0), color);
-            face([v(x0, y0, z1), v(x1, y0, z1), v(x1, y1, z1), v(x0, y1, z1)], v(0, 0, 1), color);
-        }
-
         const hw = width / 2, hh = height / 2;
         const rim = 1.8, chin = 4;                  // sides and top, and below
         const back = -3.5, bevel = 0.9, front = 1.3;
@@ -124,15 +115,6 @@ Model {
             const n = along.length() < 1e-6 ? v(0, 0, 1) : v(along.y, -along.x, 0).normalized();
             return n.plus(v(0, 0, z)).normalized();
         };
-
-        // The stand: a plate on the ground and a column that ends behind the
-        // bar below the picture - the mesh is drawn over the picture, so
-        // nothing behind may reach as high as it. With the eyes that near to
-        // the ground there is no room for one.
-        if (standHeight > hh + chin + 15) {
-            box(-22, 22, -standHeight, -standHeight + 1.5, -18, 12, body);
-            box(-2.5, 2.5, -standHeight + 1.5, -hh - chin + 0.5, -5, -2, metal);
-        }
 
         const rear = outline(0, back), side = outline(0, bevel);
         band(rear, side, outwards(side, 0), body);

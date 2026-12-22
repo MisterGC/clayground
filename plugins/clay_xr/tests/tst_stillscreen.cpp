@@ -47,8 +47,6 @@ Item {
         walker.walking = true;
         still.standIn.position = Qt.vector3d(5000, -head.y, 0);
     }
-    // The eyes 20 above the ground, at the same place
-    function crouch() { head.y = 20; room.position = Qt.vector3d(0, -20, 0); }
     function stop() { walker.walking = false; }
 
     // What StillScreen asks of a Locomotion3D
@@ -102,7 +100,7 @@ Item {
             distance: 100
             fade: root.fade
         }
-        // The picture as Qt's own material shows it, below the screen and beside the stand
+        // The picture as Qt's own material shows it, below the screen
         Model {
             source: "#Rectangle"
             visible: root.plainMaterial
@@ -143,7 +141,6 @@ private slots:
     void aNearWallDoesNotCoverIt();
     void fadesWithATeleport();
     void hasTheFrameOfAMonitor();
-    void hasNoStandNearTheGround();
     void goesWithTheWalk();
 
 private:
@@ -287,15 +284,17 @@ void TestStillScreen::fadesWithATeleport()
 void TestStillScreen::hasTheFrameOfAMonitor()
 {
     // The picture is 60 x 33.75 here. The bar beside it, the bar below, the
-    // light on that one, and the column of the stand under it.
+    // light on that one; and nothing below.
     const auto parts = [](const QImage &image) {
         return QList<QColor>{ at(image, 31, 5, 98.7), at(image, 0, -19, 98.7),
-                              at(image, 20, -18.98, 98.7), at(image, 0, -30, 102) };
+                              at(image, 20, -18.98, 98.7) };
     };
-    const QList<QColor> bright = parts(grab(QStringLiteral("frame")));
-    const QString seen = QStringLiteral("side %1, below %2, light %3, stand %4")
-        .arg(bright[0].name(), bright[1].name(), bright[2].name(), bright[3].name());
-    for (int i : { 0, 1, 3 })
+    const QImage image = grab(QStringLiteral("frame"));
+    const QList<QColor> bright = parts(image);
+    const QString seen = QStringLiteral("side %1, below %2, light %3")
+        .arg(bright[0].name(), bright[1].name(), bright[2].name());
+    QCOMPARE(at(image, 0, -30), at(image, 0, 30));
+    for (int i : { 0, 1 })
         QVERIFY2(bright[i].lightness() < 60, qPrintable(seen));
     QVERIFY2(bright[2].green() > 180 && bright[2].green() > bright[2].red() + 60, qPrintable(seen));
 
@@ -307,16 +306,6 @@ void TestStillScreen::hasTheFrameOfAMonitor()
     m_view->rootObject()->setProperty("fade", 1.0);
     for (const QColor &part : parts(grab(QStringLiteral("frame_faded"))))
         QVERIFY2(part.lightness() < 4, qPrintable(part.name()));
-}
-
-void TestStillScreen::hasNoStandNearTheGround()
-{
-    QObject *root = m_view->rootObject();
-    QMetaObject::invokeMethod(root, "stop");
-    QTRY_VERIFY(!root->property("shown").toBool());
-    QMetaObject::invokeMethod(root, "crouch");
-    QMetaObject::invokeMethod(root, "walk");
-    redAboveBlueBelow(grab(QStringLiteral("crouching")));
 }
 
 void TestStillScreen::goesWithTheWalk()

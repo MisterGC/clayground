@@ -79,8 +79,6 @@ Node {
     readonly property int _hiddenLayer: 1 << 23     // the last one Qt leaves to apps
     property var _hidden: []
     property quaternion _facing: Qt.quaternion(1, 0, 0, 0)
-    // The eyes over the ground, sitting or standing: where the screen's middle is
-    property real _eyeHeight: 160
 
     property real _dim: _shown ? 0.6 : 0
     Behavior on _dim { NumberAnimation { duration: still._shown ? 100 : 250 } }
@@ -95,7 +93,6 @@ Node {
         // Looking straight down, ahead is where the top of the head points
         if (Math.hypot(ahead.x, ahead.z) < 0.1)
             ahead = head.rotation.times(Qt.vector3d(0, ahead.y < 0 ? 1 : -1, 0));
-        _eyeHeight = head.position.y + room.position.y - walkingRoom.position.y;
         const yaw = Math.atan2(-ahead.x, -ahead.z) * 180 / Math.PI;
         _facing = Quaternion.fromAxisAndAngle(Qt.vector3d(0, 1, 0), yaw);
         const at = head.position.plus(_facing.times(Qt.vector3d(0, 0, -distance)));
@@ -202,7 +199,7 @@ Node {
         }
     }
 
-    // A picture that hangs in the air is no monitor: the frame says what it is
+    // The frame says what it is: a monitor, not a hole in the room
     Loader3D {
         active: still.wanted
         position: screen.position
@@ -212,7 +209,6 @@ Node {
             scale: still._shown ? Qt.vector3d(1, 1, 1) : Qt.vector3d(1e-5, 1e-5, 1e-5)
             width: still.width
             height: still.width * 9 / 16
-            standHeight: still._eyeHeight
             coverColor: still.coverColor
             fade: still.fade
         }

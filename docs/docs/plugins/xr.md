@@ -128,9 +128,9 @@ question out, and `openSettings()` shows the panel from an app's own menu.
 ### Walking on a still screen
 
 The third choice for *Cover with* is *Monitor*. While the stick walks, you stay
-where you are: a monitor on a stand, a metre ahead, shows the walk, and the room
-around it stands still and goes darker. When you let
-the stick go, you stand where the walk ended.
+where you are: a monitor a metre ahead shows the walk, and the room around it
+stands still and goes darker. When you let the stick go, you stand where the
+walk ended.
 
 - Teleport, turns and walking for real work as before. A turn made during the
   walk turns the picture, and you afterwards. A smooth turn while you stand
