@@ -14,6 +14,7 @@ clay_plugin(Xr
         keepawake.cpp
         keepawake.h
     QML_FILES
+        ComfortSettings.qml
         XrScene.qml
         XrSticks.qml
     LINK_LIBS
