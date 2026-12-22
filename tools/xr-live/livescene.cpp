@@ -65,7 +65,7 @@ QString LiveScene::whyMissing(const QString& error)
     if (!match.hasMatch())
         return {};
     const QString module = match.captured(1) + match.captured(2);
-    if (module == QLatin1String("Clayground.Network") || module == QLatin1String("Clayground.Ai"))
+    if (module == QLatin1String("Clayground.Ai"))
         return QStringLiteral("%1 is not part of Clayground's builds for the Quest.").arg(module);
     if (module.startsWith(QLatin1String("Qt")))
         return QStringLiteral("%1 is not one of the Qt modules in this app.").arg(module);

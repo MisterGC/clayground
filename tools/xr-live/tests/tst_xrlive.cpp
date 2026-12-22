@@ -655,7 +655,7 @@ void TestXrLive::aPluginThatHasToBeBuiltIsNamed()
     QVERIFY2(why.startsWith("Sandbox.qml:3") && why.contains(says), qPrintable(why));
     QCOMPARE(why.contains("has to be built"), !import.startsWith("Qt"));
     // The Mac has this one, the Quest does not
-    QVERIFY(LiveScene::whyMissing("module \"Clayground.Network\" is not installed")
+    QVERIFY(LiveScene::whyMissing("module \"Clayground.Ai\" is not installed")
                 .contains("not part of Clayground's builds for the Quest"));
     QCOMPARE(LiveScene::whyMissing("Sandbox.qml:3: Wheel is not a type"), QString());
 }
