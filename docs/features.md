@@ -185,6 +185,8 @@ XrScene {
 - **One command to the headset** — `quest-run` builds the app, installs it, starts it and shows its log
 - **Checked without a headset** — in tests, in a window and in Meta's simulator on a Mac
 
+Two people on the same Wi-Fi can meet in one scene and see each other's head and hands; the example `xr-meet` shows how.
+
 VR is a preview: it was run in Meta's simulator, and `XrScene` has not been seen in a headset yet.
 
 </div>

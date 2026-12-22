@@ -324,11 +324,13 @@ clay_app( my_room
 )
 ```
 
-The app asks for network access and nothing else. One that needs more - the
-microphone, hand tracking - brings its own `AndroidManifest.xml` in a folder
-named by `ANDROID_DIR`; `cmake/clay_app/quest/AndroidManifest.xml` is the one
-to start from. `Clayground.Network` and `Clayground.Ai` are not part of
-Android builds yet.
+The app asks for network access and nothing else. One that needs more names it,
+without the `android.permission.` in front: `ANDROID_PERMISSIONS
+CHANGE_WIFI_MULTICAST_STATE` lets others find a room it opens on the Wi-Fi. What
+takes more than a name, hand tracking for example, needs an
+`AndroidManifest.xml` of the app's own in a folder named by `ANDROID_DIR`;
+`cmake/clay_app/quest/AndroidManifest.xml` is the one to start from.
+`Clayground.Ai` is not part of Android builds.
 
 ## Qt 6.11.1 or Qt 6.12
 
