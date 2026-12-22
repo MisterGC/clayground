@@ -235,6 +235,13 @@ with UploadDesk() as desk:
     check("a missing release key is not made anew", code == 2 and "is not there" in result["error"]
           and not os.path.exists(desk.path("keys")), str(result))
 
+with UploadDesk(settings=SETTINGS.replace("[my_room]", "[xr_live]")) as desk:
+    desk.file("project/CMakeLists.txt", "my_room xr_live:development\n")
+    for how in ([], ["--dry-run"]):
+        code, out, err = desk.run("xr_live", *how)
+        check(f"a DEVELOPMENT app is refused, unbuilt and unsent {how}", code == 2 and "not an app for testers" in out
+              and desk.sent() is None and "--build " not in desk.calls(), out + err)
+
 with UploadDesk(settings=SETTINGS + f"app-secret = {SECRET}\n") as desk:
     code, out, err = desk.run("my_room")
     check("a secret in the settings file is refused, and not repeated",

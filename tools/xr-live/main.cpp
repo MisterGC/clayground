@@ -1,0 +1,114 @@
+// (c) Clayground Contributors - MIT License, see "LICENSE" file
+//
+// The app on the headset that shows a sandbox from the Mac and changes it when
+// a file is saved there (#676). quest-run --sbx builds, installs and starts it.
+//
+// It runs whatever it is sent. So it is an app of its own, never for testers
+// (DEVELOPMENT in clay_app), and takes files from this device's own address
+// only, where adb brings them, and only with the word quest-run started it with.
+
+#include "livescene.h"
+#include "livesource.h"
+
+#include <clayground_app_cfg.h>
+
+#include <QCommandLineParser>
+#include <QDebug>
+#include <QGuiApplication>
+#include <QQmlComponent>
+#include <QQmlEngine>
+#include <QStandardPaths>
+#include <memory>
+
+int main(int argc, char* argv[])
+{
+    // Every version is new to Qt; keeping what it compiled only fills the disk
+    qputenv("QML_DISABLE_DISK_CACHE", "1");
+    QGuiApplication app(argc, argv);
+    app.setQuitOnLastWindowClosed(false);
+
+    QCommandLineParser parser;
+    parser.addOption({QStringLiteral("live"), QStringLiteral("The address quest-run serves at."),
+                      QStringLiteral("url")});
+    parser.addOption({QStringLiteral("word"), QStringLiteral("What the server wants to hear; else "
+                      "from CLAY_LIVE_WORD, where a process list does not show it."),
+                      QStringLiteral("word")});
+    parser.parse(app.arguments());
+
+    QQmlEngine engine;
+    engine.addImportPath(QStringLiteral(":/"));
+#ifndef Q_OS_ANDROID
+    engine.addImportPath(QCoreApplication::applicationDirPath() + "/qml");
+#endif
+    QQmlComponent component(&engine, QStringLiteral("xr_live"), QStringLiteral("LiveStage"));
+    if (!component.isReady()) {
+        qCritical().noquote() << component.errorString();
+        return 1;
+    }
+    // The automatic test of every app: it is all there, and no headset is asked
+    if (QGuiApplication::platformName() == QLatin1String("minimal"))
+        return 0;
+
+    std::unique_ptr<QObject> stage(component.create());
+    if (!stage) {
+        qCritical().noquote() << component.errorString();
+        return 1;
+    }
+    QVariant works;
+    QMetaObject::invokeMethod(stage.get(), "works", Q_RETURN_ARG(QVariant, works));
+    if (!works.toBool()) {
+        qCritical() << "xr-live: no VR runtime answers";
+        return 1;
+    }
+
+    const QUrl server(parser.value(QStringLiteral("live")));
+    const QByteArray word = parser.isSet(QStringLiteral("word"))
+        ? parser.value(QStringLiteral("word")).toUtf8() : qgetenv("CLAY_LIVE_WORD");
+    if (!LiveSource::isAllowed(server) || word.isEmpty()) {
+        qWarning() << "xr-live: not started by quest-run --sbx";
+        stage->setProperty("message", QStringLiteral(
+            "This app shows a sandbox from your computer. Start it there:\n\n"
+            "tools/quest-run/quest-run --sbx path/Sandbox.qml"));
+        return app.exec();
+    }
+
+    LiveScene scene(stage.get());
+    LiveSource source(server, word, QStandardPaths::writableLocation(QStandardPaths::CacheLocation)
+                                        + QStringLiteral("/sandbox"));
+
+    // The most pressing thing first
+    QString problem;
+    auto tell = [&] {
+        QString text = problem;
+        if (!source.connected())
+            text = scene.root() ? QStringLiteral("The computer does not answer. This is the last scene "
+                                                 "that came over.")
+                                : QStringLiteral("Waiting for the sandbox from your computer.");
+        else if (source.needsInstall())
+            text = QStringLiteral("Clayground's own code changed, and it is built into this app. End "
+                                  "quest-run and start it again: it installs a new one.") + (problem.isEmpty() ? QString() : "\n\n" + problem);
+        stage->setProperty("message", text);
+    };
+    QObject::connect(&source, &LiveSource::ready, &scene, &LiveScene::load);
+    QObject::connect(&source, &LiveSource::connectedChanged, &scene, tell);
+    QObject::connect(&source, &LiveSource::needsInstallChanged, &scene, tell);
+    QString shown;
+    QObject::connect(&scene, &LiveScene::shown, &source, [&](const QString& folder) {
+        shown = folder;
+        problem.clear();
+        source.keepOnly(shown);
+        tell();
+    });
+    QObject::connect(&scene, &LiveScene::failed, &source, [&](const QString& why) {
+        problem = why + (scene.root() ? QStringLiteral("\n\nThis is the last scene that worked.")
+                                      : QString());
+        source.keepOnly(shown);
+        tell();
+    });
+
+    tell();
+    source.start();
+    const int code = app.exec();
+    scene.clear();
+    return code;
+}

@@ -351,11 +351,16 @@ def run(args, result):
         Q.sign_with(key, alias, password, apk, signed, sdk, env, log,
                     ["--v1-signing-enabled", "true", "--v2-signing-enabled", "true"])
 
+    def allowed(app):
+        if app.get("development"):
+            raise Stop(SETUP, f"{app['name']} is a tool for whoever develops with it, not an app for "
+                              "testers: it is marked DEVELOPMENT in its clay_app().")
+
     sdk = Q.find_sdk()
     # Year, day of the year, time in UTC: higher with every build and never
     # above the 2100000000 Android allows
     version_code = args.version_code or int(time.strftime("%y%j%H%M", time.gmtime()))
-    app, apk, out = Q.build_app(args, sdk, result, sign, version_code)
+    app, apk, out = Q.build_app(args, sdk, result, sign, version_code, allowed)
     result["app"]["version_code"] = version_code
 
     result["packaging"] = check_package(apk, version_code, sdk)

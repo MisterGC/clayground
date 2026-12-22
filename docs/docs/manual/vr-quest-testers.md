@@ -54,6 +54,11 @@ clay_app( my_room
 )
 ```
 
+An app marked `DEVELOPMENT` in its `clay_app()` is refused here. That is for a
+tool that must not reach anyone else, such as the one that
+[shows a sandbox from your computer](../vr/#on-the-quest-itself): it runs
+whatever it is sent.
+
 ## 2. The release key
 
 Every build of an app has to be signed with [the same certificate][packaging2]

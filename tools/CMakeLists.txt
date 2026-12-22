@@ -13,3 +13,9 @@ add_subdirectory (webdojo)
 add_subdirectory (verify)
 add_subdirectory (ci)
 add_subdirectory (quest-run)
+
+# The app that shows a sandbox in the headset; as Clayground.Xr, only with Qt's
+# VR module (#676)
+if (TARGET ClayXr)
+    add_subdirectory (xr-live)
+endif()
