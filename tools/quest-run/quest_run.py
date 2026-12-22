@@ -438,7 +438,7 @@ def source_state(source):
     return commit, bool(commit and git("status", "--porcelain"))
 
 
-def build_app(args, sdk, result, sign=sign_for_development):
+def build_app(args, sdk, result, sign=sign_for_development, version_code=None):
     """Builds and signs the app: its entry, the signed apk, the folder it is in."""
     source = os.path.abspath(args.source)
     build = os.path.abspath(args.build or os.path.join(source, "build-quest"))
@@ -455,6 +455,9 @@ def build_app(args, sdk, result, sign=sign_for_development):
     open(log, "w").close()
 
     kit = configure(source, build, args.qt, sdk, env, log)
+    if version_code:
+        must("the CMake configure", [cmake, f"-DCLAY_QUEST_VERSION_CODE={version_code}", build],
+             log, env=env)
     try:
         app = find_app(build, args.app)
     except Stop:

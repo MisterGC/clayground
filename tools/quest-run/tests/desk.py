@@ -79,6 +79,8 @@ args = sys.argv[1:]
 with open(ROOT + "/calls", "a") as f:
     f.write("cmake " + " ".join(args) + " JAVA_HOME=" + os.environ["JAVA_HOME"] + "\n")
 if args[0] != "--build":     # a configure: -S <source> -B <build> ..., or <build>
+    if args[0].startswith("-DCLAY_QUEST_VERSION_CODE="):
+        open(ROOT + "/version-code", "w").write(args.pop(0).partition("=")[2])
     build = args[3] if args[0] == "-S" else args[0]
     os.makedirs(build + "/quest-apps", exist_ok=True)
     open(build + "/build.ninja", "w").close()
@@ -95,10 +97,19 @@ else:
 '''
 
 FAKE_SIGNER = r'''#!%(python)s
-import sys
-with open(%(root)r + "/calls", "a") as f:
+import os, sys, zipfile
+ROOT = %(root)r
+if sys.argv[1] == "verify":
+    print("Verifies\nVerified using v2 scheme (APK Signature Scheme v2): "
+          + ("true" if "--min-sdk-version" in sys.argv else "false"))
+    print("Signer #1 certificate DN: " + open(ROOT + "/certificate").read())
+    sys.exit()
+with open(ROOT + "/calls", "a") as f:
     f.write("sign " + " ".join(sys.argv[1:]) + "\n")
-open(sys.argv[sys.argv.index("--out") + 1], "w").write("signed apk")
+with open(ROOT + "/sign-pass", "w") as f:
+    f.write(os.environ["QUEST_KEYSTORE_PASS"])
+with zipfile.ZipFile(sys.argv[sys.argv.index("--out") + 1], "w") as z:
+    z.writestr("lib/arm64-v8a/libmy_room.so", "x")
 '''
 
 FAKE_KEYTOOL = r'''#!%(python)s
