@@ -108,6 +108,9 @@ else()
         signaling_local.cpp
         signaling_local.h
         cacertificates.h
+        lanaddress.h
+        lanrooms.cpp
+        lanrooms.h
     )
 endif()
 

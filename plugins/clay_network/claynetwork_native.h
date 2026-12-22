@@ -376,7 +376,6 @@ private:
     static QString encodeLanCode(const QString &host, uint16_t port, const QString &secret);
     static bool isLanCode(const QString &code);
     static bool decodeLanCode(const QString &code, QString &host, uint16_t &port, QString &secret);
-    static QString getLocalIpAddress();
 
     std::shared_ptr<CallbackGuard> guard_;
     std::unique_ptr<PeerJSSignaling> signaling_;

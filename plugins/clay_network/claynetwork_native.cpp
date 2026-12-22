@@ -1,6 +1,7 @@
 // (c) Clayground Contributors - MIT License, see "LICENSE" file
 
 #include "claynetwork_native.h"
+#include "lanaddress.h"
 #include "signaling_peerjs.h"
 #include "signaling_local.h"
 #include "sender.h"
@@ -16,7 +17,6 @@
 #include <QUuid>
 #include <QDebug>
 #include <QRandomGenerator>
-#include <QNetworkInterface>
 #include <cstring>
 
 namespace {
@@ -395,7 +395,7 @@ void ClayNetwork::createRoom()
 
         // Generate LAN code from local IP, port and a random secret that
         // the signaling server demands from every joiner (#293)
-        QString localIp = getLocalIpAddress();
+        QString localIp = clay::network::lanAddress().toString();
         networkId_ = encodeLanCode(localIp, localServer_->port(), lanSecret_);
         emit networkIdChanged();
 
@@ -1986,38 +1986,4 @@ bool ClayNetwork::decodeLanCode(const QString &code, QString &host, uint16_t &po
         .arg(ip & 0xFF);
 
     return true;
-}
-
-QString ClayNetwork::getLocalIpAddress()
-{
-    // Check all RFC 1918 private IP ranges
-    auto isPrivateIP = [](const QString &ip) {
-        if (ip.startsWith("192.168.")) return true;
-        if (ip.startsWith("10.")) return true;
-        if (ip.startsWith("172.")) {
-            QStringList parts = ip.split('.');
-            if (parts.size() >= 2) {
-                int second = parts[1].toInt();
-                return second >= 16 && second <= 31;
-            }
-        }
-        return false;
-    };
-
-    // Get the first private IPv4 address (RFC 1918)
-    const QList<QHostAddress> addresses = QNetworkInterface::allAddresses();
-    for (const QHostAddress &address : addresses) {
-        if (address.protocol() == QAbstractSocket::IPv4Protocol &&
-            !address.isLoopback() &&
-            isPrivateIP(address.toString())) {
-            return address.toString();
-        }
-    }
-    // Fallback: any non-loopback IPv4 (will pick up VPN/external, but better than nothing)
-    for (const QHostAddress &address : addresses) {
-        if (address.protocol() == QAbstractSocket::IPv4Protocol && !address.isLoopback()) {
-            return address.toString();
-        }
-    }
-    return "127.0.0.1";
 }

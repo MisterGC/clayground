@@ -244,6 +244,31 @@ set_tests_properties(network_local_signaling PROPERTIES
     TIMEOUT 120
 )
 
+# Finding a network on the local network (#702): who answers, with what, and
+# what a stranger's answer can put into the list
+add_executable(tst_lan_rooms
+    tst_lan_rooms.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/../lanrooms.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/../lanrooms.h
+)
+
+set_target_properties(tst_lan_rooms PROPERTIES AUTOMOC ON)
+
+target_include_directories(tst_lan_rooms PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/..)
+
+target_link_libraries(tst_lan_rooms PRIVATE
+    Qt6::Core
+    Qt6::Network
+    Qt6::Qml
+    Qt6::Test
+)
+
+add_test(NAME network_lan_rooms COMMAND tst_lan_rooms)
+set_tests_properties(network_lan_rooms PROPERTIES
+    LABELS "network;integration"
+    TIMEOUT 60
+)
+
 # Leaving (#299): a goodbye reaches the other side at once, a silent host is
 # dropped from missing pongs within the grace period plus a ping interval, a
 # link out for less than the grace period loses nobody. Two backends in one

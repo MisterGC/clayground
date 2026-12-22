@@ -538,13 +538,65 @@ refuse a second one with `ID-TAKEN`, the way the PeerJS server does. Someone
 who has the code therefore cannot register as `HOST`, or as a joiner, and
 receive the offers meant for them.
 
+## Finding a Network on the Same Wi-Fi
+
+A LAN code is long, and nobody wants to type one with a controller. `LanRooms`
+finds the networks other devices host on the same local network:
+
+```qml
+Network { id: net; signalingMode: Network.SignalingMode.Local; appId: "my-game" }
+
+LanRooms {
+    id: rooms
+    appId: net.appId
+    open: net.isHost && net.connected       // the host answers whoever asks
+    code: net.networkId
+    name: "Anna's room"
+    searching: !net.connected               // everybody else asks once a second
+}
+
+Repeater {
+    model: rooms.found                      // [{name, code, address}], by name
+    Button { text: modelData.name; onClicked: net.join(modelData.code) }
+}
+```
+
+- **Who can join.** An open host hands its code, the secret in it included, to
+  every device on the local network that asks for the same `appId`. That keeps
+  other apps out and no person: set a `password` when not everybody on the
+  Wi-Fi may join.
+- **When nothing is found.** Some access points hold broadcasts back between
+  their devices. `rooms.ask("43")` asks one device directly, by the last number
+  of its address, which the host reads off `rooms.ownNumber`. An access point
+  that keeps its devices apart altogether, as in many hotels, lets neither
+  through, and no connection either.
+- **On Android** a host is found by broadcast only with the permission
+  `CHANGE_WIFI_MULTICAST_STATE`: write `ANDROID_PERMISSIONS
+  CHANGE_WIFI_MULTICAST_STATE` in the `clay_app()` call. Android grants it
+  without asking the person.
+- The search sends small UDP messages to port 47702 (`port`). It is not there in
+  the browser, where a page cannot send any.
+
+## The TLS Library
+
+libdatachannel encrypts with a TLS library: OpenSSL on the desktop, Mbed TLS on
+Android, where no OpenSSL is to be had. Mbed TLS 3.6 is fetched from its
+project's release, pinned by checksum, built with the app and linked into it; it
+is under the Apache License 2.0 (or, at your choice, the GPL 2 or later), whose
+text and copyright notice an app you hand out has to bring along. A Quest package
+grows by about 1.4 MB through networking as a whole.
+
+Either checks a `wss` signaling server against the certificates the device
+trusts. `-DCLAY_NETWORK_MBEDTLS=ON` builds a desktop tree with Mbed TLS, to run
+the network tests against what Android gets.
+
 ## Platform Support
 
 | Platform | P2P (Network) | HTTP Client |
 |----------|---------------|-------------|
 | Desktop (Linux, macOS, Windows) | WebRTC via libdatachannel | ClayHttpClient |
 | WebAssembly (Browser) | WebRTC via PeerJS | ClayHttpClient |
-| Android | WebRTC via libdatachannel | ClayHttpClient |
+| Android | WebRTC via libdatachannel, with Mbed TLS; built for the Quest, not run on one yet | ClayHttpClient |
 | iOS | not in iOS builds yet: libdatachannel needs an OpenSSL for iOS (#476) | - |
 
 ## ClayHttpClient
