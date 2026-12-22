@@ -46,6 +46,9 @@ public:
     // --paused (#572): the time control starts paused, before the first root
     bool startPaused() const { return startPaused_; }
     void setStartPaused(bool paused) { startPaused_ = paused; }
+    // --xr (#700): the sandbox's 3D scene shows in a VR headset
+    bool xr() const { return xr_; }
+    void setXr(bool on) { xr_ = on; }
     int numRestarts() const;
     // --lab-src (#570): the directory put first on every engine's import path
     // and the kernel source directory watched for edits; empty when not set.
@@ -113,6 +116,7 @@ private:
     QString instanceName_;
     bool restoreView_ = false;
     bool startPaused_ = false;
+    bool xr_ = false;
     int numRestarts_ = 0;
     QString labSrcImportDir_;
     QString labSrcDir_;

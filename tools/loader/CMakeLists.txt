@@ -24,6 +24,8 @@ add_executable(${PROJECT_NAME}
     mainwindow.h
     retroeffect.cpp
     retroeffect.h
+    xrmode.cpp
+    xrmode.h
     main.qml
 )
 
