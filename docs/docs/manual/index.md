@@ -16,6 +16,7 @@ The Clayground manual covers the development tools and workflows in detail.
 - **[Multiplayer Games]({{ site.baseurl }}/docs/manual/multiplayer/)** - Smooth state sync with Clayground.Network
 - **[Plugin Development]({{ site.baseurl }}/docs/manual/plugin-development/)** - Creating your own Clayground plugins
 - **[CAD Files]({{ site.baseurl }}/docs/manual/cad-files/)** - Read a DXF file into a scene and show it in 3D: what comes in, its units, its coordinates and its layers
+- **[VR]({{ site.baseurl }}/docs/manual/vr/)** - Walk through a 3D scene in a Quest 3: where to start, how you move, the comfort settings, checking it without a headset, and what is not supported
 - **[Building a lab]({{ site.baseurl }}/docs/manual/building-a-lab/)** - From `lab-new` over `lab-check` to a study, with the `clay-lab` skill
 
 ## Core Concepts

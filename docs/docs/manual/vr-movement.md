@@ -9,7 +9,8 @@ controllers are, but it has no code that moves the person through the scene.
 `Locomotion3D` (from `Clayground.Canvas3D`) is that code: teleport, turning
 and walking by stick. It knows nothing about VR. It moves one node from plain
 stick and head values, so the same code runs in a headset, on the desktop
-with a keyboard or a gamepad, and in a test that feeds made-up values.
+with a keyboard or a gamepad, and in a test that feeds made-up values. [VR](../vr/)
+is the page to start from if you are new to it.
 
 ## The viewer is a room that moves
 

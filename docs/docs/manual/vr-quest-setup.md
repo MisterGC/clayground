@@ -8,7 +8,8 @@ This page sets up a Mac with Apple Silicon to build a Qt VR app, run it in
 Meta's XR Simulator and install it on a Meta Quest 3 over USB. It uses Qt's
 own example `xr_simple`, so the tools are proven before any clayground code
 goes into the headset; [Clayground's own example](#claygrounds-example-room)
-comes after it. Movement in a scene is on [VR Movement](../vr-movement/), and
+comes after it. [VR](../vr/) is the page to start from; movement in a scene is
+on [VR Movement](../vr-movement/), and
 [Quest Apps for Testers](../vr-quest-testers/) brings an app to other people.
 
 > **Status.** Steps marked *checked* were run on a Mac with Qt 6.11.1 and
