@@ -389,7 +389,14 @@ XrView {
         comfortSettings.mainHand === "left" ? leftController : rightController
     // A choice of the other hand, on the panel too, moves the ray over
     on_MainControllerChanged: _pointer = _mainController
-    on_PointerOnChanged: if (_pointerOn) _pointer = _mainController
+    // Off first, then the button: a panel put away with the trigger held is
+    // not clicked, and the button is up when the next one comes.
+    property bool _mouseOn: false
+    on_PointerOnChanged: {
+        if (_pointerOn) _pointer = _mainController;
+        _mouseOn = _pointerOn;
+        if (!_pointerOn) mouse.leftMouseButton = false;
+    }
 
     // The other hand's first pull only takes the ray over: it clicks nothing
     // the person has not seen the ray on.
@@ -414,7 +421,7 @@ XrView {
         id: mouse
         view: xr
         source: xr._pointer
-        enabled: xr._pointerOn && xr._drawing
+        enabled: xr._mouseOn && xr._drawing
     }
 
     XrInputAction {
@@ -483,6 +490,7 @@ XrView {
     // for the tests
     readonly property XrSticks _stickLogic: sticks
     readonly property Loader3D _settingsLoader: settingsLoader
+    readonly property XrVirtualMouse _mouse: mouse
     XrSticks {
         id: sticks
         mainHand: comfortSettings.mainHand

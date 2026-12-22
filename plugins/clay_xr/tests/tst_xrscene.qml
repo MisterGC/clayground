@@ -32,6 +32,11 @@ Item {
         }
     }
 
+    Component {
+        id: pointingFromTheStart
+        XrScene { comfort.storeName: ""; pointing: true }
+    }
+
     TestCase {
         name: "XrScene"
 
@@ -188,6 +193,53 @@ Item {
             w.step(1 / 60);
             fuzzyCompare(s.xrOrigin.z, before.z, 1e-6, "neither walked nor jumped");
             compare(w.moveStick, Qt.vector2d(0, 0));
+        }
+
+        function test_a_trigger_held_while_the_settings_close_is_let_go() {
+            const s = createTemporaryObject(sceneComponent, holder);
+            s.openSettings();
+            s._trigger(s.rightHand, true);
+            verify(s._mouse.leftMouseButton, "pulled");
+            s.closeSettings();                      // by the menu button
+            verify(!s._mouse.leftMouseButton, "up with the panel gone");
+            s._trigger(s.rightHand, false);
+            s.openSettings();
+            verify(!s._mouse.leftMouseButton, "up on the next panel");
+            s._trigger(s.rightHand, true);
+            verify(s._mouse.leftMouseButton, "so its first pull is a press");
+            s._trigger(s.rightHand, false);
+            s.closeSettings();
+
+            // and for an app's own panel
+            s.pointing = true;
+            verify(s._mouseOn);
+            s._trigger(s.rightHand, true);
+            s.pointing = false;
+            verify(!s._mouse.leftMouseButton, "up with pointing off");
+        }
+
+        function test_pointing_from_the_start() {
+            const s = createTemporaryObject(sceneComponent, holder, { pointing: true });
+            verify(s._mouseOn);
+            const t = createTemporaryObject(pointingFromTheStart, holder);
+            verify(t._mouseOn, "declared by the app");
+        }
+
+        function test_the_other_hand_takes_the_ray_over_before_it_clicks() {
+            const s = createTemporaryObject(sceneComponent, holder);
+            s.openSettings();
+            verify(s._mouse.source === s.rightHand, "the main hand points");
+            s._trigger(s.leftHand, true);
+            verify(s._mouse.source === s.leftHand, "the first pull moves the ray");
+            verify(!s._mouse.leftMouseButton, "and clicks nothing");
+            s._trigger(s.leftHand, false);
+            s._trigger(s.leftHand, true);
+            verify(s._mouse.leftMouseButton, "the second one clicks");
+            s._trigger(s.rightHand, true);
+            verify(s._mouse.source === s.leftHand, "no change of hands in mid-click");
+            s._trigger(s.rightHand, false);
+            s._trigger(s.leftHand, false);
+            verify(!s._mouse.leftMouseButton);
         }
 
         function test_teleport_fade_covers_the_view() {
