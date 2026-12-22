@@ -77,6 +77,17 @@ import QtQuick3D
     \c {pickable: true}. Tests hand in a made-up function instead. Without
     either, nothing stops the viewer and no teleport target is ever valid.
 
+    \section2 Up and down
+
+    With \l followGround the room stands on the ground under the head, so the
+    eyes keep their height above it on a ramp, over a step and on a platform,
+    whether the person walks by stick or for real. The stick does not climb
+    what is steeper than \l maxSlope or higher than \l stepHeight, and it does
+    not fall: at an edge deeper than \l stepHeight the walk stops, or carries
+    on beside it. Real walking is never stopped - over such an edge the room
+    keeps its height until the person comes back or teleports. A scene whose
+    rays find no ground is walked at a constant height.
+
     \section2 Driven by frames, or by a test
 
     While \l running is true a frame animation calls \l step() with each
@@ -237,10 +248,27 @@ Node {
 
     /*!
         \qmlproperty real Locomotion3D::maxSlope
-        \brief Steepest ground, in degrees from level, a teleport may land on.
-        Default 25.
+        \brief Steepest ground, in degrees from level, a teleport may land on
+        and, with \l followGround, the stick may walk on. Default 25.
     */
     property real maxSlope: 25
+
+    /*!
+        \qmlproperty bool Locomotion3D::followGround
+        \brief Whether the room goes up and down with the ground under the
+        head. Default true.
+
+        False keeps the room at its height: a stick walk then goes straight
+        through anything lower than the eyes.
+    */
+    property bool followGround: true
+
+    /*!
+        \qmlproperty real Locomotion3D::stepHeight
+        \brief Highest step, in metres, that is walked up or down with
+        \l followGround; a higher one stops a stick walk. Default 0.3.
+    */
+    property real stepHeight: 0.3
 
     /*!
         \qmlproperty real Locomotion3D::teleportRange
@@ -431,6 +459,7 @@ Node {
         const dt = Math.max(0, Math.min(seconds, 0.1));
         _stepTurn(dt);
         _stepWalk(dt);
+        _stepGround();
         if (teleportAiming) _updateArc();
         _stepFade(dt);
     }
@@ -530,6 +559,9 @@ Node {
     // placeRoom() and the guess is never made.
     property real _appliedLift: 0
     property Node _liftedOrigin: null
+    // Where the head was over the ground at the last step; null before the
+    // first one and for a room just taken over.
+    property var _groundedAt: null
 
     readonly property real _lift: seated ? seatedLift * unitsPerMeter : 0
 
@@ -556,6 +588,7 @@ Node {
     on_LiftChanged: _syncLift()
     onOriginChanged: {
         if (!origin) _halt();
+        _groundedAt = null;
         _syncLift();
     }
     onRunningChanged: if (!running) _halt()
@@ -636,7 +669,8 @@ Node {
         const right = fwd.crossProduct(Qt.vector3d(0, 1, 0));
         const dir = fwd.times(s.y).plus(right.times(s.x)).normalized();
         const dist = walkSpeed * _stickAmount(len) * unitsPerMeter * dt;
-        const delta = _slide(headScenePosition(), dir.times(dist));
+        const from = headScenePosition();
+        const delta = _keepOnGround(from, _slide(from, dir.times(dist)));
         _speed = delta.length() / unitsPerMeter / dt;
         _place(origin.position.plus(delta));
     }
@@ -650,6 +684,69 @@ Node {
                          position: r.scenePosition, normal: r.sceneNormal };
         }
         return { hit: false };
+    }
+
+    // The ground a person at \a pos (the head, scene space) can stand on
+    // without climbing or falling more than stepHeight; null when there is
+    // none. The ray starts at the head, so a shelf above it is not ground.
+    function _groundUnder(pos) {
+        const base = groundPosition().y;
+        const step = stepHeight * unitsPerMeter;
+        const top = Math.max(pos.y, base + step);
+        const hit = _cast(Qt.vector3d(pos.x, top, pos.z), Qt.vector3d(0, -1, 0),
+                          top - base + step);
+        if (!hit.hit || !_walkable(hit.normal) || hit.position.y - base > step + 1e-3)
+            return null;
+        return hit.position;
+    }
+
+    function _walkable(normal) {
+        return normal.y >= Math.cos(maxSlope * Math.PI / 180) - 1e-6;
+    }
+
+    // What is left of a stick move that would leave the ground: nothing, or
+    // the part that runs beside the edge or the foot of a steep slope. A ray
+    // down has no side to slide along, so a few directions are tried. Only a
+    // person who stands on ground can leave it: a scene without any, or a
+    // room that real walking carried over an edge, moves freely.
+    function _keepOnGround(from, delta) {
+        if (!followGround || delta.length() < 1e-6) return delta;
+        if (_groundUnder(from.plus(delta)) || !_groundUnder(from)) return delta;
+        for (const degrees of [30, -30, 60, -60, 85, -85]) {
+            const q = Quaternion.fromAxisAndAngle(Qt.vector3d(0, 1, 0), degrees);
+            const beside = q.times(delta).times(Math.cos(degrees * Math.PI / 180));
+            const free = _slide(from, beside);
+            if (_groundUnder(from.plus(free))) return free;
+        }
+        return Qt.vector3d(0, 0, 0);
+    }
+
+    // Puts the room on the ground under the head once the head has moved over
+    // it, by stick or for real. A head that only nods stays where it is.
+    function _stepGround() {
+        if (!followGround) { _groundedAt = null; return; }
+        const head = headScenePosition();
+        const last = _groundedAt;
+        _groundedAt = Qt.vector2d(head.x, head.z);
+        if (!last || Math.hypot(head.x - last.x, head.z - last.y) < 1e-3) return;
+        const ground = _groundUnder(head);
+        if (!ground) return;
+        const p = origin.position;
+        _place(Qt.vector3d(p.x, ground.y + _appliedLift, p.z));
+    }
+
+    // A wall in the way of the body: at the height of the head and, with
+    // followGround, just above the highest step, where a platform or a table
+    // lower than the eyes stands. Ground that can be walked is no wall.
+    function _castWall(from, dir, length) {
+        const atHead = _cast(from, dir, length);
+        if (!followGround) return atHead;
+        const wall = (h) => h.hit && !_walkable(h.normal) ? h : { hit: false };
+        const low = groundPosition().y + stepHeight * unitsPerMeter * 1.02;
+        const head = wall(atHead);
+        if (low >= from.y) return head;
+        const knee = wall(_cast(Qt.vector3d(from.x, low, from.z), dir, length));
+        return !head.hit || (knee.hit && knee.distance < head.distance) ? knee : head;
     }
 
     // The part of a horizontal move that keeps the head bodyRadius away from
@@ -668,7 +765,7 @@ Node {
             const len = move.length();
             if (len < 1e-6) break;
             const d = move.times(1 / len);
-            const hit = _cast(pos, d, len + radius / minCos);
+            const hit = _castWall(pos, d, len + radius / minCos);
             if (!hit.hit) { total = total.plus(move); pos = pos.plus(move); break; }
             let n = Qt.vector3d(hit.normal.x, 0, hit.normal.z);
             n = n.length() < 1e-6 ? d.times(-1) : n.normalized();
@@ -692,7 +789,7 @@ Node {
             const d = delta.times(1 / len);
             const sides = [Qt.vector3d(-d.z, 0, d.x), Qt.vector3d(d.z, 0, -d.x)];
             for (const side of sides) {
-                const hit = _cast(pos, side, radius);
+                const hit = _castWall(pos, side, radius);
                 if (!hit.hit) continue;
                 let n = Qt.vector3d(hit.normal.x, 0, hit.normal.z);
                 if (n.length() < 1e-6) continue;
