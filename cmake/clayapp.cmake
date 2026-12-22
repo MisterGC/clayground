@@ -261,6 +261,10 @@ macro(clay_app CLAY_APP_NAME)
             QT_ANDROID_PACKAGE_SOURCE_DIR "${_clay_app_android_dir}"
             QT_ANDROID_PACKAGE_NAME "${_clay_app_id}"
             QT_ANDROID_APP_NAME "${PROJECT_NAME}")
+        if(CLAY_APP_VERSION)
+            set_target_properties(${PROJECT_NAME} PROPERTIES
+                QT_ANDROID_VERSION_NAME "${CLAY_APP_VERSION}")
+        endif()
 
         if(CLAY_APP_QUEST)
             # Meta's store asks for target level 34 and recommends 32 as the
