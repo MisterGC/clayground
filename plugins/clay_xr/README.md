@@ -142,7 +142,9 @@ walk ended.
 
 `monitorWidth` and `monitorDistance` set the screen's size and place, 120 and
 100 scene units. While `monitorShown` is true, `locomotion.headScenePosition()`
-is where the person is in the scene; `head` is still where the walk began.
+is where the person is in the scene; `head` is still where the walk began. An
+app that puts something on the screen finds it with `monitorScreen` and
+`monitorCamera`; `examples/xr-room/CourseArrow.qml` does.
 
 The scene is drawn a third time for the screen, its shadows included. In a
 window with as many pixels as two eyes, on a Mac with an M5 Max, the room of

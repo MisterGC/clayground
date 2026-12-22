@@ -143,6 +143,27 @@ XrView {
     property alias monitorDistance: still.distance
 
     /*!
+        \qmlproperty Node XrScene::monitorScreen
+        \readonly
+        \brief The node in the middle of the still screen, turned to the
+        viewer. For what an app puts on the screen; its position and rotation
+        count while \l monitorShown.
+
+        The screen is drawn in front of the scene. What is put on it has to be
+        in front of that, and under the \c xrOrigin, which the picture leaves
+        out; \c {examples/xr-room/CourseArrow.qml} does both.
+    */
+    readonly property Node monitorScreen: still.place
+
+    /*!
+        \qmlproperty Camera XrScene::monitorCamera
+        \readonly
+        \brief The camera the picture on the still screen is taken with. Tells
+        whether something is on the picture.
+    */
+    readonly property Camera monitorCamera: still.camera
+
+    /*!
         \qmlproperty bool XrScene::askAtFirstStart
         \brief Whether the person is asked how they want to move when they
         have not been yet. Default true.

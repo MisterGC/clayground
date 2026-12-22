@@ -45,6 +45,9 @@ Node {
 
     readonly property bool shown: _shown
     readonly property Node standIn: walkingRoom
+    // The picture's middle, and what it is taken with
+    readonly property Node place: screen
+    readonly property Camera camera: eye
     // How far the room around the screen is darkened now, 0 to 1
     readonly property real dim: _dim
 

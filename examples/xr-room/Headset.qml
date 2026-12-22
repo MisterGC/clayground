@@ -55,6 +55,18 @@ XrScene {
             scene.marking = true;
         }
     }
+    CourseArrow {
+        parent: scene.xrOrigin
+        camera: scene.monitorCamera
+        screen: scene.monitorScreen
+        screenWidth: scene.monitorWidth
+        halfView: Math.atan(scene.monitorWidth / 2 / scene.monitorDistance) * 180 / Math.PI
+        target: Qt.vector3d(course.place.x, course.place.y + 150, course.place.z)
+        ready: course.running
+        wanted: course.running && scene.monitorShown
+        tint: course.place.jump ? "#ffcc33" : "#3ddc97"
+        fade: scene.locomotion.fade
+    }
     Node {
         id: boardPlace
         Loader3D {
