@@ -1,19 +1,23 @@
 # (c) Clayground Contributors - MIT License, see "LICENSE" file
 #
-# Writes the example's drawing again with make_pavilion.py and compares it
-# with the committed pavilion.dxf (#666).
+# Writes an example's drawing again with SCRIPT and compares it with the
+# committed DRAWING (#666). SCRIPT writes a file of DRAWING's name into the
+# folder it is given.
 file(REMOVE_RECURSE ${OUT_DIR})
 file(MAKE_DIRECTORY ${OUT_DIR})
-execute_process(COMMAND ${PYTHON} ${SOURCE_DIR}/make_pavilion.py ${OUT_DIR}
+get_filename_component(script ${SCRIPT} NAME)
+get_filename_component(drawing ${DRAWING} NAME)
+execute_process(COMMAND ${PYTHON} ${SCRIPT} ${OUT_DIR}
                 RESULT_VARIABLE rc)
 if(NOT rc EQUAL 0)
-    message(FATAL_ERROR "make_pavilion.py failed: ${rc}")
+    message(FATAL_ERROR "${script} failed: ${rc}")
 endif()
 execute_process(COMMAND ${CMAKE_COMMAND} -E compare_files
-                        ${SOURCE_DIR}/pavilion.dxf ${OUT_DIR}/pavilion.dxf
+                        ${DRAWING} ${OUT_DIR}/${drawing}
                 RESULT_VARIABLE same)
 if(NOT same EQUAL 0)
-    message(FATAL_ERROR "pavilion.dxf is not what make_pavilion.py writes - "
-                        "run: python3 make_pavilion.py ${SOURCE_DIR}")
+    get_filename_component(folder ${DRAWING} DIRECTORY)
+    message(FATAL_ERROR "${drawing} is not what ${script} writes - "
+                        "run: python3 ${SCRIPT} ${folder}")
 endif()
-message(STATUS "pavilion.dxf is what make_pavilion.py writes")
+message(STATUS "${drawing} is what ${script} writes")
