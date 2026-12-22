@@ -19,7 +19,13 @@ include(CMakeParseArguments)
 #   QML_FILES   - List of QML files to be included in the application.
 #   RES_FILES   - List of resource files like images and sounds.
 #   IOS_DIR     - Custom directory for iOS-specific files.
-#   ANDROID_DIR - Custom directory for Android-specific files.
+#   ANDROID_DIR - Custom directory for Android-specific files, laid over the
+#                 Qt kit's template: AndroidManifest.xml, res/ ... An app that
+#                 gives one brings its own manifest and icon.
+#   APP_ID      - The app's id on Android, org.clayground.<name> by default. A
+#                 store ties an app to its id for good.
+#   QUEST       - Builds the Android app for Meta's Quest headsets: their VR
+#                 manifest, target level 34. Does nothing on other platforms.
 #
 # Requirements:
 #   Qt6 with components Core, Qml, and Quick.
@@ -34,6 +40,7 @@ include(CMakeParseArguments)
 #       IOS_DIR "./ios"
 #       ANDROID_DIR "./android"
 #   )
+#   On Android the package is built with the target <name>_make_apk.
 #
 # Notes:
 #   - This macro configures a Qt executable with the given parameters and handles platform-specific adjustments.
@@ -45,7 +52,8 @@ macro(clay_app CLAY_APP_NAME)
     cmake_minimum_required(VERSION ${CLAY_CMAKE_MIN_VERSION})
 
     # Argument Parsing
-    set (oneValueArgs STYLE VERSION CUSTOM_MAIN)
+    set (_clay_app_options QUEST)
+    set (oneValueArgs STYLE VERSION CUSTOM_MAIN APP_ID)
     set (multiValueArgs
             SOURCES
             LINK_LIBS
@@ -55,7 +63,7 @@ macro(clay_app CLAY_APP_NAME)
             ANDROID_DIR
         )
     cmake_parse_arguments(CLAY_APP
-                            "${options}"
+                            "${_clay_app_options}"
                             "${oneValueArgs}"
                             "${multiValueArgs}"
                             ${ARGN})
@@ -219,24 +227,52 @@ macro(clay_app CLAY_APP_NAME)
             endforeach()
         endforeach()
 
-    elseif(ANDROID) # FIXME so that it works with Qt6.6+
+    elseif(ANDROID)
 
-        if(NOT DEFINED CLAY_APP_ANDROID_DIR)
-            set(CLAY_APP_ANDROID_DIR "${CLAY_APP_TEMPLATE_DIR}/android")
+        # The Gradle files and, for an ordinary app, the manifest come from
+        # the Qt kit the app is built with: a copy kept here went stale with
+        # the first Qt that changed its own (#672). What a package source
+        # directory holds is laid over the kit's.
+        if(CLAY_APP_ANDROID_DIR)
+            get_filename_component(_clay_app_android_dir "${CLAY_APP_ANDROID_DIR}" ABSOLUTE
+                                   BASE_DIR "${CMAKE_CURRENT_SOURCE_DIR}")
+        else()
+            set(_clay_app_android_dir "${CMAKE_CURRENT_BINARY_DIR}/android")
+            file(COPY "${CLAY_APP_TEMPLATE_DIR}/android/res"
+                 DESTINATION "${_clay_app_android_dir}")
+            if(CLAY_APP_QUEST)
+                configure_file("${CLAY_APP_TEMPLATE_DIR}/quest/AndroidManifest.xml"
+                               "${_clay_app_android_dir}/AndroidManifest.xml" COPYONLY)
+            else()
+                file(REMOVE "${_clay_app_android_dir}/AndroidManifest.xml")
+            endif()
+            set_target_properties(${PROJECT_NAME} PROPERTIES
+                QT_ANDROID_APP_ICON "@drawable/icon")
         endif()
 
-        message("clay_app: Target platform Android with Android dir: ${CLAY_APP_ANDROID_DIR}")
-
-        set(CLAY_APP_TARGET "${PROJECT_NAME}")
-        set(CLAY_APP_VERSION "${CLAY_APP_VERSION}")
-        set(android_templ_dir ${CLAY_APP_TEMPLATE_DIR}/android)
-        configure_file(${android_templ_dir}/android_manifest.xml.in android/AndroidManifest.xml)
-        if (NOT CLAY_ANDROID_BUILD_TOOLS_VERSION STREQUAL "DO_NOT_USE")
-            configure_file(${android_templ_dir}/gradle.properties.in android/gradle.properties)
+        if(CLAY_APP_APP_ID)
+            set(_clay_app_id "${CLAY_APP_APP_ID}")
+        else()
+            # A Java package name has no hyphens
+            string(REPLACE "-" "_" _clay_app_id "org.clayground.${PROJECT_NAME}")
         endif()
-        file(COPY ${android_templ_dir}/res DESTINATION android)
+
         set_target_properties(${PROJECT_NAME} PROPERTIES
-            QT_ANDROID_PACKAGE_SOURCE_DIR ${CMAKE_CURRENT_BINARY_DIR}/android)
+            QT_ANDROID_PACKAGE_SOURCE_DIR "${_clay_app_android_dir}"
+            QT_ANDROID_PACKAGE_NAME "${_clay_app_id}"
+            QT_ANDROID_APP_NAME "${PROJECT_NAME}")
+
+        if(CLAY_APP_QUEST)
+            # Meta's store asks for target level 34 and recommends 32 as the
+            # lowest; Qt's own default of 36 is newer than the headset.
+            set_target_properties(${PROJECT_NAME} PROPERTIES
+                QT_ANDROID_TARGET_SDK_VERSION 34
+                QT_ANDROID_MIN_SDK_VERSION 32)
+            if(NOT ANDROID_ABI STREQUAL "arm64-v8a")
+                message(WARNING "clay_app: ${PROJECT_NAME} is a QUEST app, and a Quest runs "
+                                "arm64-v8a only, not ${ANDROID_ABI}")
+            endif()
+        endif()
 
     elseif(EMSCRIPTEN)
 

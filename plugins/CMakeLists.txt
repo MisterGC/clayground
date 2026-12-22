@@ -18,8 +18,12 @@ add_subdirectory (clay_cad3d)
 
 # clay_network: WebRTC/PeerJS on WASM, TCP/UDP on native. Not on iOS yet:
 # libdatachannel needs an OpenSSL, and a Mac has none built for iOS (#476).
+# Nor for Android, where every app links every plugin, so its absence would
+# stop them all (#672); two people in one VR scene (#702) will need it.
 if (IOS)
     message(STATUS "Clayground: clay_network is not part of iOS builds yet (#476)")
+elseif (ANDROID)
+    message(STATUS "Clayground: clay_network is not part of Android builds yet (#702)")
 else()
     add_subdirectory (clay_network)
 endif()
@@ -33,9 +37,12 @@ add_subdirectory (clay_behavior)
 add_subdirectory (clay_lab)
 
 # AI plugin: LLM, STT, TTS. Not on iOS yet: under the Xcode generator
-# llama.cpp's ggml-metal .m files compile as plain C and fail (#475).
+# llama.cpp's ggml-metal .m files compile as plain C and fail (#475). Not on
+# Android either: every app there would carry llama.cpp, used or not (#672).
 if (IOS)
     message(STATUS "Clayground: clay_ai is not part of iOS builds yet (#475)")
+elseif (ANDROID)
+    message(STATUS "Clayground: clay_ai is not part of Android builds (#672)")
 else()
     add_subdirectory (clay_ai)
 endif()

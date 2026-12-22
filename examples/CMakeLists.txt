@@ -11,9 +11,9 @@ add_subdirectory (visualfx)
 add_subdirectory (void)
 add_subdirectory (voxelworld)
 
-# topdown uses clay_network: not built for WASM, and iOS builds lack the
-# plugin (#476)
-if (NOT (EMSCRIPTEN OR IOS))
+# topdown uses clay_network: not built for WASM, and iOS and Android builds
+# lack the plugin (#476, #672)
+if (NOT (EMSCRIPTEN OR IOS OR ANDROID))
     add_subdirectory (topdown)
 endif()
 
