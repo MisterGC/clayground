@@ -83,6 +83,24 @@ target_link_libraries(tst_replica PRIVATE
 add_test(NAME network_replica COMMAND tst_replica)
 set_tests_properties(network_replica PROPERTIES LABELS "network;unit")
 
+# The certificates a device trusts (#702), out of a folder as Android has it.
+# Header only, Qt Core.
+add_executable(tst_ca_certificates
+    tst_ca_certificates.cpp
+)
+
+set_target_properties(tst_ca_certificates PROPERTIES AUTOMOC ON)
+
+target_include_directories(tst_ca_certificates PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/..)
+
+target_link_libraries(tst_ca_certificates PRIVATE
+    Qt6::Core
+    Qt6::Test
+)
+
+add_test(NAME network_ca_certificates COMMAND tst_ca_certificates)
+set_tests_properties(network_ca_certificates PROPERTIES LABELS "network;unit")
+
 # HTTP auth tests - drive ClayHttpClient against a local echo server and assert
 # the headers that actually go out. ClayWebAccess is compiled in and registered
 # by hand and the QML file is loaded from the source tree, so this needs
@@ -186,6 +204,10 @@ target_link_libraries(tst_cloud_signaling PRIVATE
     LibDataChannel::LibDataChannel
     OpenSSL::Crypto
 )
+
+if(CLAY_NETWORK_MBEDTLS)
+    target_compile_definitions(tst_cloud_signaling PRIVATE CLAY_NETWORK_MBEDTLS)
+endif()
 
 add_test(NAME network_cloud_signaling COMMAND tst_cloud_signaling)
 set_tests_properties(network_cloud_signaling PROPERTIES

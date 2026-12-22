@@ -1,6 +1,7 @@
 // (c) Clayground Contributors - MIT License, see "LICENSE" file
 
 #include "signaling_peerjs.h"
+#include "cacertificates.h"
 #include <rtc/rtc.hpp>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -60,6 +61,16 @@ void PeerJSSignaling::connect(const QString &peerId)
     // this says - say so rather than pretend the server was checked
     if (verifyCertificate_ && url.startsWith("wss:"))
         qWarning() << "PeerJSSignaling: the server certificate is not checked on Windows";
+#endif
+#ifdef CLAY_NETWORK_MBEDTLS
+    if (verifyCertificate_ && url.startsWith("wss:")) {
+        const QByteArray trusted = clay::network::systemCaCertificates();
+        // Without any the check stays on, and refuses the server
+        if (trusted.isEmpty())
+            qWarning() << "PeerJSSignaling: found no certificates this device trusts";
+        else
+            config.caCertificatePemFile = trusted.toStdString();
+    }
 #endif
     ws_ = std::make_shared<rtc::WebSocket>(config);
     errorReported_ = false;
