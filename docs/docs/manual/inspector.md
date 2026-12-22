@@ -14,7 +14,7 @@ The inspector lives inside the Dojo process. It watches a request file, and when
 <sandbox-dir>/.clay/inspect/
 ├── request.json      ← you (or your tool) write this
 ├── response.json     ← the inspector writes this (atomically)
-├── state.json        ← lifecycle: phase, pid, protocolVersion, generation, reloadCount, viewRestore, openAnnotations
+├── state.json        ← lifecycle: phase, pid, protocolVersion, generation, reloadCount, viewRestore, xr, openAnnotations
 ├── view-state.json   ← the root's view state, saved for a restart (see View State Preservation)
 ├── events.jsonl      ← append-only event stream (5 MB one-level rotation)
 ├── log.jsonl         ← every console/Qt message: ts, level, category, text
@@ -54,6 +54,7 @@ Every response carries a `status` object, whatever the action was (protocol v3):
 | `generation` | Successful loads. Does not advance on a reload that failed, which is exactly what makes "am I measuring the scene I edited?" answerable. `reloadCount` counts attempts. |
 | `phase`, `runId`, `sandbox`, `instanceId` | The same facts as `state.json`, so one response answers them. |
 | `viewRestore`, `viewRestoredGeneration` | Present once a load had a view state to restore: `restoring`, then `restored` or `failed`, for the generation named. See [View State Preservation](#view-state-preservation). |
+| `xr` | Present only when the Dojo runs with `--xr`: `headset` while the sandbox's 3D scene shows in the VR headset, `window` when it does not: without a VR runtime or a `View3D`, or after switching to a sandbox that did not load. Also in `state.json`. In the headset the window has no 3D scene, so captures, `pick` and `project` do not see it; run without `--xr` for those. |
 | `renderedAt` | Present **only** when this response carries a capture, and set to the moment the image was grabbed. A `snapshot` with `"screenshot": true` that returns no `renderedAt` produced no image (see `screenshotError`); any PNG on disk is then from an earlier request. |
 | `supervised`, `restarts` | Read from the dojo's `dojo.json`. `restarts` counts respawns, i.e. every child after the first. |
 | `lastError`, `lastErrorAt` | The newer of the most recent QML error and how the supervisor's last child died — so a crash loop is visible even from a loader that logged nothing. |

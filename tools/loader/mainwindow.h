@@ -14,6 +14,7 @@ class QQmlEngine;
 class QQuickWidget;
 class QLabel;
 class QShortcut;
+class XrMode;
 
 class MainWindow : public QMainWindow
 {
@@ -58,6 +59,7 @@ private slots:
 private:
     void setupShortcuts();
     void createOverlays();
+    void startXr();
     void showSandboxName();
     void showAltMessage();
 
@@ -68,6 +70,8 @@ private:
     ClayAnnotationStore* m_annotations = nullptr;
     ClayTimeControl* m_timeCtrl = nullptr;
     ClayInputControl* m_inputCtrl = nullptr;
+    // Only with --xr
+    XrMode* m_xr = nullptr;
     QQuickWidget* m_logOverlay = nullptr;
     QQuickWidget* m_guideOverlay = nullptr;
     QQuickWidget* m_flagOverlay = nullptr;

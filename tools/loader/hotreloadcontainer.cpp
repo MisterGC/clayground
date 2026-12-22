@@ -328,6 +328,7 @@ void HotReloadContainer::promoteCandidate()
 
     if (m_currentWidget) {
         layout()->addWidget(m_currentWidget.get());
+        emit rootAboutToShow();
         m_currentWidget->show();
     }
 
@@ -425,6 +426,7 @@ void HotReloadContainer::onQuickWidgetStatusChanged(QQuickWidget::Status status)
                 m_pendingErrors.clear();
                 scheduleLoadCompletion();
             } else if (widget == m_currentWidget.get()) {
+                emit rootAboutToShow();
                 emit loadSucceeded();
             }
             break;

@@ -21,6 +21,7 @@ clay_plugin(Xr
         ComfortSettings.qml
         StillScreen.qml
         XrScene.qml
+        XrStage.qml
         XrSticks.qml
     LINK_LIBS
         Qt::Core
@@ -36,12 +37,13 @@ endif()
 
 # The stick logic by itself, and the host without a headset. The runtime named
 # here does not exist, so the suite never opens a session in a simulator or a
-# headset that happens to be on.
+# headset that happens to be on. Without one Qt asks it for news on every
+# frame, and the OpenXR loader reports each failure: 40 MB in a run (#700).
 include(claytest)
 clay_add_qml_test(xr_qml IMPORTS_BUILT_MODULE
     DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/tests)
 set_property(TEST qml_xr_qml APPEND PROPERTY ENVIRONMENT
-    "XR_RUNTIME_JSON=${CMAKE_CURRENT_BINARY_DIR}/no-runtime.json")
+    "XR_RUNTIME_JSON=${CMAKE_CURRENT_BINARY_DIR}/no-runtime.json;XR_LOADER_DEBUG=none")
 
 # The picture on the still screen (#706), with the platform's graphics API and
 # with OpenGL, which a Quest app uses and where a view's picture is stored the
@@ -64,4 +66,21 @@ if(BUILD_TESTING)
             ENVIRONMENT "QT_DISABLE_SHADER_DISK_CACHE=1")
     endforeach()
     set_property(TEST xr_stillscreen_opengl APPEND PROPERTY ENVIRONMENT "QSG_RHI_BACKEND=opengl")
+
+    # What XrStage takes over from a window is drawn in its place (#700). It
+    # imports the built modules, which the tests on Windows cannot yet (#192).
+    if(NOT WIN32)
+        add_executable(tst_xr_handover tests/tst_handover.cpp)
+        set_target_properties(tst_xr_handover PROPERTIES AUTOMOC ON)
+        target_compile_definitions(tst_xr_handover PRIVATE
+            QML_IMPORT_DIR="${CMAKE_BINARY_DIR}/bin/qml")
+        target_link_libraries(tst_xr_handover PRIVATE
+            Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick Qt6::Test
+        )
+        add_dependencies(tst_xr_handover clay_qml_modules)
+        add_test(NAME xr_handover COMMAND tst_xr_handover)
+        set_tests_properties(xr_handover PROPERTIES
+            LABELS "xr;render"
+            ENVIRONMENT "QT_DISABLE_SHADER_DISK_CACHE=1;XR_RUNTIME_JSON=${CMAKE_CURRENT_BINARY_DIR}/no-runtime.json;XR_LOADER_DEBUG=none")
+    endif()
 endif()

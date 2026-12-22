@@ -17,6 +17,7 @@ void addCommonArgs(QCommandLineParser &parser)
     parser.addOption({LAB_SRC_ARG, LAB_SRC_ARG_DESCR});
     parser.addOption({RESTORE_VIEW_ARG, RESTORE_VIEW_ARG_DESCR});
     parser.addOption({PAUSED_ARG, PAUSED_ARG_DESCR});
+    parser.addOption({XR_ARG, XR_ARG_DESCR});
 }
 
 QString labSourceImportDir(QString* error)

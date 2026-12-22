@@ -81,6 +81,8 @@ public:
     // .clay/inspect/view-state.json (#569). The dojo turns it on for every
     // child after its first - a rebuild or a crash then keeps the place.
     void setRestoreViewOnStart(bool on);
+    // With --xr (#700): where the 3D scene shows, "headset" or "window".
+    void setXrState(const QString& state);
     // Safe to call from any thread: a call from another thread is carried out
     // on the inspector's own thread, later.
     void addLogMessage(const QString& msg, const QString& category = QString());
@@ -268,6 +270,7 @@ private:
     // state.json and the status envelope carry it - "ready" alone came long
     // before a lab that replays its run was back (#569).
     QString m_viewRestore;
+    QString m_xrState;
     int m_viewRestoredGeneration = 0;
     // What m_capturedViewState came from: "reload" (the outgoing root) or
     // "restart" (the file the last process saved).

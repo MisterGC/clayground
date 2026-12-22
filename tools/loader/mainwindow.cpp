@@ -6,6 +6,7 @@
 #include "clayinspector.h"
 #include "clayannotationstore.h"
 #include "claycontrols.h"
+#include "xrmode.h"
 #include <QQuickWidget>
 #include <QQmlContext>
 #include <QKeyEvent>
@@ -181,6 +182,9 @@ MainWindow::MainWindow(ClayLiveLoader* loader, QWidget *parent)
     // Restore window geometry
     restoreWindowGeometry();
     
+    if (m_liveLoader->xr())
+        startXr();
+
     // Set initial sandbox or show alt message
     if (!m_liveLoader->altMessage().isEmpty() && m_liveLoader->altMessage() != "N/A") {
         // Show alternative message mode
@@ -284,6 +288,36 @@ void MainWindow::configureEngine(QQmlEngine* engine)
     if (!sandboxDir.isEmpty())
         engine->addImportPath(sandboxDir);
     putLabSrcFirst(engine);
+}
+
+void MainWindow::startXr()
+{
+    const QString file = m_liveLoader->sandboxUrl().toLocalFile();
+    if (XrMode::isHeadsetFile(file)) {
+        qWarning().noquote() << "--xr:" << QFileInfo(file).fileName()
+                             << "is a headset view itself and cannot go into another one - give --sbx"
+                             << "the file that shows the scene in a window, such as Sandbox.qml beside it";
+        return;
+    }
+    // What the person at the desk reads: the window shows only the 2D parts
+    // of a sandbox that is in the headset, and must not look broken (#700).
+    auto* line = new QLabel(this);
+    line->setObjectName("xrLine");
+    line->setAlignment(Qt::AlignCenter);
+    line->setWordWrap(true);
+    line->setStyleSheet("QLabel { background-color: #16213e; color: #eaeaea;"
+                        " font-size: 13px; padding: 6px; }");
+    centralWidget()->layout()->addWidget(line);
+
+    m_xr = new XrMode(m_container, this);
+    connect(m_xr, &XrMode::changed, this, [this, line]() {
+        line->setText(m_xr->line());
+        m_inspector->setXrState(m_xr->inHeadset() ? QStringLiteral("headset")
+                                                  : QStringLiteral("window"));
+    });
+    // Later: the headset says it from inside one of its own calls
+    connect(m_xr, &XrMode::reloadNeeded, this, &MainWindow::onRestarted, Qt::QueuedConnection);
+    m_xr->start();
 }
 
 void MainWindow::putLabSrcFirst(QQmlEngine* engine)

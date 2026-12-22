@@ -65,6 +65,14 @@ static constexpr const char* PAUSED_ARG_DESCR =
                       "request: a stepped run gets a lab whose clock never "
                       "advanced, without a reload to reach one.";
 
+static constexpr const char* XR_ARG = "xr";
+static constexpr const char* XR_ARG_DESCR =
+                      "Shows the sandbox's 3D scene in a VR headset and keeps "
+                      "hot reload: a save changes the scene around you, and you "
+                      "stay where you stand. Goes through the VR runtime "
+                      "XR_RUNTIME_JSON names, else the system's. Without one the "
+                      "sandbox shows in its window.";
+
 static constexpr const char* LAB_SRC_ARG = "lab-src";
 static constexpr const char* LAB_SRC_ARG_DESCR =
                       "Loads Clayground.Lab from its source directory "

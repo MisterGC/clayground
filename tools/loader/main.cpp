@@ -52,6 +52,7 @@ void applyCliArgsToLoader(QCommandLineParser& parser, ClayLiveLoader& loader)
 
         loader.setRestoreView(parser.isSet(RESTORE_VIEW_ARG));
         loader.setStartPaused(parser.isSet(PAUSED_ARG));
+        loader.setXr(parser.isSet(XR_ARG));
 
         if (parser.isSet(LAB_SRC_ARG)) {
             QString error;
