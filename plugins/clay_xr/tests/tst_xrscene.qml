@@ -60,6 +60,19 @@ Item {
             verify(s.content.parent === s, "the content is in the scene");
         }
 
+        // Qt hides an untracked controller itself; what is drawn in it only
+        // follows showControllers (#674)
+        function test_controllers_are_drawn() {
+            const s = createTemporaryObject(sceneComponent, holder);
+            for (const hand of [s.leftHand, s.rightHand]) {
+                const grip = hand.children[0];
+                verify(grip.visible, "a grip in a tracked controller shows");
+                s.showControllers = false;
+                verify(!grip.visible, "and is left out when switched off");
+                s.showControllers = true;
+            }
+        }
+
         function test_settings_reach_the_movement() {
             const s = createTemporaryObject(ownSettings, holder);
             compare(s.locomotion.walkSpeed, 1.4);
