@@ -12,6 +12,7 @@
 
 #include <QSignalSpy>
 #include <QTcpServer>
+#include <QTcpSocket>
 #include <QTest>
 
 namespace {
@@ -80,6 +81,22 @@ private slots:
         QTRY_COMPARE_WITH_TIMEOUT(host.offersFrom, QStringList{late.ws.peerId()}, 5000);
         QVERIFY(asHost.offersFrom.isEmpty());
         QTRY_COMPARE_WITH_TIMEOUT(server.openSocketCount(), 3, 5000);
+    }
+
+    // Listening on IPv6 as well, the server could get a port another program
+    // has on 127.0.0.1, and the host reached that one instead of itself
+    // (#702). That it happened depended on what else ran, so what is checked
+    // is the cause.
+    void listensOnIPv4Only()
+    {
+        LocalSignalingServer server;
+        QVERIFY(server.start(0));
+        QTcpSocket v4;
+        v4.connectToHost(QHostAddress(QHostAddress::LocalHost), server.port());
+        QVERIFY(v4.waitForConnected(5000));
+        QTcpSocket v6;
+        v6.connectToHost(QHostAddress(QHostAddress::LocalHostIPv6), server.port());
+        QVERIFY(!v6.waitForConnected(1000));
     }
 
     void idIsFreeAfterItsOwnerCloses()

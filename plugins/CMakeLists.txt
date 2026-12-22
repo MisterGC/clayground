@@ -30,12 +30,9 @@ endif()
 
 # clay_network: WebRTC/PeerJS on WASM, TCP/UDP on native. Not on iOS yet:
 # libdatachannel needs an OpenSSL, and a Mac has none built for iOS (#476).
-# Nor for Android, where every app links every plugin, so its absence would
-# stop them all (#672); two people in one VR scene (#702) will need it.
+# Android has none either and builds Mbed TLS for it (#702).
 if (IOS)
     message(STATUS "Clayground: clay_network is not part of iOS builds yet (#476)")
-elseif (ANDROID)
-    message(STATUS "Clayground: clay_network is not part of Android builds yet (#702)")
 else()
     add_subdirectory (clay_network)
 endif()

@@ -8,7 +8,8 @@
 
   The permissions are listed by hand rather than taken from Qt's modules,
   which would ask for the camera, the microphone and Bluetooth because the
-  app links Qt Multimedia, and Meta wants a reason for each. There is no
+  app links Qt Multimedia, and Meta wants a reason for each. An app names
+  its own with ANDROID_PERMISSIONS in the clay_app() call. There is no
   boundaryless and no pass-through entry: the headset's own boundary stays
   in charge of the room's edge.
 
@@ -23,7 +24,7 @@
     android:versionCode="-- %%INSERT_VERSION_CODE%% --"
     android:versionName="-- %%INSERT_VERSION_NAME%% --">
     <uses-permission android:name="android.permission.INTERNET"/>
-    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/><!-- APP PERMISSIONS -->
     <uses-feature android:name="android.hardware.vr.headtracking" android:required="true" android:version="1"/>
     <uses-feature android:glEsVersion="0x00030000"/>
     <application

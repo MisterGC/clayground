@@ -61,6 +61,23 @@ else()
     set(NO_EXAMPLES ON CACHE BOOL "" FORCE)
     set(NO_TESTS ON CACHE BOOL "" FORCE)
 
+    # Android has no OpenSSL to link, so libdatachannel gets Mbed TLS there
+    # (#702). Every other platform keeps OpenSSL; switched on for a desktop
+    # build, the network tests check the library the Quest apps carry.
+    if(ANDROID)
+        set(_clay_network_mbedtls ON)
+    else()
+        set(_clay_network_mbedtls OFF)
+    endif()
+    option(CLAY_NETWORK_MBEDTLS "Clayground.Network uses Mbed TLS instead of OpenSSL"
+           ${_clay_network_mbedtls})
+    if(CLAY_NETWORK_MBEDTLS)
+        include(${CMAKE_CURRENT_SOURCE_DIR}/mbedtls.cmake)
+        set(USE_MBEDTLS ON CACHE BOOL "" FORCE)
+    else()
+        set(USE_MBEDTLS OFF CACHE BOOL "" FORCE)
+    endif()
+
     clay_fetch(libdatachannel
         GIT_REPOSITORY https://github.com/paullouisageneau/libdatachannel
         GIT_TAG v0.21.2
@@ -83,6 +100,13 @@ else()
                         ${CMAKE_CURRENT_SOURCE_DIR}/patches/apply_patch.cmake
     )
 
+    # The libraries of its own are linked in with it
+    set_property(GLOBAL APPEND PROPERTY CLAY_LICENSE_TEXTS
+        "libdatachannel|${libdatachannel_SOURCE_DIR}/LICENSE"
+        "libjuice|${libdatachannel_SOURCE_DIR}/deps/libjuice/LICENSE"
+        "usrsctp|${libdatachannel_SOURCE_DIR}/deps/usrsctp/LICENSE.md"
+        "plog|${libdatachannel_SOURCE_DIR}/deps/plog/LICENSE")
+
     set(PLATFORM_SOURCES
         claynetwork_native.cpp
         claynetwork_native.h
@@ -90,6 +114,10 @@ else()
         signaling_peerjs.h
         signaling_local.cpp
         signaling_local.h
+        cacertificates.h
+        lanaddress.h
+        lanrooms.cpp
+        lanrooms.h
     )
 endif()
 
@@ -100,7 +128,11 @@ set(LINK_LIBRARIES
     Qt::Network
 )
 
-if(NOT EMSCRIPTEN)
+if(ANDROID)
+    # Static like the plugins there: a shared one would have to be named to
+    # Qt's packaging tool by hand
+    list(APPEND LINK_LIBRARIES LibDataChannel::LibDataChannelStatic)
+elseif(NOT EMSCRIPTEN)
     list(APPEND LINK_LIBRARIES LibDataChannel::LibDataChannel)
 endif()
 
@@ -120,6 +152,8 @@ clay_plugin(Network
 
 if(EMSCRIPTEN)
     target_include_directories(ClayNetwork PRIVATE ${CMAKE_CURRENT_BINARY_DIR})
+elseif(CLAY_NETWORK_MBEDTLS)
+    target_compile_definitions(ClayNetwork PRIVATE CLAY_NETWORK_MBEDTLS)
 endif()
 
 # StateInterpolator against a stub network (#304). It imports the QML
@@ -131,6 +165,6 @@ clay_add_qml_test(network_qml DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/tests/qml)
 # enable_testing() but not include(CTest), so BUILD_TESTING is undefined
 # unless somebody sets it - CI does not, and gated on it alone the net gym
 # never ran there. Default it to on, like tools/common does.
-if(NOT EMSCRIPTEN AND (NOT DEFINED BUILD_TESTING OR BUILD_TESTING))
+if(NOT (EMSCRIPTEN OR ANDROID) AND (NOT DEFINED BUILD_TESTING OR BUILD_TESTING))
     add_subdirectory(tests)
 endif()

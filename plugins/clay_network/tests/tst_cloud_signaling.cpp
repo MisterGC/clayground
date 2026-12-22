@@ -25,7 +25,9 @@
 #include <QElapsedTimer>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QScopeGuard>
 #include <QSignalSpy>
+#include <QTemporaryFile>
 #include <QTest>
 #include <QUrlQuery>
 
@@ -38,8 +40,9 @@
 namespace {
 
 // A self-signed certificate that is otherwise valid for "localhost", so the
-// only reason for it to fail verification is that nobody vouches for it
-std::pair<std::string, std::string> selfSignedLocalhost()
+// only reason for it to fail verification is that nobody vouches for it.
+// Another \a names makes it one for another host.
+std::pair<std::string, std::string> selfSignedLocalhost(const char *names)
 {
     EVP_PKEY *key = EVP_RSA_gen(2048);
     X509 *cert = X509_new();
@@ -60,7 +63,7 @@ std::pair<std::string, std::string> selfSignedLocalhost()
     X509V3_set_ctx_nodb(&ctx);
     X509V3_set_ctx(&ctx, cert, cert, nullptr, nullptr, 0);
     X509_EXTENSION *san = X509V3_EXT_nconf_nid(nullptr, &ctx, NID_subject_alt_name,
-                                              "DNS:localhost,IP:127.0.0.1");
+                                              names);
     X509_add_ext(cert, san, -1);
     X509_EXTENSION_free(san);
     X509_sign(cert, key, EVP_sha256());
@@ -90,6 +93,7 @@ public:
         bool tls = false;
         bool sendOpen = true;
         int idleTimeoutMs = 60000;
+        const char *certificateNames = "DNS:localhost,IP:127.0.0.1";
     };
 
     explicit FakePeerJSServer(Options opt) : opt_(opt)
@@ -98,7 +102,8 @@ public:
         config.port = 0;
         config.bindAddress = "127.0.0.1";
         if (opt.tls) {
-            auto [cert, key] = selfSignedLocalhost();
+            auto [cert, key] = selfSignedLocalhost(opt.certificateNames);
+            certificate_ = cert;
             config.enableTls = true;
             config.certificatePemFile = cert;
             config.keyPemFile = key;
@@ -124,6 +129,9 @@ public:
             ws->close();
         }
     }
+
+    // What a device that trusts this server has among its certificates
+    std::string certificate() const { return certificate_; }
 
     QString url() const
     {
@@ -267,6 +275,7 @@ private:
 
     Options opt_;
     std::unique_ptr<rtc::WebSocketServer> server_;
+    std::string certificate_;
     std::mutex mutex_;
     std::map<std::string, Client> clients_;
     std::map<std::string, std::chrono::steady_clock::time_point> held_;
@@ -348,6 +357,46 @@ private slots:
         QVERIFY(created.wait(10000));
         QCOMPARE(net.status(), ClayNetwork::Connected);
         QCOMPARE(errors.count(), 0);
+    }
+
+    // The check lets a server through that the machine trusts, and only for
+    // the host its certificate names. OpenSSL and, for Mbed TLS,
+    // cacertificates.h read the file named here.
+    void trustedCertificateIsAccepted_data()
+    {
+        QTest::addColumn<QByteArray>("names");
+        QTest::addColumn<bool>("accepted");
+        QTest::newRow("for this host") << QByteArray("DNS:localhost") << true;
+        QTest::newRow("for another host") << QByteArray("DNS:elsewhere.example") << false;
+    }
+
+    void trustedCertificateIsAccepted()
+    {
+#ifdef Q_OS_WIN
+        QSKIP("the server certificate is not checked on Windows (libdatachannel)");
+#endif
+        QFETCH(QByteArray, names);
+        QFETCH(bool, accepted);
+        FakePeerJSServer::Options opt = tlsServer();
+        opt.certificateNames = names.constData();
+        FakePeerJSServer server(opt);
+
+        QTemporaryFile trusted;
+        QVERIFY(trusted.open());
+        trusted.write(QByteArray::fromStdString(server.certificate()));
+        trusted.close();
+        qputenv("SSL_CERT_FILE", trusted.fileName().toUtf8());
+        const auto restore = qScopeGuard([]() { qunsetenv("SSL_CERT_FILE"); });
+
+        ClayNetwork net;
+        net.setSignalingUrl(server.url());
+        QSignalSpy errors(&net, &ClayNetwork::errorOccurred);
+        QSignalSpy created(&net, &ClayNetwork::roomCreated);
+        net.createRoom();
+
+        QTRY_VERIFY_WITH_TIMEOUT(!errors.isEmpty() || !created.isEmpty(), 10000);
+        QCOMPARE(created.count(), accepted ? 1 : 0);
+        QCOMPARE(net.status(), accepted ? ClayNetwork::Connected : ClayNetwork::Error);
     }
 
     void closeBeforeOpenIsAnError()

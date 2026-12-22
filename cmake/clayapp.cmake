@@ -26,6 +26,10 @@ include(CMakeParseArguments)
 #                 store ties an app to its id for good.
 #   APP_NAME    - The name people see on Android, in the app library for
 #                 example; <name> by default.
+#   ANDROID_PERMISSIONS - What the app may do on Android beyond the network,
+#                 by the names without "android.permission.":
+#                 CHANGE_WIFI_MULTICAST_STATE for LanRooms, for example. Not
+#                 with ANDROID_DIR, whose manifest is the app's own.
 #   QUEST       - Builds the Android app for Meta's Quest headsets: their VR
 #                 manifest, target level 34. Does nothing on other platforms.
 #                 tools/quest-run/quest-run <name> then builds it, installs it
@@ -33,6 +37,11 @@ include(CMakeParseArguments)
 #                 tools/quest-run/quest-upload <name> brings it to testers.
 #   DEVELOPMENT - The app is a tool for whoever develops with it and must not
 #                 reach anyone else: quest-upload refuses it.
+#
+# On Android the package carries the licence texts of the libraries the
+# plugins build into it, in assets/licenses. A plugin that brings one adds
+# "<name>|<file>" to the global property CLAY_LICENSE_TEXTS. An app with an
+# ANDROID_DIR of its own packs them itself.
 #
 # CLAY_QUEST_VERSION_CODE, a cache variable, is the version code of the QUEST
 # apps; a release channel refuses one it has had. quest-upload sets it.
@@ -71,6 +80,7 @@ macro(clay_app CLAY_APP_NAME)
             RES_FILES
             IOS_DIR
             ANDROID_DIR
+            ANDROID_PERMISSIONS
         )
     cmake_parse_arguments(CLAY_APP
                             "${_clay_app_options}"
@@ -251,15 +261,40 @@ macro(clay_app CLAY_APP_NAME)
             file(COPY "${CLAY_APP_TEMPLATE_DIR}/android/res"
                  DESTINATION "${_clay_app_android_dir}")
             if(CLAY_APP_QUEST)
-                configure_file("${CLAY_APP_TEMPLATE_DIR}/quest/AndroidManifest.xml"
-                               "${_clay_app_android_dir}/AndroidManifest.xml" COPYONLY)
+                # The permissions go in here: the list is written by hand, as
+                # the template says why
+                set(_clay_app_permissions "")
+                foreach(_permission IN LISTS CLAY_APP_ANDROID_PERMISSIONS)
+                    string(APPEND _clay_app_permissions
+                           "\n    <uses-permission android:name=\"android.permission.${_permission}\"/>")
+                endforeach()
+                set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+                             "${CLAY_APP_TEMPLATE_DIR}/quest/AndroidManifest.xml")
+                file(READ "${CLAY_APP_TEMPLATE_DIR}/quest/AndroidManifest.xml" _clay_app_manifest)
+                string(REPLACE "<!-- APP PERMISSIONS -->" "${_clay_app_permissions}"
+                       _clay_app_manifest "${_clay_app_manifest}")
+                file(CONFIGURE OUTPUT "${_clay_app_android_dir}/AndroidManifest.xml"
+                     CONTENT "@_clay_app_manifest@" @ONLY)
                 configure_file("${CLAY_APP_TEMPLATE_DIR}/quest/res/xml/network_security_config.xml"
                                "${_clay_app_android_dir}/res/xml/network_security_config.xml" COPYONLY)
             else()
                 file(REMOVE "${_clay_app_android_dir}/AndroidManifest.xml")
+                foreach(_permission IN LISTS CLAY_APP_ANDROID_PERMISSIONS)
+                    qt_add_android_permission(${PROJECT_NAME}
+                                              NAME "android.permission.${_permission}")
+                endforeach()
             endif()
             set_target_properties(${PROJECT_NAME} PROPERTIES
                 QT_ANDROID_APP_ICON "@drawable/icon")
+
+            # Whoever gets the package gets the terms of what is linked into
+            # it: Apache-2.0, for one, asks for that (#702)
+            get_property(_clay_app_texts GLOBAL PROPERTY CLAY_LICENSE_TEXTS)
+            foreach(_text IN LISTS _clay_app_texts)
+                string(REGEX MATCH "^([^|]+)[|](.+)$" _ "${_text}")
+                configure_file("${CMAKE_MATCH_2}"
+                               "${_clay_app_android_dir}/assets/licenses/${CMAKE_MATCH_1}.txt" COPYONLY)
+            endforeach()
         endif()
 
         if(CLAY_APP_APP_ID)

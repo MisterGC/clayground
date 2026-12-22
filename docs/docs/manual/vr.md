@@ -138,6 +138,83 @@ An app sets what a person starts with, for example `comfort.turnAngle: 30` in
 the `XrScene`; what the person chose wins over it. More is on
 [XR Plugin](../../plugins/xr/#comfort-settings).
 
+## Two people in one scene
+
+`examples/xr-meet` is a place where two people in headsets meet. Each sees the
+other's head and hands as simple shapes, moving as they move. Both headsets have
+to be on the same Wi-Fi.
+
+1. Install the app on both, one after the other on the cable:
+
+   ```bash
+   tools/quest-run/quest-run xr_meet
+   ```
+
+   Ctrl+C and the cable out: the app stays installed and starts from the
+   headset's library, under *Unknown Sources*. People without developer mode get
+   it through [a release channel](../vr-quest-testers/).
+2. One picks *Open a room*. The board then says which number the room has.
+3. The other one picks *Join Room 43*, or whatever the number is, on theirs.
+
+You start 2.4 m apart, looking at each other over a table. A on the right
+controller brings the board back, to leave. More than two are not let in, and
+neither is another app; anybody on the Wi-Fi who has this app can join an open
+room, though. If you are both in the same real room, keep apart there: the scene
+does not know where the other headset really is.
+
+**When no room is found.** Some Wi-Fi access points hold back what the search
+sends. *Join by number* asks the other headset directly. If that finds nothing
+either, the access point keeps its devices apart, as guest networks often do;
+use another Wi-Fi.
+
+**What you see of the other one** is a few hundredths of a second old. That much
+is needed to show it evenly, and it grows with a bad Wi-Fi. A message that gets
+lost does not show. After half a second without any, a hand stands still and then
+glides to where it is; after a whole second the other one turns pale, and when
+they are gone their shapes go too.
+
+### Trying it alone
+
+The Mac can be the other one. Started in a window, the app shows the same place
+and is moved with the keyboard, and with `--made-up` it is somebody who walks in a
+circle and waves:
+
+```bash
+./build/bin/xr_meet.app/Contents/MacOS/xr_meet --host --made-up
+tools/quest-run/quest-run xr_meet -- --join --measure      # the headset
+```
+
+The headset's log then has a line every five seconds:
+
+```
+xr-meet: 60 poses a second, shown 41 ms behind, longest wait 22 ms, 0 gaps, 72 pictures a second, round trip 2 ms; ...
+```
+
+With `--measure` it also says how far the shown hand is from where the made-up
+one was, which only works with `--made-up` on the other side. Two people get the
+line as well, without that part. `--xr` in place of `quest-run` starts the app in
+Meta's simulator.
+
+### In an app of your own
+
+Sending is a line per frame, and `StateInterpolator` shows what arrives evenly;
+[Multiplayer Games](../multiplayer/) explains both. Three things are particular
+to a headset, and the example has them in one file each:
+
+- **Where the person is** comes from `locomotion.headScenePosition()` and, for
+  the hands, from the place of `locomotion.origin`; not from `head`. While the
+  still screen shows a walk, the headset is where the walk began and the person is
+  on the way (`Headset.qml`).
+- **Rotations** are blended number by number. A rotation can be written in two
+  ways, and the sender has to stay with the one it used last, or a head turns
+  the long way around (`poses.js`).
+- **Nothing to type.** `LanRooms` finds the open rooms; on the Quest that needs
+  the permission in `CMakeLists.txt` (`Meeting.qml`).
+
+> **Status.** Two of these apps met on one Mac, one of them in Meta's simulator,
+> and the app builds for the Quest. Nobody has met in two headsets yet, so
+> neither the search nor the connection has been tried over a real Wi-Fi.
+
 ## Checking without a headset
 
 In this order, the quickest first:
@@ -152,8 +229,8 @@ In this order, the quickest first:
 3. **Meta's simulator.** The app with `--xr` on a Mac: what the headset would
    show, the comfort settings included.
 4. **The build for the Quest.** `tools/quest-run/quest-run xr_room --build-only`
-   builds and signs the app and needs no headset. Clayground's CI builds both
-   examples for Android too; it does not start them.
+   builds and signs the app and needs no headset. Clayground's CI builds the
+   three examples for Android too; it does not start them.
 
 None of these tells you whether moving feels right, whether the picture is right
 for both eyes, or how fast the Quest draws it. For the first, `xr-room` has a
@@ -218,7 +295,7 @@ another start of the command, with no new install.
   made its `.qsb`. The Dojo does the last two for you.
 - **What starts anew:** the sandbox's own state, except what it declares in
   `SceneState` parts. A lab that carries its state by itself starts anew here.
-- `Clayground.Network` and `Clayground.Ai` are not part of the app.
+- `Clayground.Ai` is not part of the app.
 
 #### What is copied to the headset, and who can reach it
 
@@ -309,8 +386,9 @@ installed on the headset, which has to be in
   Meta's simulator, which is for checking, and
   [through OXRSys](#through-oxrsys-to-a-quest-3), which is for developing.
 - **Other headsets.** Nothing has been tried on any but the Quest 3.
-- **Networking and AI on the Quest.** `Clayground.Network` and `Clayground.Ai`
-  are left out of Android builds, so two people cannot meet in one scene yet.
+- **AI on the Quest.** `Clayground.Ai` is left out of Android builds.
+- **Talking to each other.** Two people in one scene see each other's head and
+  hands; nothing carries their voices.
 - **The monitor before Qt 6.11.** The panel does not offer it there, and a
   stored *Monitor* is the still grid.
 - **`ClayWorld3d` in an app for the headset.** It has a window of its own, and
@@ -331,6 +409,7 @@ Quick 3D, which is under the GPL.
 - [VR Setup on a Mac](../vr-quest-setup/) - the tools, the simulator, one
   command to the Quest
 - [VR Movement](../vr-movement/) - how the movement works and what can be set
+- [Multiplayer Games](../multiplayer/) - what to send, and how to show it
 - [XR Plugin](../../plugins/xr/) - the types, a panel of your own, lines and
   labels
 - [CAD Files](../cad-files/#a-cad-file-in-the-headset) - a CAD file to walk

@@ -330,6 +330,32 @@ browser a joiner closes any other connection - and need the Star topology.
 Object states go out with the keyed states of the same frame, batched; 30
 objects at 20 Hz take two datagrams per frame.
 
+## Finding each other on the same Wi-Fi
+
+A LAN code has some twenty characters, too many to type with a gamepad or in a
+headset. `LanRooms` finds the open networks of your app on the local network, so
+that joining is a click:
+
+```qml
+LanRooms {
+    id: rooms
+    appId: network.appId
+    open: network.isHost && network.connected && network.nodeCount < network.maxNodes
+    code: network.networkId
+    name: "Anna's room"
+    searching: !network.connected
+}
+// rooms.found: [{name, code, address}] - network.join(found[0].code)
+```
+
+A name in `found` comes from another device: show it with
+`textFormat: Text.PlainText`.
+
+An open network hands its code to anybody there who asks with the same `appId`.
+Set a `password` on the `Network` when not everybody on the Wi-Fi may join. What
+to do where the search finds nothing, and what Android needs, is on the
+[plugin's page](https://github.com/MisterGC/clayground/blob/main/plugins/clay_network/README.md#finding-a-network-on-the-same-wi-fi).
+
 ## Diagnosing sync problems
 
 Drop a `NetworkMonitor` into your UI during development:

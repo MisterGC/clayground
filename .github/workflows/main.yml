@@ -220,6 +220,9 @@ jobs:
         "$PY" ../tools/ci/ctest_retry.py --label network --retries 2 -- --output-on-failure ${{ matrix.shard.ctest }}
       env:
         QT_QPA_PLATFORM: ${{ runner.os == 'Linux' && 'offscreen' || '' }}
+        # On Windows a Qt test without a console writes its log to the
+        # debugger: a red one said nothing about why
+        QT_FORCE_STDERR_LOGGING: 1
 
     # A passing test prints nothing above, so whether a lab's records were
     # regenerated or NOT RUN was nowhere in the log; ctest keeps every test's
@@ -326,8 +329,9 @@ jobs:
         path: build/clayground-starter.zip
         retention-days: 7
 
-  # Builds the two VR examples and the app behind quest-run --sbx (#676) for the
-  # Quest, so that build cannot break unnoticed (#675): the libraries, and the package with Meta's manifest that
+  # Builds the VR examples and the app behind quest-run --sbx (#676) for the
+  # Quest, so that build cannot break unnoticed (#675): the libraries, Mbed TLS
+  # for the network among them (#702), and the package with Meta's manifest that
   # Gradle makes of them. It starts nothing. The packages are unsigned and are
   # thrown away with the runner: no key, no secret and no upload in this job.
   quest:
@@ -378,6 +382,18 @@ jobs:
         max-size: 1G
         save: false
 
+    # What Gradle downloads follows from the Qt version, whose template names
+    # it. Kept, because the server refuses a run now and then ("429 Too Many
+    # Requests"), and all packages with it (#702).
+    - name: Restore Gradle's Downloads
+      id: gradle
+      uses: actions/cache/restore@v6
+      with:
+        path: |
+          ~/.gradle/caches/modules-2
+          ~/.gradle/wrapper
+        key: gradle-quest-qt${{ env.QT_VERSION_ANDROID }}
+
     # As tools/quest-run configures it; the runner's image has Ninja
     - name: Configure CMake
       run: |
@@ -389,7 +405,41 @@ jobs:
       env:
         CCACHE_COMPILERCHECK: content
         CCACHE_BASEDIR: ${{ github.workspace }}
-      run: cmake --build build --target xr_room_make_apk xr_cad_make_apk xr_live_make_apk
+      run: cmake --build build --target xr_room xr_cad xr_meet xr_live
+
+    # A refused download is tried again after a while; any other failure is one
+    - name: Package
+      shell: bash
+      env:
+        CCACHE_COMPILERCHECK: content
+        CCACHE_BASEDIR: ${{ github.workspace }}
+      run: |
+        for wait in 60 180 0; do
+          if cmake --build build --target xr_room_make_apk xr_cad_make_apk xr_meet_make_apk xr_live_make_apk 2>&1 | tee package.log; then
+            break
+          fi
+          grep -Eq "Could not (GET|HEAD|download|resolve)|status code (429|5[0-9][0-9])|Connection reset|timed out" package.log || exit 1
+          [ "$wait" != 0 ] || { echo "The download was refused three times"; exit 1; }
+          echo "A download was refused, again in $wait seconds"
+          sleep "$wait"
+        done
+
+    # An app for testers has to carry the terms of what is linked into it
+    - name: Check the Licence Texts in the Package
+      run: |
+        unzip -l build/examples/xr-meet/android-build/xr_meet.apk > content.txt
+        for name in mbedtls libdatachannel libjuice usrsctp plog; do
+          grep -q "assets/licenses/$name.txt" content.txt || { echo "no licence text of $name"; exit 1; }
+        done
+
+    - name: Save Gradle's Downloads
+      if: github.event_name != 'pull_request' && steps.gradle.outputs.cache-hit != 'true'
+      uses: actions/cache/save@v6
+      with:
+        path: |
+          ~/.gradle/caches/modules-2
+          ~/.gradle/wrapper
+        key: ${{ steps.gradle.outputs.cache-primary-key }}
 
     - name: Save Compiler Cache
       if: github.event_name != 'pull_request'

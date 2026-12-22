@@ -83,6 +83,24 @@ target_link_libraries(tst_replica PRIVATE
 add_test(NAME network_replica COMMAND tst_replica)
 set_tests_properties(network_replica PROPERTIES LABELS "network;unit")
 
+# The certificates a device trusts (#702), out of a folder as Android has it.
+# Header only, Qt Core.
+add_executable(tst_ca_certificates
+    tst_ca_certificates.cpp
+)
+
+set_target_properties(tst_ca_certificates PROPERTIES AUTOMOC ON)
+
+target_include_directories(tst_ca_certificates PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/..)
+
+target_link_libraries(tst_ca_certificates PRIVATE
+    Qt6::Core
+    Qt6::Test
+)
+
+add_test(NAME network_ca_certificates COMMAND tst_ca_certificates)
+set_tests_properties(network_ca_certificates PROPERTIES LABELS "network;unit")
+
 # HTTP auth tests - drive ClayHttpClient against a local echo server and assert
 # the headers that actually go out. ClayWebAccess is compiled in and registered
 # by hand and the QML file is loaded from the source tree, so this needs
@@ -187,6 +205,10 @@ target_link_libraries(tst_cloud_signaling PRIVATE
     OpenSSL::Crypto
 )
 
+if(CLAY_NETWORK_MBEDTLS)
+    target_compile_definitions(tst_cloud_signaling PRIVATE CLAY_NETWORK_MBEDTLS)
+endif()
+
 add_test(NAME network_cloud_signaling COMMAND tst_cloud_signaling)
 set_tests_properties(network_cloud_signaling PROPERTIES
     LABELS "network;integration"
@@ -220,6 +242,31 @@ add_test(NAME network_local_signaling COMMAND tst_local_signaling)
 set_tests_properties(network_local_signaling PROPERTIES
     LABELS "network;integration"
     TIMEOUT 120
+)
+
+# Finding a network on the local network (#702): who answers, with what, and
+# what a stranger's answer can put into the list
+add_executable(tst_lan_rooms
+    tst_lan_rooms.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/../lanrooms.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/../lanrooms.h
+)
+
+set_target_properties(tst_lan_rooms PROPERTIES AUTOMOC ON)
+
+target_include_directories(tst_lan_rooms PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/..)
+
+target_link_libraries(tst_lan_rooms PRIVATE
+    Qt6::Core
+    Qt6::Network
+    Qt6::Qml
+    Qt6::Test
+)
+
+add_test(NAME network_lan_rooms COMMAND tst_lan_rooms)
+set_tests_properties(network_lan_rooms PROPERTIES
+    LABELS "network;integration"
+    TIMEOUT 60
 )
 
 # Leaving (#299): a goodbye reaches the other side at once, a silent host is

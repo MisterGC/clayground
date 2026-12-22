@@ -9,6 +9,8 @@ clay_app(xr_live
 
     VERSION 1.0
     APP_NAME "Clayground Live"
+    # For a sandbox that is found on the Wi-Fi with LanRooms
+    ANDROID_PERMISSIONS CHANGE_WIFI_MULTICAST_STATE
     QUEST
     DEVELOPMENT
 
