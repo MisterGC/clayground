@@ -86,7 +86,8 @@ if args[0] != "--build":     # a configure: -S <source> -B <build> ..., or <buil
     open(build + "/build.ninja", "w").close()
     open(build + "/CMakeCache.txt", "w").write("Qt6_DIR:PATH=" + ROOT + "/Qt/6.11.1/android_arm64_v8a/lib/cmake/Qt6\n")
     for app in open(ROOT + "/project/CMakeLists.txt").read().split():
-        json.dump({"name": app, "id": "org.clayground." + app, "version": "1.2",
+        app, _, mark = app.partition(":")
+        json.dump({"name": app, "development": mark == "development", "id": "org.clayground." + app, "version": "1.2",
                    "target": app + "_make_apk", "apk": build + "/" + app + ".apk"},
                   open(build + "/quest-apps/" + app + ".json", "w"))
 elif os.path.exists(ROOT + "/broken"):

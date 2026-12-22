@@ -438,8 +438,9 @@ def source_state(source):
     return commit, bool(commit and git("status", "--porcelain"))
 
 
-def build_app(args, sdk, result, sign=sign_for_development, version_code=None):
-    """Builds and signs the app: its entry, the signed apk, the folder it is in."""
+def build_app(args, sdk, result, sign=sign_for_development, version_code=None, allowed=None):
+    """Builds and signs the app: its entry, the signed apk, the folder it is in.
+    allowed(entry) raises Stop for an app that must not be built for this."""
     source = os.path.abspath(args.source)
     build = os.path.abspath(args.build or os.path.join(source, "build-quest"))
     if not os.path.exists(os.path.join(source, "CMakeLists.txt")):
@@ -466,6 +467,8 @@ def build_app(args, sdk, result, sign=sign_for_development, version_code=None):
         note("running CMake again to look for it")
         must("the CMake configure", [cmake, build], log, env=env)
         app = find_app(build, args.app)
+    if allowed:
+        allowed(app)
     before = mtime(app["apk"])
     note(f"building {app['name']}")
     started = time.monotonic()
