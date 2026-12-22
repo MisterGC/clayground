@@ -10,7 +10,7 @@
 if(BUILD_TESTING AND NOT WIN32)
     find_package(Python3 COMPONENTS Interpreter)
     if(Python3_FOUND)
-        foreach(_quest_test quest_run quest_upload live_server)
+        foreach(_quest_test quest_run quest_sandbox quest_upload live_server)
             add_test(NAME ${_quest_test}
                 COMMAND ${Python3_EXECUTABLE}
                         ${CMAKE_CURRENT_SOURCE_DIR}/tests/run_${_quest_test}_tests.py)

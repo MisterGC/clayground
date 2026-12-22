@@ -25,7 +25,7 @@ def check(name, ok, detail=""):
 
 # The headset: scene.json says what it is and does, state.json what happened
 FAKE_ADB = r'''#!%(python)s
-import json, os, sys, time
+import hashlib, json, os, subprocess, sys, time
 ROOT = %(root)r
 scene = json.load(open(ROOT + "/scene.json"))
 args = sys.argv[1:]
@@ -33,6 +33,9 @@ with open(ROOT + "/calls", "a") as f:
     f.write(" ".join(args) + "\n")
 def has(name): return os.path.exists(ROOT + "/" + name)
 def put(name): open(ROOT + "/" + name, "w").close()
+if has("unplugged"):         # the cable is out
+    print("List of devices attached" if args[0] == "devices" else "error: device not found")
+    sys.exit(args[0] != "devices")
 if args[0] == "devices":
     print("* daemon not running; starting now at tcp:5037\nList of devices attached")
     for d in scene["devices"]: print(d)
@@ -45,20 +48,35 @@ if args[0] == "connect":
 serial, args = args[1], args[2:]
 if args[0] == "tcpip": put("listening"); print("restarting in TCP mode port: 5555"); sys.exit()
 if args[0] == "install":
+    if "install" not in scene: open(ROOT + "/apk", "w").write(hashlib.sha256(open(args[-1], "rb").read()).hexdigest())
     print(scene.get("install", "Performing Streamed Install\nSuccess"))
     sys.exit(0 if "install" not in scene else 1)
+if args[0] == "reverse":
+    print(scene.get("reverse", args[1])); sys.exit(1 if "reverse" in scene else 0)
 if args[0] == "logcat":
     print("--------- beginning of main\n12-22 10:00:00.000   900   900 I Old: a line from before", flush=True)
     while not has("started"): time.sleep(0.02)
+    if has("app-args"): print("12-22 10:00:01.000  4242  4250 I app : " + open(ROOT + "/app-args").read(), flush=True)
     for line in scene["log"]:
         print("12-22 10:00:01.000 " + line, flush=True)
     put("logged")
     if scene.get("lost"): put("gone"); sys.exit()
-    while True: time.sleep(1)
+    while not has("unplugged"): time.sleep(0.05)
+    print("read: unexpected EOF!"); sys.exit(1)
 if has("gone"): print("error: device not found"); sys.exit(1)
 line = args[1]
 if line.startswith("getprop"): print(scene["ids"].get(serial, "ID1") + "\n14")
 elif line.startswith("ip "): print(scene.get("ip", ""))
+elif line.startswith("pm path"):
+    if has("apk"): print("package:/data/app/x/base.apk")
+elif line.startswith("sha256sum"): print(open(ROOT + "/apk").read() + "  /data/app/x/base.apk")
+elif line.startswith("read -r word; am start"):
+    # A shell takes the line apart, as the headset's does
+    out = subprocess.run(["/bin/sh", "-c", "am() { shift 5; printf '%%s' \"$*\"; }; " + line],
+                         input=sys.stdin.read(), stdout=subprocess.PIPE, text=True).stdout
+    open(ROOT + "/app-args", "w").write(out)
+    if "start" in scene: print(scene["start"] + " " + out); sys.exit()
+    print("Starting: Intent { cmp=x (has extras) }"); put("started")
 elif line.startswith("am start"):
     print(scene.get("start", "Starting: Intent { cmp=x }"))
     if "start" not in scene: put("started")

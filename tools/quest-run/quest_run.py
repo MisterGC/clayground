@@ -8,8 +8,14 @@ and shows its log while it runs (#699).
     quest-run xr_room --seconds 20      stop after 20 seconds
     quest-run xr_room -- --file x.dxf   what follows "--" goes to the app
     quest-run xr_room --build-only      build and sign, no headset needed
+    quest-run --sbx path/Sandbox.qml    show a sandbox and change it on every save
 
 An app is any clay_app() with QUEST. Ctrl+C stops the app and ends the run.
+
+--sbx installs one app, xr_live, and only when the headset has another one than
+this checkout builds. While the command runs, that app fetches the sandbox from
+this computer, through adb: the files in its folder and those they import. A
+save changes the scene around you; you stay where you stand.
 The last lines say how it went; --json prints them as one JSON document.
 
 Exit code: 0 the app ran and ended without an error, 1 it crashed or ended
@@ -25,6 +31,7 @@ import json
 import os
 import queue
 import re
+import secrets
 import shlex
 import shutil
 import signal
@@ -32,6 +39,8 @@ import subprocess
 import sys
 import threading
 import time
+
+import live_server
 
 OK, APP_FAILED, SETUP, NO_HEADSET, BUILD_FAILED, NOT_STARTED = range(6)
 
@@ -42,6 +51,7 @@ ACTIVITY = "org.qtproject.qt.android.bindings.QtActivity"
 NDK_VERSION = "27.2.12479018"   # what Qt 6.11 is built with
 JAVA_MIN = 21                   # what Qt 6.11's Android build needs
 WIFI_PORT = 5555
+LIVE_APP = "xr_live"            # what --sbx shows a sandbox in
 
 
 class Stop(Exception):
@@ -165,12 +175,13 @@ class Adb:
     def __init__(self, path):
         self.path = path
 
-    def run(self, *args, serial=None, timeout=20):
+    def run(self, *args, serial=None, timeout=20, say_in=None):
         """(exit code, output). A call that hangs - a Wi-Fi headset that is
-        gone - counts as failed."""
+        gone - counts as failed. say_in is what the command reads."""
         cmd = [self.path] + (["-s", serial] if serial else []) + list(args)
+        given = {"stdin": subprocess.DEVNULL} if say_in is None else {"input": say_in.encode()}
         try:
-            p = subprocess.run(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+            p = subprocess.run(cmd, **given, stdout=subprocess.PIPE,
                                stderr=subprocess.STDOUT, timeout=timeout)
         except subprocess.TimeoutExpired:
             return 1, "adb did not answer"
@@ -490,6 +501,77 @@ def build_app(args, sdk, result, sign=sign_for_development, version_code=None, a
     return app, signed, out
 
 
+# -- a sandbox from this computer --------------------------------------------
+
+class Live:
+    """Serves a sandbox to xr_live on the headset, for one run."""
+
+    def __init__(self, args):
+        try:
+            self.sandbox = live_server.Sandbox(args.sbx, args.send_anyway)
+            self.sources = live_server.AppSources(os.path.abspath(args.source), self.sandbox)
+        except live_server.Refused as why:
+            raise Stop(SETUP, str(why))
+        # Only the app started by this run gets an answer. It goes to the
+        # headset where no process list, no log and no line of ours shows it.
+        self.word = secrets.token_hex(16)
+        self.server = None
+
+    def serve(self):
+        try:
+            self.server = live_server.LiveServer(self.sandbox, self.word, self.sources, tell=note)
+        except live_server.Refused as why:
+            raise Stop(SETUP, str(why))
+        files, size = self.server.size()
+        base = os.path.relpath(self.server.base)
+        note(f"{files} files, {size / 1e6:.1f} MB, go to the headset: {self.sandbox.entry} "
+             f"and what it needs from {base if not base.startswith('..') else self.server.base}")
+
+    def connect(self, adb, headset):
+        """Makes the headset's own port lead to the server here."""
+        port = f"tcp:{self.server.port}"
+        code, out = adb.run("reverse", port, port, serial=headset["serial"])
+        if code != 0:
+            raise Stop(NO_HEADSET, f"adb does not pass a port on to the headset: {out.strip()}"
+                       + (". Over Wi-Fi not every headset takes one; use the cable."
+                          if headset["connection"] == "Wi-Fi" else ""))
+
+    def app_args(self):
+        return ["--live", f"http://127.0.0.1:{self.server.port}"]
+
+    def await_headset(self, adb, headset):
+        """Waits until the headset is back and connected again."""
+        note("the connection to the headset is lost. The last scene stays there; "
+             "waiting for it, Ctrl+C ends")
+        serial = headset["serial"]
+        while True:
+            if headset["connection"] == "Wi-Fi":
+                adb.run("connect", serial, timeout=6)
+            if any(d["serial"] == serial and d["state"] == "device" for d in adb.devices()):
+                try:
+                    self.connect(adb, headset)
+                    note("the headset is back")
+                    return
+                except Stop:
+                    pass        # it answers, but is not ready yet
+            time.sleep(1)
+
+    def close(self, adb, headset):
+        if self.server:
+            adb.run("reverse", "--remove", f"tcp:{self.server.port}", serial=headset["serial"], timeout=5)
+            self.server.close()
+
+
+def is_installed(adb, serial, app, digest):
+    """Whether the headset has this very apk."""
+    _, out = adb.run("shell", f"pm path {app['id']}", serial=serial)
+    path = re.search(r"^package:(\S+/base\.apk)$", out, re.M)
+    if not path:
+        return False
+    _, out = adb.run("shell", f"sha256sum {shlex.quote(path.group(1))}", serial=serial, timeout=60)
+    return out.split(" ")[0] == digest
+
+
 # -- the run -----------------------------------------------------------------
 
 LOG_LINE = re.compile(r"^\d\d-\d\d (\d\d:\d\d:\d\d\.\d+)\s+(\d+)\s+\d+ ([VDIWEFA]) (.*?)\s*: ?(.*)$")
@@ -573,18 +655,21 @@ class Reader(threading.Thread):
         self.lines.put(None)
 
 
-def run_app(adb, serial, app, app_args, log_path, seconds, show, result):
-    app_id = app["id"]
+def run_app(adb, headset, app, app_args, log_path, seconds, show, result, live=None):
+    app_id, serial = app["id"], headset["serial"]
     adb.run("shell", f"am force-stop {app_id}", serial=serial)
     # One stream of everything, filtered here: the file then also holds what
     # other processes say about the app, and no line falls between the start
     # and the moment its process is known. -T 1: from the newest line on.
     # A session of its own, so Ctrl+C does not end it before the app is stopped.
-    logcat = subprocess.Popen([adb.path, "-s", serial, "logcat", "-b", "main,system,crash",
-                               "-v", "threadtime", "-T", "1"],
-                              stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                              stderr=subprocess.STDOUT, start_new_session=True)
-    reader = Reader(logcat.stdout)
+    def listen():
+        logcat = subprocess.Popen([adb.path, "-s", serial, "logcat", "-b", "main,system,crash",
+                                   "-v", "threadtime", "-T", "1"],
+                                  stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                  stderr=subprocess.STDOUT, start_new_session=True)
+        return logcat, Reader(logcat.stdout)
+
+    logcat, reader = listen()
     app_log = AppLog(app_id)
     asked = False       # the app was told to start and not to stop
     result["log"] = log_path
@@ -599,6 +684,10 @@ def run_app(adb, serial, app, app_args, log_path, seconds, show, result):
                     return True
                 if line is None:
                     return False
+                if live:
+                    # Neither Qt nor Android is known to log it; if one does,
+                    # it ends here
+                    line = line.replace(live.word, "***")
                 log.write(line + "\n")
                 for text in app_log.feed(line):
                     show(text)
@@ -623,8 +712,16 @@ def run_app(adb, serial, app, app_args, log_path, seconds, show, result):
             if app_args:
                 # Qt splits this one string into the app's arguments
                 start += " --es applicationArguments " + shlex.quote(" ".join(app_args))
+            word = None
+            if live:
+                # Read by the headset's shell: as an argument of adb everybody
+                # on this computer could see it in the process list
+                start = f'read -r word; {start}" --word $word"'
+                word = live.word + "\n"
             asked = True
-            code, out = adb.run("shell", start, serial=serial)
+            code, out = adb.run("shell", start, serial=serial, say_in=word)
+            if live:
+                out = out.replace(live.word, "***")
             if code != 0 or "Error" in out:
                 raise Stop(NOT_STARTED, f"the app did not start: {out.strip()}")
             note(f"{app_id} started; Ctrl+C stops it")
@@ -636,7 +733,15 @@ def run_app(adb, serial, app, app_args, log_path, seconds, show, result):
                 running = pids()
                 silent = silent + 1 if running is None else 0
                 if not alive or silent > 1:
-                    raise lost
+                    # A run with an end set, an agent's, does not wait for ever
+                    if not live or seconds or app_log.pid is None:
+                        raise lost
+                    logcat.kill()
+                    logcat.wait()
+                    live.await_headset(adb, headset)
+                    logcat, reader = listen()
+                    silent = 0
+                    continue
                 if running and app_log.pid is None:
                     for text in app_log.set_pid(running[0]):
                         show(text)
@@ -666,6 +771,7 @@ def run_app(adb, serial, app, app_args, log_path, seconds, show, result):
 
 def summary(result):
     lines = [f"quest-run: {'ok' if result['ok'] else 'FAILED'}"]
+    sandbox = result.get("sandbox")
 
     def add(name, text):
         if text:
@@ -680,6 +786,9 @@ def summary(result):
         commit = (build["commit"] or "no commit") + (" + uncommitted changes"
                                                      if build["uncommitted_changes"] else "")
         add("build", f"{commit}, Qt {build['qt']}, sha256 {build['sha256'][:12]}, {build['apk']}")
+    add("sandbox", sandbox and f"{sandbox['file']}, {sandbox['versions']} version"
+                               f"{'' if sandbox['versions'] == 1 else 's'}, the app was "
+                               f"{'installed' if sandbox['installed'] else 'there already'}")
     add("ended", result["ended"])
     add("log", result["log"])
     return "\n".join(lines)
@@ -692,7 +801,11 @@ def parse(argv):
         argv, app_args = argv[:cut], argv[cut + 1:]
     p = argparse.ArgumentParser(prog="quest-run", description=__doc__,
                                 formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("app", help="the clay_app()'s name, or its folder")
+    p.add_argument("app", nargs="?", help="the clay_app()'s name, or its folder")
+    p.add_argument("--sbx", metavar="FILE", help="show this sandbox from this computer, no app to name")
+    p.add_argument("--send-anyway", action="store_true",
+                   help=f"with --sbx: also from outside a git checkout, or more than "
+                        f"{live_server.MAX_FILES} files or {live_server.MAX_BYTES // 10**6} MB")
     p.add_argument("--wifi", action="store_true",
                    help="use the headset over Wi-Fi, switching the one on the cable to it if needed")
     p.add_argument("--device", metavar="SERIAL|IP", help="which headset, when several are connected")
@@ -707,6 +820,14 @@ def parse(argv):
     args = p.parse_args(argv)
     if any(re.search(r"\s", a) or not a for a in app_args):
         p.error("Qt on Android splits the app's arguments at spaces; one of them has a space in it")
+    if bool(args.app) == bool(args.sbx):
+        p.error("name an app, or a sandbox with --sbx")
+    if args.sbx and app_args:
+        p.error("a sandbox takes no arguments")
+    if args.send_anyway and not args.sbx:
+        p.error("--send-anyway belongs to --sbx")
+    if args.sbx:
+        args.app = LIVE_APP
     if args.wifi and args.device:
         p.error("--wifi and --device both choose the headset; give one")
     return args, app_args
@@ -727,7 +848,11 @@ def main(argv):
     # agent ends one with SIGTERM
     signal.signal(signal.SIGINT, interrupt)
     signal.signal(signal.SIGTERM, interrupt)
+    live = headset = None
     try:
+        # Before the build: a refusal should not take minutes, and what is
+        # edited while it runs is not in the app
+        live = Live(args) if args.sbx else None
         sdk = find_sdk()
         adb = Adb(os.path.join(sdk, "platform-tools", "adb"))
         if not args.build_only:
@@ -739,8 +864,13 @@ def main(argv):
             result["ended"] = "built, not installed"
         else:
             serial = headset["serial"]
-            note(f"installing on {headset['model']} over {headset['connection']}")
-            code, out = adb.run("install", "-r", apk, serial=serial, timeout=600)
+            there = live and is_installed(adb, serial, app, result["build"]["sha256"])
+            if there:
+                note("the headset has this app already")
+                code, out = 0, "Success"
+            else:
+                note(f"installing on {headset['model']} over {headset['connection']}")
+                code, out = adb.run("install", "-r", apk, serial=serial, timeout=600)
             if code != 0 or "Success" not in out:
                 hint = ""
                 if "UPDATE_INCOMPATIBLE" in out:
@@ -748,12 +878,22 @@ def main(argv):
                            f"its data:\n  {adb.path} -s {serial} uninstall {app['id']}"
                 raise Stop(NOT_STARTED, f"the headset did not take the app: {out.strip()}{hint}")
             log_path = os.path.join(out_dir, app["name"] + ".log")
-            run_app(adb, serial, app, app_args, log_path, args.seconds, show, result)
+            if live:
+                live.serve()
+                live.connect(adb, headset)
+                app_args = live.app_args()
+                result["sandbox"] = {"file": live.sandbox.entry, "versions": 1, "installed": not there}
+            run_app(adb, headset, app, app_args, log_path, args.seconds, show, result, live)
         result["ok"] = True
     except Stop as stop:
         result["error"], result["exit"] = str(stop), stop.code
     except KeyboardInterrupt:
         result["error"], result["exit"] = "stopped by you before the app ran", 130
+    finally:
+        if live and live.server:
+            if result.get("sandbox"):
+                result["sandbox"]["versions"] = live.server.versions
+            live.close(adb, headset)
     show(summary(result))
     if args.json:
         print(json.dumps(result, indent=2))
