@@ -266,6 +266,13 @@ macro(clay_app CLAY_APP_NAME)
                 QT_ANDROID_VERSION_NAME "${CLAY_APP_VERSION}")
         endif()
 
+        # Clayground.Storage opens SQLite through a driver plugin of Qt Sql
+        # that is loaded by name at run time. A package carries only the
+        # plugins of the Qt modules the app itself links, so without this
+        # nothing could be stored on the device (#673).
+        find_package(Qt6 REQUIRED COMPONENTS Sql)
+        target_link_libraries(${PROJECT_NAME} PRIVATE Qt6::Sql)
+
         if(CLAY_APP_QUEST)
             # Meta's store asks for target level 34 and recommends 32 as the
             # lowest; Qt's own default of 36 is newer than the headset.
