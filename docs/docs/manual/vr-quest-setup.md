@@ -261,6 +261,7 @@ The options, `--help` has the rest:
 |---|---|
 | `--wifi` | over Wi-Fi, see below |
 | `--device <serial or IP>` | which headset, when several are connected |
+| `--sbx <file>` | show a sandbox and change it on every save, see [VR](../vr/#on-the-quest-itself); no app to name |
 | `--seconds <n>` | stop the app after n seconds |
 | `--build-only` | build and sign, no headset needed |
 | `--json` | the result as one JSON document on stdout, all else on stderr |
@@ -303,7 +304,8 @@ address it used last, after the Mac slept for example. A restart of the
 headset switches it back, and the cable is needed once more.
 
 While it is on, the headset takes `adb` connections from the network, from
-computers you allowed in the headset only. `adb usb` switches it off.
+computers you allowed in the headset only, and what goes over is not encrypted.
+`adb usb` or a restart of the headset switches it off.
 
 ### A Quest app of your own
 

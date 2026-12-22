@@ -162,15 +162,11 @@ ends in a mark from 0 to 10.
 
 ## Editing a scene while you stand in it
 
-On a Mac the Dojo can show a sandbox in the headset. You save the file, and the
-scene changes around you:
-
-```bash
-./build/bin/claydojo --xr --sbx examples/xr-room/Sandbox.qml
-```
-
-This is an optional way to work. Qt does not support macOS as a VR platform, and
-no app you ship needs any of it: on the Quest an app runs by itself.
+You save the file, and the scene changes around you. There are two ways: use the
+[Dojo](#in-the-dojo-on-a-mac) for quick work at the Mac, and
+[`quest-run --sbx`](#on-the-quest-itself) to see the scene as the Quest itself
+draws it, at its speed, or when OXRSys is not set up. Both take the same file
+and treat you the same:
 
 - **Which file.** The one that shows the scene in a window, with a `View3D`. A
   file that is an `XrScene` itself, like `Headset.qml` in the examples, is
@@ -180,11 +176,86 @@ no app you ship needs any of it: on the Quest an app runs by itself.
   where the camera is when the file is loaded; a map that moves it later comes too
   late.
 - **After a save** you stand where you stood, in the scene and in your room, and
-  face the same way. A save with an error leaves the old scene standing until the
-  next good one. After a change in C++ the Dojo restarts the loader, and you start
-  under the camera again.
+  face the same way, with the comfort settings you chose. A save with an error
+  leaves the old scene standing until the next good one.
 - **How you move** is `XrScene`'s: the sticks, the teleport and the comfort
   settings above. The sandbox's own keyboard control does not move you.
+
+### On the Quest itself
+
+With the headset on the cable, in developer mode, and the
+[Android tools](../vr-quest-setup/) installed:
+
+```bash
+tools/quest-run/quest-run --sbx examples/xr-room/Sandbox.qml
+```
+
+This installs one app, *Clayground Live*, and starts it. The app fetches the
+sandbox from your computer and fetches what you change. Another sandbox is
+another start of the command, with no new install.
+
+- **A new install is needed** after a change in C++, and also after one in
+  Clayground's own QML or shaders, which are built into the app. The terminal
+  and a board in the headset say so while you work. Ctrl+C and the same command
+  again build and install it.
+- **When the connection breaks** the last scene stays around you, and a board
+  says that the computer does not answer. Plug the cable in again, and it goes on
+  where it was. When the app itself ends, you start under the camera again.
+- **Errors** show on the board, with file and line, and in the terminal, where
+  the sandbox's `console.log` shows too.
+- **What does not show:** the sandbox's 2D parts, as there is no window for them.
+- **What does not come along:** a file named by a path outside the sandbox's
+  folder, unless its folder is one that a QML file imports; a `.dwg` as such,
+  so save a DXF beside it; and a changed shader of a 2D effect until you have
+  made its `.qsb`. The Dojo does the last two for you.
+- **What starts anew:** the sandbox's own state, except what it declares in
+  `SceneState` parts. A lab that carries its state by itself starts anew here.
+- `Clayground.Network` and `Clayground.Ai` are not part of the app.
+
+#### What is copied to the headset, and who can reach it
+
+The sandbox's folder is copied, with the folders its files import by a relative
+path. The terminal says how many files and megabytes that is before they go.
+Hidden files stay here, and so does a link that points out of the folder.
+
+A sandbox that is in no git checkout is refused, so that one in your downloads
+does not take the whole folder along, and so are more than 500 files or 50 MB.
+`--send-anyway` lifts that for one run.
+
+The app keeps the version it shows and deletes older ones. The last one stays on
+the headset until the next start. To take it off, remove the app:
+
+```bash
+adb uninstall org.clayground.xr_live
+```
+
+Your computer opens nothing to the network. The files are served to itself only,
+at 127.0.0.1, and `adb` carries them to the headset; only the app this command
+started gets an answer. That app runs whatever it is sent, so it is for you
+alone, and `quest-upload` refuses it.
+
+`--wifi` works here too, once the cable has been in: `adb` then carries the files
+over Wi-Fi. That opens the headset, not your computer. The headset takes `adb`
+connections from the network, only from computers you allowed, and what goes over
+is not encrypted. `adb usb` or a restart of the headset switches it off.
+
+> **Status.** The app was run on a Mac in Meta's simulator, with the server it
+> uses on the Quest, and the command against a stand-in for `adb`. The app builds
+> for the Quest. Nobody has run it on one yet, over the cable or over Wi-Fi.
+
+### In the Dojo on a Mac
+
+The Dojo itself runs on the Mac and sends the picture to the headset:
+
+```bash
+./build/bin/claydojo --xr --sbx examples/xr-room/Sandbox.qml
+```
+
+This is an optional way to work. Qt does not support macOS as a VR platform, and
+no app you ship needs any of it: on the Quest an app runs by itself.
+
+- **After a change in C++** the Dojo restarts the loader, and you start under the
+  camera again.
 - **What stays in the window** on the Mac: the sandbox's 2D parts, such as a help
   text, buttons, or a sky painted behind a transparent view. A line at the bottom
   says where the 3D scene is.
@@ -193,7 +264,7 @@ no app you ship needs any of it: on the Quest an app runs by itself.
 Without a VR runtime the line says so, and the sandbox shows and reloads in the
 window as it does without `--xr`.
 
-### Through OXRSys to a Quest 3
+#### Through OXRSys to a Quest 3
 
 The Dojo uses the VR runtime that `XR_RUNTIME_JSON` names, else the one that is
 active on the Mac, for example Meta's simulator. To reach a real headset you need
@@ -235,11 +306,13 @@ installed on the headset, which has to be in
   stored *Monitor* is the still grid.
 - **`ClayWorld3d` in an app for the headset.** It has a window of its own, and
   its gravity is meant for metres. A physics world in an `XrScene` needs a gravity
-  of 981. The Dojo with `--xr` does show such a world, one unit a centimetre.
+  of 981. [Editing a scene in the headset](#editing-a-scene-while-you-stand-in-it)
+  does show such a world, one unit a centimetre.
 - **Hand tracking and the camera's view of the real room.** `XrScene` is used
   with the controllers and has nothing for either.
-- **Hot reload in an app that runs on the Quest itself.** There a change needs a
-  new build. [On a Mac](#editing-a-scene-while-you-stand-in-it) the Dojo has it.
+- **Hot reload in an app of your own on the Quest.** Your app needs a new build for
+  every change. Its scene can be [edited in the headset](#on-the-quest-itself)
+  through the app Clayground has for that.
 
 Qt calls its VR module a preview and may still change it. The module needs Qt
 Quick 3D, which is under the GPL.
