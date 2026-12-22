@@ -395,12 +395,23 @@ def sign(apk, signed, sdk, java, env, log):
               "-alias", "dev", "-keyalg", "RSA", "-keysize", "2048", "-validity", "10000",
               "-storepass:env", "QUEST_KEYSTORE_PASS", "-keypass:env", "QUEST_KEYSTORE_PASS",
               "-dname", "CN=Android Debug,O=Android,C=US"], log, env=env)
-    if mtime(signed) > max(mtime(apk), mtime(key)):
-        return
+    # Which key signed the last one is written beside it: a key file's time does
+    # not tell, as another key is mostly older than the apk
+    with open(key, "rb") as f:
+        digest = hashlib.sha256(f.read()).hexdigest()
+    mark = signed + ".key"
+    if mtime(signed) > mtime(apk) and os.path.exists(mark):
+        with open(mark, encoding="utf-8") as f:
+            if f.read() == digest:
+                return
     part = signed + ".part"
     must("signing", [find_apksigner(sdk), "sign", "--ks", key, "--ks-key-alias", "dev",
                      "--ks-pass", "env:QUEST_KEYSTORE_PASS", "--out", part, apk], log, env=env)
+    if os.path.exists(mark):
+        os.remove(mark)
     os.replace(part, signed)
+    with open(mark, "w", encoding="utf-8") as f:
+        f.write(digest)
 
 
 def source_state(source):
@@ -417,6 +428,9 @@ def build_app(args, sdk, result):
     build = os.path.abspath(args.build or os.path.join(source, "build-quest"))
     if not os.path.exists(os.path.join(source, "CMakeLists.txt")):
         raise Stop(SETUP, f"no CMakeLists.txt in {source}")
+    cmake = shutil.which("cmake") or os.path.expanduser("~/Qt/Tools/CMake/CMake.app/Contents/bin/cmake")
+    if not os.path.exists(cmake):
+        raise Stop(SETUP, "cmake is not on the PATH")
     java = find_java()
     env = dict(os.environ, JAVA_HOME=java, ANDROID_SDK_ROOT=sdk, ANDROID_HOME=sdk)
     out = os.path.join(build, "quest-run")
@@ -429,9 +443,6 @@ def build_app(args, sdk, result):
     before = mtime(app["apk"])
     say(f"quest-run: building {app['name']}")
     started = time.monotonic()
-    cmake = shutil.which("cmake") or os.path.expanduser("~/Qt/Tools/CMake/CMake.app/Contents/bin/cmake")
-    if not os.path.exists(cmake):
-        raise Stop(SETUP, "cmake is not on the PATH")
     # Read before the build: what is edited while it runs may not be in it
     commit, changed = source_state(source)
     must("the build", [cmake, "--build", build, "--target", app["target"]], log, env=env)

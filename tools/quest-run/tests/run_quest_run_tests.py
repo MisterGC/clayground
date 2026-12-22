@@ -90,22 +90,26 @@ ROOT = %(root)r
 args = sys.argv[1:]
 with open(ROOT + "/calls", "a") as f:
     f.write("cmake " + " ".join(args) + " JAVA_HOME=" + os.environ["JAVA_HOME"] + "\n")
-if args[0] == "-S":
-    build = args[3]
+if args[0] != "--build":     # a configure: -S <source> -B <build> ..., or <build>
+    build = args[3] if args[0] == "-S" else args[0]
     os.makedirs(build + "/quest-apps", exist_ok=True)
     open(build + "/build.ninja", "w").close()
     open(build + "/CMakeCache.txt", "w").write("Qt6_DIR:PATH=" + ROOT + "/Qt/6.11.1/android_arm64_v8a/lib/cmake/Qt6\n")
-    json.dump({"name": "my_room", "id": "org.clayground.my_room", "version": "1.2",
-               "target": "my_room_make_apk", "apk": build + "/my_room.apk"},
-              open(build + "/quest-apps/my_room.json", "w"))
+    for app in open(ROOT + "/project/CMakeLists.txt").read().split():
+        json.dump({"name": app, "id": "org.clayground." + app, "version": "1.2",
+                   "target": app + "_make_apk", "apk": build + "/" + app + ".apk"},
+                  open(build + "/quest-apps/" + app + ".json", "w"))
 elif os.path.exists(ROOT + "/broken"):
     print("Room.qml:7: error: expected token"); sys.exit(1)
-elif not os.path.exists(args[1] + "/my_room.apk"):
-    open(args[1] + "/my_room.apk", "w").write("apk")
+else:
+    apk = args[1] + "/" + args[3].replace("_make_apk", ".apk")
+    if not os.path.exists(apk): open(apk, "w").write("apk")
 '''
 
 FAKE_SIGNER = r'''#!%(python)s
 import sys
+with open(%(root)r + "/calls", "a") as f:
+    f.write("sign " + " ".join(sys.argv[1:]) + "\n")
 open(sys.argv[sys.argv.index("--out") + 1], "w").write("signed apk")
 '''
 
@@ -152,7 +156,7 @@ class Desk:
         self.file("jdk/release", 'JAVA_VERSION="21.0.2"\n')
         self.file("Qt/6.11.1/macos/lib/cmake/Qt6/x")
         self.file(f"sdk/ndk/{Q.NDK_VERSION}/build/cmake/android.toolchain.cmake")
-        self.file("project/CMakeLists.txt")
+        self.file("project/CMakeLists.txt", "my_room\n")     # the names of its apps
         self.env = {"HOME": self.root, "PATH": self.path("bin") + ":/usr/bin:/bin",
                     "ANDROID_SDK_ROOT": self.path("sdk"), "JAVA_HOME": self.path("jdk")}
 
@@ -237,6 +241,22 @@ with Desk() as desk:
     out, err = p.communicate(timeout=30)
     check("Ctrl+C stops the app and ends well", p.returncode == 0 and "stopped by you" in out
           and os.path.exists(desk.path("stopped")), out + err)
+
+# -- the same build folder, later ---------------------------------------------
+with Desk() as desk:
+    desk.run("my_room", "--build-only")
+    desk.file("other.keystore", "other key")
+    os.utime(desk.path("other.keystore"), (1, 1))
+    desk.env["QUEST_KEYSTORE"] = desk.path("other.keystore")
+    desk.run("my_room", "--build-only")
+    signed = [line for line in desk.calls().splitlines() if line.startswith("sign ")]
+    check("another key signs again, however old its file is",
+          len(signed) == 2 and "quest-dev.keystore" in signed[0] and "other.keystore" in signed[1], str(signed))
+    desk.run("my_room", "--build-only")
+    check("the same key does not", desk.calls().count("\nsign ") == 2, desk.calls())
+    del desk.env["QUEST_KEYSTORE"]
+    desk.run("my_room", "--build-only")
+    check("back to the first key signs again", desk.calls().count("\nsign ") == 3, desk.calls())
 
 # -- the app fails -----------------------------------------------------------
 with Desk(log=APP + CRASH, exit=exit_info(5, 11)) as desk:
