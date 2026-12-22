@@ -217,17 +217,19 @@ XrView {
             id: leftController
             controller: XrController.LeftController
             poseSpace: XrController.AimPose
-            Grip { visible: xr.showControllers && leftController.isActive }
+            Grip { visible: xr.showControllers }
         }
         XrController {
             id: rightController
             controller: XrController.RightController
             poseSpace: XrController.AimPose
-            Grip { visible: xr.showControllers && rightController.isActive }
+            Grip { visible: xr.showControllers }
         }
     }
 
-    // Points where the controller points, so an aim can be read off it.
+    // Points where the controller points, so an aim can be read off it. Qt
+    // hides a controller that is not tracked, and with it what is inside; its
+    // isActive is of no use for that, in Qt 6.11.1 it is false all the time.
     component Grip: Model {
         source: "#Cube"
         z: 4
