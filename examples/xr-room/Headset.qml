@@ -65,7 +65,8 @@ XrScene {
                     x: -width / 2; y: -height / 2
                     Component.onCompleted: ask(scene.courseWith)
                     onMarked: (mark) => console.log("xr-room: comfort check with \"" + preset
-                        + "\", " + course.duration + " s, " + course.reached
+                        + "\" and the look \"" + scene.comfort.narrowingLook + "\", "
+                        + course.duration + " s, " + course.reached
                         + " places reached, discomfort " + mark + " of 10")
                     onDone: Qt.callLater(() => { scene.marking = false; })
                 }
@@ -83,7 +84,10 @@ XrScene {
             console.log("xr-room: " + scene.renderStats.fps + " pictures a second, "
                         + scene.eyePixelSize.width + "x" + scene.eyePixelSize.height + " an eye, head at "
                         + h.x.toFixed(0) + " " + h.y.toFixed(0) + " " + h.z.toFixed(0)
-                        + ", ground " + scene.locomotion.groundPosition().y.toFixed(0));
+                        + ", ground " + scene.locomotion.groundPosition().y.toFixed(0)
+                        + ", look " + scene.comfort.narrowingLook
+                        + (scene.monitorShown ? ", walking on the screen"
+                           : scene.locomotion.walking ? ", walking" : ""));
         }
     }
 }

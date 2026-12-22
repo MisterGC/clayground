@@ -121,6 +121,22 @@ Item {
             verify(next.asked);
         }
 
+        function test_monitor_is_kept_and_leaves_the_preset() {
+            const c = createTemporaryObject(settings, top);
+            c.narrowingLook = "monitor";
+            tryVerify(() => stored() !== null, 1000);
+            const next = createTemporaryObject(settings, top);
+            compare(next.narrowingLook, "monitor");
+            compare(next.preset, "default", "the look is free in every preset");
+        }
+
+        function test_an_unknown_look_is_left_at_the_default() {
+            store.set("comfort", JSON.stringify({ narrowingLook: "hologram", mainHand: "left" }));
+            const c = createTemporaryObject(settings, top);
+            compare(c.narrowingLook, "grid");
+            compare(c.mainHand, "left");
+        }
+
         function test_a_change_right_before_the_end_is_kept() {
             const c = settings.createObject(top);
             c.mainHand = "left";

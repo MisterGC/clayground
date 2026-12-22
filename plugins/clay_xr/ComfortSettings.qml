@@ -90,7 +90,12 @@ QtObject {
     /*!
         \qmlproperty string ComfortSettings::narrowingLook
         \brief What the covered edge looks like: \c "grid" (the default) or
-        \c "black".
+        \c "black"; or \c "monitor", where the person stands still and
+        watches the walk on a flat screen.
+
+        A \l narrowing of \c "off" switches all three off. \l XrScene shows
+        the screen with Qt 6.11 or later and the grid with an earlier one, as
+        a desktop window does.
     */
     property string narrowingLook: "grid"
 
@@ -189,7 +194,7 @@ QtObject {
         turnAngle: v => [30, 45, 90].includes(v),
         speedByStick: v => typeof v === "boolean",
         narrowing: v => ["off", "low", "medium", "high"].includes(v),
-        narrowingLook: v => ["grid", "black"].includes(v),
+        narrowingLook: v => ["grid", "black", "monitor"].includes(v),
         steering: v => ["hand", "head"].includes(v),
         mainHand: v => ["left", "right"].includes(v),
         seated: v => typeof v === "boolean",

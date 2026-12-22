@@ -100,7 +100,7 @@ the panel is open. The choices are stored and hold on the next start.
 | Advanced | stick and teleport | smooth | by stick | covered, may be off |
 
 Besides the preset there are the angle of one step (30, 45 or 90 degrees),
-black or a still grid for the covered edge, walking where the hand points or
+black or a still grid for the covered edge or a still screen in its place, walking where the hand points or
 where the head looks, the main hand, and sitting. Choosing *Sitting* measures
 how far to raise the person to a standing height; minus and plus change it.
 
@@ -117,6 +117,33 @@ XrScene {
 Setting such a value on `locomotion` or `vignette` instead - `turnStep`, say -
 takes the choice away from the person. `askAtFirstStart: false` leaves the
 question out, and `openSettings()` shows the panel from an app's own menu.
+
+### Walking on a still screen
+
+The third choice for *Cover with* is *Monitor*. While the stick walks, you stay
+where you are: a flat screen a metre ahead shows the walk, as a monitor on a
+desk would, and the room around it stands still and goes darker. When you let
+the stick go, you stand where the walk ended.
+
+- Teleport, turns and walking for real work as before. A turn made during the
+  walk turns the picture, and you afterwards. A smooth turn while you stand
+  still has the still grid.
+- A real step during the walk counts, but ends at a wall: you cannot see the
+  walls of the place you are walking through.
+- Things fixed to the controllers are not on the picture.
+- *Cover the edge* set to *Off* switches the screen off, too.
+- It needs Qt 6.11. With Qt 6.10 the panel does not offer it, and a stored
+  *Monitor* is the still grid.
+
+`monitorWidth` and `monitorDistance` set the screen's size and place, 120 and
+100 scene units. While `monitorShown` is true, `locomotion.headScenePosition()`
+is where the person is in the scene; `head` is still where the walk began.
+
+The scene is drawn a third time for the screen, its shadows included. In a
+window with as many pixels as two eyes, on a Mac with an M5 Max, the room of
+`examples/xr-room` took 1.64 ms of GPU time a frame with the screen and 1.18 ms
+with the grid. It has not been measured on a Quest yet. With another look
+nothing is drawn for it.
 
 ### A panel of your own
 

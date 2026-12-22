@@ -286,6 +286,52 @@ Item {
             near(r.room.position.y, 0, 1e-3, "and down again");
         }
 
+        // Real steps of 10 cm, one a frame
+        function stepFor(walker, x, z, steps) {
+            for (let i = 0; i < steps; ++i) {
+                const h = walker.headPosition;
+                walker.headPosition = Qt.vector3d(h.x + x, h.y, h.z + z);
+                walker.step(1 / 60);
+            }
+        }
+
+        function test_a_wall_never_stops_the_person_by_default() {
+            const r = makeRig();
+            stepFor(r.walker, 0, -10, 35);
+            near(r.walker.headScenePosition().z, -350, 1e-3, "through the wall at -300");
+        }
+
+        function test_walls_can_hold_real_steps() {
+            const r = makeRig({ wallsHoldSteps: true });
+            stepFor(r.walker, 0, -10, 20);
+            near(r.walker.headScenePosition().z, -200, 1e-3, "one to one in the open");
+            nearVec(r.room.position, Qt.vector3d(0, 0, 0), 1e-6, "the room stayed");
+            stepFor(r.walker, 0, -10, 15);
+            near(r.walker.headScenePosition().z, -275, 1e-2, "25 cm before the wall");
+            stepFor(r.walker, 0, 10, 5);
+            near(r.walker.headScenePosition().z, -225, 1e-2, "and back one to one");
+            stepFor(r.walker, 10, -10, 10);
+            near(r.walker.headScenePosition().z, -275, 1e-2, "at an angle it is held as well");
+            near(r.walker.headScenePosition().x, 100, 1e-2, "and keeps the part along the wall");
+        }
+
+        function test_held_steps_leave_turns_and_teleports_alone() {
+            const r = makeRig({ wallsHoldSteps: true, fadeMs: 0 });
+            stepFor(r.walker, 0, -10, 5);
+            r.walker.turnBy(90);
+            nearVec(r.walker.headScenePosition(), Qt.vector3d(0, 160, -50), 1e-2, "turned on the spot");
+            r.walker.teleportTo(Qt.vector3d(200, 0, 0));
+            r.walker.step(1 / 60);
+            near(r.walker.headScenePosition().x, 200, 1e-2, "jumped");
+            stepFor(r.walker, 0, -10, 1);
+            near(r.walker.headScenePosition().x, 190, 1e-2, "ahead is where the turn left it");
+            r.walker.wallsHoldSteps = false;
+            r.walker.headPosition = Qt.vector3d(0, 160, -500);
+            r.walker.wallsHoldSteps = true;
+            r.walker.step(1 / 60);
+            near(r.walker.headScenePosition().x, -250, 1e-2, "steps from before do not count");
+        }
+
         function test_real_walking_goes_up_the_ramp() {
             top.extra = ramp();
             const r = makeRig();

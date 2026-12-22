@@ -93,7 +93,8 @@ Item {
                 ComfortVignette3D {
                     locomotion: walker
                     strength: comfort.narrowing
-                    look: comfort.narrowingLook
+                    // a window has no still screen
+                    look: comfort.narrowingLook === "black" ? "black" : "grid"
                     fullSpeed: walker.walkSpeed
                     fade: walker.fade
                 }
