@@ -14,9 +14,9 @@ calls a preview. Nothing else in Clayground depends on it, so a build without
 that module is the same as before. An app that uses it needs Qt Quick 3D,
 which is under the GPL.
 
-> **Status.** The scene, the start position and the movement were run in
-> Meta's XR Simulator on a Mac. In a headset the plugin has not been checked
-> yet.
+> **Status.** The scene, the start position, the movement and the comfort
+> settings were run in Meta's XR Simulator on a Mac. In a headset the plugin
+> has not been checked yet.
 
 ## Getting Started
 
@@ -29,6 +29,10 @@ import Clayground.Xr
 - **XrScene** - Shows the scene inside it in the headset, one unit a
   centimetre, and brings the movement with it: real walking, stick walking
   with the edge of the view covered, step turns and teleport.
+- **ComfortSettings** - How the person wants to be moved, with three presets,
+  kept across a restart. `XrScene` has one as `comfort`.
+- **ComfortPanel** - The page that shows and changes them. `XrScene` brings it
+  up on the first start and with the menu button.
 - **XrSticks** - Turns the two sticks into walking, turning and aiming, so
   that one push of the right stick means one thing. `XrScene` has one.
 
@@ -78,22 +82,72 @@ and a `View3D { Room {} }` shows the same file in a window.
 | left stick | walks at 1 m/s where the right controller points |
 | right stick sideways | turns by 45 degrees |
 | right stick forward | aims a teleport; letting go jumps |
+| menu button, left controller | opens and closes the comfort settings |
 
 While the stick walks, the edge of the view is covered by a grid that stands
-still, as far in as `ComfortVignette3D` goes. Everything can be changed
-through the two objects behind it:
+still, as far in as `ComfortVignette3D` goes. What `Locomotion3D` and
+`ComfortVignette3D` offer beyond that is on the manual page
+[VR Movement](/docs/manual/vr-movement/); `XrScene` has them as `locomotion`
+and `vignette`.
+
+### Comfort settings
+
+People differ in what makes them sick, so how they are moved is theirs to
+choose. On the first start `XrScene` asks, once, and the menu button on the
+left controller brings up every setting later. Point with a controller - the
+ray shows where - and pull the trigger to click. The sticks do nothing while
+the panel is open. The choices are stored and hold on the next start.
+
+| Preset | Moving | Turning | Speed | Edge of the view |
+|---|---|---|---|---|
+| Comfortable | teleport only | steps | - | nothing to cover |
+| Default | stick and teleport | steps | fixed | covered, `high` |
+| Advanced | stick and teleport | smooth | by stick | covered, may be off |
+
+Besides the preset there are the angle of one step (30, 45 or 90 degrees),
+black or a still grid for the covered edge, walking where the hand points or
+where the head looks, the main hand, and sitting. Choosing *Sitting* measures
+how far to raise the person to a standing height; minus and plus change it.
+
+An app sets what a person starts with; what the person chose wins over it:
 
 ```qml
 XrScene {
+    comfort.turnAngle: 30
     locomotion.walkSpeed: 1.4
-    locomotion.turnStep: 30
-    vignette.strength: "medium"
     Room {}
 }
 ```
 
-What they offer is on the manual page
-[VR Movement](/docs/manual/vr-movement/).
+Setting such a value on `locomotion` or `vignette` instead - `turnStep`, say -
+takes the choice away from the person. `askAtFirstStart: false` leaves the
+question out, and `openSettings()` shows the panel from an app's own menu.
+
+### A panel of your own
+
+Any Qt Quick item in the scene can be used with the controller's ray and
+trigger while `pointing` is true, and `placeInFront()` puts a node ahead of
+the viewer:
+
+```qml
+XrScene {
+    id: scene
+    pointing: board.visible
+    Node {
+        id: board
+        visible: false
+        function show() { scene.placeInFront(board, 110); visible = true; }
+        Node {
+            scale: Qt.vector3d(0.1, 0.1, 0.1)     // a pixel is a millimetre
+            Rectangle {
+                x: -width / 2; y: -height / 2
+                width: 600; height: 300
+                MouseArea { anchors.fill: parent; onClicked: board.visible = false }
+            }
+        }
+    }
+}
+```
 
 ### Lines and labels
 

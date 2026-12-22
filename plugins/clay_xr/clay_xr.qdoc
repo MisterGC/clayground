@@ -23,6 +23,8 @@
 
     \list
     \li XrScene - shows the scene inside it in the headset, with movement
+    \li ComfortSettings - how the person wants to be moved, stored
+    \li ComfortPanel - shows and changes the comfort settings
     \li XrSticks - what the two sticks mean
     \endlist
 */

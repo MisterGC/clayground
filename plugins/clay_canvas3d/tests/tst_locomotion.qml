@@ -606,6 +606,36 @@ Item {
             verify(!r.walker.teleporting);
         }
 
+        function test_a_given_up_aim_does_not_jump() {
+            const r = makeRig({ fadeMs: 0 });
+            aimDown(r);
+            r.walker.teleportAiming = true;
+            verify(r.walker.targetValid);
+            r.walker.cancelTeleport();
+            compare(r.walker.arcPoints.length, 0, "the arc goes at once");
+            r.walker.step(1 / 60);
+            verify(!r.walker.targetValid, "and stays away while the stick is held");
+            r.walker.teleportAiming = false;
+            nearVec(r.room.position, Qt.vector3d(0, 0, 0), 1e-6, "letting go does not jump");
+            r.walker.teleportAiming = true;
+            verify(r.walker.targetValid, "the next aim is a new one");
+            r.walker.teleportAiming = false;
+            verify(r.room.position.z < -100, "and jumps, z " + r.room.position.z);
+        }
+
+        function test_stopping_the_frames_gives_up_the_aim() {
+            const r = makeRig({ fadeMs: 0 });
+            r.walker.running = true;
+            aimDown(r);
+            r.walker.teleportAiming = true;
+            // What feeds the sticks stops with the frames, so the aim is let
+            // go only once they run again.
+            r.walker.running = false;
+            r.walker.running = true;
+            r.walker.teleportAiming = false;
+            nearVec(r.room.position, Qt.vector3d(0, 0, 0), 1e-6, "no jump");
+        }
+
         function test_teleport_puts_head_not_room_centre_on_marker() {
             const r = makeRig({ fadeMs: 0, headPosition: Qt.vector3d(60, 170, -40) });
             r.room.rotation = rot(0, 90);

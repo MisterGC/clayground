@@ -34,18 +34,34 @@ import Clayground.Canvas3D
     \row \li left stick \li walks where the right controller points, 1 m/s
     \row \li right stick sideways \li turns by 45 degrees
     \row \li right stick forward \li aims a teleport, letting go jumps
+    \row \li menu button, on the left controller \li opens and closes the
+         comfort settings
     \endtable
 
     While the stick walks, the edge of the view is covered by a grid that
     stands still. All of it is a \l Locomotion3D and a \l ComfortVignette3D,
-    reachable as \l locomotion and \l vignette to set or bind:
+    reachable as \l locomotion and \l vignette.
+
+    \section2 Comfort settings
+
+    The table is what a person starts with. How they are moved is theirs to
+    change: \l comfort holds the choices and keeps them for the next start,
+    and a \l ComfortPanel in front of the viewer shows them. On the first
+    start it asks how the person wants to move, once. While it is open the
+    sticks do nothing, and either controller points at it: a ray, and the
+    trigger to click.
+
+    An app sets its own starting values on \l comfort:
 
     \qml
     XrScene {
+        comfort.turnAngle: 30
         locomotion.walkSpeed: 1.4
-        vignette.strength: "medium"
     }
     \endqml
+
+    A value set on \l locomotion or \l vignette that a comfort setting covers,
+    such as \c {locomotion.turnStep}, takes that choice away from the person.
 
     Floors and walls must be \c {pickable: true}: they answer the rays that
     keep the viewer on the ground and out of walls.
@@ -68,7 +84,8 @@ import Clayground.Canvas3D
     When there is no VR runtime or no headset, nothing is shown, \l error says
     why and \c initializeFailed is emitted; the app runs on.
 
-    \sa XrSticks, Locomotion3D, ComfortVignette3D
+    \sa ComfortSettings, ComfortPanel, XrSticks, Locomotion3D,
+        ComfortVignette3D
 */
 XrView {
     id: xr
@@ -87,6 +104,38 @@ XrView {
     property alias vignette: cover
 
     /*!
+        \qmlproperty ComfortSettings XrScene::comfort
+        \brief How the person wants to be moved, stored across restarts.
+    */
+    property alias comfort: comfortSettings
+
+    /*!
+        \qmlproperty bool XrScene::askAtFirstStart
+        \brief Whether the person is asked how they want to move when they
+        have not been yet. Default true.
+    */
+    property bool askAtFirstStart: true
+
+    /*!
+        \qmlproperty bool XrScene::settingsOpen
+        \readonly
+        \brief True while the comfort settings are shown and the sticks are
+        off. See \l openSettings().
+    */
+    readonly property bool settingsOpen: _settingsOpen
+
+    /*!
+        \qmlproperty bool XrScene::pointing
+        \brief Whether a controller's ray and trigger use the Qt Quick items
+        in the scene, as a mouse would. Default false; it is always so while
+        the settings are open.
+
+        For an app's own panel, see \l placeInFront(). The main hand points
+        until the other one's trigger is pulled. The sticks keep working.
+    */
+    property bool pointing: false
+
+    /*!
         \qmlproperty XrCamera XrScene::head
         \brief The camera both eyes see through, where the head is.
     */
@@ -100,7 +149,8 @@ XrView {
 
     /*!
         \qmlproperty XrController XrScene::rightHand
-        \brief The right controller; it aims the teleport and steers the walk.
+        \brief The right controller. It aims the teleport and steers the walk
+        unless the person's main hand is the left one.
     */
     property alias rightHand: rightController
 
@@ -156,6 +206,54 @@ XrView {
     */
     function recenter() { walker.placeHead(startPosition, startYaw); }
 
+    /*!
+        \qmlmethod void XrScene::openSettings()
+        \brief Shows the comfort settings in front of the viewer, as the menu
+        button does.
+    */
+    function openSettings() { _open(false); }
+
+    /*!
+        \qmlmethod void XrScene::closeSettings()
+        \brief Puts the comfort settings away.
+    */
+    function closeSettings() {
+        if (!_settingsOpen) return;
+        // Whoever has seen the settings needs no question about them
+        comfortSettings.asked = true;
+        _settingsOpen = false;
+    }
+
+    /*!
+        \qmlmethod void XrScene::placeInFront(Node node, real distance)
+        \brief Puts \a node \a distance units ahead of the viewer, a little
+        below the eyes and turned to them.
+
+        With a wall in between it comes nearer and is scaled down by as much,
+        so it looks as large as it would have. The scale of \a node is set to
+        1 otherwise. For a panel: a \c Node with a Qt Quick item in it.
+    */
+    function placeInFront(node, distance) {
+        const eye = walker.headScenePosition();
+        const look = room.sceneRotation.times(headCamera.rotation);
+        let ahead = look.times(Qt.vector3d(0, 0, -1));
+        // Looking straight down, ahead is where the top of the head points
+        if (Math.hypot(ahead.x, ahead.z) < 0.1)
+            ahead = look.times(Qt.vector3d(0, ahead.y < 0 ? 1 : -1, 0));
+        ahead = Qt.vector3d(ahead.x, 0, ahead.z).normalized();
+        const wall = _drawing ? xr.rayPick(eye, ahead) : null;
+        const free = wall && wall.objectHit ? Math.max(30, wall.distance * 0.85) : distance;
+        const nearer = Math.min(1, free / distance);
+        const place = eye.plus(ahead.times(distance * nearer))
+                         .plus(Qt.vector3d(0, -0.1 * distance * nearer, 0));
+        const facing = Quaternion.fromAxisAndAngle(Qt.vector3d(0, 1, 0),
+                                                   Math.atan2(-ahead.x, -ahead.z) * 180 / Math.PI);
+        const parent = node.parent;
+        node.position = parent ? parent.mapPositionFromScene(place) : place;
+        node.rotation = parent ? parent.sceneRotation.inverted().times(facing) : facing;
+        node.scale = Qt.vector3d(nearer, nearer, nearer);
+    }
+
     // ---------------------------------------------------------------- set up
 
     // The headset's own floor. Qt's other floor space is made from this one
@@ -176,7 +274,22 @@ XrView {
     }
 
     property string _error: ""
+    // Whether there is a picture to cast rays into. Without a VR session Qt
+    // 6.10 crashes on one; from 6.11 on it answers that nothing was hit.
+    readonly property bool _drawing: _error === "" && eyePixelSize.width > 0
     property bool _tracking: false
+    property bool _settingsOpen: false
+    property bool _asking: false
+
+    function _open(asking) {
+        if (_settingsOpen) return;
+        // A teleport being aimed is not a jump, and a stick held is let go
+        walker.cancelTeleport();
+        sticks.release();
+        _asking = asking;
+        placeInFront(settingsPlace, 110);
+        _settingsOpen = true;
+    }
 
     // Until the first pose the camera is at the origin's own place, which no
     // head ever is: that would be an eye on the floor. Looked at once a frame
@@ -186,6 +299,7 @@ XrView {
         if (headCamera.position.length() < 1) return;
         _tracking = true;
         recenter();
+        if (askAtFirstStart && !comfortSettings.asked) _open(true);
     }
 
     // Rendering for a headset while no window of the app is in front is what
@@ -206,10 +320,38 @@ XrView {
             ComfortVignette3D {
                 id: cover
                 locomotion: walker
-                strength: "high"
-                look: "grid"
+                strength: comfortSettings.narrowing
+                look: comfortSettings.narrowingLook
                 fullSpeed: walker.walkSpeed
                 fade: walker.fade
+            }
+        }
+
+        // In the room and not in the scene: it stays with someone who is
+        // raised to sit, or walks a step for real.
+        Node {
+            id: settingsPlace
+            Loader3D {
+                id: settingsLoader
+                active: xr._settingsOpen
+                sourceComponent: Node {
+                    property alias panel: comfortPanel
+                    // A pixel is a millimetre: 68 cm wide at 110 cm, text of
+                    // more than a degree
+                    scale: Qt.vector3d(0.1, 0.1, 0.1)
+                    ComfortPanel {
+                        id: comfortPanel
+                        x: -width / 2; y: -height / 2
+                        settings: comfortSettings
+                        locomotion: walker
+                        asking: xr._asking
+                        hint: xr._asking
+                              ? qsTr("The menu button on the left controller opens all settings.")
+                              : qsTr("The menu button on the left controller opens and closes this.")
+                        // Later: this one is still handling its click
+                        onDone: Qt.callLater(xr.closeSettings)
+                    }
+                }
             }
         }
 
@@ -217,17 +359,19 @@ XrView {
             id: leftController
             controller: XrController.LeftController
             poseSpace: XrController.AimPose
-            Grip { visible: xr.showControllers && leftController.isActive }
+            Grip { visible: xr.showControllers }
         }
         XrController {
             id: rightController
             controller: XrController.RightController
             poseSpace: XrController.AimPose
-            Grip { visible: xr.showControllers && rightController.isActive }
+            Grip { visible: xr.showControllers }
         }
     }
 
-    // Points where the controller points, so an aim can be read off it.
+    // Points where the controller points, so an aim can be read off it. Qt
+    // hides a controller that is not tracked, and with it what is inside; its
+    // isActive is of no use for that, in Qt 6.11.1 it is false all the time.
     component Grip: Model {
         source: "#Cube"
         z: 4
@@ -237,7 +381,100 @@ XrView {
         materials: PrincipledMaterial { baseColor: "#8fa3bf"; roughness: 0.6 }
     }
 
+    // ---------------------------------------------------------------- pointing
+
+    readonly property bool _pointerOn: pointing || _settingsOpen
+    property XrController _pointer: _mainController
+    readonly property XrController _mainController:
+        comfortSettings.mainHand === "left" ? leftController : rightController
+    // A choice of the other hand, on the panel too, moves the ray over
+    on_MainControllerChanged: _pointer = _mainController
+    // Off first, then the button: a panel put away with the trigger held is
+    // not clicked, and the button is up when the next one comes.
+    property bool _mouseOn: false
+    on_PointerOnChanged: {
+        if (_pointerOn) _pointer = _mainController;
+        _mouseOn = _pointerOn;
+        if (!_pointerOn) mouse.leftMouseButton = false;
+    }
+
+    // The other hand's first pull only takes the ray over: it clicks nothing
+    // the person has not seen the ray on.
+    function _trigger(controller, pressed) {
+        if (!_pointerOn) return;
+        if (_pointer === controller) mouse.leftMouseButton = pressed;
+        else if (pressed && !mouse.leftMouseButton) _pointer = controller;
+    }
+
+    component Trigger: XrInputAction {
+        actionId: [XrInputAction.TriggerPressed, XrInputAction.TriggerValue]
+    }
+    Trigger {
+        controller: XrInputAction.LeftController
+        onPressedChanged: xr._trigger(leftController, pressed)
+    }
+    Trigger {
+        controller: XrInputAction.RightController
+        onPressedChanged: xr._trigger(rightController, pressed)
+    }
+    XrVirtualMouse {
+        id: mouse
+        view: xr
+        source: xr._pointer
+        enabled: xr._mouseOn && xr._drawing
+    }
+
+    XrInputAction {
+        controller: XrInputAction.LeftController
+        actionId: [XrInputAction.ButtonMenuPressed]
+        onPressedChanged: {
+            if (!pressed || !xr._tracking) return;
+            if (xr._settingsOpen) xr.closeSettings();
+            else xr.openSettings();
+        }
+    }
+
+    // The ray, and a dot where it meets something
+    Node {
+        id: ray
+        property real reach: 300
+        property bool meets: false
+        visible: xr._pointerOn && xr._pointer.visible
+        position: xr._pointer.scenePosition
+        rotation: xr._pointer.sceneRotation
+        component RayPart: Model {
+            castsShadows: false
+            receivesShadows: false
+            materials: PrincipledMaterial {
+                baseColor: "#e8f0ff"
+                lighting: PrincipledMaterial.NoLighting
+            }
+        }
+        RayPart {
+            source: "#Cylinder"
+            eulerRotation.x: -90
+            z: -ray.reach / 2
+            scale: Qt.vector3d(0.003, ray.reach / 100, 0.003)
+        }
+        RayPart {
+            source: "#Sphere"
+            visible: ray.meets
+            z: -ray.reach
+            scale: Qt.vector3d(0.014, 0.014, 0.014)
+        }
+    }
+    FrameAnimation {
+        running: ray.visible
+        onTriggered: {
+            const hit = xr.rayPick(xr._pointer.scenePosition, xr._pointer.forward);
+            ray.meets = hit.hitType !== PickResult.Null;
+            ray.reach = ray.meets ? hit.distance : 300;
+        }
+    }
+
     // ---------------------------------------------------------------- moving
+
+    ComfortSettings { id: comfortSettings }
 
     component Axis: XrInputAction {}
     Axis { id: leftX; controller: XrInputAction.LeftController; actionId: [XrInputAction.ThumbstickX] }
@@ -250,9 +487,17 @@ XrView {
         onTriggered: xr._awaitHead()
     }
 
-    XrSticks { id: sticks }
+    // for the tests
+    readonly property XrSticks _stickLogic: sticks
+    readonly property Loader3D _settingsLoader: settingsLoader
+    readonly property XrVirtualMouse _mouse: mouse
+    XrSticks {
+        id: sticks
+        mainHand: comfortSettings.mainHand
+        movement: comfortSettings.movement
+    }
     FrameAnimation {
-        running: walker.running
+        running: walker.running && !xr._settingsOpen
         onTriggered: sticks.read(leftX.value, leftY.value, rightX.value, rightY.value)
     }
 
@@ -263,8 +508,14 @@ XrView {
         walkSpeed: 1.0
         headPosition: headCamera.position
         headRotation: headCamera.rotation
-        handPosition: rightController.position
-        handRotation: rightController.rotation
+        handPosition: xr._mainController.position
+        handRotation: xr._mainController.rotation
+        steering: comfortSettings.steering
+        turnMode: comfortSettings.turning
+        turnStep: comfortSettings.turnAngle
+        speedByStick: comfortSettings.speedByStick
+        seated: comfortSettings.seated
+        seatedLift: comfortSettings.seatedLift
         moveStick: sticks.moveStick
         turnStick: sticks.turnStick
         teleportAiming: sticks.teleportAiming
