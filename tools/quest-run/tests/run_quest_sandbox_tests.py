@@ -15,11 +15,10 @@ import signal
 import subprocess
 import sys
 import time
-import urllib.request
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from desk import APP, FAILED, Desk, check  # noqa: E402
+from desk import APP, FAILED, Desk, ask_live, check  # noqa: E402
 
 
 class SandboxDesk(Desk):
@@ -41,9 +40,7 @@ class SandboxDesk(Desk):
 
     def ask(self, known=""):
         url, word = self.app()
-        request = urllib.request.Request(f"{url}/state?known={known}", headers={"Authorization": f"Bearer {word}"})
-        with urllib.request.urlopen(request, timeout=20) as r:
-            return json.load(r)
+        return json.loads(ask_live(url, f"/state?known={known}", word)[1])
 
     def stop(self, p):
         p.send_signal(signal.SIGINT)
@@ -74,6 +71,7 @@ with SandboxDesk() as desk:
     check("a change in Clayground is told", wait(lambda: desk.ask()["install"], 10))
 
     # The cable comes out and goes in again
+    turn = json.loads(ask_live(desk.app()[0], "/turn", desk.app()[1], turn="")[1])["turn"]
     starts = desk.calls().count("am start")
     desk.file("unplugged")
     time.sleep(2.5)
@@ -82,6 +80,8 @@ with SandboxDesk() as desk:
     check("and passes the port on again", wait(lambda: desk.calls().count(f"reverse tcp:{port} tcp:{port}") == 2, 15),
           desk.calls())
     time.sleep(1.5)
+    check("with a new turn, so nothing asked before counts",
+          ask_live(desk.app()[0], "/state?known=", desk.app()[1], turn=turn)[0] == 403)
     check("to the same running app", p.poll() is None and desk.calls().count("am start") == starts)
     word = desk.app()[1]
     out, err = desk.stop(p)

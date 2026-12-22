@@ -13,6 +13,7 @@
 #include <QDirIterator>
 #include <QFile>
 #include <QGuiApplication>
+#include <QHash>
 #include <QJSValue>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -43,6 +44,8 @@ import QtQuick3D
 Item { View3D { objectName: "%1"; anchors.fill: parent } }
 )";
 
+const QByteArray kWord = "the-word-of-this-run";
+
 QByteArray sha256(const QByteArray& content)
 {
     return QCryptographicHash::hash(content, QCryptographicHash::Sha256).toHex();
@@ -59,7 +62,13 @@ public:
     bool silent = false;            // breaks off every connection
     int breakAfter = -1;            // files to send before the connection breaks
     QStringList asked;
-    QList<QByteArray> words;
+    QByteArray heard;               // all that was sent to it
+    int refused = 0;                // questions without the right proof
+    QByteArray turn = "turn-1";
+    // Who answers from this path on: somebody without the word, with another
+    // one, or with an answer to an older question
+    QString strangerFrom;
+    enum { NoProof, AnotherWord, AnOldAnswer } stranger = NoProof;
 
     Mac()
     {
@@ -96,6 +105,16 @@ public:
                 answer(socket, 200, QJsonDocument(state()).toJson());
     }
 
+    // As after a lost connection
+    void renew()
+    {
+        turn += "x";
+        const auto waiting = std::exchange(m_waiting, {});
+        for (const auto& socket : waiting)
+            if (socket)
+                socket->abort();
+    }
+
 private:
     void read(QTcpSocket* socket)
     {
@@ -106,12 +125,25 @@ private:
             return;
         const QByteArray head = std::exchange(text, {}).left(end);
         const QString path = QString::fromUtf8(head.split(' ').value(1));
-        for (const QByteArray& line : head.split('\n'))
-            if (line.toLower().startsWith("authorization:"))
-                words << line.mid(14).trimmed();
+        heard += head;
         asked << path;
+        QByteArray nonce, shown;
+        for (const QByteArray& line : head.split('\n')) {
+            if (line.toLower().startsWith("clay-nonce:")) nonce = line.mid(11).trimmed();
+            if (line.toLower().startsWith("clay-proof:")) shown = line.mid(11).trimmed();
+        }
+        m_question[socket] = {nonce, path.toUtf8()};
         if (silent) {
             socket->abort();
+            return;
+        }
+        if (path == "/turn") {
+            answer(socket, 200, QJsonDocument(QJsonObject{{"turn", QString::fromUtf8(turn)}}).toJson());
+            return;
+        }
+        if (shown != LiveSource::proof(kWord, {"question", nonce, turn, path.toUtf8()})) {
+            ++refused;
+            answer(socket, 403, {});
             return;
         }
         if (path.startsWith("/state")) {
@@ -137,11 +169,20 @@ private:
 
     void answer(QTcpSocket* socket, int code, const QByteArray& body)
     {
+        const auto [nonce, target] = m_question.value(socket);
+        QByteArray shown = LiveSource::proof(kWord, {"answer", nonce, target, body});
+        if (!strangerFrom.isEmpty() && target.startsWith(strangerFrom.toUtf8())) {
+            shown = stranger == NoProof ? QByteArray()
+                : stranger == AnotherWord ? LiveSource::proof("another", {"answer", nonce, target, body})
+                                          : LiveSource::proof(kWord, {"answer", "older", target, body});
+        }
         socket->write("HTTP/1.1 " + QByteArray::number(code) + " X\r\nContent-Length: "
-                      + QByteArray::number(body.size()) + "\r\n\r\n" + body);
+                      + QByteArray::number(body.size()) + "\r\n"
+                      + (shown.isEmpty() ? QByteArray() : "Clay-Proof: " + shown + "\r\n") + "\r\n" + body);
     }
 
     QHash<QTcpSocket*, QByteArray> m_read;
+    QHash<QTcpSocket*, std::pair<QByteArray, QByteArray>> m_question;
     QList<QPointer<QTcpSocket>> m_waiting;
 };
 
@@ -159,6 +200,11 @@ private slots:
     void onlyThisDevice();
     void namesStayInTheFolder_data();
     void namesStayInTheFolder();
+
+    void bothSidesMakeTheSameProof();
+    void onlyTheServerWithTheWordCounts_data();
+    void onlyTheServerWithTheWordCounts();
+    void anotherTurnIsAskedFor();
 
     void aVersionArrivesWhole();
     void onlyWhatIsNewIsFetched();
@@ -186,7 +232,7 @@ private:
     }
     std::unique_ptr<LiveSource> source() const
     {
-        return std::make_unique<LiveSource>(m_mac->url(), "word", copy());
+        return std::make_unique<LiveSource>(m_mac->url(), kWord, copy());
     }
     QString copy() const { return m_dir->filePath("copy"); }
 
@@ -211,9 +257,12 @@ void TestXrLive::init()
 
 void TestXrLive::cleanup()
 {
+    // In no test, whoever answered
+    const bool said = m_mac->heard.contains(kWord);
     m_stage.reset();
     m_engine.reset();
     m_mac.reset();
+    QVERIFY2(!said, "the word itself was sent");
 }
 
 QString TestXrLive::write(const QString& version, const QString& qml, const QString& name)
@@ -272,6 +321,62 @@ void TestXrLive::namesStayInTheFolder()
     QCOMPARE(LiveSource::isSafePath(QString::fromUtf8(QTest::currentDataTag())), safe);
 }
 
+void TestXrLive::bothSidesMakeTheSameProof()
+{
+    // The same example is in tools/quest-run/tests/run_live_server_tests.py
+    QCOMPARE(LiveSource::proof("the-word", {"question", "nonce", "turn", "/state?known="}),
+             QByteArray("a2d741a99ddd14964c7a2ca92c52a8c04aff3fa23fe08e74c4ca7c3871f94a67"));
+}
+
+void TestXrLive::onlyTheServerWithTheWordCounts_data()
+{
+    QTest::addColumn<QString>("from");
+    QTest::addColumn<int>("who");
+    for (const char* from : {"/turn", "/state", "/file"}) {
+        QTest::addRow("no proof, from %s", from) << from << int(Mac::NoProof);
+        QTest::addRow("another word, from %s", from) << from << int(Mac::AnotherWord);
+        QTest::addRow("an old answer, from %s", from) << from << int(Mac::AnOldAnswer);
+    }
+}
+
+void TestXrLive::onlyTheServerWithTheWordCounts()
+{
+    QFETCH(QString, from);
+    QFETCH(int, who);
+    m_mac->strangerFrom = from;
+    m_mac->stranger = decltype(m_mac->stranger)(who);
+    auto live = source();
+    QSignalSpy ready(live.get(), &LiveSource::ready);
+    live->start();
+    QVERIFY(!ready.wait(500));
+    QVERIFY(!m_mac->asked.filter(from).isEmpty());
+    QCOMPARE(QDir(copy()).entryList({"version-*"}, QDir::Dirs), QStringList());
+    QCOMPARE(QDir(copy() + "/files").entryList(QDir::Files), QStringList());
+    if (from == "/turn") {
+        // Nothing is asked of a stranger that would be of use elsewhere
+        QCOMPARE(m_mac->asked.filter("/turn"), m_mac->asked);
+        QVERIFY(!live->connected());
+    }
+    m_mac->strangerFrom.clear();
+    QVERIFY(ready.wait(5000));
+}
+
+void TestXrLive::anotherTurnIsAskedFor()
+{
+    auto live = source();
+    QSignalSpy ready(live.get(), &LiveSource::ready);
+    live->start();
+    QVERIFY(ready.wait(5000));
+    QTRY_VERIFY(m_mac->asked.filter("/state").size() == 2);
+    m_mac->renew();
+    m_mac->files["room/Sandbox.qml"] = "import QtQuick\nItem { width: 3 }\n";
+    QVERIFY(ready.wait(5000));
+    // Qt may send the broken question again by itself, with the turn it had.
+    // That one is refused, and the next has the new one.
+    QVERIFY2(m_mac->refused <= 1, qPrintable(QString::number(m_mac->refused)));
+    QCOMPARE(m_mac->asked.filter("/turn").size(), 2);
+}
+
 // ------------------------------------------------------------------- the copy
 
 void TestXrLive::aVersionArrivesWhole()
@@ -288,8 +393,6 @@ void TestXrLive::aVersionArrivesWhole()
         QCOMPARE(file.readAll(), it.value());
     }
     QVERIFY(live->connected());
-    for (const QByteArray& word : std::as_const(m_mac->words))
-        QCOMPARE(word, QByteArray("Bearer word"));
 }
 
 void TestXrLive::onlyWhatIsNewIsFetched()

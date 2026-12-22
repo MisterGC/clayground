@@ -4,17 +4,39 @@ of its own with stand-ins for adb, cmake and the Android tools."""
 
 import json
 import os
+import secrets
 import shutil
 import subprocess
 import sys
 import tempfile
+import urllib.error
+import urllib.request
 
 TOOLS = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.dont_write_bytecode = True
 sys.path.insert(0, TOOLS)
+import live_server  # noqa: E402
 import quest_run as Q  # noqa: E402
 
 FAILED = []
+
+
+def ask_live(address, path, word, turn=None, nonce=None):
+    """Asks the server behind --sbx as the app does: (status, content), and
+    whether the answer shows that it knows the word."""
+    def get(target, nonce, headers):
+        request = urllib.request.Request(address + target, headers=dict(headers, **{"Clay-Nonce": nonce}))
+        try:
+            with urllib.request.urlopen(request, timeout=20) as r:
+                code, body, said = r.status, r.read(), r.headers.get("Clay-Proof")
+        except urllib.error.HTTPError as e:
+            code, body, said = e.code, e.read(), e.headers.get("Clay-Proof")
+        return code, body, said == live_server.proof(word or "", "answer", nonce, target, body)
+    if turn is None:
+        turn = json.loads(get("/turn", "first", {})[1])["turn"]
+    nonce = nonce or secrets.token_hex(8)
+    headers = {} if word is None else {"Clay-Proof": live_server.proof(word, "question", nonce, turn, path)}
+    return get(path, nonce, headers)
 
 
 def check(name, ok, detail=""):

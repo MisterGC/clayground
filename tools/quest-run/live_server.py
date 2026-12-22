@@ -6,17 +6,24 @@ What an app loads from here it also runs, and what is listed here leaves this
 computer. So:
 
   - it listens on 127.0.0.1 only; adb carries the port to the headset
-  - it answers nobody who does not send the word made for this run
+  - it answers nobody who does not know the word made for this run. The word
+    itself never goes over: each side shows a checksum made with it
   - a file is asked for by its checksum, never by a path, so only what is
     listed can be had
   - listed are the sandbox's folder and what its files import by a relative
     path, inside the sandbox's git checkout; no hidden file, and no link that
     points out of a listed folder
 
+    GET /turn                   {turn}: what the next questions are made with;
+                                another one after each renew()
     GET /state?known=<stamp>    answers when there is another stamp, or after
                                 HOLD seconds: {stamp, version, entry, install,
                                 files: [{path, size, sha256}]}
     GET /file/<sha256>          the content; 409 when the file has changed since
+
+A question has a random Clay-Nonce and, but for /turn, a Clay-Proof over it, the
+turn and the target. An answer has a Clay-Proof over the question's nonce, the
+target and the content, so an older answer is no answer. proof() says how.
 """
 
 import hashlib
@@ -24,6 +31,7 @@ import hmac
 import json
 import os
 import re
+import secrets
 import subprocess
 import threading
 import time
@@ -41,6 +49,16 @@ SCRIPTS = (".qml", ".js", ".mjs")
 CPP = (".cpp", ".cc", ".cxx", ".h", ".hpp", ".mm")
 COMMENT = re.compile(r"/\*.*?\*/|//[^\n]*", re.S)
 ROOT_TYPE = re.compile(r"(?:^|\s)(?:\w+\.)?([A-Z]\w*)\s*\{")
+
+
+def proof(word, *parts):
+    """The checksum both sides make with the word: over each part's length and
+    content, so that no two lists of parts read the same."""
+    mac = hmac.new(word.encode(), digestmod=hashlib.sha256)
+    for part in parts:
+        part = part if isinstance(part, bytes) else part.encode("utf-8", "replace")
+        mac.update(str(len(part)).encode() + b":" + part)
+    return mac.hexdigest()
 
 
 class Refused(Exception):
@@ -211,6 +229,7 @@ class LiveServer:
         self.versions = 0
         self.install = None         # the file whose change needs a new install
         self.stopping = False
+        self.turn = secrets.token_hex(16)
         self.base = ""
         self._publish(sandbox.signature())
         self.http = ThreadingHTTPServer(("127.0.0.1", port), self._handler())
@@ -226,6 +245,10 @@ class LiveServer:
         """(files, bytes) of the version served now."""
         files = self.state["files"]
         return len(files), sum(f["size"] for f in files)
+
+    def renew(self):
+        """After a lost connection: what was asked before it counts no more."""
+        self.turn = secrets.token_hex(16)
 
     def close(self):
         with self.news:
@@ -317,6 +340,8 @@ class LiveServer:
                 self.send_response(code)
                 self.send_header("Content-Type", kind)
                 self.send_header("Content-Length", str(len(body)))
+                if code == 200:
+                    self.send_header("Clay-Proof", proof(server.word, "answer", self.nonce, self.path, body))
                 self.end_headers()
                 self.wfile.write(body)
 
@@ -327,8 +352,13 @@ class LiveServer:
                     pass        # the headset is gone
 
             def get(self):
-                said = self.headers.get("Authorization", "").encode("utf-8", "replace")
-                if not hmac.compare_digest(said, f"Bearer {server.word}".encode()):
+                self.nonce = self.headers.get("Clay-Nonce", "")
+                if self.path == "/turn":
+                    self.answer(200, json.dumps({"turn": server.turn}).encode(), "application/json")
+                    return
+                said = self.headers.get("Clay-Proof", "").encode("utf-8", "replace")
+                right = proof(server.word, "question", self.nonce, server.turn, self.path)
+                if not self.nonce or not hmac.compare_digest(said, right.encode()):
                     self.answer(403)
                     return
                 url = urlsplit(self.path)

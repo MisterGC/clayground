@@ -549,6 +549,7 @@ class Live:
                 adb.run("connect", serial, timeout=6)
             if any(d["serial"] == serial and d["state"] == "device" for d in adb.devices()):
                 try:
+                    self.server.renew()
                     self.connect(adb, headset)
                     note("the headset is back")
                     return

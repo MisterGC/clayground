@@ -8,15 +8,20 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QJsonDocument>
+#include <QMessageAuthenticationCode>
 #include <QNetworkProxy>
 #include <QNetworkReply>
 #include <QNetworkRequest>
+#include <QRandomGenerator>
 #include <QRegularExpression>
 
 namespace {
 // The server holds a question back for 10 s
 constexpr int kTimeoutMs = 20000;
 constexpr int kAgainMs = 1000;
+// On the reply: what its proof is made over
+constexpr const char* kNonce = "clayNonce";
+constexpr const char* kTarget = "clayTarget";
 
 bool isHash(const QString& text)
 {
@@ -61,6 +66,16 @@ bool LiveSource::isSafePath(const QString& path)
     return true;
 }
 
+QByteArray LiveSource::proof(const QByteArray& word, const QList<QByteArray>& parts)
+{
+    QMessageAuthenticationCode mac(QCryptographicHash::Sha256, word);
+    for (const QByteArray& part : parts) {
+        mac.addData(QByteArray::number(part.size()) + ':');
+        mac.addData(part);
+    }
+    return mac.result().toHex();
+}
+
 void LiveSource::start()
 {
     ask();
@@ -71,18 +86,57 @@ QNetworkReply* LiveSource::get(const QString& path, const QString& query)
     QUrl url(m_server);
     url.setPath(path);
     url.setQuery(query);
+    quint32 random[4];
+    QRandomGenerator::system()->fillRange(random);
+    const QByteArray nonce = QByteArray(reinterpret_cast<const char*>(random), sizeof random).toHex();
+    const QByteArray target = url.toEncoded(QUrl::RemoveScheme | QUrl::RemoveAuthority);
     QNetworkRequest request(url);
-    request.setRawHeader("Authorization", "Bearer " + m_word);
+    request.setRawHeader("Clay-Nonce", nonce);
+    if (!m_turn.isEmpty())
+        request.setRawHeader("Clay-Proof", proof(m_word, {"question", nonce, m_turn, target}));
     request.setTransferTimeout(kTimeoutMs);
     request.setAttribute(QNetworkRequest::RedirectPolicyAttribute,
                          QNetworkRequest::ManualRedirectPolicy);
     auto* reply = m_net.get(request);
+    reply->setProperty(kNonce, nonce);
+    reply->setProperty(kTarget, target);
+    m_open.insert(reply);
+    connect(reply, &QNetworkReply::finished, this, [this, reply] { m_open.remove(reply); });
     connect(reply, &QNetworkReply::finished, reply, &QObject::deleteLater);
     return reply;
 }
 
+QByteArray LiveSource::contentOf(QNetworkReply* reply) const
+{
+    if (reply->error() != QNetworkReply::NoError)
+        return {};
+    // Empty but not null, for an empty file
+    QByteArray content = reply->readAll();
+    if (content.isNull())
+        content = QByteArray("");
+    const QByteArray right = proof(m_word, {"answer", reply->property(kNonce).toByteArray(),
+                                            reply->property(kTarget).toByteArray(), content});
+    return reply->rawHeader("Clay-Proof") == right ? content : QByteArray();
+}
+
+void LiveSource::askForTurn()
+{
+    auto* reply = get(QStringLiteral("/turn"));
+    connect(reply, &QNetworkReply::finished, this, [this, reply] {
+        m_turn = QJsonDocument::fromJson(contentOf(reply)).object().value("turn").toString().toUtf8();
+        if (m_turn.isEmpty())
+            giveUp(reply);
+        else
+            ask();
+    });
+}
+
 void LiveSource::ask()
 {
+    if (m_turn.isEmpty()) {
+        askForTurn();
+        return;
+    }
     auto* reply = get(QStringLiteral("/state"), QStringLiteral("known=") + m_stamp);
     connect(reply, &QNetworkReply::finished, this, [this, reply] { onState(reply); });
 }
@@ -91,20 +145,34 @@ void LiveSource::askLater()
 {
     m_missing.clear();
     m_stamp.clear();
+    m_turn.clear();
+    // What is still asked belongs to a try that is over
+    const auto open = std::exchange(m_open, {});
+    for (auto* reply : open) {
+        reply->disconnect(this);
+        reply->abort();
+    }
     m_again.start();
+}
+
+void LiveSource::giveUp(QNetworkReply* reply)
+{
+    if (m_connected)
+        qWarning().noquote() << "xr-live: the Mac does not answer:"
+                             << (reply->error() == QNetworkReply::NoError
+                                     ? QStringLiteral("not an answer of quest-run") : reply->errorString());
+    setConnected(false);
+    // The other connections kept open lead to the same server that is gone,
+    // and each would cost another try
+    m_net.clearConnectionCache();
+    askLater();
 }
 
 void LiveSource::onState(QNetworkReply* reply)
 {
-    const auto doc = QJsonDocument::fromJson(reply->readAll());
-    if (reply->error() != QNetworkReply::NoError || !doc.isObject()) {
-        if (m_connected)
-            qWarning().noquote() << "xr-live: the Mac does not answer:" << reply->errorString();
-        setConnected(false);
-        // The other connections kept open lead to the same server that is gone,
-        // and each would cost another try
-        m_net.clearConnectionCache();
-        askLater();
+    const auto doc = QJsonDocument::fromJson(contentOf(reply));
+    if (!doc.isObject()) {
+        giveUp(reply);
         return;
     }
     setConnected(true);
@@ -152,8 +220,8 @@ void LiveSource::onFile(QNetworkReply* reply, const QString& hash)
     // One of this version failed already, and the version was given up
     if (!m_missing.contains(hash))
         return;
-    const QByteArray content = reply->readAll();
-    const bool good = reply->error() == QNetworkReply::NoError
+    const QByteArray content = contentOf(reply);
+    const bool good = !content.isNull()
         && QCryptographicHash::hash(content, QCryptographicHash::Sha256).toHex() == hash.toLatin1();
     QFile file(blob(hash));
     if (!good || !file.open(QIODevice::WriteOnly) || file.write(content) != content.size()) {

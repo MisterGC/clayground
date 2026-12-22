@@ -19,7 +19,7 @@ import urllib.request
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from desk import FAILED, check  # noqa: E402
+from desk import FAILED, ask_live, check  # noqa: E402
 import live_server as L  # noqa: E402
 
 L.HOLD = 1
@@ -38,14 +38,7 @@ def put(name, text="x", base=REPO):
 
 def ask(server, path, word=WORD):
     """(status, content)"""
-    request = urllib.request.Request(f"http://127.0.0.1:{server.port}{path}")
-    if word is not None:
-        request.add_header("Authorization", f"Bearer {word}")
-    try:
-        with urllib.request.urlopen(request, timeout=20) as r:
-            return r.status, r.read()
-    except urllib.error.HTTPError as e:
-        return e.code, e.read()
+    return ask_live(f"http://127.0.0.1:{server.port}", path, word)[:2]
 
 
 def state(server, known=""):
@@ -111,6 +104,23 @@ check("a file by its checksum", ask(server, "/file/" + digest) == (200, b"import
 for name, word in (("without the word", None), ("with another word", "a-word"), ("with a strange word", "\xe4")):
     check(f"{name}: nothing", ask(server, "/state?known=", word) == (403, b"")
           and ask(server, "/file/" + digest, word) == (403, b""))
+address = f"http://127.0.0.1:{server.port}"
+code, body, shown = ask_live(address, "/file/" + digest, WORD)
+check("an answer shows that it knows the word", code == 200 and shown)
+check("so does the turn", ask_live(address, "/turn", WORD, turn="")[2])
+check("and tells nobody anything else", list(json.loads(ask_live(address, "/turn", "x", turn="")[1])) == ["turn"])
+check("a question with another turn: nothing", ask_live(address, "/state?known=", WORD, turn="0" * 32)[:2] == (403, b""))
+known = L.proof(WORD, "question", "n", server.turn, "/state?known=")
+request = urllib.request.Request(address + "/file/" + digest, headers={"Clay-Nonce": "n", "Clay-Proof": known})
+try:
+    code = urllib.request.urlopen(request, timeout=20).status
+except urllib.error.HTTPError as e:
+    code = e.code
+check("a proof for one question does not answer another", code == 403)
+# The same example is in tools/xr-live/tests/tst_xrlive.cpp
+check("the app makes the same proof", L.proof("the-word", "question", "nonce", "turn", "/state?known=")
+      == "a2d741a99ddd14964c7a2ca92c52a8c04aff3fa23fe08e74c4ca7c3871f94a67")
+check("the parts of a proof cannot be shifted", L.proof(WORD, "ab", "c") != L.proof(WORD, "a", "bc"))
 hidden = hashlib.sha256(b"password").hexdigest()
 for path in ("/file/" + hidden, "/file/../room/.env", "/file/%2e%2e/%2e%2e/outside/Key.qml",
              "/room/Block.qml", "/", "/file/"):
@@ -162,7 +172,9 @@ put("games/room/assets/map.svg", "another")
 check("changed since it was listed: 409", ask(server, "/file/" + target["sha256"])[0] == 409)
 L.SCAN = scan
 with socket.create_connection(("127.0.0.1", server.port)) as open_one:
-    question = f"GET /state?known={state(server)['stamp']} HTTP/1.1\r\nHost: x\r\nAuthorization: Bearer {WORD}\r\n\r\n"
+    target = f"/state?known={state(server)['stamp']}"
+    question = (f"GET {target} HTTP/1.1\r\nHost: x\r\nClay-Nonce: n\r\n"
+                f"Clay-Proof: {L.proof(WORD, 'question', 'n', server.turn, target)}\r\n\r\n")
     open_one.settimeout(5)
     open_one.sendall(question.encode())
     time.sleep(0.2)
