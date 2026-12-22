@@ -34,7 +34,8 @@ if(BUILD_TESTING AND NOT (ANDROID OR IOS OR EMSCRIPTEN))
         add_test(NAME cad_example_drawing
             COMMAND ${CMAKE_COMMAND}
                     -DPYTHON=${Python3_EXECUTABLE}
-                    -DSOURCE_DIR=${CMAKE_CURRENT_SOURCE_DIR}
+                    -DSCRIPT=${CMAKE_CURRENT_SOURCE_DIR}/make_pavilion.py
+                    -DDRAWING=${CMAKE_CURRENT_SOURCE_DIR}/pavilion.dxf
                     -DOUT_DIR=${CMAKE_CURRENT_BINARY_DIR}/drawing-check
                     -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/check_drawing.cmake)
         set_tests_properties(cad_example_drawing PROPERTIES LABELS "unit")

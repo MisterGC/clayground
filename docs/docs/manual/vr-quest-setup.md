@@ -219,6 +219,19 @@ headset's own count is in the `VrApi` lines of the log file:
 grep -E "xr-room:|VrApi.*FPS=" build-quest/quest-run/xr_room.log
 ```
 
+### A CAD file in the headset
+
+`examples/xr-cad`, a CAD file to walk around at a scale you choose, goes the
+same way:
+
+```bash
+tools/quest-run/quest-run xr_cad
+```
+
+Its log lines begin with `xr-cad:`. What the buttons do, and how a file of your
+own gets onto the headset, is in
+[CAD Files](../cad-files/#a-cad-file-in-the-headset).
+
 ## One command to the headset
 
 `tools/quest-run/quest-run <app>` takes any app whose `clay_app()` has
