@@ -82,6 +82,23 @@ Item {
             compare(comfort[d.key], d.value);
         }
 
+        function test_monitor_is_offered_where_it_can_be_shown() {
+            const p = make(false);
+            comfort.narrowingLook = "monitor";      // stored by the headset
+            verify(!button(p, "narrowingLook:monitor"), "not in a window");
+            verify(button(p, "narrowingLook:grid").chosen, "which shows the grid instead");
+            press(p, "narrowingLook:black");
+            compare(comfort.narrowingLook, "black");
+            p.offersMonitor = true;
+            waitForRendering(p, 200);
+            press(p, "narrowingLook:monitor");
+            compare(comfort.narrowingLook, "monitor");
+            verify(button(p, "narrowingLook:monitor").chosen);
+            verify(!button(p, "narrowingLook:grid").chosen);
+            press(p, "narrowingLook:grid");
+            compare(comfort.narrowingLook, "grid");
+        }
+
         function test_question_of_the_first_start() {
             const p = make(true);
             verify(!button(p, "turning:smooth"), "only what has to be asked");

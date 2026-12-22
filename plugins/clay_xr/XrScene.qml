@@ -42,6 +42,18 @@ import Clayground.Canvas3D
     stands still. All of it is a \l Locomotion3D and a \l ComfortVignette3D,
     reachable as \l locomotion and \l vignette.
 
+    \section2 Walking on a still screen
+
+    With the look \c "monitor" in the comfort settings the person does not
+    move while the stick walks: a flat screen a metre ahead shows the walk, and
+    the room around it stands still and is darkened. When the stick is let go,
+    they stand where the walk ended. Teleport, turns and walking for real are
+    as they were. It needs Qt 6.11; before, the look falls back to the grid.
+
+    While \l monitorShown is true the person is where
+    \c {locomotion.headScenePosition()} says and not where \l head is: the
+    head is still in the room they left.
+
     \section2 Comfort settings
 
     The table is what a person starts with. How they are moved is theirs to
@@ -108,6 +120,27 @@ XrView {
         \brief How the person wants to be moved, stored across restarts.
     */
     property alias comfort: comfortSettings
+
+    /*!
+        \qmlproperty bool XrScene::monitorShown
+        \readonly
+        \brief True while a stick walk shows on the still screen.
+    */
+    readonly property bool monitorShown: still.shown
+
+    /*!
+        \qmlproperty real XrScene::monitorWidth
+        \brief The width of the still screen in scene units, 16 to 9. Default
+        120.
+    */
+    property alias monitorWidth: still.width
+
+    /*!
+        \qmlproperty real XrScene::monitorDistance
+        \brief How far ahead the still screen stands, in scene units. Default
+        100.
+    */
+    property alias monitorDistance: still.distance
 
     /*!
         \qmlproperty bool XrScene::askAtFirstStart
@@ -204,7 +237,10 @@ XrView {
         \brief Puts the viewer back at \l startPosition, looking along
         \l startYaw.
     */
-    function recenter() { walker.placeHead(startPosition, startYaw); }
+    function recenter() {
+        _endWalk();
+        walker.placeHead(startPosition, startYaw);
+    }
 
     /*!
         \qmlmethod void XrScene::openSettings()
@@ -234,6 +270,7 @@ XrView {
         1 otherwise. For a panel: a \c Node with a Qt Quick item in it.
     */
     function placeInFront(node, distance) {
+        _endWalk();
         const eye = walker.headScenePosition();
         const look = room.sceneRotation.times(headCamera.rotation);
         let ahead = look.times(Qt.vector3d(0, 0, -1));
@@ -281,6 +318,15 @@ XrView {
     property bool _settingsOpen: false
     property bool _asking: false
 
+    // A walk on the still screen ends here and now, and a stick still held
+    // does nothing until it was let go: the walk would go on in the full view.
+    property bool _awaitRest: false
+    function _endWalk() {
+        if (!still.shown) return;
+        still.putAway();
+        _awaitRest = true;
+    }
+
     function _open(asking) {
         if (_settingsOpen) return;
         // A teleport being aimed is not a jump, and a stick held is let go
@@ -320,10 +366,12 @@ XrView {
             ComfortVignette3D {
                 id: cover
                 locomotion: walker
-                strength: comfortSettings.narrowing
-                look: comfortSettings.narrowingLook
+                // The screen takes the cover's place, and smooth turns, or a
+                // Qt without the screen, keep the grid
+                strength: still.shown ? "off" : comfortSettings.narrowing
+                look: comfortSettings.narrowingLook === "black" ? "black" : "grid"
                 fullSpeed: walker.walkSpeed
-                fade: walker.fade
+                fade: Math.max(walker.fade, still.dim)
             }
         }
 
@@ -345,6 +393,7 @@ XrView {
                         settings: comfortSettings
                         locomotion: walker
                         asking: xr._asking
+                        offersMonitor: xr._monitorWorks
                         hint: xr._asking
                               ? qsTr("The menu button on the left controller opens all settings.")
                               : qsTr("The menu button on the left controller opens and closes this.")
@@ -472,6 +521,35 @@ XrView {
         }
     }
 
+    // ---------------------------------------------------------------- the still screen
+
+    // for the tests, too: they have no headset and may have Qt 6.10
+    property bool _monitorWorks: still.possible
+    readonly property StillScreen _still: still
+
+    StillScreen {
+        id: still
+        scene: xr
+        room: room
+        head: headCamera
+        walker: walker
+        viewerNodes: [room, ray, still]
+        environment: xr.environment
+        wanted: xr._monitorWorks && comfortSettings.narrowingLook === "monitor"
+                && comfortSettings.narrowing !== "off"
+        canvas: xr._drawing && settled.done ? eyeProbe.Window.contentItem : null
+        coverColor: cover.color
+        fade: walker.fade
+    }
+    // The headset's own view has drawn by then
+    Timer {
+        id: settled
+        property bool done: false
+        interval: 500
+        running: xr._tracking && !done
+        onTriggered: done = true
+    }
+
     // ---------------------------------------------------------------- moving
 
     ComfortSettings { id: comfortSettings }
@@ -487,6 +565,12 @@ XrView {
         onTriggered: xr._awaitHead()
     }
 
+    function _readSticks(leftX, leftY, rightX, rightY) {
+        sticks.read(leftX, leftY, rightX, rightY);
+        if (_awaitRest && Math.hypot(sticks.moveStick.x, sticks.moveStick.y) <= walker.deadZone)
+            _awaitRest = false;
+    }
+
     // for the tests
     readonly property XrSticks _stickLogic: sticks
     readonly property Loader3D _settingsLoader: settingsLoader
@@ -498,13 +582,15 @@ XrView {
     }
     FrameAnimation {
         running: walker.running && !xr._settingsOpen
-        onTriggered: sticks.read(leftX.value, leftY.value, rightX.value, rightY.value)
+        onTriggered: xr._readSticks(leftX.value, leftY.value, rightX.value, rightY.value)
     }
 
     Locomotion3D {
         id: walker
-        origin: room
+        origin: still.shown ? still.standIn : room
         view: xr
+        // Nobody sees the walls of where they walk around them then
+        wallsHoldSteps: still.shown
         walkSpeed: 1.0
         headPosition: headCamera.position
         headRotation: headCamera.rotation
@@ -516,7 +602,7 @@ XrView {
         speedByStick: comfortSettings.speedByStick
         seated: comfortSettings.seated
         seatedLift: comfortSettings.seatedLift
-        moveStick: sticks.moveStick
+        moveStick: xr._awaitRest ? Qt.vector2d(0, 0) : sticks.moveStick
         turnStick: sticks.turnStick
         teleportAiming: sticks.teleportAiming
     }

@@ -249,5 +249,261 @@ Item {
             s.locomotion.step(0.075);
             fuzzyCompare(s.vignette.fade, 0.5, 1e-6);
         }
+
+        // ------------------------------------------------ the still screen (#706)
+
+        // A floor at 0 and a wall across the way at z = -100
+        function floorAndWall(from, dir, length) {
+            let best = { hit: false, distance: Infinity };
+            const down = dir.y < 0 ? -from.y / dir.y : Infinity;
+            if (down <= length)
+                best = { hit: true, distance: down, position: from.plus(dir.times(down)),
+                         normal: Qt.vector3d(0, 1, 0) };
+            const ahead = dir.z < 0 ? (-100 - from.z) / dir.z : Infinity;
+            if (ahead >= 0 && ahead <= length && ahead < best.distance)
+                best = { hit: true, distance: ahead, position: from.plus(dir.times(ahead)),
+                         normal: Qt.vector3d(0, 0, 1) };
+            return best;
+        }
+
+        // Someone standing 20 cm right of the real room's middle, with the
+        // look picked, over (0, 0, 300) and looking along -Z. Qt 6.10 cannot
+        // draw the screen; everything else about it is the same there.
+        function monitorScene(props) {
+            const s = createTemporaryObject(sceneComponent, holder);
+            s._monitorWorks = true;
+            s.comfort.asked = true;
+            s.comfort.narrowingLook = "monitor";
+            for (const k in (props || {})) s.comfort[k] = props[k];
+            s.locomotion.running = false;
+            s.locomotion.fadeMs = 0;
+            s.locomotion.castRay = floorAndWall;
+            s.head.position = Qt.vector3d(20, 165, 0);
+            s.rightHand.position = Qt.vector3d(40, 120, -20);
+            s._awaitHead();
+            return s;
+        }
+        function walk(s, seconds) {
+            s._readSticks(0, 1, 0, 0);
+            for (let i = 0; i < Math.round(seconds * 60); ++i) s.locomotion.step(1 / 60);
+        }
+        function letGo(s) {
+            s._readSticks(0, 0, 0, 0);
+            s.locomotion.step(1 / 60);
+        }
+        function at(node) {
+            return Qt.vector3d(node.scenePosition.x, node.scenePosition.y, node.scenePosition.z);
+        }
+        function compareVec(actual, expected, what) {
+            fuzzyCompare(actual.x, expected.x, 1e-2, what + " x: " + actual);
+            fuzzyCompare(actual.y, expected.y, 1e-2, what + " y: " + actual);
+            fuzzyCompare(actual.z, expected.z, 1e-2, what + " z: " + actual);
+        }
+
+        function test_monitor_shows_the_walk_and_leaves_me_standing_data() {
+            return [{ tag: "standing", seated: false, eye: 165 },
+                    { tag: "sitting", seated: true, eye: 205 }];
+        }
+        function test_monitor_shows_the_walk_and_leaves_me_standing(d) {
+            const s = monitorScene({ seated: d.seated });
+            verify(!s.monitorShown);
+            const before = at(s.head);
+            compareVec(before, Qt.vector3d(0, d.eye, 300), "before");
+            walk(s, 1 / 60);
+            verify(s.monitorShown, "from the first step on");
+            compareVec(at(s.head), before, "and that step did not move me");
+            walk(s, 1);
+            compareVec(at(s.head), before, "nor a second of walking");
+            const walked = s.locomotion.headScenePosition();
+            compareVec(walked, Qt.vector3d(0, d.eye, 300 - 100 * 61 / 60), "the walk went on");
+            letGo(s);
+            tryVerify(() => !s.monitorShown, 1000);
+            compareVec(at(s.head), walked, "I stand where it ended");
+            verify(s.locomotion.origin === s.xrOrigin, "and the headset's origin moves again");
+            compareVec(s.locomotion.headScenePosition(), walked, "as the movement has it");
+            s.locomotion.step(1 / 60);
+            compareVec(at(s.head), walked, "and nothing follows after");
+        }
+
+        function test_monitor_stands_ahead_of_where_i_faced() {
+            const s = monitorScene();
+            s.head.rotation = Quaternion.fromEulerAngles(-30, 90, 0);   // left, looking down
+            walk(s, 0.5);
+            const screen = s._still.children.find(c => c.castsShadows !== undefined);
+            compareVec(at(screen), Qt.vector3d(-100, 165, 300), "a metre to the left, upright");
+            const out = screen.sceneRotation.times(Qt.vector3d(0, 0, 1));
+            fuzzyCompare(out.x, 1, 1e-4, "facing me");
+            verify(!screen.castsShadows && !screen.receivesShadows);
+            s.head.rotation = Quaternion.fromEulerAngles(0, -40, 0);
+            walk(s, 0.1);
+            compareVec(at(screen), Qt.vector3d(-100, 165, 300), "and stays there when I look away");
+        }
+
+        function test_monitor_survives_a_wobble_of_the_stick() {
+            const s = monitorScene();
+            walk(s, 0.2);
+            letGo(s);
+            verify(!s.locomotion.walking && s.monitorShown);
+            walk(s, 0.1);
+            wait(250);
+            verify(s.monitorShown, "the walk goes on");
+        }
+
+        function test_step_turn_during_the_walk() {
+            const s = monitorScene();
+            const facing = () => s.head.sceneRotation.times(Qt.vector3d(0, 0, -1));
+            walk(s, 0.5);
+            const spot = s.locomotion.headScenePosition();
+            s._readSticks(0, 0, 1, 0);          // to the right, the walk ends
+            compareVec(s.locomotion.headScenePosition(), spot, "turned about the head");
+            fuzzyCompare(facing().z, -1, 1e-4, "not me yet");
+            letGo(s);
+            tryVerify(() => !s.monitorShown, 1000);
+            fuzzyCompare(facing().x, Math.SQRT1_2, 1e-4, "45 degrees to the right afterwards");
+            compareVec(at(s.head), spot, "on the same spot");
+        }
+
+        function test_turns_and_teleports_without_a_walk_are_as_before() {
+            const s = monitorScene();
+            s._readSticks(0, 0, 1, 0);
+            verify(!s.monitorShown);
+            fuzzyCompare(s.head.sceneRotation.times(Qt.vector3d(0, 0, -1)).x, Math.SQRT1_2, 1e-4);
+            s._readSticks(0, 0, 0, 0);
+            s._readSticks(0, 0, 0, 1);
+            s.locomotion.step(1 / 60);
+            verify(s.locomotion.teleportAiming && s.locomotion.targetValid);
+            const target = s.locomotion.target;
+            s._readSticks(0, 0, 0, 0);
+            s.locomotion.step(1 / 60);
+            verify(!s.monitorShown);
+            fuzzyCompare(at(s.head).x, target.x, 1e-2);
+            fuzzyCompare(at(s.head).z, target.z, 1e-2);
+        }
+
+        function test_teleport_during_the_walk() {
+            const s = monitorScene();
+            s.rightHand.rotation = Quaternion.fromEulerAngles(-60, 0, 0);
+            walk(s, 0.2);
+            s._readSticks(0, 1, 0, 1);
+            s.locomotion.step(1 / 60);
+            verify(s.locomotion.targetValid);
+            const target = s.locomotion.target;
+            s._readSticks(0, 0, 0, 0);
+            s.locomotion.step(1 / 60);
+            tryVerify(() => !s.monitorShown, 1000);
+            fuzzyCompare(at(s.head).x, target.x, 1e-2, "the jump holds afterwards");
+            fuzzyCompare(at(s.head).z, target.z, 1e-2);
+        }
+
+        function test_real_steps_during_the_walk_count() {
+            const s = monitorScene();
+            walk(s, 1);
+            s.head.position = Qt.vector3d(80, 165, 0);      // 60 cm to the right
+            walk(s, 0.5);
+            letGo(s);
+            tryVerify(() => !s.monitorShown, 1000);
+            compareVec(at(s.head), Qt.vector3d(60, 165, 150), "walk plus steps");
+        }
+
+        function test_real_steps_during_the_walk_end_at_a_wall() {
+            const s = monitorScene();
+            walk(s, 5);
+            fuzzyCompare(s.locomotion.headScenePosition().z, -75, 0.1, "the stick stops before the wall");
+            for (let i = 1; i <= 10; ++i) {     // a metre on, for real
+                s.head.position = Qt.vector3d(20, 165, -10 * i);
+                walk(s, 1 / 60);
+            }
+            letGo(s);
+            tryVerify(() => !s.monitorShown, 1000);
+            fuzzyCompare(at(s.head).z, -75, 0.1, "not in the wall, nor behind it");
+        }
+
+        function test_what_ends_the_walk_at_once_data() {
+            return [{ tag: "settings", act: s => s.openSettings() },
+                    { tag: "recenter", act: s => s.recenter() },
+                    { tag: "placeInFront", act: s => s.placeInFront(s.content, 110) }];
+        }
+        function test_what_ends_the_walk_at_once(d) {
+            const s = monitorScene();
+            walk(s, 1);
+            d.act(s);
+            verify(!s.monitorShown);
+            const there = at(s.head);
+            fuzzyCompare(there.z, d.tag === "recenter" ? 300 : 200, 1e-2);
+            if (d.tag === "settings") return;
+            walk(s, 0.2);
+            verify(!s.monitorShown, "the stick still held does nothing");
+            compareVec(at(s.head), there, "I stay");
+            letGo(s);
+            walk(s, 0.2);
+            verify(s.monitorShown, "the next push walks");
+        }
+
+        function test_other_looks_walk_as_before_data() {
+            return [{ tag: "grid", set: { narrowingLook: "grid" } },
+                    { tag: "black", set: { narrowingLook: "black" } },
+                    { tag: "nothing covered", set: { narrowing: "off" } }];
+        }
+        function test_other_looks_walk_as_before(d) {
+            const s = monitorScene(d.set);
+            walk(s, 0.5);
+            verify(!s.monitorShown);
+            fuzzyCompare(at(s.head).z, 250, 1e-2);
+            compare(s.vignette.strength, s.comfort.narrowing);
+            compare(s.vignette.fade, 0);
+            verify(!s._still._picture.item, "and there is no second view");
+        }
+
+        function test_without_layers_the_look_is_the_grid() {
+            const s = monitorScene();
+            s._monitorWorks = false;                // Qt 6.10
+            walk(s, 0.5);
+            verify(!s.monitorShown);
+            fuzzyCompare(at(s.head).z, 250, 1e-2);
+            compare(s.vignette.look, "grid");
+            compare(s.vignette.strength, "high");
+            s.openSettings();
+            verify(!panel(s).offersMonitor);
+        }
+
+        function test_the_room_is_darkened_while_the_screen_shows() {
+            const s = monitorScene();
+            walk(s, 0.1);
+            compare(s.vignette.strength, "off", "nothing covers the screen's edge");
+            tryCompare(s.vignette, "fade", 0.6, 1000);
+            letGo(s);
+            tryCompare(s.vignette, "fade", 0, 1000);
+            compare(s.vignette.strength, "high");
+        }
+
+        function test_hands_are_not_on_the_picture() {
+            const s = monitorScene();
+            if (!s._still.possible) skip("needs Qt 6.11");
+            const held = Qt.createQmlObject("import QtQuick3D; Node { layers: 4; Model {} }", s.rightHand);
+            held.parent = s.rightHand;
+            walk(s, 0.1);
+            const hidden = s._still._hiddenLayer;
+            compare(s.rightHand.layers, hidden);
+            compare(held.layers, hidden);
+            compare(held.children[0].layers, hidden, "with everything in them");
+            compare(s.content.layers, 1, "the scene is");
+            letGo(s);
+            tryVerify(() => !s.monitorShown, 1000);
+            compare(held.layers, 4, "as it was");
+            compare(held.children[0].layers, 1);
+            compare(s.rightHand.layers, 1);
+        }
+
+        function test_a_held_thing_may_go_during_the_walk() {
+            const s = monitorScene();
+            const held = Qt.createQmlObject("import QtQuick3D; Node {}", s.rightHand);
+            held.parent = s.rightHand;
+            walk(s, 0.1);
+            held.destroy();
+            wait(20);
+            letGo(s);
+            tryVerify(() => !s.monitorShown, 1000);
+            compare(s.rightHand.visible !== undefined && s._still._hidden.length, 0);
+        }
     }
 }
