@@ -214,8 +214,17 @@ adb shell am start -n org.clayground.xr_room/org.qtproject.qt.android.bindings.Q
 ```
 
 In the room, A on the right controller lets the boxes and the ball fall again,
-and B puts you back at the start. Every five seconds the app logs how many
-pictures a second it reaches; the headset's own count is in the `VrApi` lines:
+and B puts you back at the start. The menu button on the left controller opens
+the comfort settings, which the app also asks for on its first start.
+
+X on the left controller starts a comfort check: the same way through the room
+for two minutes, one marked place after the other, with turns to both sides,
+two places to jump to and the ramp. At the end it asks how uncomfortable you
+feel, from 0 to 10, shows the last mark of each preset beside it and writes the
+result into the log. To compare two presets, take a break in between until you
+feel as you did before the first.
+
+Every five seconds the app logs how many pictures a second it reaches; the headset's own count is in the `VrApi` lines:
 
 ```bash
 adb logcat -v time | grep -E "xr-room:|VrApi.*FPS="

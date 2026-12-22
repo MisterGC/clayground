@@ -302,6 +302,39 @@ compare(room.position.z, -140)       // one second at 1.4 m/s
 The type's own tests are `plugins/clay_canvas3d/tests/tst_locomotion.qml`;
 `ctest --preset default -R canvas3d_qml` runs them.
 
+A menu that opens while a teleport is aimed calls `cancelTeleport()`: the arc
+goes and letting go does not jump. Setting `running` to false does the same.
+
+## Letting the person choose
+
+What makes one person sick another does not notice. `ComfortSettings` from
+[`Clayground.Xr`](../../plugins/xr/) stores how a person wants to be moved and
+has three presets for it; `ComfortPanel` shows and changes them. `XrScene`
+has both and needs nothing more. A viewer of your own binds the settings:
+
+```qml
+ComfortSettings { id: comfort }
+
+Locomotion3D {
+    // ...
+    moveStick: comfort.movement === "teleport" ? Qt.vector2d(0, 0) : leftStick
+    teleportAiming: comfort.movement !== "stick" && aimButton.pressed
+    steering: comfort.steering
+    turnMode: comfort.turning
+    turnStep: comfort.turnAngle
+    speedByStick: comfort.speedByStick
+    seated: comfort.seated
+    seatedLift: comfort.seatedLift
+}
+ComfortVignette3D {
+    // ...
+    strength: comfort.narrowing
+    look: comfort.narrowingLook
+}
+```
+
+`examples/xr-room/Sandbox.qml` does this in a window, with the panel on M.
+
 ## Trying it on the desktop
 
 The locomotion example walks a small room with the keyboard or a gamepad:
