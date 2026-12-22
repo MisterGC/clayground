@@ -53,6 +53,13 @@ env:
   CMAKE_BUILD_TYPE: Release
   AQT_VERSION: '>=3.2.0'
   EMSDK_VERSION: '4.0.7'
+  # The Quest build's own pins, the versions tools/quest-run and the manual's
+  # page "VR Setup on a Mac" use (#675). Qt is newer here than above: Qt 6.11
+  # is what the Quest apps are built with, and Clayground.Xr's still screen
+  # needs it.
+  QT_VERSION_ANDROID: '6.11.1'
+  ANDROID_PACKAGES: 'platform-tools platforms;android-36 build-tools;36.0.0 ndk;27.2.12479018'
+  ANDROID_NDK_VERSION: '27.2.12479018'
 
 jobs:
   desktop:
@@ -318,6 +325,78 @@ jobs:
         name: clayground-starter
         path: build/clayground-starter.zip
         retention-days: 7
+
+  # Builds the two VR examples for the Quest, so that build cannot break
+  # unnoticed (#675): the libraries, and the package with Meta's manifest that
+  # Gradle makes of them. It starts nothing. The packages are unsigned and are
+  # thrown away with the runner: no key, no secret and no upload in this job.
+  quest:
+    name: quest (compile only)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+
+    steps:
+    - name: Checkout
+      uses: actions/checkout@v7
+      with:
+        submodules: 'recursive'
+
+    # Brings the desktop kit of the same version along, whose tools run in
+    # the build
+    - name: Install Qt
+      uses: jurplel/install-qt-action@v4
+      with:
+        version: ${{ env.QT_VERSION_ANDROID }}
+        host: all_os
+        target: android
+        arch: android_arm64_v8a
+        modules: ${{ env.QT_MODULES }}
+        aqtversion: ${{ env.AQT_VERSION }}
+        cache: true
+
+    # An SDK of its own rather than the runner's: Qt takes the newest platform
+    # it finds, and the runner's image has previews and changes every week
+    - name: Install the Android SDK and NDK
+      run: |
+        sdk="$RUNNER_TEMP/android-sdk"
+        mkdir -p "$sdk"
+        read -ra packages <<< "$ANDROID_PACKAGES"
+        # yes ends with an error once sdkmanager stops reading
+        (yes || true) | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$sdk" "${packages[@]}" > sdkmanager.log || { cat sdkmanager.log; exit 1; }
+        {
+          echo "ANDROID_SDK_ROOT=$sdk"
+          echo "ANDROID_HOME=$sdk"
+          echo "ANDROID_NDK_ROOT=$sdk/ndk/$ANDROID_NDK_VERSION"
+          echo "JAVA_HOME=$JAVA_HOME_21_X64"
+        } >> "$GITHUB_ENV"
+
+    - name: Setup compiler cache
+      uses: hendrikmuhs/ccache-action@v1.2
+      with:
+        key: ubuntu-latest-quest
+        max-size: 1G
+        save: false
+
+    # As tools/quest-run configures it; the runner's image has Ninja
+    - name: Configure CMake
+      run: |
+        "$QT_ROOT_DIR/bin/qt-cmake" -B build -GNinja -DCMAKE_BUILD_TYPE=${{ env.CMAKE_BUILD_TYPE }} -DQT_HOST_PATH="$(dirname "$QT_ROOT_DIR")/gcc_64" -DANDROID_SDK_ROOT="$ANDROID_SDK_ROOT" -DANDROID_NDK_ROOT="$ANDROID_NDK_ROOT" -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache .
+
+    - name: Build
+      # The NDK is unpacked anew every run: ccache tells the compiler by its
+      # content, not by its time, as in the WASM job
+      env:
+        CCACHE_COMPILERCHECK: content
+        CCACHE_BASEDIR: ${{ github.workspace }}
+      run: cmake --build build --target xr_room_make_apk xr_cad_make_apk
+
+    - name: Save Compiler Cache
+      if: github.event_name != 'pull_request'
+      uses: actions/cache/save@v6
+      with:
+        path: ${{ github.workspace }}/.ccache
+        key: ccache-ubuntu-latest-quest-${{ github.run_id }}-${{ github.run_attempt }}
 
   # The browser checks of the starter bundle, on four runners of about a
   # minute each: they follow the WASM build, so they are the second half of
