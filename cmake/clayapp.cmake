@@ -26,6 +26,10 @@ include(CMakeParseArguments)
 #                 store ties an app to its id for good.
 #   APP_NAME    - The name people see on Android, in the app library for
 #                 example; <name> by default.
+#   ANDROID_PERMISSIONS - What the app may do on Android beyond the network,
+#                 by the names without "android.permission.":
+#                 CHANGE_WIFI_MULTICAST_STATE for LanRooms, for example. Not
+#                 with ANDROID_DIR, whose manifest is the app's own.
 #   QUEST       - Builds the Android app for Meta's Quest headsets: their VR
 #                 manifest, target level 34. Does nothing on other platforms.
 #                 tools/quest-run/quest-run <name> then builds it, installs it
@@ -71,6 +75,7 @@ macro(clay_app CLAY_APP_NAME)
             RES_FILES
             IOS_DIR
             ANDROID_DIR
+            ANDROID_PERMISSIONS
         )
     cmake_parse_arguments(CLAY_APP
                             "${_clay_app_options}"
@@ -251,12 +256,28 @@ macro(clay_app CLAY_APP_NAME)
             file(COPY "${CLAY_APP_TEMPLATE_DIR}/android/res"
                  DESTINATION "${_clay_app_android_dir}")
             if(CLAY_APP_QUEST)
-                configure_file("${CLAY_APP_TEMPLATE_DIR}/quest/AndroidManifest.xml"
-                               "${_clay_app_android_dir}/AndroidManifest.xml" COPYONLY)
+                # The permissions go in here: the list is written by hand, as
+                # the template says why
+                set(_clay_app_permissions "")
+                foreach(_permission IN LISTS CLAY_APP_ANDROID_PERMISSIONS)
+                    string(APPEND _clay_app_permissions
+                           "\n    <uses-permission android:name=\"android.permission.${_permission}\"/>")
+                endforeach()
+                set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+                             "${CLAY_APP_TEMPLATE_DIR}/quest/AndroidManifest.xml")
+                file(READ "${CLAY_APP_TEMPLATE_DIR}/quest/AndroidManifest.xml" _clay_app_manifest)
+                string(REPLACE "<!-- APP PERMISSIONS -->" "${_clay_app_permissions}"
+                       _clay_app_manifest "${_clay_app_manifest}")
+                file(CONFIGURE OUTPUT "${_clay_app_android_dir}/AndroidManifest.xml"
+                     CONTENT "@_clay_app_manifest@" @ONLY)
                 configure_file("${CLAY_APP_TEMPLATE_DIR}/quest/res/xml/network_security_config.xml"
                                "${_clay_app_android_dir}/res/xml/network_security_config.xml" COPYONLY)
             else()
                 file(REMOVE "${_clay_app_android_dir}/AndroidManifest.xml")
+                foreach(_permission IN LISTS CLAY_APP_ANDROID_PERMISSIONS)
+                    qt_add_android_permission(${PROJECT_NAME}
+                                              NAME "android.permission.${_permission}")
+                endforeach()
             endif()
             set_target_properties(${PROJECT_NAME} PROPERTIES
                 QT_ANDROID_APP_ICON "@drawable/icon")
