@@ -21,6 +21,8 @@ clay_fetch(mbedtls
     URL_HASH SHA256=bc54b818e87f49c0b3281dd85d24adaede0e63b4e822e3fbd49c005a38b9595b
 )
 
+set_property(GLOBAL APPEND PROPERTY CLAY_LICENSE_TEXTS "mbedtls|${mbedtls_SOURCE_DIR}/LICENSE")
+
 # They end up inside a shared library, on every platform
 set_target_properties(mbedtls mbedx509 mbedcrypto everest p256m
     PROPERTIES POSITION_INDEPENDENT_CODE ON)

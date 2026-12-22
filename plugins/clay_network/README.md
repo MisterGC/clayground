@@ -591,7 +591,9 @@ libdatachannel encrypts with a TLS library: OpenSSL on the desktop, Mbed TLS on
 Android, where no OpenSSL is to be had. Mbed TLS 3.6 is fetched from its
 project's release, pinned by checksum, built with the app and linked into it; it
 is under the Apache License 2.0 (or, at your choice, the GPL 2 or later), whose
-text and copyright notice an app you hand out has to bring along. A Quest package
+text an app you hand out has to bring along. `clay_app` puts it into every Android
+package, with those of libdatachannel and its parts, as `assets/licenses/*.txt`;
+an app with an `ANDROID_DIR` of its own does that itself. A Quest package
 grows by about 1.4 MB through networking as a whole.
 
 Either checks a `wss` signaling server against the certificates the device

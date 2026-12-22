@@ -38,6 +38,11 @@ include(CMakeParseArguments)
 #   DEVELOPMENT - The app is a tool for whoever develops with it and must not
 #                 reach anyone else: quest-upload refuses it.
 #
+# On Android the package carries the licence texts of the libraries the
+# plugins build into it, in assets/licenses. A plugin that brings one adds
+# "<name>|<file>" to the global property CLAY_LICENSE_TEXTS. An app with an
+# ANDROID_DIR of its own packs them itself.
+#
 # CLAY_QUEST_VERSION_CODE, a cache variable, is the version code of the QUEST
 # apps; a release channel refuses one it has had. quest-upload sets it.
 #
@@ -281,6 +286,15 @@ macro(clay_app CLAY_APP_NAME)
             endif()
             set_target_properties(${PROJECT_NAME} PROPERTIES
                 QT_ANDROID_APP_ICON "@drawable/icon")
+
+            # Whoever gets the package gets the terms of what is linked into
+            # it: Apache-2.0, for one, asks for that (#702)
+            get_property(_clay_app_texts GLOBAL PROPERTY CLAY_LICENSE_TEXTS)
+            foreach(_text IN LISTS _clay_app_texts)
+                string(REGEX MATCH "^([^|]+)[|](.+)$" _ "${_text}")
+                configure_file("${CMAKE_MATCH_2}"
+                               "${_clay_app_android_dir}/assets/licenses/${CMAKE_MATCH_1}.txt" COPYONLY)
+            endforeach()
         endif()
 
         if(CLAY_APP_APP_ID)

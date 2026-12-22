@@ -100,6 +100,13 @@ else()
                         ${CMAKE_CURRENT_SOURCE_DIR}/patches/apply_patch.cmake
     )
 
+    # The libraries of its own are linked in with it
+    set_property(GLOBAL APPEND PROPERTY CLAY_LICENSE_TEXTS
+        "libdatachannel|${libdatachannel_SOURCE_DIR}/LICENSE"
+        "libjuice|${libdatachannel_SOURCE_DIR}/deps/libjuice/LICENSE"
+        "usrsctp|${libdatachannel_SOURCE_DIR}/deps/usrsctp/LICENSE.md"
+        "plog|${libdatachannel_SOURCE_DIR}/deps/plog/LICENSE")
+
     set(PLATFORM_SOURCES
         claynetwork_native.cpp
         claynetwork_native.h
