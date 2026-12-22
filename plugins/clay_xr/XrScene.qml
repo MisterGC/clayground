@@ -184,8 +184,9 @@ XrView {
         in the scene, as a mouse would. Default false; it is always so while
         the settings are open.
 
-        For an app's own panel, see \l placeInFront(). The main hand points
-        until the other one's trigger is pulled. The sticks keep working.
+        For an app's own panel, see \l placeInFront(). Both hands point,
+        each with a ray, and half a trigger's way is a click. The sticks keep
+        working.
     */
     property bool pointing: false
 
@@ -468,24 +469,49 @@ XrView {
         if (!_pointerOn) mouse.leftMouseButton = false;
     }
 
-    // The other hand's first pull only takes the ray over: it clicks nothing
-    // the person has not seen the ray on.
+    // Either hand clicks, each has its ray: with one ray on the main hand, the
+    // other one's first pull only fetched it, and was lost on every opening.
+    // The ray moves over first, so that the press lands where that hand aims.
     function _trigger(controller, pressed) {
         if (!_pointerOn) return;
-        if (_pointer === controller) mouse.leftMouseButton = pressed;
-        else if (pressed && !mouse.leftMouseButton) _pointer = controller;
+        if (_pointer !== controller) {
+            if (!pressed || mouse.leftMouseButton) return;
+            _pointer = controller;
+        }
+        mouse.leftMouseButton = pressed;
     }
 
+    // Read by its way and not by Qt's pressed, which wants more than 0.9 of
+    // it: a light pull was no click. Down at half, up well below that, so a
+    // finger that trembles in between clicks once.
     component Trigger: XrInputAction {
+        id: trigger
+        required property XrController aimer
+        property bool _down: false
         actionId: [XrInputAction.TriggerPressed, XrInputAction.TriggerValue]
+        function read(way) {
+            const down = way >= (_down ? 0.3 : 0.5);
+            if (down === _down) return;
+            _down = down;
+            xr._trigger(aimer, down);
+        }
+        onValueChanged: read(value)
+        // A controller that went to sleep, or a headset taken off, in mid-pull
+        // never says that it was let go
+        readonly property Connections _asleep: Connections {
+            target: trigger.aimer
+            function onVisibleChanged() { if (!trigger.aimer.visible) trigger.read(0); }
+        }
     }
     Trigger {
+        id: leftTrigger
         controller: XrInputAction.LeftController
-        onPressedChanged: xr._trigger(leftController, pressed)
+        aimer: leftController
     }
     Trigger {
+        id: rightTrigger
         controller: XrInputAction.RightController
-        onPressedChanged: xr._trigger(rightController, pressed)
+        aimer: rightController
     }
     XrVirtualMouse {
         id: mouse
@@ -504,22 +530,23 @@ XrView {
         }
     }
 
-    // The ray, and a dot where it meets something
-    Node {
+    // The ray of a hand, and a dot where it meets something
+    component RayPart: Model {
+        castsShadows: false
+        receivesShadows: false
+        materials: PrincipledMaterial {
+            baseColor: "#e8f0ff"
+            lighting: PrincipledMaterial.NoLighting
+        }
+    }
+    component Ray: Node {
         id: ray
+        required property XrController from
         property real reach: 300
         property bool meets: false
-        visible: xr._pointerOn && xr._pointer.visible
-        position: xr._pointer.scenePosition
-        rotation: xr._pointer.sceneRotation
-        component RayPart: Model {
-            castsShadows: false
-            receivesShadows: false
-            materials: PrincipledMaterial {
-                baseColor: "#e8f0ff"
-                lighting: PrincipledMaterial.NoLighting
-            }
-        }
+        visible: xr._pointerOn && from.visible
+        position: from.scenePosition
+        rotation: from.sceneRotation
         RayPart {
             source: "#Cylinder"
             eulerRotation.x: -90
@@ -532,15 +559,17 @@ XrView {
             z: -ray.reach
             scale: Qt.vector3d(0.014, 0.014, 0.014)
         }
-    }
-    FrameAnimation {
-        running: ray.visible
-        onTriggered: {
-            const hit = xr.rayPick(xr._pointer.scenePosition, xr._pointer.forward);
-            ray.meets = hit.hitType !== PickResult.Null;
-            ray.reach = ray.meets ? hit.distance : 300;
+        FrameAnimation {
+            running: ray.visible
+            onTriggered: {
+                const hit = xr.rayPick(ray.from.scenePosition, ray.from.forward);
+                ray.meets = hit.hitType !== PickResult.Null;
+                ray.reach = ray.meets ? hit.distance : 300;
+            }
         }
     }
+    Ray { id: leftRay; from: leftController }
+    Ray { id: rightRay; from: rightController }
 
     // ---------------------------------------------------------------- the still screen
 
@@ -554,7 +583,7 @@ XrView {
         room: room
         head: headCamera
         walker: walker
-        viewerNodes: [room, ray, still]
+        viewerNodes: [room, leftRay, rightRay, still]
         environment: xr.environment
         wanted: xr._monitorWorks && comfortSettings.narrowingLook === "monitor"
                 && comfortSettings.narrowing !== "off"
@@ -596,6 +625,8 @@ XrView {
     readonly property XrSticks _stickLogic: sticks
     readonly property Loader3D _settingsLoader: settingsLoader
     readonly property XrVirtualMouse _mouse: mouse
+    readonly property Trigger _leftTrigger: leftTrigger
+    readonly property Trigger _rightTrigger: rightTrigger
     XrSticks {
         id: sticks
         mainHand: comfortSettings.mainHand

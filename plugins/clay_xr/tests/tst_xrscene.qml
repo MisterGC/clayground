@@ -238,21 +238,64 @@ Item {
             verify(t._mouseOn, "declared by the app");
         }
 
-        function test_the_other_hand_takes_the_ray_over_before_it_clicks() {
+        // The panel opens with the main hand's ray each time, so whoever uses
+        // the other hand lost a pull on every opening (seen on the Quest 3)
+        function test_either_hand_clicks_with_its_first_pull() {
+            const s = createTemporaryObject(sceneComponent, holder);
+            for (let opening = 1; opening <= 3; ++opening) {
+                s.openSettings();
+                verify(s._mouse.source === s.rightHand, "the main hand points");
+                s._leftTrigger.read(1);
+                verify(s._mouse.source === s.leftHand, "the click comes from the hand that pulled");
+                verify(s._mouse.leftMouseButton, "opening " + opening + ": the first pull clicks");
+                s._rightTrigger.read(1);
+                verify(s._mouse.source === s.leftHand, "no change of hands in mid-click");
+                s._rightTrigger.read(0);
+                verify(s._mouse.leftMouseButton, "nor an end of it");
+                s._leftTrigger.read(0);
+                verify(!s._mouse.leftMouseButton);
+                s.closeSettings();
+            }
+        }
+
+        // Qt calls a trigger pressed above 0.9 of its way only
+        function test_a_light_pull_is_a_click() {
             const s = createTemporaryObject(sceneComponent, holder);
             s.openSettings();
-            verify(s._mouse.source === s.rightHand, "the main hand points");
-            s._trigger(s.leftHand, true);
-            verify(s._mouse.source === s.leftHand, "the first pull moves the ray");
-            verify(!s._mouse.leftMouseButton, "and clicks nothing");
-            s._trigger(s.leftHand, false);
-            s._trigger(s.leftHand, true);
-            verify(s._mouse.leftMouseButton, "the second one clicks");
-            s._trigger(s.rightHand, true);
-            verify(s._mouse.source === s.leftHand, "no change of hands in mid-click");
-            s._trigger(s.rightHand, false);
-            s._trigger(s.leftHand, false);
+            const t = s._rightTrigger;
+            t.read(0.2);
+            verify(!s._mouse.leftMouseButton, "a finger that rests on it");
+            t.read(0.6);
+            verify(s._mouse.leftMouseButton, "pulled a good half");
+            t.read(0.4);
+            verify(s._mouse.leftMouseButton, "a finger that trembles does not click twice");
+            t.read(0.02);
+            verify(!s._mouse.leftMouseButton, "let go, though not quite back at 0");
+            t.read(0.7);
+            verify(s._mouse.leftMouseButton, "and again");
+        }
+
+        function test_a_controller_asleep_in_mid_pull_lets_go() {
+            const s = createTemporaryObject(sceneComponent, holder);
+            s.rightHand.visible = true;             // as Qt does once it is tracked
+            s.openSettings();
+            s._rightTrigger.read(1);
+            verify(s._mouse.leftMouseButton);
+            s.rightHand.visible = false;
+            verify(!s._mouse.leftMouseButton, "nobody says that it was let go");
+            s.rightHand.visible = true;
+            s._rightTrigger.read(1);
+            verify(s._mouse.leftMouseButton, "the next pull is one");
+        }
+
+        function test_a_pull_that_began_before_the_panel_is_not_a_click() {
+            const s = createTemporaryObject(sceneComponent, holder);
+            s._rightTrigger.read(1);
+            s.openSettings();
             verify(!s._mouse.leftMouseButton);
+            s._rightTrigger.read(0);
+            s._rightTrigger.read(1);
+            verify(s._mouse.leftMouseButton, "the next one is");
         }
 
         function test_teleport_fade_covers_the_view() {

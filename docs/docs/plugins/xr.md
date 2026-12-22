@@ -96,8 +96,8 @@ and `vignette`.
 
 People differ in what makes them sick, so how they are moved is theirs to
 choose. On the first start `XrScene` asks, once, and the menu button on the
-left controller brings up every setting later. Point with a controller - the
-ray shows where - and pull the trigger to click. The sticks do nothing while
+left controller brings up every setting later. Point with either controller -
+its ray shows where - and pull the trigger half way to click. The sticks do nothing while
 the panel is open. The choices are stored and hold on the next start.
 
 | Preset | Moving | Turning | Speed | Edge of the view |
