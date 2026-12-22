@@ -17,6 +17,11 @@ if (NOT (EMSCRIPTEN OR IOS OR ANDROID))
     add_subdirectory (topdown)
 endif()
 
+# A room for a VR headset; there only where Clayground.Xr is (#672)
+if (TARGET ClayXr)
+    add_subdirectory (xr-room)
+endif()
+
 # pluginlive requires desktop features
 if (NOT (ANDROID OR IOS OR EMSCRIPTEN))
     add_subdirectory (pluginlive)
