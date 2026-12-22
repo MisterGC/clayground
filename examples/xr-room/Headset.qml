@@ -1,7 +1,8 @@
 // (c) Clayground Contributors - MIT License, see "LICENSE" file
 
 // The room in a headset. The movement is XrScene's own: walk for real, left
-// stick walks, right stick turns and teleports.
+// stick walks, right stick turns and teleports, and the menu button on the
+// left controller opens the comfort settings.
 
 import QtQuick
 import QtQuick3D
@@ -24,6 +25,52 @@ XrScene {
         controller: XrInputAction.RightController
         actionId: [XrInputAction.Button2Pressed]
         onPressedChanged: if (pressed) scene.recenter()
+    }
+
+    // X on the left controller starts the two-minute comfort check, or gives
+    // it up. The same start and the same room each time.
+    XrInputAction {
+        controller: XrInputAction.LeftController
+        actionId: [XrInputAction.Button1Pressed]
+        onPressedChanged: {
+            if (!pressed || !scene.tracking || scene.settingsOpen) return;
+            if (course.running) { course.stop(); return; }
+            scene.marking = false;
+            scene.courseWith = scene.comfort.preset;
+            scene.recenter();
+            room.dropAgain();
+            course.start();
+        }
+    }
+
+    property string courseWith: ""
+    property bool marking: false
+    pointing: marking
+
+    Course {
+        id: course
+        walker: scene.locomotion
+        onFinished: {
+            scene.placeInFront(boardPlace, 110);
+            scene.marking = true;
+        }
+    }
+    Node {
+        id: boardPlace
+        Loader3D {
+            active: scene.marking
+            sourceComponent: Node {
+                scale: Qt.vector3d(0.1, 0.1, 0.1)
+                MarkBoard {
+                    x: -width / 2; y: -height / 2
+                    Component.onCompleted: ask(scene.courseWith)
+                    onMarked: (mark) => console.log("xr-room: comfort check with \"" + preset
+                        + "\", " + course.duration + " s, " + course.reached
+                        + " places reached, discomfort " + mark + " of 10")
+                    onDone: Qt.callLater(() => { scene.marking = false; })
+                }
+            }
+        }
     }
 
     // Without a headset this app has nothing to show

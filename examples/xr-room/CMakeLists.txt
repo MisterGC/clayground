@@ -21,10 +21,12 @@ clay_app( xr_room
         Sandbox.qml
         Headset.qml
         Room.qml
+        Course.qml
+        MarkBoard.qml
 )
 
-# How long the room's ball falls: measured in the simulation, so no picture is
-# needed.
+# How long the room's ball falls, and whether the comfort check can be walked:
+# measured in the simulation, so no picture is needed.
 if (NOT (ANDROID OR IOS OR EMSCRIPTEN))
     include (claytest)
     clay_add_qml_test(xr_room_qml IMPORTS_BUILT_MODULE

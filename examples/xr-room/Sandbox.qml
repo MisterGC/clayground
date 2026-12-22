@@ -10,6 +10,7 @@ import QtQuick
 import QtQuick3D
 import Clayground.Canvas3D
 import Clayground.GameController
+import Clayground.Xr
 
 Item {
     id: root
@@ -19,6 +20,24 @@ Item {
     property alias walker: walker
     property alias room: room
     property alias view: view
+    property alias comfort: comfort
+    property alias course: course
+    property bool settingsOpen: false
+    property bool marking: false
+
+    // The same settings as in the headset, bound by hand: XrScene does this
+    // for itself
+    ComfortSettings { id: comfort }
+    readonly property bool handsOff: settingsOpen || marking
+    onHandsOffChanged: if (handsOff) walker.cancelTeleport()
+
+    function startCourse() {
+        if (course.running) { course.stop(); return; }
+        walker.placeHead(Qt.vector3d(0, 0, 250), 0);
+        room.dropAgain();
+        board.ask(comfort.preset);
+        course.start();
+    }
 
     Component.onCompleted: keys.forceActiveFocus()
 
@@ -43,8 +62,10 @@ Item {
     function clamp1(v) { return Math.max(-1, Math.min(1, v)); }
 
     Keys.onPressed: (event) => {
-        if (event.key !== Qt.Key_X) return;
-        room.dropAgain();
+        if (event.key === Qt.Key_X) room.dropAgain();
+        else if (event.key === Qt.Key_M) settingsOpen = !settingsOpen;
+        else if (event.key === Qt.Key_C && !handsOff) startCourse();
+        else return;
         event.accepted = true;
     }
 
@@ -71,8 +92,8 @@ Item {
                 fieldOfView: 70
                 ComfortVignette3D {
                     locomotion: walker
-                    strength: "high"
-                    look: "grid"
+                    strength: comfort.narrowing
+                    look: comfort.narrowingLook
                     fullSpeed: walker.walkSpeed
                     fade: walker.fade
                 }
@@ -87,13 +108,38 @@ Item {
             headRotation: Quaternion.fromEulerAngles(-8, 0, 0)
             handPosition: headPosition.plus(Qt.vector3d(15, -45, -30))
             handRotation: Quaternion.fromEulerAngles(-20, 0, 0)
-            moveStick: Qt.vector2d(root.clamp1(keys.axisX + pad.axisX),
+            moveStick: root.handsOff || comfort.movement === "teleport" ? Qt.vector2d(0, 0)
+                     : Qt.vector2d(root.clamp1(keys.axisX + pad.axisX),
                                    root.clamp1(keys.axisY + pad.axisY))
-            turnStick: root.clamp1(keys.axisRightX + pad.axisRightX)
-            teleportAiming: keys.buttonAPressed || pad.buttonAPressed
+            turnStick: root.handsOff ? 0 : root.clamp1(keys.axisRightX + pad.axisRightX)
+            teleportAiming: !root.handsOff && comfort.movement !== "stick"
+                            && (keys.buttonAPressed || pad.buttonAPressed)
+            steering: comfort.steering
+            turnMode: comfort.turning
+            turnStep: comfort.turnAngle
+            speedByStick: comfort.speedByStick
+            seated: comfort.seated
+            seatedLift: comfort.seatedLift
         }
 
         Room { id: room }
+        Course { id: course; walker: walker; onFinished: root.marking = true }
+    }
+
+    ComfortPanel {
+        anchors.centerIn: parent
+        scale: Math.min(1, root.height / (height + 20))
+        visible: root.settingsOpen
+        settings: comfort
+        locomotion: walker
+        hint: qsTr("M opens and closes this.")
+        onDone: root.settingsOpen = false
+    }
+    MarkBoard {
+        id: board
+        anchors.centerIn: parent
+        visible: root.marking
+        onDone: root.marking = false
     }
 
     Rectangle {
@@ -108,6 +154,7 @@ Item {
             color: "#e8e8e8"
             font.pixelSize: 13
             text: "W A S D  walk, Q E  turn\nSpace  aim, let go to teleport\nX  let things fall again"
+                  + "\nM  comfort settings\nC  two-minute comfort check"
         }
     }
 }
