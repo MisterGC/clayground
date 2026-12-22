@@ -41,6 +41,8 @@
       url: /docs/manual/vr-movement/
     - title: VR Setup on a Mac
       url: /docs/manual/vr-quest-setup/
+    - title: Quest Apps for Testers
+      url: /docs/manual/vr-quest-testers/
 
 - title: Plugin Reference
   url: /docs/plugins/
