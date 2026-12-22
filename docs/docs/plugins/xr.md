@@ -183,9 +183,10 @@ XrScene {
 
 ## Building for the Quest
 
-An app that adds `QUEST` to its `clay_app()` call builds as a Quest app; the
-steps are on the manual page
-[VR Setup on a Mac](/docs/manual/vr-quest-setup/).
+An app that adds `QUEST` to its `clay_app()` call builds as a Quest app, and
+`tools/quest-run/quest-run <app>` builds it, installs it on the headset, starts
+it and shows its log. The manual page
+[VR Setup on a Mac](/docs/manual/vr-quest-setup/) has both.
 
 ## API Reference
 

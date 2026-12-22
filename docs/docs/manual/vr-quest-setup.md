@@ -8,7 +8,8 @@ This page sets up a Mac with Apple Silicon to build a Qt VR app, run it in
 Meta's XR Simulator and install it on a Meta Quest 3 over USB. It uses Qt's
 own example `xr_simple`, so the tools are proven before any clayground code
 goes into the headset; [Clayground's own example](#claygrounds-example-room)
-comes after it. Movement in a scene is on [VR Movement](../vr-movement/).
+comes after it. Movement in a scene is on [VR Movement](../vr-movement/), and
+[Quest Apps for Testers](../vr-quest-testers/) brings an app to other people.
 
 > **Status.** Steps marked *checked* were run on a Mac with Qt 6.11.1 and
 > macOS 27.2. The others are prepared from Qt's and Meta's documentation and
@@ -193,24 +194,11 @@ cmake --preset default && cmake --build --preset default
 ./build/bin/xr_room.app/Contents/MacOS/xr_room --xr     # the simulator
 ```
 
-For the Quest (building and signing are checked, the headset is not): the
-whole of clayground is configured with the Android kit, and one app is built
-from it. `JAVA_HOME`, `ANDROID_SDK_ROOT`, `BT` and the key are those from
-above.
+On the Quest, with the cable in or over [Wi-Fi](#over-wi-fi), one command
+builds the app, installs it, starts it and shows its log:
 
 ```bash
-~/Qt/6.11.1/android_arm64_v8a/bin/qt-cmake -S . -B build-quest -G Ninja \
-    -DQT_HOST_PATH=$HOME/Qt/6.11.1/macos \
-    -DANDROID_SDK_ROOT=$ANDROID_SDK_ROOT \
-    -DANDROID_NDK_ROOT=$ANDROID_SDK_ROOT/ndk/27.2.12479018 \
-    -DCMAKE_BUILD_TYPE=Release
-cmake --build build-quest --target xr_room_make_apk
-
-$BT/apksigner sign --ks ~/dev-keys/quest-dev.keystore --ks-pass pass:android \
-    --ks-key-alias dev --out build-quest/xr_room.apk \
-    build-quest/examples/xr-room/android-build/build/outputs/apk/release/android-build-release-unsigned.apk
-adb install -r build-quest/xr_room.apk
-adb shell am start -n org.clayground.xr_room/org.qtproject.qt.android.bindings.QtActivity
+tools/quest-run/quest-run xr_room
 ```
 
 In the room, A on the right controller lets the boxes and the ball fall again,
@@ -224,11 +212,84 @@ feel, from 0 to 10, shows the last mark of each preset beside it and writes the
 result into the log. To compare two presets, take a break in between until you
 feel as you did before the first.
 
-Every five seconds the app logs how many pictures a second it reaches; the headset's own count is in the `VrApi` lines:
+Every five seconds the app logs how many pictures a second it reaches; the
+headset's own count is in the `VrApi` lines of the log file:
 
 ```bash
-adb logcat -v time | grep -E "xr-room:|VrApi.*FPS="
+grep -E "xr-room:|VrApi.*FPS=" build-quest/quest-run/xr_room.log
 ```
+
+## One command to the headset
+
+`tools/quest-run/quest-run <app>` takes any app whose `clay_app()` has
+`QUEST`, by its name or its folder. Building and signing are checked, and so
+is the answer when no headset is connected; installing, starting and the log
+have only been run against a stand-in for `adb`, not with a headset yet.
+
+- **It finds the tools itself**, where this page installs them: Qt for Android,
+  the SDK with `adb`, the NDK, and a Java that is new enough, also when your
+  shell's `JAVA_HOME` is an older one. What is missing it names.
+- **It builds only what changed**, in `build-quest`. The first build takes some
+  minutes, one after an edit of a QML file about six seconds on the Mac this
+  was measured on.
+- **It signs the app** with `~/dev-keys/quest-dev.keystore` and makes that key
+  if there is none. `QUEST_KEYSTORE` names another file and
+  `QUEST_KEYSTORE_PASS` its password; the key inside has the alias `dev`.
+- **It shows the app's lines only**, and Android's report when the app
+  crashes. The log file it names at the end holds everything the headset
+  logged meanwhile, of the last run of that app.
+- **Ctrl+C stops the app** on the headset and ends the run. Closing the app in
+  the headset ends it too.
+
+The options, `--help` has the rest:
+
+| Option | |
+|---|---|
+| `--wifi` | over Wi-Fi, see below |
+| `--device <serial or IP>` | which headset, when several are connected |
+| `--seconds <n>` | stop the app after n seconds |
+| `--build-only` | build and sign, no headset needed |
+| `--json` | the result as one JSON document on stdout, all else on stderr |
+| `--source <folder>` | the CMake project the app is in, when it is not clayground |
+| `-- <arguments>` | what follows goes to the app; no spaces inside one argument |
+
+The last lines say how it went:
+
+```
+quest-run: ok
+  app      xr_room 1.0 (org.clayground.xr_room)
+  headset  Quest 3, USB, <serial>, Android 14
+  build    fdc0d058, Qt 6.11.1, sha256 67e403428043, .../build-quest/quest-run/xr_room.apk
+  ended    it was closed in the headset
+  log      .../build-quest/quest-run/xr_room.log
+```
+
+| Exit code | |
+|---|---|
+| 0 | the app ran and was stopped or closed |
+| 1 | the app crashed or ended with an error |
+| 2 | a wrong call, or a tool is missing |
+| 3 | no headset, or the connection to it was lost |
+| 4 | the build or the signing failed |
+| 5 | the headset did not install or start the app |
+| 130 | stopped before the app ran |
+
+### Over Wi-Fi
+
+With the headset on the cable and in the same network as the Mac, once:
+
+```bash
+tools/quest-run/quest-run xr_room --wifi
+```
+
+This switches the headset's `adb` to Wi-Fi (`adb tcpip 5555`, then
+`adb connect`), and the cable can go. Afterwards the headset counts as
+connected, with or without `--wifi`; `--wifi` also connects again to the
+address it used last, after the Mac slept for example. A restart of the
+headset switches it back, and the cable is needed once more.
+
+While it is on, the headset takes `adb` connections from the network, from
+computers you allowed in the headset only. `adb usb` switches it off.
 
 ### A Quest app of your own
 
@@ -241,6 +302,7 @@ clay_app( my_room
     VERSION 1.0
     QUEST
     APP_ID com.example.myroom       # org.clayground.my_room without it
+    APP_NAME "My Room"              # what the headset's library shows
     LINK_LIBS Qt::Core Qt::Qml Qt::Quick Qt::Quick3D Qt::Quick3DXr
     QML_FILES Main.qml
 )
