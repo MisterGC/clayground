@@ -355,13 +355,16 @@ XrView {
         _asking = asking;
         _endWalk();
         _hideBoards();
-        _placeSettings();
         _settingsOpen = true;
+        _placeSettings();
     }
 
     // ---------------------------------------------------------------- where a panel stands
 
-    readonly property size _settingsSize: Qt.size(68, 90)
+    // The page's own size at a millimetre a pixel; there is one while it is open
+    readonly property size _settingsSize: settingsLoader.item
+        ? Qt.size(settingsLoader.item.panel.width / 10, settingsLoader.item.panel.height / 10)
+        : Qt.size(68, 90)
     function _placeSettings() { _place(settingsPlace, 110, _settingsSize, true); }
 
     // An app's boards wait while the settings are open. By their scale, which

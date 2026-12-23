@@ -384,6 +384,21 @@ Item {
             looksRight(s);
         }
 
+        // Room is kept for the page as large as it is
+        function test_settings_are_free_at_any_size() {
+            const boxes = [box(-35, 145, 35, 215, 102)];
+            const s = standing(150, boxes);
+            s.openSettings();
+            const panel = s._settingsLoader.item.panel;
+            compare(s._settingsSize, Qt.size(panel.width / 10, panel.height / 10));
+            const before = s._settingsLoader.sceneScale.x;
+            panel.height = 1300;
+            compare(s._settingsSize.height, 130);
+            s.recenter();
+            verify(s._settingsLoader.sceneScale.x < before - 0.05,
+                   "a longer page is put nearer, before the table");
+        }
+
         // An app that puts the person elsewhere while they are asked, as a
         // meeting that is joined at the start does
         function test_settings_are_free_after_a_move() {
