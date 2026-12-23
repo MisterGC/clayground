@@ -37,6 +37,10 @@ Item {
         XrScene { comfort.storeName: ""; pointing: true }
     }
 
+    // The table's size and place, in the way of rays for nobody
+    Component { id: plainCube; Model { source: "#Cube"; position: Qt.vector3d(0, 50, 180); scale: Qt.vector3d(0.7, 1, 0.7) } }
+    Component { id: boardComponent; Node {} }
+
     TestCase {
         name: "XrScene"
 
@@ -244,12 +248,12 @@ Item {
             const s = createTemporaryObject(sceneComponent, holder);
             for (let opening = 1; opening <= 3; ++opening) {
                 s.openSettings();
-                verify(s._mouse.source === s.rightHand, "the main hand points");
+                verify(s._pointer === s.rightHand, "the main hand points");
                 s._leftTrigger.read(1);
-                verify(s._mouse.source === s.leftHand, "the click comes from the hand that pulled");
+                verify(s._pointer === s.leftHand, "the click comes from the hand that pulled");
                 verify(s._mouse.leftMouseButton, "opening " + opening + ": the first pull clicks");
                 s._rightTrigger.read(1);
-                verify(s._mouse.source === s.leftHand, "no change of hands in mid-click");
+                verify(s._pointer === s.leftHand, "no change of hands in mid-click");
                 s._rightTrigger.read(0);
                 verify(s._mouse.leftMouseButton, "nor an end of it");
                 s._leftTrigger.read(0);
@@ -296,6 +300,195 @@ Item {
             s._rightTrigger.read(0);
             s._rightTrigger.read(1);
             verify(s._mouse.leftMouseButton, "the next one is");
+        }
+
+        // ---------------------------------------------- where the settings stand
+
+        // A box on the ground from (x0, z0) to (x1, z1), h high, as rays see it
+        function box(x0, z0, x1, z1, h) { return { a: [x0, 0, z0], b: [x1, h, z1] }; }
+        // How far along the way it is met, -1 for never
+        function meet(b, from, way) {
+            const o = [from.x, from.y, from.z], d = [way.x, way.y, way.z];
+            let enter = 0, leave = Infinity;
+            for (let k = 0; k < 3; ++k) {
+                if (Math.abs(d[k]) < 1e-9) {
+                    if (o[k] < b.a[k] || o[k] > b.b[k]) return -1;
+                    continue;
+                }
+                const t = [(b.a[k] - o[k]) / d[k], (b.b[k] - o[k]) / d[k]];
+                enter = Math.max(enter, Math.min(...t));
+                leave = Math.min(leave, Math.max(...t));
+            }
+            return enter <= leave ? enter : -1;
+        }
+        function among(boxes) {
+            return (from, dir, length) => {
+                const ways = boxes.map(b => meet(b, from, dir)).filter(t => t >= 0 && t <= length);
+                if (ways.length === 0) return { hit: false };
+                const t = Math.min(...ways);
+                return { hit: true, distance: t, position: from.plus(dir.times(t)),
+                         normal: Qt.vector3d(0, 1, 0) };
+            };
+        }
+        // A scene that was asked already, with a person whose eyes are that high
+        function standing(eyes, boxes) {
+            const s = createTemporaryObject(sceneComponent, holder);
+            s.comfort.asked = true;
+            if (boxes) s.locomotion.castRay = among(boxes);
+            s.head.position = Qt.vector3d(0, eyes, 0);
+            s._awaitHead();
+            return s;
+        }
+        // Whether an eye sees all of the settings, corner to corner
+        function seesAll(s, boxes) {
+            const eye = s.locomotion.headScenePosition();
+            const place = s._settingsLoader;
+            for (let x = -34; x <= 34; x += 4) {
+                for (let y = -45; y <= 45; y += 5) {
+                    const way = place.mapPositionToScene(Qt.vector3d(x, y, 0)).minus(eye);
+                    if (boxes.some(b => { const t = meet(b, eye, way); return t >= 0 && t <= 1; }))
+                        return "hidden at " + x + ", " + y;
+                }
+            }
+            return "";
+        }
+        // As large as ever for the eye, and not further away than a hand reaches
+        function looksRight(s) {
+            const place = s._settingsLoader;
+            const far = place.scenePosition.minus(s.locomotion.headScenePosition());
+            const deep = Math.hypot(far.x, far.z);
+            verify(deep >= 30 && deep <= 110.01, "at " + deep);
+            fuzzyCompare(place.sceneScale.x, deep / 110, 1e-3);
+        }
+
+        function test_settings_are_free_data() {
+            const table = box(-35, 165, 35, 235, 80);           // its edge 65 ahead
+            return [
+                { tag: "nothing there", eyes: 165, boxes: [] },
+                // The one of examples/xr-meet, by somebody who sits: "Start"
+                // stood in it, and the question could not be left
+                { tag: "a table lower than the eyes", eyes: 125, boxes: [box(-35, 145, 35, 215, 102)] },
+                { tag: "a table close by", eyes: 125, boxes: [table] },
+                { tag: "a counter at the belly", eyes: 120, boxes: [box(-200, 200, 200, 275, 95)] },
+                { tag: "a wall", eyes: 165, boxes: [box(-400, 210, 400, 230, 250)] },
+                { tag: "a wall before the nose", eyes: 165, boxes: [box(-400, 250, 400, 268, 250)] },
+                { tag: "a pillar beside the middle", eyes: 165, boxes: [box(20, 215, 40, 235, 250)] },
+                { tag: "a corner", eyes: 165, boxes: [box(-400, 240, 400, 260, 250),
+                                                       box(30, 100, 50, 400, 250)] }
+            ];
+        }
+        function test_settings_are_free(d) {
+            const s = standing(d.eyes, d.boxes);
+            s.openSettings();
+            compare(seesAll(s, d.boxes), "");
+            looksRight(s);
+        }
+
+        // An app that puts the person elsewhere while they are asked, as a
+        // meeting that is joined at the start does
+        function test_settings_are_free_after_a_move() {
+            const boxes = [box(-35, -35, 35, 35, 102)];
+            const s = createTemporaryObject(sceneComponent, holder);
+            s.locomotion.castRay = among(boxes);
+            s.head.position = Qt.vector3d(0, 125, 0);
+            s._awaitHead();
+            verify(s.settingsOpen, "asked in the open");
+            looksRight(s);
+            s.startPosition = Qt.vector3d(0, 0, -100);
+            s.startYaw = 180;
+            s.recenter();
+            compare(seesAll(s, boxes), "");
+        }
+
+        function test_settings_give_way_to_what_comes() {
+            const boxes = [];
+            const s = standing(165, boxes);
+            s.openSettings();
+            boxes.push(box(-30, 210, 30, 230, 180));
+            s.locomotion.castRay = among(boxes);
+            tryVerify(() => seesAll(s, boxes) === "", 3000, "they come before it");
+        }
+
+        // What no ray finds covers them all the same
+        function test_settings_are_free_of_what_is_not_pickable() {
+            const s = standing(125);
+            const thing = createTemporaryObject(plainCube, s);
+            verify(!thing.pickable);
+            s._boundsOf = (model) => ({ minimum: Qt.vector3d(-50, -50, -50),
+                                        maximum: Qt.vector3d(50, 50, 50) });
+            s.openSettings();
+            compare(seesAll(s, [box(-35, 145, 35, 215, 100)]), "");
+            looksRight(s);
+            s.closeSettings();
+            thing.visible = false;
+            s.openSettings();
+            compare(s._settingsLoader.sceneScale.x, 1, "nothing in the way that is not shown");
+            // A sky is around the eye and in front of nothing
+            s.closeSettings();
+            thing.scale = Qt.vector3d(90, 90, 90);
+            thing.visible = true;
+            s.openSettings();
+            compare(s._settingsLoader.sceneScale.x, 1);
+        }
+
+        // ---------------------------------------------- an app's own board
+
+        function test_an_open_board_waits_for_the_settings() {
+            const s = standing(165);
+            const board = createTemporaryObject(boardComponent, s);
+            s.placeInFront(board, 110);
+            const there = board.scenePosition;
+            const z = there.z;
+            compare(board.scale.x, 1);
+            s.openSettings();
+            verify(board.scale.x < 1e-3, "gone while the settings are there");
+            board.visible = false;
+            board.visible = true;       // the app may say what it likes
+            verify(board.scale.x < 1e-3);
+            s.closeSettings();
+            compare(board.scale.x, 1, "back");
+            compare(board.scenePosition.z, z, "where it was");
+        }
+
+        function test_a_board_waits_for_the_question() {
+            const s = createTemporaryObject(sceneComponent, holder);
+            const board = createTemporaryObject(boardComponent, s);
+            // as soon as there is a viewer, as an app would
+            s.trackingChanged.connect(() => s.placeInFront(board, 110));
+            wear(s);
+            verify(s.settingsOpen);
+            verify(board.scale.x < 1e-3, "the question comes first");
+            s.placeInFront(board, 90);
+            verify(board.scale.x < 1e-3, "also for one that comes during it");
+            s.head.rotation = Quaternion.fromEulerAngles(0, 90, 0);
+            s.closeSettings();
+            fuzzyCompare(board.scenePosition.x, -90, 1e-2, "then it is where they look now");
+            compare(board.scale.x, 1);
+        }
+
+        function test_only_the_settings_are_reached_while_they_are_open() {
+            const boxes = [box(-60, 150, 60, 230, 80)];
+            const s = standing(150, boxes);
+            const place = s._settingsLoader;
+            s.openSettings();
+            // A hand below the table's top, aiming up at the panel through it
+            const at = place.mapPositionToScene(Qt.vector3d(10, -30, 0));
+            s.rightHand.position = Qt.vector3d(20, 60, -20);
+            const way = at.minus(s.rightHand.scenePosition).normalized();
+            s.rightHand.rotation = Quaternion.lookAt(Qt.vector3d(0, 0, 0), way);
+            s._rightTrigger.read(1);
+            const from = place.mapPositionFromScene(s._mouse.source.scenePosition);
+            fuzzyCompare(from.x, 10, 0.05, "the mouse is right before what is aimed at");
+            fuzzyCompare(from.y, -30, 0.05);
+            verify(from.z > 0 && from.z < 2, "with nothing in between, z " + from.z);
+            s._rightTrigger.read(0);
+            // beside the panel: nothing, and nothing of the scene behind it
+            s.rightHand.rotation = Quaternion.fromEulerAngles(0, 60, 0);
+            s._rightTrigger.read(1);
+            verify(s._mouse.source.scenePosition.y < -1e4);
+            s.closeSettings();
+            s.pointing = true;
+            verify(s._mouse.source === s.rightHand, "an app's board is used from the hand");
         }
 
         function test_teleport_fade_covers_the_view() {

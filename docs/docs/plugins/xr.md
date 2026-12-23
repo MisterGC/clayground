@@ -161,7 +161,9 @@ nothing is drawn for it.
 
 Any Qt Quick item in the scene can be used with the controller's ray and
 trigger while `pointing` is true, and `placeInFront()` puts a node ahead of
-the viewer:
+the viewer, where all of a panel of 90 x 90 units can be seen: in front of a
+wall or a table, or higher or to the side. While the comfort settings are open
+such a node waits, and only the settings can be used:
 
 ```qml
 XrScene {
