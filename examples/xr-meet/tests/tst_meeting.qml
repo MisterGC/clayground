@@ -23,6 +23,10 @@ Item {
             property var place: null
             property real yaw: 0
             property bool madeUp: false
+            // An id of its own for each run: with the app's, the first question
+            // goes out before the port below is set, a room that is open on
+            // this Wi-Fi answers it, and the guest joined that one
+            appId: "org.clayground.xr_meet.test" + test.port
             onPlaced: (point, turn) => { place = point; yaw = turn; }
             ownBody: () => {
                 if (madeUp) return Poses.madeUp(net.sessionTime);
@@ -31,7 +35,8 @@ Item {
                 return { head: at(0, 170, 0), left: at(-20, 120, -30), right: at(20, 120, -30),
                          leftSeen: true, rightSeen: false };
             }
-            // A port of its own for each run, beside whoever plays here
+            // And a port of its own: of two hosts on one computer only one
+            // hears what is sent to this computer alone
             Component.onCompleted: rooms.port = test.port
         }
     }
