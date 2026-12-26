@@ -3,10 +3,15 @@
 // The app on the headset that shows a sandbox from the Mac and changes it when
 // a file is saved there (#676). quest-run --sbx builds, installs and starts it.
 //
+// Started without it, from the headset's library, it joins the session of a dojo
+// on the same Wi-Fi (#743): joining.h.
+//
 // It runs whatever it is sent. So it is an app of its own, never for testers
-// (DEVELOPMENT in clay_app), and takes files from this device's own address
-// only, where adb brings them, and only with the word quest-run started it with.
+// (DEVELOPMENT in clay_app). Over the cable it takes files from this device's own
+// address only, where adb brings them, and only with the word quest-run started
+// it with; in a session only from who has the code, and after a question.
 
+#include "joining.h"
 #include "livescene.h"
 #include "livesource.h"
 
@@ -62,6 +67,14 @@ int main(int argc, char* argv[])
     }
 
     const QUrl server(parser.value(QStringLiteral("live")));
+    const QString kept = QStandardPaths::writableLocation(QStandardPaths::CacheLocation);
+    if (!parser.isSet(QStringLiteral("live"))) {
+        LiveScene scene(stage.get());
+        Joining joining(stage.get(), &engine, &scene, kept + QStringLiteral("/session"));
+        const int code = app.exec();
+        scene.clear();
+        return code;
+    }
     const QByteArray word = parser.isSet(QStringLiteral("word"))
         ? parser.value(QStringLiteral("word")).toUtf8() : qgetenv("CLAY_LIVE_WORD");
     if (!HttpCarrier::isAllowed(server) || word.isEmpty()) {
@@ -74,8 +87,7 @@ int main(int argc, char* argv[])
 
     LiveScene scene(stage.get());
     HttpCarrier carrier(server);
-    LiveSource source(&carrier, word, QStandardPaths::writableLocation(QStandardPaths::CacheLocation)
-                                        + QStringLiteral("/sandbox"));
+    LiveSource source(&carrier, word, kept + QStringLiteral("/sandbox"));
 
     // The most pressing thing first
     QString problem;

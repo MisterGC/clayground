@@ -64,6 +64,88 @@ Item {
             verify(s._sky === own, "an empty stage has its own again");
         }
 
+        // What somebody joins a session with (#743)
+        function click(board, name) {
+            const button = findChild(board, name);
+            verify(button && button.visible, name + " is there");
+            verify(button.enabled, name + " can be picked");
+            button.picked();
+        }
+        function test_a_code_is_typed_on_the_board() {
+            const s = makeStage();
+            const codes = [];
+            s.codeEntered.connect(code => codes.push(code));
+            s.page = "code";
+            verify(!s.joinBoard.visible && !s.pointing, "nobody is there yet");
+            s._tracking = true;
+            verify(s.joinBoard.visible && s.pointing, "with a ray to hit it with");
+            tryVerify(() => s.joinBoard.scenePosition.minus(s.locomotion.headScenePosition()).length() > 50);
+            const board = s.joinPage.board;
+            for (const digit of "48291370615") click(board, "key:" + digit);
+            verify(!findChild(board, "find").enabled, "eleven digits are no code");
+            click(board, "key:9");
+            click(board, "key:\u2190");
+            click(board, "key:5");
+            compare(findChild(board, "typed").text, "482 913 706 155");
+            click(board, "find");
+            tryCompare(codes, "length", 1);
+            compare(codes[0], "482913706155");
+        }
+        function test_the_question_has_two_answers_apart() {
+            const s = makeStage();
+            let yes = 0, no = 0;
+            s.agreed.connect(() => ++yes);
+            s.leaveAsked.connect(() => ++no);
+            s._tracking = true;
+            s.page = "code";
+            s.pageText = "This is <b>Anna</b>'s session.";
+            const find = findChild(s.joinPage.board, "find");
+            const at = Qt.rect(find.x, find.y, find.width, find.height);
+            s.page = "ask";
+            const board = s.joinPage.board;
+            compare(findChild(board, "text").textFormat, Text.PlainText);
+            const agree = findChild(board, "yes"), refuse = findChild(board, "no");
+            verify(agree.visible && refuse.visible);
+            // The trigger pulled once more after the code agrees to nothing
+            verify(agree.y + agree.height <= at.y || agree.x >= at.x + at.width);
+            verify(refuse.x + refuse.width <= at.x || refuse.y >= at.y + at.height);
+            verify(board.height >= agree.y + agree.height && board.height >= refuse.y + refuse.height);
+            click(board, "yes");
+            tryVerify(() => yes === 1 && no === 0);
+            click(board, "no");
+            tryVerify(() => yes === 1 && no === 1);
+        }
+        function test_inside_the_board_comes_with_a_button() {
+            const s = makeStage();
+            let left = 0;
+            s.leaveAsked.connect(() => ++left);
+            s._tracking = true;
+            s.page = "inside";
+            verify(!s.joinBoard.visible && !s.pointing, "the scene is free of it");
+            s._aPressed();
+            verify(s.joinBoard.visible && s.pointing);
+            click(s.joinPage.board, "close");
+            tryVerify(() => !s.joinBoard.visible);
+            s._aPressed();
+            click(s.joinPage.board, "no");
+            tryVerify(() => left === 1);
+        }
+        // The longest question fits above its answers
+        function test_the_question_fits() {
+            const s = makeStage();
+            s._tracking = true;
+            s.page = "ask";
+            s.pageTitle = "Join " + "W".repeat(30) + "?";
+            s.pageText = ("This is %1's session: %2, 500 files, 50.0 MB.\n\nIt is a program from %1's computer. "
+                + "On this device it runs with your rights: it could read your files. So could every change "
+                + "%1 saves while you are in the session. Join only somebody you trust.")
+                .arg("Anna Lena Beispielname").arg("examples/xr-hall/Sandbox.qml");
+            const board = s.joinPage.board;
+            const text = findChild(board, "text");
+            verify(text.mapToItem(board, 0, text.height).y <= findChild(board, "yes").y,
+                   "ends at " + text.mapToItem(board, 0, text.height).y);
+        }
+
         function test_the_board_waits_for_a_head_and_then_shows() {
             const s = makeStage();
             s.message = "Sandbox.qml:3 wrong";

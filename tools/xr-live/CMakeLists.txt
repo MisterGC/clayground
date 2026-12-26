@@ -1,7 +1,8 @@
 # (c) Clayground Contributors - MIT License, see "LICENSE" file
 #
 # xr_live: shows a sandbox from the Mac in the headset and reloads it when a
-# file changes (#676). Started by tools/quest-run/quest-run --sbx. On a desktop
+# file changes (#676). Started by tools/quest-run/quest-run --sbx, or from the
+# headset's library to join somebody's session (#743). On a desktop
 # it runs in a VR runtime there, for checking it without a headset.
 include(clayapp)
 
@@ -18,6 +19,8 @@ clay_app(xr_live
         ${CMAKE_CURRENT_SOURCE_DIR}/main.cpp
 
     SOURCES
+        joining.cpp
+        joining.h
         livescene.cpp
         livescene.h
 
@@ -33,6 +36,7 @@ clay_app(xr_live
         claysession
 
     QML_FILES
+        JoinBoard.qml
         LiveStage.qml
         QmlModules.qml
 )
@@ -43,6 +47,8 @@ if(BUILD_TESTING AND NOT (ANDROID OR WIN32))
     find_package(Qt6 REQUIRED COMPONENTS Test)
     add_executable(tst_xr_live
         tests/tst_xrlive.cpp
+        joining.cpp
+        joining.h
         livescene.cpp
         livescene.h
     )
@@ -52,8 +58,9 @@ if(BUILD_TESTING AND NOT (ANDROID OR WIN32))
     add_dependencies(tst_xr_live clay_qml_modules)
     add_test(NAME xr_live COMMAND tst_xr_live)
     set_tests_properties(xr_live PROPERTIES
-        LABELS "tools;plugins/clay_xr"
-        ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software;QML_IMPORT_PATH=${CMAKE_BINARY_DIR}/bin/qml"
+        LABELS "tools;plugins/clay_xr;plugins/clay_network"
+        ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software;QML_IMPORT_PATH=${CMAKE_BINARY_DIR}/bin/qml;XR_RUNTIME_JSON=${CMAKE_CURRENT_BINARY_DIR}/no-runtime.json;XR_LOADER_DEBUG=none"
+        PROCESSORS 2
         TIMEOUT 120)
 endif()
 

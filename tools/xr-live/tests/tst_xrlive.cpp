@@ -7,6 +7,7 @@
 
 #include "carrier.h"
 #include "livescene.h"
+#include "joining.h"
 #include "livesource.h"
 
 #include <QCryptographicHash>
@@ -19,14 +20,18 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QProcess>
 #include <QQmlComponent>
 #include <QQmlEngine>
+#include <QQmlListReference>
 #include <QQuickItem>
+#include <QRandomGenerator>
 #include <QSignalSpy>
 #include <QTcpServer>
 #include <QTcpSocket>
 #include <QTemporaryDir>
 #include <QTest>
+#include <QVector3D>
 #include <memory>
 
 namespace {
@@ -34,6 +39,15 @@ namespace {
 const char* kStage = R"(import QtQuick
 QtObject {
     property var calls: []
+    property string page: ""
+    property string pageTitle: ""
+    property string pageText: ""
+    property string pageNotice: ""
+    property string message: ""
+    property bool tracking: false
+    signal codeEntered(string code)
+    signal agreed()
+    signal leaveAsked()
     readonly property QtObject notes: QtObject { property string scene: "" }
     function takeOver(view, start) { calls.push((start ? "start " : "stay ") + view.objectName); }
     function letGo() { calls.push("let go"); }
@@ -231,6 +245,10 @@ private slots:
     void aPluginThatHasToBeBuiltIsNamed();
 
     void manySavesLeaveNothingBehind();
+
+    void nothingListensBeforeACode();
+    void somebodyJoinsADojo();
+    void oneInAHeadsetAndOneAtAWindow();
 
 private:
     QString write(const QString& version, const QString& qml, const QString& name = "Sandbox.qml");
@@ -719,6 +737,163 @@ void TestXrLive::manySavesLeaveNothingBehind()
     for (QDirIterator it(copy(), QDir::Files, QDirIterator::Subdirectories); it.hasNext(); it.next())
         ++files;
     QCOMPARE(files, 4);     // two of the sandbox, each stored and in the version
+}
+
+// ---------------------------------------------------------------------------
+// A session (#743)
+// ---------------------------------------------------------------------------
+
+namespace {
+// The sockets of this process that somebody else could reach or hear
+QString sockets()
+{
+    QProcess lsof;
+    lsof.start("lsof", {"-nP", "-a", "-i", "-p", QString::number(QCoreApplication::applicationPid())});
+    if (!lsof.waitForStarted() || !lsof.waitForFinished(20000))
+        return QStringLiteral("no lsof");
+    return QString::fromUtf8(lsof.readAllStandardOutput());
+}
+} // namespace
+
+void TestXrLive::nothingListensBeforeACode()
+{
+#ifndef Q_OS_MACOS
+    QSKIP("looks for sockets with lsof");
+#endif
+    m_mac->close();         // listens itself
+    qputenv("CLAY_SESSION_PORT", QByteArray::number(20000 + QRandomGenerator::global()->bounded(20000)));
+    LiveScene scene(m_stage.get());
+    Joining joining(m_stage.get(), m_engine.get(), &scene, copy());
+    QCOMPARE(m_stage->property("page").toString(), QString("code"));
+    QTest::qWait(500);
+    QVERIFY(!joining.guest().isOpen());
+    QCOMPARE(sockets(), QString());
+
+    // Not for half a code either
+    QMetaObject::invokeMethod(m_stage.get(), "codeEntered", Q_ARG(QString, "4829"));
+    QCOMPARE(sockets(), QString());
+    QVERIFY(m_stage->property("pageNotice").toString().contains("twelve"));
+
+    QMetaObject::invokeMethod(m_stage.get(), "codeEntered", Q_ARG(QString, "482913706155"));
+    QVERIFY(sockets().contains("UDP"));
+    QCOMPARE(m_stage->property("page").toString(), QString("busy"));
+    QMetaObject::invokeMethod(m_stage.get(), "leaveAsked");
+    QTRY_COMPARE(sockets(), QString());
+    QCOMPARE(m_stage->property("page").toString(), QString("code"));
+}
+
+void TestXrLive::somebodyJoinsADojo()
+{
+    qputenv("CLAY_SESSION_PORT", QByteArray::number(20000 + QRandomGenerator::global()->bounded(20000)));
+    QCOMPARE(QProcess::execute("git", {"init", "-q", m_dir->path()}), 0);
+    const QString folder = write("room", QString::fromLatin1(kSandbox).arg("first"));
+    HostSession host("482913706155");
+    host.setName("Anna");
+    host.share(folder + "/Sandbox.qml");
+    QVERIFY(host.open(m_engine.get()));
+
+    LiveScene scene(m_stage.get());
+    Joining joining(m_stage.get(), m_engine.get(), &scene, copy());
+    const auto page = [this] { return m_stage->property("page").toString(); };
+    QMetaObject::invokeMethod(m_stage.get(), "codeEntered", Q_ARG(QString, "482913706155"));
+    QTRY_COMPARE_WITH_TIMEOUT(page(), QString("ask"), 20000);
+    QVERIFY(m_stage->property("pageText").toString().contains("Anna's session: room/Sandbox.qml"));
+    QTest::qWait(500);
+    QCOMPARE(calls(), QStringList());
+
+    QMetaObject::invokeMethod(m_stage.get(), "agreed");
+    QTRY_COMPARE_WITH_TIMEOUT(page(), QString("inside"), 20000);
+    QCOMPARE(calls(), QStringList({"let go", "start first"}));
+    QTRY_VERIFY(host.line().contains("Here: "));
+
+    // A save, and nobody is moved
+    write("room", QString::fromLatin1(kSandbox).arg("second"));
+    host.share(folder + "/Sandbox.qml");
+    QTRY_COMPARE_WITH_TIMEOUT(calls(), QStringList({"let go", "start first", "let go", "stay second"}), 10000);
+    QCOMPARE(m_stage->property("message").toString(), QString());
+
+    // One that loads there and not here: the scene stays, and it is said
+    write("room", "import Nothing.Here\nItem {}\n");
+    host.share(folder + "/Sandbox.qml");
+    QTRY_VERIFY_WITH_TIMEOUT(m_stage->property("message").toString().contains("last scene that worked"), 10000);
+    QCOMPARE(calls().size(), 4);
+
+    QMetaObject::invokeMethod(m_stage.get(), "leaveAsked");
+    QCOMPARE(page(), QString("code"));
+    QVERIFY(!scene.root());
+    QCOMPARE(calls().last(), QString("let go"));
+    QTRY_VERIFY(!host.line().contains("Here: "));
+    host.close();
+}
+
+// The real stage, with a head that is made up, and a real window's camera: each
+// is shown to the other where they are and as what they are
+void TestXrLive::oneInAHeadsetAndOneAtAWindow()
+{
+    qputenv("CLAY_SESSION_PORT", QByteArray::number(20000 + QRandomGenerator::global()->bounded(20000)));
+    QCOMPARE(QProcess::execute("git", {"init", "-q", m_dir->path()}), 0);
+    const QString folder = write("room", QString::fromLatin1(kSandbox).arg("first"));
+
+    // Without a session Qt 6.10 crashes on a ray into the view
+    QQmlComponent stageComponent(m_engine.get());
+    stageComponent.setData("import Clayground.Xr\nXrStage { comfort.storeName: \"\"; askAtFirstStart: false; "
+                           "locomotion.castRay: () => ({ hit: false }) }", QUrl());
+    std::unique_ptr<QObject> stage(stageComponent.create());
+    QVERIFY2(stage, qPrintable(stageComponent.errorString()));
+    stage->setProperty("_tracking", true);
+    auto* walker = stage->property("locomotion").value<QObject*>();
+    walker->setProperty("headPosition", QVector3D(0, 160, 0));
+    walker->property("origin").value<QObject*>()->setProperty("position", QVector3D(100, 0, 50));
+
+    QQmlEngine windowEngine;
+    QQmlComponent windowComponent(&windowEngine);
+    windowComponent.setData("import QtQuick\nimport QtQuick3D\nItem { property alias view: view\n"
+                            "View3D { id: view; camera: eye; PerspectiveCamera { id: eye; position: Qt.vector3d(7, 150, 400) } } }",
+                            QUrl());
+    std::unique_ptr<QObject> window(windowComponent.create());
+    QVERIFY2(window, qPrintable(windowComponent.errorString()));
+
+    // Whoever is made last goes first, before the stage and the window
+    HostSession host("482913706155");
+    host.share(folder + "/Sandbox.qml");
+    QVERIFY(host.open(m_engine.get()));
+    host.enterStage(stage.get());
+    QQmlEngine guestEngine;
+    GuestSession guest(copy());
+    connect(&guest.source(), &LiveSource::ready, &guest, [&](const QString& version) { guest.shown(version); });
+    QVERIFY(guest.enter(&guestEngine, "482913706155"));
+    guest.enterView(window->property("view").value<QObject*>());
+    QTRY_COMPARE_WITH_TIMEOUT(guest.phase(), GuestSession::Asking, 20000);
+    // Nobody looks on before the answer
+    QTest::qWait(300);
+    QCOMPARE(host.peopleShown(), 0);
+    guest.agree();
+
+    const auto other = [](const Session& session) {
+        auto* people = session.room()->property("people").value<QObject*>();
+        QQmlListReference all(people, "children");
+        return all.count() == 1 ? all.at(0) : nullptr;
+    };
+    const auto partOf = [](QObject* person, int index) { return QQmlListReference(person, "children").at(index); };
+    QTRY_VERIFY_WITH_TIMEOUT(other(host) && other(guest), 10000);
+    QCOMPARE(host.room()->property("people").value<QObject*>()->property("parent").value<QObject*>(), stage.get());
+
+    QObject* atWindow = other(host);
+    QVERIFY(atWindow->property("atWindow").toBool());
+    QTRY_COMPARE(partOf(atWindow, 0)->property("position").value<QVector3D>(), QVector3D(7, 150, 400));
+    QVERIFY(!partOf(atWindow, 1)->property("visible").toBool());
+    QVERIFY(!partOf(atWindow, 2)->property("visible").toBool());
+
+    QObject* inHeadset = other(guest);
+    QVERIFY(!inHeadset->property("atWindow").toBool());
+    QTRY_COMPARE(partOf(inHeadset, 0)->property("position").value<QVector3D>(), QVector3D(100, 160, 50));
+    // They walk, and are seen to
+    walker->property("origin").value<QObject*>()->setProperty("position", QVector3D(130, 0, 50));
+    QTRY_COMPARE(partOf(inHeadset, 0)->property("position").value<QVector3D>(), QVector3D(130, 160, 50));
+
+    guest.leave();
+    QTRY_COMPARE(host.peopleShown(), 0);
+    host.close();
 }
 
 QTEST_MAIN(TestXrLive)

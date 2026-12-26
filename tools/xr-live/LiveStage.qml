@@ -20,10 +20,69 @@ XrStage {
     // that moves with the head is hard to read and makes people sick.
     onMessageChanged: _showBoard()
     onTrackingChanged: _showBoard()
-    onArrived: _showBoard()
+    onArrived: { _showBoard(); Qt.callLater(_placeJoin); }
     // Not _show(): that is how XrStage puts up the sandbox's sky, and a function
     // of the same name here takes its place there too
     function _showBoard() { if (tracking && message !== "") placeInFront(messageBoard, 130); }
+
+    // ---------------------------------------------------------------- a session
+
+    // The page of the board somebody joins a session with (#743), empty for
+    // none. Set by joining.cpp, as what is on it.
+    property string page: ""
+    property string pageTitle: ""
+    property string pageText: ""
+    property string pageNotice: ""
+    signal codeEntered(string code)
+    signal agreed()
+    signal leaveAsked()
+
+    // Inside, A on the right controller brings the board up and puts it away
+    property bool _boardAsked: false
+    readonly property bool _joinShown: tracking && page !== "" && (page !== "inside" || _boardAsked)
+    pointing: _joinShown
+    onPageChanged: _boardAsked = false
+    // Later: once the headset is found, the person is still to be put at the
+    // start, and the board would stand in front of where they were
+    on_JoinShownChanged: Qt.callLater(_placeJoin)
+    function _placeJoin() { if (_joinShown) placeInFront(joinPlace, 110); }
+    function _aPressed() { if (page === "inside" && tracking) _boardAsked = !_boardAsked; }
+    XrInputAction {
+        controller: XrInputAction.RightController
+        actionId: [XrInputAction.Button1Pressed]
+        onPressedChanged: if (pressed) stage._aPressed()
+    }
+
+    readonly property Node joinBoard: joinPlace
+    readonly property alias joinPage: joinLoader.item
+    Node {
+        id: joinPlace
+        visible: stage._joinShown
+        Loader3D {
+            id: joinLoader
+            active: stage._joinShown
+            sourceComponent: Node {
+                property alias board: board
+                // A pixel is a millimetre
+                scale: Qt.vector3d(0.1, 0.1, 0.1)
+                JoinBoard {
+                    id: board
+                    x: -width / 2; y: -height / 2
+                    page: stage.page
+                    title: stage.pageTitle
+                    text: stage.pageText
+                    notice: stage.pageNotice
+                    // Later: the board is still handling its click
+                    onEntered: (code) => Qt.callLater(stage.codeEntered, code)
+                    onAgreed: Qt.callLater(stage.agreed)
+                    onLeaveAsked: Qt.callLater(stage.leaveAsked)
+                    onClosed: Qt.callLater(() => { stage._boardAsked = false; })
+                }
+            }
+        }
+    }
+
+    // ---------------------------------------------------------------- the message
 
     readonly property Node board: messageBoard
     Node {
