@@ -534,7 +534,9 @@ XrView {
         const walk = (node) => {
             if (!node || !node.visible || _viewerNodes.indexOf(node) >= 0 || node === noteMarks
                     || _boards.indexOf(node) >= 0) return;
-            if (node instanceof Model && !node.pickable && node.opacity > 0) {
+            // Not an instanced one: its bounds are those of one piece, or of a box
+            // around them all, and not where they stand (#736)
+            if (node instanceof Model && !node.pickable && !node.instancing && node.opacity > 0) {
                 const around = _boundsOf(node), a = around.minimum, b = around.maximum;
                 if (a.x < b.x || a.y < b.y || a.z < b.z)
                     found.push({ a: a, b: b, back: node.sceneTransform.inverted() });

@@ -50,6 +50,7 @@ Item {
 
     // The table's size and place, in the way of rays for nobody
     Component { id: plainCube; Model { source: "#Cube"; position: Qt.vector3d(0, 50, 180); scale: Qt.vector3d(0.7, 1, 0.7) } }
+    Component { id: noPieces; InstanceList {} }
     Component { id: boardComponent; Node {} }
 
     TestCase {
@@ -462,6 +463,18 @@ Item {
             s.closeSettings();
             thing.scale = Qt.vector3d(90, 90, 90);
             thing.visible = true;
+            s.openSettings();
+            compare(s._settingsLoader.sceneScale.x, 1);
+        }
+
+        // An instanced model tells the bounds of one piece, or of a box around
+        // all of them: neither is where something stands (#736)
+        function test_settings_pass_by_an_instanced_model() {
+            const s = standing(125);
+            const pieces = createTemporaryObject(plainCube, s);
+            s._boundsOf = (model) => ({ minimum: Qt.vector3d(-50, -50, -50),
+                                        maximum: Qt.vector3d(50, 50, 50) });
+            pieces.instancing = createTemporaryObject(noPieces, s);
             s.openSettings();
             compare(s._settingsLoader.sceneScale.x, 1);
         }
