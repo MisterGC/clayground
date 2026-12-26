@@ -279,8 +279,11 @@ pixels. It has not been measured on a Quest yet.
 Any Qt Quick item in the scene can be used with the controller's ray and
 trigger while `pointing` is true, and `placeInFront()` puts a node ahead of
 the viewer, where all of a panel of 90 x 90 units can be seen: in front of a
-wall or a table, or higher or to the side. While the comfort settings are open
-such a node waits, and only the settings can be used:
+wall or a table, or higher or to the side. An instanced model, such as a
+`DynamicVoxelMap`, keeps a panel away only when it is `pickable: true`; otherwise put
+a pickable model in its place, which is met without being drawn when it has no material. The
+same holds for the comfort settings and the notes. While the comfort settings are
+open such a node waits, and only the settings can be used:
 
 ```qml
 XrScene {

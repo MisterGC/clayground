@@ -338,6 +338,10 @@ XrView {
         or to the side. Room is kept for 90 x 90 units. The scale of \a node is
         set to 1 otherwise. For a panel: a \c Node with a Qt Quick item in it.
 
+        An instanced model is in the way only when it is \c {pickable: true}. A
+        wall made of instances that is not, such as a \l DynamicVoxelMap as it
+        comes, needs a pickable model in its place, which need not have a material.
+
         While the comfort settings or a note are open, a node placed here is not shown.
         One that is placed meanwhile gets its place when they are closed.
     */
