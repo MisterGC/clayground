@@ -169,6 +169,12 @@ runtime. `labs/CMakeLists.txt` exists only to register the kits' node suites.
   Quest itself and exchanges it on every save, through the app in
   `tools/xr-live`. After a change in Clayground's own code, C++, JS or QML, that
   app has to be built and installed again. Manual: `docs/docs/manual/vr.md`.
+- `claydojo --share --sbx path/Sandbox.qml` opens a session on the Wi-Fi and
+  `claydojo --join` shows it at another computer, with every save that loads;
+  `xr_live` joins one from the Quest (`tools/session`, `tools/loader/sessionmode`).
+  It runs one person's code on another's device: what goes, who gets an answer
+  and the question before it are held by `ctest -R session`. An app that links
+  `claysession` has to be `DEVELOPMENT`. Manual: `docs/docs/manual/session.md`.
 - `tools/quest-run/quest-upload <app> --dry-run` signs a Quest app with the
   owner's release key and checks it against Meta's packaging rules; exit 6 =
   Meta would refuse it. Without `--dry-run` it uploads to Meta: only when the

@@ -505,6 +505,8 @@ Quick 3D, which is under the GPL.
 
 ## Where to go next
 
+- [Working on a Scene Together](../session/) - a friend sees every save of yours,
+  in the headset or at a window
 - [VR Setup on a Mac](../vr-quest-setup/) - the tools, the simulator, one
   command to the Quest
 - [VR Movement](../vr-movement/) - how the movement works and what can be set
