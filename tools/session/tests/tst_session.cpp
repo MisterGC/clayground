@@ -214,12 +214,17 @@ void TestSession::onlyWhatIsForOthersGoes()
     put("games/room/thing.DLL", "password");
     put("games/kits/Wall.qml", "password");
     put("outside/key", "password");
+#ifdef Q_OS_WIN
+    // QFile::link() makes a shortcut there, which is a file like any other
+    put("games/room/Same.qml");
+#else
     QVERIFY(QFile::link(m_dir->filePath("outside/key"), m_dir->filePath("games/room/linked.txt")));
     QVERIFY(QFile::link(m_dir->filePath("outside"), m_dir->filePath("games/room/linked")));
     QVERIFY(QFile::link(m_dir->filePath("games/kits/Wall.qml"), m_dir->filePath("games/room/Wall.qml")));
     QVERIFY(QFile::link("Block.qml", m_dir->filePath("games/room/Same.qml")));
     QVERIFY(QFile::link(".env", m_dir->filePath("games/room/settings.txt")));
     QVERIFY(QFile::link("private.txt", m_dir->filePath("games/room/public.txt")));
+#endif
 
     SandboxShare share;
     QString why;
