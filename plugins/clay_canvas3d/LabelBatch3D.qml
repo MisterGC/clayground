@@ -146,6 +146,10 @@ Node {
         \qmlproperty bool LabelBatch3D::pill
         \brief Whether a rounded background pill is drawn behind each label.
         Default false.
+
+        The text is then drawn as if it were nearer to the camera than its pill,
+        by 2 % of the distance: what is closer in front of a label than that
+        hides the pill, but not the text.
     */
     property bool pill: false
 
@@ -366,8 +370,8 @@ Node {
                 sourceBlend: CustomMaterial.SrcAlpha
                 destinationBlend: CustomMaterial.OneMinusSrcAlpha
                 // The pill writes depth (it only ever draws when pill is on): it
-                // fills the whole rounded rect with depth at a slightly weaker
-                // camera bias than the glyphs, so wherever it draws after the
+                // fills the whole rounded rect with depth a little farther
+                // from the camera than the glyphs, so wherever it draws after the
                 // glyphs it depth-fails on inked text and never covers it. Both
                 // Models writing depth is what makes the transparent-pass draw
                 // order between these two coincident Models stop mattering.
@@ -418,8 +422,8 @@ Node {
                 property real sizeMode: root.sizeMode
                 property real orientationMode: root.orientation
                 property real depthBias: root.depthBias
-                // 1.0 when a pill is drawn behind these glyphs: the vert pulls
-                // the glyph depth a notch closer than the pill and the frag
+                // 1.0 when a pill is drawn behind these glyphs: the vert takes
+                // the glyph depth from 2 % closer than the pill and the frag
                 // raises its alpha cutoff so only firmly-inked texels write
                 // depth. 0.0 (no pill) leaves both shaders bit-identical.
                 property real pillMode: root.pill ? 1.0 : 0.0

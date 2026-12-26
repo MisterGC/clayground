@@ -122,3 +122,24 @@ add_test(NAME canvas3d_comfortvignette_render COMMAND tst_comfortvignette_render
 set_tests_properties(canvas3d_comfortvignette_render PROPERTIES
     LABELS "canvas3d;render"
     ENVIRONMENT "QT_DISABLE_SHADER_DISK_CACHE=1")
+
+# LabelBatch3D's text in front of its plate (#736), with the platform's own
+# graphics API and with OpenGL, which a Quest uses. It imports the built module,
+# as the labels' tables are made in C++, which the tests on Windows cannot yet
+# (#192).
+if(NOT WIN32)
+    add_executable(tst_labelbatch_render tst_labelbatch_render.cpp)
+    set_target_properties(tst_labelbatch_render PROPERTIES AUTOMOC ON)
+    target_compile_definitions(tst_labelbatch_render PRIVATE
+        QML_IMPORT_DIR="${CMAKE_BINARY_DIR}/bin/qml")
+    target_link_libraries(tst_labelbatch_render PRIVATE
+        Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick Qt6::Test)
+    add_dependencies(tst_labelbatch_render clay_qml_modules)
+    foreach(_api native opengl)
+        add_test(NAME canvas3d_labelbatch_render_${_api} COMMAND tst_labelbatch_render)
+        set_tests_properties(canvas3d_labelbatch_render_${_api} PROPERTIES
+            LABELS "canvas3d;render"
+            ENVIRONMENT "QT_DISABLE_SHADER_DISK_CACHE=1")
+    endforeach()
+    set_property(TEST canvas3d_labelbatch_render_opengl APPEND PROPERTY ENVIRONMENT "QSG_RHI_BACKEND=opengl")
+endif()
