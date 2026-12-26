@@ -62,6 +62,7 @@ void TestNoteFile::aKilledAppLeavesAWholeFile()
         QVERIFY2(text == content(0) || text == content(1),
                  qPrintable(QStringLiteral("%1 letters after kill %2").arg(text.size()).arg(i)));
     }
+    qInfo("%d of 20 kills came in the middle of a write", caught);
     QVERIFY2(caught > 0, "no kill came in the middle of a write, so nothing was shown");
 }
 
@@ -132,11 +133,13 @@ int main(int argc, char *argv[])
     QCoreApplication app(argc, argv);
     const QStringList args = app.arguments();
     if (args.size() == 3 && args.at(1) == "--write-on-and-on") {
+        // Both made before: on a machine of any speed it then does nothing but
+        // write, and a kill at any time comes in the middle of one
+        const QString texts[] = { content(0), content(1) };
         for (int n = 1;; ++n) {
-            const QString text = content(n);
             fputs("<", stdout);
             fflush(stdout);
-            NoteFile::write(args.at(2), text);
+            NoteFile::write(args.at(2), texts[n % 2]);
             fputs(">", stdout);
             fflush(stdout);
         }
