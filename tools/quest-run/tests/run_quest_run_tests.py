@@ -19,6 +19,8 @@ import time
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from desk import APP, CABLE, FAILED, Desk, check  # noqa: E402
+import live_server  # noqa: E402
+import quest_run as Q  # noqa: E402
 
 CRASH = ["  777   777 F DEBUG   : Build fingerprint: 'oculus/eureka'",
          "  778   778 F DEBUG   : pid: 1111, tid: 1111, name: other  >>> com.other <<<",
@@ -183,6 +185,82 @@ with Desk(devices=[]) as desk:
 with Desk(devices=[CABLE, "10.0.0.7:5555 device product:eureka model:Quest_3 device:eureka"]) as desk:
     code, result, _ = desk.result("my_room", "--seconds", "1")
     check("one headset on both: the cable", code == 0 and result["headset"]["connection"] == "USB", str(result))
+
+# -- the notes left in a scene (#735) ----------------------------------------
+NOTES = "headset/sdcard/Android/data/{}/files/notes/"
+TWO = '{"format": 1, "scene": "hall", "notes": [{"id": 1, "text": "hidden words"}, {"id": 2, "text": "x"}]}'
+with Desk() as desk:
+    here = NOTES.format("org.clayground.my_room")
+    desk.file(here + "hall.json", TWO)
+    desk.file(here + "H%C3%B6he.json", '{"notes": []}')
+    desk.file(here + "hall.json.unreadable", "{")
+    desk.file(here + "$(touch x).json", "x")
+    code, out, err = desk.run("my_room", "--notes")
+    calls = desk.calls()
+    check("--notes: exit 0", code == 0, out + err)
+    check("nothing is built, installed or started",
+          not any(c in calls for c in ("cmake", "install", "am start", "force-stop")), calls)
+    copy = desk.path("project/build-quest/quest-run/notes/my_room/hall.json")
+    with open(copy) as f:
+        check("the file is here as it is there", f.read() == TWO)
+    check("it says where, and how many", f"2, {copy}" in out and "cannot be read" in out, out)
+    check("not what is in them", "hidden words" not in out + err)
+    check("a name nobody's notes have is left alone", "touch" not in calls, calls)
+    check("nothing half is left", not [n for n in os.listdir(os.path.dirname(copy)) if n.endswith(".part")])
+    code, result, _ = desk.result("my-room", "--notes")
+    check("--json lists them", code == 0 and len(result["notes"]) == 3
+          and {"file": copy, "notes": 2} in result["notes"], str(result))
+    desk.file("scene.json", open(desk.path("scene.json")).read().replace("{", '{"pull": "adb: error: failed to copy", ', 1))
+    code, result, _ = desk.result("my_room", "--notes")
+    with open(copy) as f:
+        check("a copy that breaks off: exit 3, the last one stays", code == 3 and f.read() == TWO, str(result))
+
+with Desk() as desk:
+    desk.file(NOTES.format("com.example.hall") + "hall.json", TWO)
+    code, result, _ = desk.result("com.example.hall", "--notes")
+    check("an app is named by its id, too", code == 0 and len(result["notes"]) == 1, str(result))
+    code, result, _ = desk.result("my_room", "--notes")
+    check("no notes there: exit 0 and said so", code == 0 and "no notes" in result["ended"], str(result))
+    check("it goes with nothing that starts an app", desk.run("my_room", "--notes", "--seconds", "1")[0] == 2)
+
+with Desk() as desk:
+    sandbox = desk.path("project/room/Sandbox.qml")
+    desk.file("project/room/Sandbox.qml")
+    here = NOTES.format("org.clayground.xr_live")
+    desk.file(here + live_server.scene_name(sandbox) + ".json", TWO)
+    desk.file(here + "room-Sandbox-00000000.json", TWO)
+    code, result, _ = desk.result("--sbx", sandbox, "--notes")
+    check("--sbx --notes: those of this sandbox only", code == 0 and [os.path.basename(n["file"]) for n in result["notes"]]
+          == [live_server.scene_name(sandbox) + ".json"], str(result))
+    check("a sandbox that is not there: exit 2", desk.run("--sbx", sandbox + "x", "--notes")[0] == 2)
+
+# The literal is in tst_notefile.cpp, too: the app names the file, this finds it
+LONG = "\u0443\u0440\u043e\u0432\u0435\u043d\u044c-\u043f\u0435\u0440\u0432\u044b\u0439-\u043b\u0430\u0431\u043e\u0440\u0430\u0442\u043e\u0440\u0438\u044f-Sandbox-1a2b3c4d"
+check("a long name is shortened as the app does it", Q.note_file(LONG) ==
+      "%D1%83%D1%80%D0%BE%D0%B2%D0%B5%D0%BD%D1%8C-%D0%BF%D0%B5%D1%8" + "0%D0%B2%D1%8B%D0%B9-%D0%BB%D0%B0%D0%B1%D-e01349aa.json",
+      Q.note_file(LONG))
+with Desk() as desk:
+    folder = "project/" + LONG.partition("-Sandbox")[0]
+    sandbox = desk.path(folder + "/Sandbox.qml")
+    desk.file(folder + "/Sandbox.qml")
+    name = Q.note_file(live_server.scene_name(sandbox))
+    check("which this sandbox's is", len(name) == 100 + 1 + 8 + 5, name)
+    desk.file(NOTES.format("org.clayground.xr_live") + name, TWO)
+    code, result, _ = desk.result("--sbx", sandbox, "--notes")
+    check("the notes of a sandbox with a long name are found", code == 0 and len(result["notes"]) == 1
+          and os.path.basename(result["notes"][0]["file"]) == name, str(result))
+
+with Desk() as desk:
+    here = NOTES.format("org.clayground.my_room")
+    desk.file(here + "hall.json", TWO)
+    os.chmod(desk.path(here), 0)
+    if os.access(desk.path(here), os.R_OK):
+        print("skipped: permissions do not hold this user back")
+    else:
+        code, result, _ = desk.result("my_room", "--notes")
+        check("a folder that cannot be read: exit 5, and why", code == 5 and "ermission denied" in result["error"]
+              and not result["ok"], str(result))
+    os.chmod(desk.path(here), 0o755)
 
 # -- a wrong call ------------------------------------------------------------
 with Desk() as desk:

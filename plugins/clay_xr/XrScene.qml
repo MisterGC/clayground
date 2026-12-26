@@ -86,6 +86,20 @@ import Clayground.Canvas3D
     dot on what it meets. \l laser says which place and which object that is,
     and lets an app switch it, or keep the button to itself.
 
+    \section2 Notes in the scene
+
+    An app that names its scene in \l notes gives the person a note mode, which a
+    button on the comfort settings switches. While it is on, a beam comes from
+    the hand, and the trigger leaves a note where it points, or opens the note
+    it points at. The notes are there again after a restart:
+
+    \qml
+    XrScene {
+        notes.scene: "hall"
+        Hall {}
+    }
+    \endqml
+
     \section2 The real room
 
     The scene stands on the real floor. A virtual wall stops the stick, never
@@ -104,7 +118,7 @@ import Clayground.Canvas3D
     When there is no VR runtime or no headset, nothing is shown, \l error says
     why and \c initializeFailed is emitted; the app runs on.
 
-    \sa ComfortSettings, ComfortPanel, LaserPointer, XrSticks, Locomotion3D,
+    \sa ComfortSettings, ComfortPanel, LaserPointer, SceneNotes, XrSticks, Locomotion3D,
         ComfortVignette3D
 */
 XrView {
@@ -209,6 +223,17 @@ XrView {
     property alias laser: laserPointer
 
     /*!
+        \qmlproperty SceneNotes XrScene::notes
+        \brief The notes the person leaves in the scene. There is no note mode
+        until the app gives its scene a name there.
+
+        While the mode is on, the trigger belongs to it, except for what
+        \l pointing uses, and \l laser reports what the beam meets, also when it
+        is not switched on itself.
+    */
+    property alias notes: sceneNotes
+
+    /*!
         \qmlproperty XrCamera XrScene::head
         \brief The camera both eyes see through, where the head is.
     */
@@ -280,7 +305,7 @@ XrView {
     function recenter() {
         _endWalk();
         walker.placeHead(startPosition, startYaw);
-        if (_settingsOpen) _placeSettings();
+        if (_pageOpen) _placePage();
     }
 
     /*!
@@ -299,7 +324,7 @@ XrView {
         // Whoever has seen the settings needs no question about them
         comfortSettings.asked = true;
         _settingsOpen = false;
-        _showBoards();
+        if (_pageOpen) _placePage();        // the note they came before
     }
 
     /*!
@@ -313,14 +338,14 @@ XrView {
         or to the side. Room is kept for 90 x 90 units. The scale of \a node is
         set to 1 otherwise. For a panel: a \c Node with a Qt Quick item in it.
 
-        While the comfort settings are open, a node placed here is not shown.
+        While the comfort settings or a note are open, a node placed here is not shown.
         One that is placed meanwhile gets its place when they are closed.
     */
     function placeInFront(node, distance) {
         _endWalk();
         if (_boards.indexOf(node) < 0)
             _boards = _boards.filter(b => b).concat(node);
-        if (_settingsOpen) {
+        if (_pageOpen) {
             _waiting = _waiting.filter(w => w.node && w.node !== node)
                                .concat({ node: node, distance: distance });
             node.scale = _gone;
@@ -355,6 +380,11 @@ XrView {
     property bool _tracking: false
     property bool _settingsOpen: false
     property bool _asking: false
+    // A page of this scene's own stands in front of the person: the settings, or
+    // a note, which waits while the settings are open. Then only the page is
+    // pointed at, and the sticks are off.
+    readonly property bool _noteOpen: sceneNotes.writing
+    readonly property bool _pageOpen: _settingsOpen || _noteOpen
 
     // A walk on the still screen ends here and now, and a stick still held
     // does nothing until it was let go: the walk would go on in the full view.
@@ -367,31 +397,38 @@ XrView {
 
     function _open(asking) {
         if (_settingsOpen) return;
+        _makeWay();
+        _asking = asking;
+        _settingsOpen = true;
+        _placePage();
+    }
+    function _makeWay() {
+        if (_pageOpen) return;
         // A teleport being aimed is not a jump, and a stick held is let go
         walker.cancelTeleport();
         sticks.release();
-        _asking = asking;
         _endWalk();
         _hideBoards();
-        _settingsOpen = true;
-        _placeSettings();
     }
+    // However it ends: a note goes with its button, with the mode, and with the
+    // scene it belongs to
+    on_PageOpenChanged: if (!_pageOpen) _showBoards()
 
     // ---------------------------------------------------------------- where a panel stands
 
     // The page's own size at a millimetre a pixel; there is one while it is open
-    readonly property size _settingsSize: settingsLoader.item
+    readonly property size _pageSize: settingsLoader.item
         ? Qt.size(settingsLoader.item.panel.width / 10, settingsLoader.item.panel.height / 10)
         : Qt.size(68, 90)
-    function _placeSettings() { _place(settingsPlace, 110, _settingsSize, true); }
+    function _placePage() { _place(settingsPlace, 110, _pageSize, true); }
 
-    // An app's boards wait while the settings are open. By their scale, which
+    // An app's boards wait while a page is open. By their scale, which
     // placeInFront() owns: whether they are visible is the app's to say, and
     // it may say so meanwhile. 0 would have no way back to a place in them.
     readonly property vector3d _gone: Qt.vector3d(1e-5, 1e-5, 1e-5)
     property var _boards: []        // what placeInFront() was given
     property var _hidden: []        // of them, those hidden now, with their scale
-    property var _waiting: []       // those placed while the settings are open
+    property var _waiting: []       // those placed while a page is open
     function _hideBoards() {
         _hidden = _boards.filter(b => b).map(b => ({ node: b, scale: Qt.vector3d(b.scale.x, b.scale.y, b.scale.z) }));
         for (const h of _hidden) h.node.scale = _gone;
@@ -495,7 +532,7 @@ XrView {
     function _unpickable() {
         const found = [];
         const walk = (node) => {
-            if (!node || !node.visible || _viewerNodes.indexOf(node) >= 0
+            if (!node || !node.visible || _viewerNodes.indexOf(node) >= 0 || node === noteMarks
                     || _boards.indexOf(node) >= 0) return;
             if (node instanceof Model && !node.pickable && node.opacity > 0) {
                 const around = _boundsOf(node), a = around.minimum, b = around.maximum;
@@ -534,24 +571,24 @@ XrView {
         return enter;
     }
 
-    // What stands in front of the open settings now: something that came, or a
+    // What stands in front of the open page now: something that came, or a
     // person whom the app has put elsewhere. Not while a button is down.
-    function _settingsCovered() {
+    function _pageCovered() {
         const eye = walker.headScenePosition();
         const to = settingsPlace.scenePosition.minus(eye);
         const ahead = Qt.vector3d(to.x, 0, to.z);
         const depth = ahead.length();
         if (depth < 1) return true;
-        const size = Qt.size(_settingsSize.width * settingsPlace.scale.x,
-                             _settingsSize.height * settingsPlace.scale.x);
+        const size = Qt.size(_pageSize.width * settingsPlace.scale.x,
+                             _pageSize.height * settingsPlace.scale.x);
         return _freeDepth(eye, ahead.times(1 / depth), to.y, depth, size, true, _unpickable())
                < depth * 0.95;
     }
     Timer {
         interval: 400
         repeat: true
-        running: xr._settingsOpen
-        onTriggered: if (!mouse.leftMouseButton && xr._settingsCovered()) xr._placeSettings()
+        running: xr._pageOpen
+        onTriggered: if (!mouse.leftMouseButton && xr._pageCovered()) xr._placePage()
     }
 
     // Until the first pose the camera is at the origin's own place, which no
@@ -599,25 +636,38 @@ XrView {
             Node { id: touch }
             Loader3D {
                 id: settingsLoader
-                active: xr._settingsOpen
-                sourceComponent: Node {
-                    property alias panel: comfortPanel
-                    // A pixel is a millimetre: 68 cm wide at 110 cm, text of
-                    // more than a degree
-                    scale: Qt.vector3d(0.1, 0.1, 0.1)
-                    ComfortPanel {
-                        id: comfortPanel
-                        x: -width / 2; y: -height / 2
-                        settings: comfortSettings
-                        locomotion: walker
-                        asking: xr._asking
-                        offersMonitor: xr._monitorWorks
-                        hint: xr._asking
-                              ? qsTr("The menu button on the left controller opens all settings.")
-                              : qsTr("The menu button on the left controller opens and closes this.")
-                        // Later: this one is still handling its click
-                        onDone: Qt.callLater(xr.closeSettings)
-                    }
+                sourceComponent: xr._settingsOpen ? settingsPage : xr._noteOpen ? notePage : null
+            }
+        }
+        Component {
+            id: settingsPage
+            Page {
+                property alias panel: comfortPanel
+                ComfortPanel {
+                    id: comfortPanel
+                    x: -width / 2; y: -height / 2
+                    settings: comfortSettings
+                    locomotion: walker
+                    asking: xr._asking
+                    offersMonitor: xr._monitorWorks
+                    notes: sceneNotes.scene !== "" ? sceneNotes : null
+                    hint: xr._asking
+                          ? qsTr("The menu button on the left controller opens all settings.")
+                          : qsTr("The menu button on the left controller opens and closes this.")
+                    // Later: this one is still handling its click
+                    onDone: Qt.callLater(xr.closeSettings)
+                }
+            }
+        }
+        Component {
+            id: notePage
+            Page {
+                property alias panel: notePanel
+                NotePanel {
+                    id: notePanel
+                    x: -width / 2; y: -height / 2
+                    notes: sceneNotes
+                    onDone: Qt.callLater(sceneNotes._drop)
                 }
             }
         }
@@ -636,6 +686,10 @@ XrView {
         }
     }
 
+    // A pixel is a millimetre: the settings are 68 cm wide at 110 cm, with text
+    // of more than a degree
+    component Page: Node { scale: Qt.vector3d(0.1, 0.1, 0.1) }
+
     // Points where the controller points, so an aim can be read off it. Qt
     // hides a controller that is not tracked, and with it what is inside; its
     // isActive is of no use for that, in Qt 6.11.1 it is false all the time.
@@ -650,7 +704,7 @@ XrView {
 
     // ---------------------------------------------------------------- pointing
 
-    readonly property bool _pointerOn: pointing || _settingsOpen
+    readonly property bool _pointerOn: pointing || _pageOpen
     property XrController _pointer: _mainController
     readonly property XrController _mainController:
         comfortSettings.mainHand === "left" ? leftController : rightController
@@ -669,38 +723,41 @@ XrView {
     // other one's first pull only fetched it, and was lost on every opening.
     // The ray moves over first, so that the press lands where that hand aims.
     //
-    // While the settings are open only they can be reached, whatever stands
-    // between them and the hand - the table a panel hangs over, a board of the
+    // While a page is open only it can be reached, whatever stands
+    // between it and the hand - the table a panel hangs over, a board of the
     // app. So the mouse does not start at the hand then, but right in front of
     // the panel, where the ray meets it.
     function _trigger(controller, pressed) {
-        if (!_pointerOn) return;
+        if (!_pointerOn) {
+            if (pressed) _pullForNote(controller);
+            return;
+        }
         if (_pointer !== controller) {
             if (!pressed || mouse.leftMouseButton) return;
             _pointer = controller;
         }
-        if (pressed && _settingsOpen) _touch();
+        if (pressed && _pageOpen) _touch();
         mouse.leftMouseButton = pressed;
     }
 
-    // Where the ray of a hand meets the settings, in their own space, and how
+    // Where the ray of a hand meets the open page, in its own space, and how
     // far that is; null beside them or behind
-    function _onSettings(controller) {
+    function _onPage(controller) {
         const from = settingsPlace.mapPositionFromScene(controller.scenePosition);
         const d = settingsPlace.mapPositionFromScene(controller.scenePosition.plus(controller.forward))
                                .minus(from);
         if (from.z <= 0 || d.z >= -1e-6) return null;
         const t = -from.z / d.z, x = from.x + d.x * t, y = from.y + d.y * t;
-        if (Math.abs(x) > _settingsSize.width / 2 || Math.abs(y) > _settingsSize.height / 2) return null;
+        if (Math.abs(x) > _pageSize.width / 2 || Math.abs(y) > _pageSize.height / 2) return null;
         return { x: x, y: y, distance: t };
     }
     function _touch() {
-        const at = _onSettings(_pointer);
+        const at = _onPage(_pointer);
         // Beside the panel it touches nothing: there is nothing down there
         touch.position = at ? Qt.vector3d(at.x, at.y, 1) : Qt.vector3d(0, -1e6, 1);
     }
     FrameAnimation {
-        running: xr._settingsOpen
+        running: xr._pageOpen
         onTriggered: xr._touch()
     }
 
@@ -746,7 +803,7 @@ XrView {
     XrVirtualMouse {
         id: mouse
         view: xr
-        source: xr._settingsOpen ? touch : xr._pointer
+        source: xr._pageOpen ? touch : xr._pointer
         enabled: xr._mouseOn && xr._drawing
     }
 
@@ -765,15 +822,15 @@ XrView {
         id: ray
         laser: xr._laserShown && xr._laserHand === from
         on: xr._pointerOn || laser
-        color: laserPointer.color
+        color: sceneNotes.active ? sceneNotes.color : laserPointer.color
         eye: headCamera
         coverColor: cover.color
         fade: walker.fade
         FrameAnimation {
             running: ray.visible
             onTriggered: {
-                if (xr._settingsOpen) {
-                    const at = xr._onSettings(ray.from);
+                if (xr._pageOpen) {
+                    const at = xr._onPage(ray.from);
                     ray.meets = at !== null;
                     ray.reach = at ? at.distance : 300;
                     return;
@@ -799,8 +856,9 @@ XrView {
     }
     readonly property XrController _laserHand:
         laserPointer.hand === "left" ? leftController : rightController
-    // The settings alone are pointed at while they are open
-    readonly property bool _laserShown: laserPointer.on && !_settingsOpen && _laserHand.visible
+    // An open page alone is pointed at
+    readonly property bool _laserShown: (laserPointer.on || sceneNotes.active) && !_pageOpen
+                                        && _laserHand.visible
     on_LaserShownChanged: _aimLaser()
     on_LaserHandChanged: _aimLaser()
 
@@ -815,6 +873,7 @@ XrView {
         const from = _laserHand.scenePosition, ahead = _laserHand.forward;
         if (!_laserShown) {
             ray.over = "";
+            _pointedNote = 0;
             laserPointer._report(false, null, ahead);
             return;
         }
@@ -826,14 +885,23 @@ XrView {
         if (found && (found.hitType === PickResult.Null || found.distance > headCamera.clipFar))
             found = null;
         ray.reach = monitor ? monitor.distance : found ? found.distance : _laserNowhere;
+        // A note is nearer than what it is on
+        const note = sceneNotes.active && line.onPicture && noteMarks.item
+            ? noteMarks.item.meets(line.from, line.direction, found ? found.distance : headCamera.clipFar) : null;
         // Beside the screen the beam may still end behind it, for the eye
-        if (found && !monitor && still.shown) {
-            const eye = headCamera.scenePosition, way = found.scenePosition.minus(eye);
+        const isBehind = (place) => {
+            if (monitor || !still.shown) return false;
+            const eye = headCamera.scenePosition, way = place.minus(eye);
             const between = still.along(eye, way);
-            if (between && between.distance < way.length()) found = null;
-        }
+            return between !== null && between.distance < way.length();
+        };
+        if (found && isBehind(found.scenePosition)) found = null;
+        const onNote = note !== null && !isBehind(line.from.plus(line.direction.times(note.distance)));
+        if (onNote && !monitor) ray.reach = note.distance;
+        // Set once: its text comes and goes with it
+        _pointedNote = onNote ? note.id : 0;
         ray.over = !still.shown ? "" : monitor ? "screen" : "room";
-        ray.meets = found !== null;
+        ray.meets = found !== null || _pointedNote > 0;
         laserPointer._report(true, found, line.direction);
     }
     // Where it ends when it meets nothing: 10 m, long enough to give a direction
@@ -849,8 +917,11 @@ XrView {
         downAt: 0.7
         upAt: 0.4
         onTurned: (down) => {
-            if (!down || laserPointer.button !== input || !xr._tracking || xr._settingsOpen) return;
-            laserPointer.toggle(laserButton.aimer === leftController ? "left" : "right");
+            if (!down || laserPointer.button !== input || !xr._tracking || xr._pageOpen) return;
+            const hand = laserButton.aimer === leftController ? "left" : "right";
+            // The beam stays for as long as notes are taken; it only moves over
+            if (sceneNotes.active) laserPointer.hand = hand;
+            else laserPointer.toggle(hand);
         }
     }
     component LaserGrip: LaserButton {
@@ -865,6 +936,55 @@ XrView {
     LaserGrip { id: rightGrip; controller: XrInputAction.RightController; aimer: rightController }
     LaserStick { id: leftPress; controller: XrInputAction.LeftController; aimer: leftController }
     LaserStick { id: rightPress; controller: XrInputAction.RightController; aimer: rightController }
+
+    // ---------------------------------------------------------------- notes
+
+    SceneNotes {
+        id: sceneNotes
+        // Where to find them. What is in them stays out of the log.
+        onActiveChanged: if (active) console.log("XrScene: the notes are in " + file)
+    }
+    property int _pointedNote: 0        // the one the beam is on
+
+    // Nothing of it exists while the mode is off
+    Loader3D {
+        id: noteMarks
+        active: sceneNotes.active
+        sourceComponent: NoteMarks {
+            id: drawnNotes
+            notes: sceneNotes
+            pointed: xr._pointedNote
+            texts: !xr._pageOpen
+            // Where the person is, on the still screen's walk, too
+            function look() { eye = walker.headScenePosition(); }
+            Component.onCompleted: look()
+            FrameAnimation { running: true; onTriggered: drawnNotes.look() }
+        }
+    }
+
+    // A pull on a note opens it, and on any other place begins one there. The
+    // hand without the beam only fetches it: nobody saw where it points.
+    function _pullForNote(controller) {
+        if (!sceneNotes.active || !_tracking || !controller.visible) return;
+        if (_laserHand !== controller) {
+            laserPointer.hand = controller === leftController ? "left" : "right";
+            return;
+        }
+        _aimLaser();
+        const id = _pointedNote, on = laserPointer;
+        if (!id && !on.hit) return;
+        const place = on.position, normal = on.normal, thing = _nameOf(on.object || on.item);
+        _makeWay();
+        if (id) sceneNotes._open(id);
+        else sceneNotes._begin(place, normal, thing);
+        _placePage();
+    }
+    // What an app calls the thing, or the nearest one it is a part of
+    function _nameOf(thing) {
+        for (let t = thing; t && t !== xr; t = t.parent)
+            if (t.objectName) return t.objectName;
+        return "";
+    }
 
     // ---------------------------------------------------------------- the still screen
 
@@ -920,6 +1040,7 @@ XrView {
     // for the tests
     readonly property XrSticks _stickLogic: sticks
     readonly property Loader3D _settingsLoader: settingsLoader
+    readonly property Loader3D _noteMarks: noteMarks
     readonly property Node _settingsPlace: settingsPlace
     readonly property Node _touched: touch
     readonly property XrVirtualMouse _mouse: mouse
@@ -935,7 +1056,7 @@ XrView {
         movement: comfortSettings.movement
     }
     FrameAnimation {
-        running: walker.running && !xr._settingsOpen
+        running: walker.running && !xr._pageOpen
         onTriggered: xr._readSticks(leftX.value, leftY.value, rightX.value, rightY.value)
     }
 

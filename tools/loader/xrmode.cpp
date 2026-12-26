@@ -3,6 +3,7 @@
 #include "xrmode.h"
 #include "hotreloadcontainer.h"
 #include "claystorage.h"
+#include <claysandboxname.h>
 #include <clayscenequery.h>
 #include <QCoreApplication>
 #include <QDebug>
@@ -87,11 +88,14 @@ void XrMode::takeOver()
     auto* view = ClayScene::findView3D(m_container->rootObject(), QString(), &why);
     if (!view) {
         qWarning().noquote() << "XR:" << sandboxName() << "has no View3D, so it shows in the window only";
+        nameNotes({});
         tell(false, QStringLiteral("%1 shows here: it has no View3D").arg(sandboxName()));
         return;
     }
     const bool start = m_startedIn != m_container->source();
     m_startedIn = m_container->source();
+    // The same name after a save, so the notes stay, and the open one too
+    nameNotes(ClayScene::sandboxName(m_container->source().toLocalFile()));
     if (!QMetaObject::invokeMethod(m_stage.get(), "takeOver",
                                    Q_ARG(QVariant, QVariant::fromValue<QObject*>(view)),
                                    Q_ARG(QVariant, start))) {
@@ -115,6 +119,7 @@ void XrMode::onLoadFailed()
     // that is loaded for the first time has none: the headset is empty.
     if (m_container->rootObject())
         return;
+    nameNotes({});
     tell(false, m_stage
          ? QStringLiteral("%1 did not load, so the headset is empty").arg(sandboxName())
          : QStringLiteral("%1 did not load").arg(sandboxName()));
@@ -161,6 +166,13 @@ void XrMode::tell(bool inHeadset, const QString& line)
     m_inHeadset = inHeadset;
     m_line = line;
     emit changed();
+}
+
+// The notes a person leaves in the headset belong to the sandbox (#735)
+void XrMode::nameNotes(const QString& scene)
+{
+    if (auto* notes = m_stage ? m_stage->property("notes").value<QObject*>() : nullptr)
+        notes->setProperty("scene", scene);
 }
 
 QString XrMode::sandboxName() const

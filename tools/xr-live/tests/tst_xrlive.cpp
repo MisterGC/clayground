@@ -33,6 +33,7 @@ namespace {
 const char* kStage = R"(import QtQuick
 QtObject {
     property var calls: []
+    readonly property QtObject notes: QtObject { property string scene: "" }
     function takeOver(view, start) { calls.push((start ? "start " : "stay ") + view.objectName); }
     function letGo() { calls.push("let go"); }
     function place() { return "1 2 3"; }
@@ -93,7 +94,8 @@ public:
         }
         const QString version = QString::fromLatin1(sha256(all));
         return {{"version", version}, {"stamp", version + (install ? "-1" : "-0")},
-                {"install", install}, {"entry", entry}, {"files", list}};
+                {"install", install}, {"entry", entry}, {"files", list},
+                {"scene", "room-Sandbox-1a2b3c4d"}};
     }
 
     // Something changed: whoever waits is told
@@ -216,6 +218,7 @@ private slots:
     void whatAnEarlierRunLeftGoes();
 
     void aSaveKeepsThePersonThere();
+    void notesAreKeptUnderTheNameOfTheSandbox();
     void aVersionThatDoesNotLoadTouchesNothing();
     void aSandboxWithoutAViewTouchesNothing();
     void theNewestOfTwoWins();
@@ -523,6 +526,32 @@ void TestXrLive::aSaveKeepsThePersonThere()
     QCOMPARE(shown[1][0].toString(), two);
     // Never in a window: a view that was drawn once cannot be handed over
     QVERIFY(!scene.root()->window());
+}
+
+// Every version lies in a folder of its own, so the folder cannot tell (#735)
+void TestXrLive::notesAreKeptUnderTheNameOfTheSandbox()
+{
+    m_mac->files["room/Sandbox.qml"] = QString(kSandbox).arg("first").toUtf8();
+    auto live = source();
+    LiveScene scene(m_stage.get());
+    QStringList folders;
+    connect(live.get(), &LiveSource::ready, &scene, [&](const QString& folder, const QString& entry) {
+        folders << folder;
+        scene.setName(live->scene());
+        scene.load(folder, entry);
+    });
+    QSignalSpy shown(&scene, &LiveScene::shown);
+    const auto name = [this] {
+        return m_stage->property("notes").value<QObject*>()->property("scene").toString();
+    };
+    live->start();
+    QVERIFY(shown.wait(5000));
+    QCOMPARE(name(), "room-Sandbox-1a2b3c4d");
+    m_mac->files["room/Sandbox.qml"] = QString(kSandbox).arg("second").toUtf8();
+    m_mac->tell();
+    QVERIFY(shown.wait(5000));
+    QCOMPARE(name(), "room-Sandbox-1a2b3c4d");
+    QVERIFY(folders.size() == 2 && folders[0] != folders[1]);
 }
 
 void TestXrLive::aVersionThatDoesNotLoadTouchesNothing()

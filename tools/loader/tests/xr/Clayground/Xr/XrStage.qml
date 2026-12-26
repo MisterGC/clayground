@@ -9,6 +9,8 @@ QtObject {
     property var calls: []
     readonly property QtObject runtimeInfo: QtObject { property string runtimeName: "stand-in" }
 
+    readonly property QtObject notes: QtObject { property string scene: "" }
+
     signal arrived()
     signal sessionEnded()
     signal initializeFailed(string errorString)

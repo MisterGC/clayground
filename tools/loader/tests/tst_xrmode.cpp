@@ -41,6 +41,7 @@ private slots:
     void aFirstLoadThatFailsIsSaid();
     void aSandboxWithoutAViewStaysInTheWindow();
     void aViewWithAFunctionOfItsOwnIsFound();
+    void notesBelongToTheSandbox();
     void theSessionEnds();
     void headsetFiles_data();
     void headsetFiles();
@@ -190,6 +191,32 @@ void TestXrMode::aSandboxWithoutAViewStaysInTheWindow()
     QVERIFY(!m_xr->inHeadset());
     QVERIFY2(m_xr->line().contains("no View3D"), qPrintable(m_xr->line()));
     QCOMPARE(calls(), QStringList({"let go"}));
+}
+
+// What tells one scene's notes from another's (#735)
+void TestXrMode::notesBelongToTheSandbox()
+{
+    const auto scene = [this] {
+        return m_xr->stage()->property("notes").value<QObject *>()->property("scene").toString();
+    };
+    const QUrl first = sandbox("A.qml", "first"), other = sandbox("B.qml", "other");
+    const QUrl flat = write("Flat.qml", "import QtQuick\nItem {}\n");
+    QCOMPARE(scene(), QString());
+    m_container->setSource(first);
+    const QString name = scene();
+    QVERIFY2(name.contains("-A-"), qPrintable(name));
+    sandbox("A.qml", "second");
+    QVERIFY(reload());
+    QCOMPARE(scene(), name);
+    write("A.qml", "import QtQuick\nItem { nonsense: 1 }\n");
+    QVERIFY(reload());
+    QCOMPARE(scene(), name);
+    m_container->setSource(other);
+    QVERIFY2(scene().contains("-B-"), qPrintable(scene()));
+    m_container->setSource(flat);
+    QCOMPARE(scene(), QString());
+    m_container->setSource(first);
+    QCOMPARE(scene(), name);
 }
 
 // Such a View3D is of a type QML makes for it; voxelworld and ClayWorld3d have one

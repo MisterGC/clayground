@@ -86,9 +86,16 @@ if args[0] == "logcat":
     while not has("unplugged"): time.sleep(0.05)
     print("read: unexpected EOF!"); sys.exit(1)
 if has("gone"): print("error: device not found"); sys.exit(1)
+if args[0] == "pull":       # headset/ is the headset's storage
+    if scene.get("pull"): open(args[2], "w").write("half"); print(scene["pull"]); sys.exit(1)
+    open(args[2], "wb").write(open(ROOT + "/headset" + args[1], "rb").read())
+    print("1 file pulled"); sys.exit()
 line = args[1]
 if line.startswith("getprop"): print(scene["ids"].get(serial, "ID1") + "\n14")
 elif line.startswith("ip "): print(scene.get("ip", ""))
+elif line.startswith("ls -1 /"):
+    # By a real shell and a real ls, which say themselves why they cannot
+    subprocess.run(["/bin/sh", "-c", line.replace("/sdcard", ROOT + "/headset/sdcard")], stderr=subprocess.STDOUT)
 elif line.startswith("pm path"):
     if has("apk"): print("package:/data/app/x/base.apk")
 elif line.startswith("sha256sum"): print(open(ROOT + "/apk").read() + "  /data/app/x/base.apk")

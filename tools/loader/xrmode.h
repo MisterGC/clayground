@@ -60,6 +60,7 @@ private:
     void giveUp(const QString& why);
     void tell(bool inHeadset, const QString& line);
     QString sandboxName() const;
+    void nameNotes(const QString& scene);
     QString place() const;
 
     HotReloadContainer* m_container = nullptr;

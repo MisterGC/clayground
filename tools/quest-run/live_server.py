@@ -17,8 +17,8 @@ computer. So:
     GET /turn                   {turn}: what the next questions are made with;
                                 another one after each renew()
     GET /state?known=<stamp>    answers when there is another stamp, or after
-                                HOLD seconds: {stamp, version, entry, install,
-                                files: [{path, size, sha256}]}
+                                HOLD seconds: {stamp, version, entry, scene,
+                                install, files: [{path, size, sha256}]}
     GET /file/<sha256>          the content; 409 when the file has changed since
 
 A question has a random Clay-Nonce and, but for /turn, a Clay-Proof over it, the
@@ -64,6 +64,14 @@ def proof(word, *parts):
 
 class Refused(Exception):
     """This sandbox is not handed out, and why."""
+
+
+def scene_name(entry):
+    """What tells this sandbox from any other, for the notes the app keeps of it
+    (#735). The same as ClayScene::sandboxName() gives the dojo."""
+    path = os.path.realpath(entry)
+    return "-".join([os.path.basename(os.path.dirname(path)), os.path.splitext(os.path.basename(path))[0],
+                     hashlib.sha256(path.encode("utf-8", "surrogateescape")).hexdigest()[:8]])
 
 
 def inside(path, folder):
@@ -302,7 +310,8 @@ class LiveServer:
             self.by_hash = {digest: path for path, (_, digest) in known.items()}
             if version != self.state.get("version"):
                 self.versions += 1
-            self.state = {"version": version, "entry": entry, "files": files}
+            self.state = {"version": version, "entry": entry, "files": files,
+                          "scene": scene_name(self.sandbox.entry)}
             self._stamp()
 
     def _stamp(self):

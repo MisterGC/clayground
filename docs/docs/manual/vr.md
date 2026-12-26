@@ -125,6 +125,63 @@ another button: [XR Plugin](../../plugins/xr/#a-laser-pointer).
 
 > **Status.** Nobody has seen the beam in a headset yet.
 
+## Leaving notes in a scene
+
+Something is too low, a part is missing, a label is wrong: point at the place and
+leave a note there. It is there again when you come back.
+
+An app has this when it names its scene, `examples/xr-room` for one; so do the two
+ways to [edit a scene while you stand in it](#editing-a-scene-while-you-stand-in-it).
+
+1. Press the menu button on the left controller and pick *Take notes*. The
+   settings close, and an amber beam comes from your main hand.
+2. Point at the place and pull the trigger. A page opens in front of you.
+3. Pick a phrase, such as *too low*: that is the whole note, and it is left. Or
+   type a text with the beam and the trigger, and pick *Leave it here*.
+
+The note stands there as a small amber mark. Its text shows within two and a half
+metres of you, or when you point at the mark; from 20 m the mark is still to be
+seen. The menu button and *Stop taking notes* put all of it away. Nothing of the
+notes is drawn then, and the controllers do what they did before.
+
+- **Change a note**: pull the trigger on its mark or its text. Another phrase takes
+  the place of a phrase at once; a text is changed with the keyboard, where a pull
+  into the text says where to go on.
+- **Delete a note**: open it, *Delete this note*.
+- **Delete all of them**: the small button *Delete all …* at the bottom of any open
+  note asks first and says how many there are.
+- **The keyboard** has umlauts on every headset, and *y* and *z* the German way when the
+  headset is set to German. A text has up to 200 letters.
+- **A note stays at its place**, also when the thing it is about moves or is taken
+  out. Opened, it says what it was about, if the app gave that thing a name.
+- **The other hand**: its first pull only brings the beam over, so that you see where
+  it points. So does its grip.
+- **With the look *Monitor*** you leave and open notes on the picture as well. The walk
+  ends when the page opens.
+- **The menu button while a note is open** shows the settings; the note is back
+  afterwards, with what you had typed.
+
+### Reading them on the computer
+
+```bash
+tools/quest-run/quest-run xr_room --notes
+```
+
+This copies the notes from the headset and says where they are. Nothing is built or
+started, and the headset keeps its own. Each scene has one file, plain JSON with the
+text, the place, the name of the thing and the time of each note. For a sandbox it is
+`quest-run --sbx path/Sandbox.qml --notes`; notes left through the Dojo are on the Mac
+already, and its log says where.
+
+Notes belong to one scene. An app gives its scenes names; a sandbox is known by where
+its file lies on your computer, so it keeps its notes while you change it, and the same
+sandbox in another checkout has its own. Removing the app from the headset deletes them.
+
+In an app of your own it is one line, `notes.scene: "hall"`:
+[XR Plugin](../../plugins/xr/#notes-in-the-scene).
+
+> **Status.** Nobody has left a note in a headset yet.
+
 ## The comfort settings
 
 What makes one person sick another does not notice, so the person in the headset
@@ -287,6 +344,8 @@ and treat you the same:
 - **After a save** you stand where you stood, in the scene and in your room, and
   face the same way, with the comfort settings you chose. A save with an error
   leaves the old scene standing until the next good one.
+- **What you notice** you can [note at the place](#leaving-notes-in-a-scene); the
+  notes stay across saves.
 - **How you move** is `XrScene`'s: the sticks, the teleport and the comfort
   settings above. The sandbox's own keyboard control does not move you.
 

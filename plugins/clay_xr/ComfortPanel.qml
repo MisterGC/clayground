@@ -59,6 +59,13 @@ Rectangle {
     property bool offersMonitor: false
 
     /*!
+        \qmlproperty SceneNotes ComfortPanel::notes
+        \brief The notes whose mode a button on the page switches, which also
+        ends the page. Null, the default, leaves the button out.
+    */
+    property SceneNotes notes: null
+
+    /*!
         \qmlproperty string ComfortPanel::hint
         \brief A line at the bottom, such as which button opens the page.
     */
@@ -334,6 +341,20 @@ Rectangle {
                 pick: (up) => { if (up) panel._raiseUp(); else panel.settings.raised = false; }
             }
             RaisedBy {}
+        }
+    }
+
+    // Beside the title: it is the one row with room left
+    Chip {
+        objectName: "notes"
+        visible: panel.notes !== null && !panel.asking
+        anchors { right: parent.right; top: parent.top; margins: 24 }
+        width: 260
+        text: panel.notes && panel.notes.on ? qsTr("Stop taking notes") : qsTr("Take notes")
+        chosen: panel.notes !== null && panel.notes.on
+        onPicked: {
+            panel.notes.on = !panel.notes.on;
+            panel.done();
         }
     }
 

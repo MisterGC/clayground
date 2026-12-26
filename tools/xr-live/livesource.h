@@ -45,6 +45,9 @@ public:
 
     bool connected() const { return m_connected; }
     bool needsInstall() const { return m_needsInstall; }
+    // The name of the sandbox, the same for all of its versions, whose folders
+    // here are not. For what is kept of it on this device (#735).
+    QString scene() const { return m_state.value("scene").toString(); }
 
 signals:
     void ready(const QString& versionFolder, const QString& entryFile);

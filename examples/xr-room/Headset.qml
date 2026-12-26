@@ -3,7 +3,7 @@
 // The room in a headset. The movement is XrScene's own: walk for real, left
 // stick walks, right stick turns and teleports, and the menu button on the
 // left controller opens the comfort settings. The grip of either hand switches a
-// laser pointer; what it is on is in the log.
+// laser pointer; what it is on is in the log. Notes can be left in the room.
 
 import QtQuick
 import QtQuick3D
@@ -13,6 +13,8 @@ import Clayground.Xr
 XrScene {
     id: scene
     startPosition: Qt.vector3d(0, 0, 250)
+    // With a name the scene has notes: "Take notes" on the comfort settings
+    notes.scene: "xr-room"
 
     Room { id: room }
 

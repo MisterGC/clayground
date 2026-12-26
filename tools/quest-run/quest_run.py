@@ -9,6 +9,7 @@ and shows its log while it runs (#699).
     quest-run xr_room -- --file x.dxf   what follows "--" goes to the app
     quest-run xr_room --build-only      build and sign, no headset needed
     quest-run --sbx path/Sandbox.qml    show a sandbox and change it on every save
+    quest-run xr_room --notes           fetch the notes left in its scenes
 
 An app is any clay_app() with QUEST. Ctrl+C stops the app and ends the run.
 
@@ -16,12 +17,16 @@ An app is any clay_app() with QUEST. Ctrl+C stops the app and ends the run.
 this checkout builds. While the command runs, that app fetches the sandbox from
 this computer, through adb: the files in its folder and those they import. A
 save changes the scene around you; you stay where you stand.
+
+--notes builds and starts nothing: it copies the files with the notes from the
+headset to this computer and says where they are, with --sbx those of that
+sandbox. The headset keeps its own.
 The last lines say how it went; --json prints them as one JSON document.
 
 Exit code: 0 the app ran and ended without an error, 1 it crashed or ended
 with one, 2 a wrong call or a missing tool, 3 no headset or the connection to
 it was lost, 4 the build or the signing failed, 5 the headset did not install
-or start the app.
+or start the app, or did not hand out its notes.
 """
 
 import argparse
@@ -39,6 +44,7 @@ import subprocess
 import sys
 import threading
 import time
+import urllib.parse
 
 import live_server
 
@@ -573,6 +579,85 @@ def is_installed(adb, serial, app, digest):
     return out.split(" ")[0] == digest
 
 
+# -- the notes a person left in a scene (#735) -------------------------------
+
+def app_to_ask(args):
+    """(name, id) of an app that need not be built here."""
+    if args.app.count(".") > 1:
+        return args.app, args.app       # an id itself
+    build = os.path.abspath(args.build or os.path.join(args.source, "build-quest"))
+    try:
+        app = find_app(build, args.app)
+        return app["name"], app["id"]
+    except Stop:
+        # What clay_app() calls an app without an APP_ID
+        name = os.path.basename(os.path.normpath(args.app)).replace("-", "_")
+        note(f"{name} was not built here, taking its id to be org.clayground.{name}")
+        return name, f"org.clayground.{name}"
+
+
+def note_file(scene):
+    """The name of the file with a scene's notes: what NoteFile::path() in
+    plugins/clay_xr makes of it. Both test suites compare with one literal."""
+    name = urllib.parse.quote(scene, safe="")
+    if len(name) > 120:
+        name = f"{name[:100]}-{hashlib.sha256(scene.encode('utf-8', 'surrogateescape')).hexdigest()[:8]}"
+    return name + ".json"
+
+
+def fetch_notes(adb, headset, args, result):
+    """Copies the files SceneNotes wrote to the build folder."""
+    name, app_id = app_to_ask(args)
+    result["app"] = {"name": name, "id": app_id, "version": None}
+    serial = headset["serial"]
+    if not re.fullmatch(r"[A-Za-z0-9_.]+", app_id):
+        raise Stop(SETUP, f"{app_id} is no app's id")
+    # The app's folder on the shared storage, which adb reads from any build
+    there = f"/sdcard/Android/data/{app_id}/files/notes"
+    code, out = adb.run("shell", f"ls -1 {there} 2>&1; echo answered $?", serial=serial)
+    listed, answered, ended = out.rpartition("answered ")
+    if code != 0 or not answered:
+        raise Stop(NO_HEADSET, f"the headset does not answer: {out.strip()}")
+    # Only a folder that is not there means that there are no notes
+    if ended.strip() != "0":
+        if "No such file or directory" not in listed:
+            raise Stop(NOT_STARTED, f"the headset does not hand out the notes: {listed.strip()}")
+        listed = ""
+    # A name becomes a path here, so it has to be one SceneNotes makes. What it
+    # set aside as unreadable comes along.
+    names = [n for n in listed.splitlines() if re.fullmatch(r"[\w.~%-]+\.json(\.unreadable\d*)?", n)]
+    if args.sbx:
+        if not os.path.isfile(args.sbx):
+            raise Stop(SETUP, f"there is no {args.sbx}")
+        scene = live_server.scene_name(args.sbx)
+        own = note_file(scene)
+        names = [n for n in names if n.partition(".unreadable")[0] == own]
+    build = os.path.abspath(args.build or os.path.join(args.source, "build-quest"))
+    here = os.path.join(build, COMMAND, "notes", name)
+    result["notes"] = []
+    for n in names:
+        os.makedirs(here, exist_ok=True)
+        # Beside the last copy first: one that breaks off leaves that alone
+        part = os.path.join(here, n + ".part")
+        code, out = adb.run("pull", f"{there}/{n}", part, serial=serial, timeout=60)
+        if code != 0 or not os.path.exists(part):
+            raise Stop(NO_HEADSET, f"{n} did not come over: {out.strip()}")
+        os.replace(part, os.path.join(here, n))
+        result["notes"].append({"file": os.path.join(here, n), "notes": count_notes(os.path.join(here, n))})
+    if not names:
+        what = f"of {args.sbx} " if args.sbx else ""
+        result["ended"] = f"there are no notes {what}on the headset"
+
+
+def count_notes(path):
+    """How many are in a file, None for one that cannot be read."""
+    try:
+        with open(path, encoding="utf-8") as f:
+            return len(json.load(f)["notes"])
+    except (ValueError, KeyError, TypeError):
+        return None
+
+
 # -- the run -----------------------------------------------------------------
 
 LOG_LINE = re.compile(r"^\d\d-\d\d (\d\d:\d\d:\d\d\.\d+)\s+(\d+)\s+\d+ ([VDIWEFA]) (.*?)\s*: ?(.*)$")
@@ -780,7 +865,7 @@ def summary(result):
 
     add("error", result["error"])
     app, headset, build = result["app"], result["headset"], result["build"]
-    add("app", app and f"{app['name']} {app['version']} ({app['id']})")
+    add("app", app and " ".join(filter(None, [app["name"], app["version"], f"({app['id']})"])))
     add("headset", headset and f"{headset['model']}, {headset['connection']}, {headset['serial']}, "
                                f"Android {headset['android']}")
     if build:
@@ -790,6 +875,9 @@ def summary(result):
     add("sandbox", sandbox and f"{sandbox['file']}, {sandbox['versions']} version"
                                f"{'' if sandbox['versions'] == 1 else 's'}, the app was "
                                f"{'installed' if sandbox['installed'] else 'there already'}")
+    for found in result.get("notes") or []:
+        many = found["notes"]
+        add("notes", f"{'cannot be read' if many is None else many}, {found['file']}")
     add("ended", result["ended"])
     add("log", result["log"])
     return "\n".join(lines)
@@ -807,6 +895,8 @@ def parse(argv):
     p.add_argument("--send-anyway", action="store_true",
                    help=f"with --sbx: also from outside a git checkout, or more than "
                         f"{live_server.MAX_FILES} files or {live_server.MAX_BYTES // 10**6} MB")
+    p.add_argument("--notes", action="store_true",
+                   help="fetch the notes left in the app's scenes, or in the sandbox; starts nothing")
     p.add_argument("--wifi", action="store_true",
                    help="use the headset over Wi-Fi, switching the one on the cable to it if needed")
     p.add_argument("--device", metavar="SERIAL|IP", help="which headset, when several are connected")
@@ -827,6 +917,8 @@ def parse(argv):
         p.error("a sandbox takes no arguments")
     if args.send_anyway and not args.sbx:
         p.error("--send-anyway belongs to --sbx")
+    if args.notes and (args.build_only or args.seconds or app_args or args.send_anyway):
+        p.error("--notes only fetches the notes; nothing is built or started")
     if args.sbx:
         args.app = LIVE_APP
     if args.wifi and args.device:
@@ -853,17 +945,20 @@ def main(argv):
     try:
         # Before the build: a refusal should not take minutes, and what is
         # edited while it runs is not in the app
-        live = Live(args) if args.sbx else None
+        live = Live(args) if args.sbx and not args.notes else None
         sdk = find_sdk()
         adb = Adb(os.path.join(sdk, "platform-tools", "adb"))
         if not args.build_only:
             # Before the build, which can take minutes
             headset = pick_headset(adb, args.device, args.wifi)
             result["headset"] = {k: headset[k] for k in ("model", "serial", "connection", "android")}
-        app, apk, out_dir = build_app(args, sdk, result)
-        if args.build_only:
+        if args.notes:
+            fetch_notes(adb, headset, args, result)
+        elif args.build_only:
+            build_app(args, sdk, result)
             result["ended"] = "built, not installed"
         else:
+            app, apk, out_dir = build_app(args, sdk, result)
             serial = headset["serial"]
             there = live and is_installed(adb, serial, app, result["build"]["sha256"])
             if there:

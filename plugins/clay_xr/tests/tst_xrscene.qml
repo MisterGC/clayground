@@ -11,6 +11,12 @@ import QtTest
 import Clayground.Xr
 
 Item {
+    id: top
+    // For the notes; another one on every run
+    readonly property string folder: files.folder()
+        + "/clay-xrscene-suite-" + Date.now()
+
+    NoteFile { id: files }
     Node { id: holder }
 
     Component {
@@ -404,10 +410,10 @@ Item {
             const s = standing(150, boxes);
             s.openSettings();
             const panel = s._settingsLoader.item.panel;
-            compare(s._settingsSize, Qt.size(panel.width / 10, panel.height / 10));
+            compare(s._pageSize, Qt.size(panel.width / 10, panel.height / 10));
             const before = s._settingsLoader.sceneScale.x;
             panel.height = 1300;
-            compare(s._settingsSize.height, 130);
+            compare(s._pageSize.height, 130);
             s.recenter();
             verify(s._settingsLoader.sceneScale.x < before - 0.05,
                    "a longer page is put nearer, before the table");
@@ -817,6 +823,376 @@ Item {
             s.laser.on = true;              // during the walk
             for (const part of s._rightRay.children)
                 compare(part.layers, s._still._hiddenLayer);
+        }
+
+        // ------------------------------------------------ notes (#735)
+
+        // Somebody at (0, 0, 300) again, the wall at z = -100, the floor at 0
+        SignalSpy { id: pointed; signalName: "_pointedNoteChanged" }
+        property int noteRuns: 0
+        function noteScene(props) {
+            const s = laserScene(props);
+            s.notes.folder = top.folder;
+            s.notes.scene = "hall" + (++noteRuns);
+            s.notes.on = true;
+            verify(s.laser.shown, "the pointer comes on with it");
+            return s;
+        }
+        function pull(trigger) { trigger.read(1); trigger.read(0); }
+        function notePage(s) { return s._noteOpen && !s.settingsOpen ? s._settingsLoader.item.panel : null; }
+        function named(item, name) {
+            if (item.objectName === name) return item;
+            for (const child of item.children) {
+                const found = named(child, name);
+                if (found) return found;
+            }
+            return null;
+        }
+        // A button of the open page, as its click does it
+        function click(s, name) {
+            named(s._settingsLoader.item.panel, name).picked();
+            wait(0);
+        }
+        function leaveNote(s, hand, place, text) {
+            aimAt(hand, place);
+            pull(hand === s.leftHand ? s._leftTrigger : s._rightTrigger);
+            verify(notePage(s), "the page is open");
+            click(s, "phrase:" + text);
+            verify(!notePage(s), "and gone");
+        }
+        function texts(s) { return s.notes.ids().map(id => s.notes.note(id).text).join("|"); }
+
+        // Nothing drawn, nothing taken from the controllers
+        function test_notes_are_off_until_asked_for_data() {
+            return [
+                { tag: "an app that says nothing", scene: "", on: false },
+                { tag: "on without a scene", scene: "", on: true },
+                { tag: "a scene, and switched off", scene: "off", on: false }
+            ];
+        }
+        function test_notes_are_off_until_asked_for(d) {
+            const plain = laserScene();
+            const parts = plain.children.length;
+            const s = laserScene();
+            s.notes.folder = top.folder;
+            s.notes.scene = d.scene;
+            if (d.scene) s.notes.add(Qt.vector3d(20, 120, -100), "there");
+            s.notes.on = d.on;
+            verify(!s._noteMarks.item, "nothing is drawn");
+            compare(s.children.length, parts);
+            verify(!s.laser.shown && !s._rightRay.visible && !s._leftRay.visible);
+            aimAt(s.rightHand, Qt.vector3d(20, 120, -100));
+            pull(s._rightTrigger);
+            verify(!s._noteOpen && !s._mouseOn, "the trigger is the app's");
+            press(s._laserButtons.rightGrip);
+            verify(s.laser.on && s.laser.shown);
+            compare(s._rightRay.color, s.laser.color);
+            compare(s.laser.object, wall);
+            press(s._laserButtons.rightGrip);
+            verify(!s.laser.on, "the grip works as without");
+            s.openSettings();
+            compare(named(s._settingsLoader.item.panel, "notes").visible, d.scene !== "");
+        }
+
+        function test_the_settings_switch_the_note_mode() {
+            const s = noteScene();
+            s.notes.on = false;
+            s.openSettings();
+            click(s, "notes");
+            verify(s.notes.on && !s.settingsOpen, "one pull, and I can point");
+            verify(s.laser.shown && !s.laser.on, "the beam is the mode's");
+            verify(Qt.colorEqual(s._rightRay.color, s.notes.color), "and looks like it");
+            s.openSettings();
+            click(s, "notes");
+            verify(!s.notes.on && !s.laser.shown && !s.laser.on && !s._rightRay.visible, "as before");
+            // A pointer that was on stays on
+            press(s._laserButtons.leftGrip);
+            s.notes.on = true;
+            s.notes.on = false;
+            verify(s.laser.on && s.laser.shown);
+            compare(s.laser.hand, "left");
+        }
+
+        function test_a_pull_leaves_a_note() {
+            const s = noteScene();
+            wall.objectName = "gable";
+            const place = Qt.vector3d(-60, 180, -100);
+            aimAt(s.rightHand, place);
+            s._rightTrigger.read(1);
+            const p = notePage(s);
+            verify(p, "it opens with the pull");
+            verify(!s._mouse.leftMouseButton, "which is no click on it");
+            verify(named(p, "about").text.includes("gable"));
+            verify(!s.laser.shown, "only the page is pointed at");
+            s._rightTrigger.read(0);
+            s._rightTrigger.read(1);
+            verify(s._mouse.leftMouseButton, "the next one clicks");
+            s._rightTrigger.read(0);
+            compare(s.notes.count, 0);
+            click(s, "phrase:too low");
+            wall.objectName = "";
+            verify(!notePage(s) && s.laser.shown, "back to pointing");
+            const note = s.notes.note(s.notes.ids()[0]);
+            compare(note.text, "too low");
+            compare(note.object, "gable");
+            compareVec(note.position, place, "where I pointed");
+            compareVec(note.normal, Qt.vector3d(0, 0, 1), "off the wall");
+            const mark = s._noteMarks.item._drawnAt(0);
+            compare(mark.count, 1);
+            compareVec(mark.place, place, "the mark");
+            compareVec(mark.way, Qt.vector3d(0, 0, 1), "stands off it");
+        }
+
+        function test_a_note_that_is_not_stored_is_said_in_front_of_me() {
+            const s = noteScene();
+            verify(files.write(top.folder + "/in-the-way", "x"));
+            s.notes.folder = top.folder + "/in-the-way";
+            ignoreWarning(new RegExp("SceneNotes: cannot write "));
+            aimAt(s.rightHand, Qt.vector3d(-60, 180, -100));
+            pull(s._rightTrigger);
+            click(s, "phrase:too low");
+            const p = notePage(s);
+            verify(p, "the page stays");
+            verify(named(p, "failed").visible);
+            click(s, "close");
+            verify(!notePage(s) && s.laser.shown);
+            compare(texts(s), "too low", "there until the app ends");
+        }
+
+        function test_a_pull_on_a_note_opens_it_data() {
+            return [{ tag: "from 3 m", z: 200 }, { tag: "from 20 m", z: 1900 }];
+        }
+        function test_a_pull_on_a_note_opens_it(d) {
+            const s = noteScene();
+            s.locomotion.placeHead(Qt.vector3d(0, 0, d.z), 0);
+            const place = Qt.vector3d(-60, 180, -100);
+            leaveNote(s, s.rightHand, place, "too low");
+            s._noteMarks.item.look();
+            aimAt(s.rightHand, place.plus(Qt.vector3d(1, 1, 2)));
+            s._aimLaser();
+            compare(s._pointedNote, s.notes.ids()[0]);
+            verify(s._rightRay.meets && s._rightRay.reach < s.laser.position.minus(s.rightHand.scenePosition).length(),
+                   "the beam ends on the mark");
+            // Its text is made once, and not anew for every picture
+            pointed.target = s;
+            pointed.clear();
+            for (let i = 0; i < 5; ++i) s._aimLaser();
+            compare(pointed.count, 0);
+            pull(s._rightTrigger);
+            compare(notePage(s).notes._draftId, s.notes.ids()[0]);
+            click(s, "phrase:too high");
+            compare(texts(s), "too high");
+            pull(s._rightTrigger);
+            click(s, "remove");
+            compare(s.notes.count, 0);
+            compare(s._pointedNote, 0);
+            verify(!notePage(s));
+        }
+
+        function test_a_text_can_be_pulled_at_too() {
+            const s = noteScene();
+            const place = Qt.vector3d(20, 150, -100);
+            leaveNote(s, s.rightHand, place, "wrong label");
+            s.locomotion.placeHead(Qt.vector3d(0, 0, 60), 0);       // 1.6 m away
+            const marks = s._noteMarks.item;
+            marks.look();
+            marks._choose();
+            compare(marks._labels.count, 1, "its text shows");
+            const label = marks._labels.objectAt(0);
+            aimAt(s.rightHand, label.scenePosition);
+            s._aimLaser();
+            compare(s._pointedNote, s.notes.ids()[0]);
+            // Over the text and beside the mark, so the text it was
+            aimAt(s.rightHand, label.scenePosition.plus(Qt.vector3d(0, 30, 0)));
+            s._aimLaser();
+            compare(s._pointedNote, 0);
+            const facing = label.sceneRotation.times(Qt.vector3d(0, 0, 1));
+            const to = s.locomotion.headScenePosition().minus(place).normalized();
+            verify(facing.dotProduct(to) > 0.999, "it faces me");
+            verify(label.scenePosition.z > -100 + 10, "clear of the wall");
+        }
+
+        function test_the_other_hand_fetches_the_beam() {
+            const s = noteScene();
+            aimAt(s.leftHand, Qt.vector3d(-60, 180, -100));
+            pull(s._leftTrigger);
+            verify(!notePage(s) && s._leftRay.visible && !s._rightRay.visible, "first I see where it points");
+            pull(s._leftTrigger);
+            verify(notePage(s));
+            click(s, "cancel");
+            compare(s.notes.count, 0);
+            const b = s._laserButtons;
+            press(b.rightGrip);
+            compare(s.laser.hand, "right");
+            press(b.rightGrip);
+            verify(s.laser.shown, "the grip does not end it");
+            verify(!s.laser.on);
+        }
+
+        function test_where_nothing_is_there_is_no_note() {
+            const s = noteScene();
+            point(s.rightHand, 60, 180);
+            s._aimLaser();
+            pull(s._rightTrigger);
+            verify(!notePage(s));
+            s.rightHand.visible = false;
+            pull(s._rightTrigger);
+            verify(!notePage(s));
+        }
+
+        function test_an_open_note_stops_the_sticks() {
+            const s = noteScene();
+            const w = s.locomotion;
+            s._readSticks(0, 1, 0, 0);
+            aimAt(s.rightHand, Qt.vector3d(0, 150, -100));
+            pull(s._rightTrigger);
+            verify(notePage(s));
+            const before = at(s.head);
+            w.step(1 / 60);
+            compare(w.moveStick, Qt.vector2d(0, 0));
+            compareVec(at(s.head), before, "stands still");
+            s.head.rotation = Quaternion.fromEulerAngles(0, 90, 0);
+            s.recenter();
+            const page = s._settingsLoader.scenePosition;
+            verify(page.minus(at(s.head)).length() < 130, "the page comes along");
+        }
+
+        // The settings come first, and the note is as it was afterwards
+        function test_the_settings_over_an_open_note() {
+            const s = noteScene();
+            const board = createTemporaryObject(boardComponent, s);
+            s.placeInFront(board, 110);
+            aimAt(s.rightHand, Qt.vector3d(-60, 180, -100));
+            pull(s._rightTrigger);
+            verify(board.scale.x < 1e-3, "an app's board waits for a note, too");
+            const keyG = named(notePage(s), "key:g");
+            keyG.typed();
+            keyG.typed();
+            s.openSettings();
+            verify(s.settingsOpen && !notePage(s));
+            verify(named(s._settingsLoader.item.panel, "preset:default"), "the settings are there");
+            verify(board.scale.x < 1e-3);
+            s.closeSettings();
+            const p = notePage(s);
+            verify(p, "and the note again");
+            compare(named(p, "text").text, "gg");
+            compare(named(p, "text").cursorPosition, 2);
+            verify(board.scale.x < 1e-3);
+            click(s, "keep");
+            compare(texts(s), "gg");
+            compare(board.scale.x, 1, "the board is back");
+            // Switched off from there, an open note is given up
+            pull(s._rightTrigger);
+            s.openSettings();
+            click(s, "notes");
+            verify(!s.notes.on && !s.settingsOpen && !notePage(s));
+            compare(texts(s), "gg");
+            compare(board.scale.x, 1);
+        }
+
+        function test_an_apps_panel_comes_before_notes() {
+            const s = noteScene();
+            aimAt(s.rightHand, Qt.vector3d(-60, 180, -100));
+            s.pointing = true;
+            s._rightTrigger.read(1);
+            verify(s._mouse.leftMouseButton && !notePage(s), "the trigger clicks");
+            s._rightTrigger.read(0);
+            s.pointing = false;
+            pull(s._rightTrigger);
+            verify(notePage(s));
+        }
+
+        // It is about a place. What it was about is in its text and its name.
+        function test_a_note_stays_when_its_thing_moves_or_goes() {
+            const s = noteScene();
+            const thing = plainCube.createObject(s, { objectName: "crate" });
+            const place = Qt.vector3d(0, 50, 145);
+            const answer = s._pick;
+            s._pick = () => ({ hitType: PickResult.Model, distance: place.minus(s.rightHand.scenePosition).length(),
+                               scenePosition: place, sceneNormal: Qt.vector3d(0, 1, 0),
+                               objectHit: thing, itemHit: null });
+            aimAt(s.rightHand, place);
+            pull(s._rightTrigger);
+            click(s, "phrase:missing");
+            s._pick = answer;
+            const mark = () => s._noteMarks.item._drawnAt(0).place;
+            thing.position = Qt.vector3d(500, 0, 0);
+            compareVec(mark(), place, "moved");
+            thing.destroy();
+            wait(0);
+            compareVec(mark(), place, "gone");
+            s._noteMarks.item.look();
+            aimAt(s.rightHand, place.plus(Qt.vector3d(0, 2, 0)));
+            pull(s._rightTrigger);
+            verify(named(notePage(s), "about").text.includes("crate"), "it still says what it was about");
+        }
+
+        function test_the_nearest_name_is_what_it_is_about() {
+            const s = noteScene();
+            s.content.objectName = "machine";
+            const part = createTemporaryObject(plainCube, s.content);
+            compare(s._nameOf(part), "machine");
+            part.objectName = "wheel";
+            compare(s._nameOf(part), "wheel");
+            compare(s._nameOf(null), "");
+        }
+
+        function test_many_notes() {
+            const s = noteScene();
+            const all = [];
+            for (let i = 0; i < 200; ++i)
+                all.push(Qt.vector3d(-200 + (i % 20) * 20, 20 + Math.floor(i / 20) * 22, -100));
+            for (const p of all) s.notes.add(p, "note", Qt.vector3d(0, 0, 1));
+            s.locomotion.placeHead(Qt.vector3d(0, 0, 80), 0);
+            const marks = s._noteMarks.item;
+            marks.look();
+            marks._choose();
+            compare(marks._drawnAt(199).count, 200);
+            compare(marks._labels.count, 12, "a dozen texts, not two hundred");
+            for (const i of [0, 77, 199]) {
+                aimAt(s.rightHand, all[i].plus(Qt.vector3d(0, 0, 3)));
+                s._aimLaser();
+                // A text of a neighbour may hang in between, near as I am
+                marks._shown = [];
+                s._aimLaser();
+                compare(s._pointedNote, s.notes.ids()[i]);
+            }
+            const rounds = 300;
+            let started = Date.now();
+            for (let i = 0; i < rounds; ++i) marks.meets(s.rightHand.scenePosition, s.rightHand.forward, 5000);
+            const one = (Date.now() - started) / rounds;
+            started = Date.now();
+            for (let i = 0; i < rounds; ++i) marks._choose();
+            console.log("200 notes: " + one.toFixed(3) + " ms to find the one on the beam, "
+                        + ((Date.now() - started) / rounds).toFixed(3) + " ms to choose the texts");
+            verify(one < 5, one + " ms");
+        }
+
+        function test_notes_on_the_still_screen() {
+            const s = noteScene({ narrowingLook: "monitor" });
+            walk(s, 1);
+            verify(s.monitorShown);
+            // Under this spot of the picture is a spot of the wall, 300 from there
+            const spot = Qt.vector3d(10, 165 - 20, 200);
+            aimAt(s.rightHand, spot);
+            s._aimLaser();
+            const place = at({ scenePosition: s.laser.position });
+            pull(s._rightTrigger);
+            verify(notePage(s) && !s.monitorShown, "the walk ends for the page");
+            click(s, "phrase:ask");
+            compareVec(s.notes.note(s.notes.ids()[0]).position, place, "the place the picture showed");
+            // On the picture again, the note there is met
+            letGo(s);
+            walk(s, 0.5);
+            verify(s.monitorShown);
+            s._noteMarks.item.look();
+            const out = place.plus(Qt.vector3d(0, 0, 3)).minus(s.monitorCamera.scenePosition);
+            const eye = s._still.place.scenePosition, k = s.monitorDistance / -out.z;
+            aimAt(s.rightHand, eye.plus(Qt.vector3d(out.x * k, out.y * k, 0)));
+            s._aimLaser();
+            compare(s._pointedNote, s.notes.ids()[0]);
+            compare(s._rightRay.over, "screen");
+            verify(s._viewerNodes.indexOf(s._noteMarks) < 0, "the marks are on the picture");
         }
 
         // ------------------------------------------------ the still screen (#706)

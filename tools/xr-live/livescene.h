@@ -42,6 +42,9 @@ public:
 
     // Replaces a load that is still going on.
     void load(const QString& versionFolder, const QString& entryFile);
+    // What the scenes loaded from now on are called: the notes a person leaves
+    // in the headset are kept under it (#735).
+    void setName(const QString& name) { m_name = name; }
     void clear();
 
     QQuickItem* root() const;
@@ -64,5 +67,6 @@ private:
     QObject* m_stage = nullptr;
     std::unique_ptr<Loaded> m_shown;
     std::unique_ptr<Loaded> m_next;
+    QString m_name;
     int m_loads = 0;
 };
