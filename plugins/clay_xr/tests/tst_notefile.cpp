@@ -1,0 +1,145 @@
+// (c) Clayground Contributors - MIT License, see "LICENSE" file
+//
+// The files notes are kept in (#735): a write is all or nothing, also when the
+// app is killed in the middle of one, and every scene has a file of its own.
+
+#include "notefile.h"
+
+#include <QFile>
+#include <QFileInfo>
+#include <QCoreApplication>
+#include <QProcess>
+#include <QTemporaryDir>
+#include <QTest>
+
+namespace {
+// Large enough that a write takes a while
+QString content(int n) { return QString(2'000'000, QChar('a' + n % 2)) + QStringLiteral("end"); }
+}
+
+class TestNoteFile : public QObject
+{
+    Q_OBJECT
+
+private slots:
+    void keepsWhatWasWritten();
+    void aKilledAppLeavesAWholeFile();
+    void aFailedWriteLeavesTheOldFile();
+    void eachSceneHasAFile();
+    void setsAFileAsideOnce();
+    void theFolderFollowsTheStorage();
+};
+
+void TestNoteFile::keepsWhatWasWritten()
+{
+    QTemporaryDir dir;
+    const QString path = dir.filePath("made/for/it/a.json");
+    QCOMPARE(NoteFile::read(path).value("exists").toBool(), false);
+    const QString text = QStringLiteral("Gr\u00f6\u00dfe \u20ac \"x\"\n");
+    QVERIFY(NoteFile::write(path, text));
+    const auto found = NoteFile::read(path);
+    QVERIFY(found.value("exists").toBool() && found.value("ok").toBool());
+    QCOMPARE(found.value("text").toString(), text);
+}
+
+void TestNoteFile::aKilledAppLeavesAWholeFile()
+{
+    QTemporaryDir dir;
+    const QString path = dir.filePath("a.json");
+    QVERIFY(NoteFile::write(path, content(0)));
+    int caught = 0;
+    for (int i = 0; i < 20; ++i) {
+        QProcess app;
+        app.start(QCoreApplication::applicationFilePath(), {"--write-on-and-on", path});
+        QVERIFY(app.waitForReadyRead(10000));       // it has begun
+        QTest::qSleep(3 + i * 2);
+        app.kill();
+        QVERIFY(app.waitForFinished());
+        // It says "<" before each write and ">" after it
+        caught += app.readAllStandardOutput().endsWith('<') ? 1 : 0;
+        QCOMPARE(app.exitStatus(), QProcess::CrashExit);
+        const QString text = NoteFile::read(path).value("text").toString();
+        QVERIFY2(text == content(0) || text == content(1),
+                 qPrintable(QStringLiteral("%1 letters after kill %2").arg(text.size()).arg(i)));
+    }
+    QVERIFY2(caught > 0, "no kill came in the middle of a write, so nothing was shown");
+}
+
+void TestNoteFile::aFailedWriteLeavesTheOldFile()
+{
+#ifdef Q_OS_WIN
+    QSKIP("a folder cannot be closed to writing by its permissions there");
+#endif
+    QTemporaryDir dir;
+    const QString path = dir.filePath("notes/a.json");
+    QVERIFY(NoteFile::write(path, "old"));
+    const QString folder = QFileInfo(path).path();
+    QVERIFY(QFile::setPermissions(folder, QFile::ReadOwner | QFile::ExeOwner));
+    if (QFileInfo(folder).isWritable())
+        QSKIP("permissions do not hold this user back");
+    const bool written = NoteFile::write(path, "new");
+    QFile::setPermissions(folder, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
+    QVERIFY(!written);
+    QCOMPARE(NoteFile::read(path).value("text").toString(), "old");
+}
+
+void TestNoteFile::eachSceneHasAFile()
+{
+    QStringList paths;
+    for (const QString &scene : { QStringLiteral("hall"), QStringLiteral("hall/a"), QStringLiteral("hall_a"),
+                                  QStringLiteral("hall a"), QStringLiteral("hall%20a"), QStringLiteral(".."),
+                                  QStringLiteral("../hall"), QStringLiteral("H\u00f6he"),
+                                  QString(500, 'x') + '1', QString(500, 'x') + '2' }) {
+        const QString path = NoteFile::path("/n", scene);
+        QVERIFY2(QFileInfo(path).path() == "/n", qPrintable(path));
+        QVERIFY2(QFileInfo(path).fileName().size() < 200, qPrintable(path));
+        QVERIFY2(!paths.contains(path), qPrintable(path));
+        paths << path;
+    }
+    QCOMPARE(paths.first(), "/n/hall.json");
+}
+
+void TestNoteFile::setsAFileAsideOnce()
+{
+    QTemporaryDir dir;
+    const QString path = dir.filePath("a.json");
+    QVERIFY(NoteFile::setAside(path).isEmpty());
+    QVERIFY(NoteFile::write(path, "one"));
+    const QString first = NoteFile::setAside(path);
+    QVERIFY(!first.isEmpty());
+    QCOMPARE(NoteFile::setAside(path), first);
+    QVERIFY(NoteFile::write(path, "two"));
+    const QString second = NoteFile::setAside(path);
+    QVERIFY(!second.isEmpty() && second != first);
+    QCOMPARE(NoteFile::read(first).value("text").toString(), "one");
+    QCOMPARE(NoteFile::read(second).value("text").toString(), "two");
+}
+
+void TestNoteFile::theFolderFollowsTheStorage()
+{
+    qputenv("CLAY_STORAGE_DIR", "/somewhere");
+    QCOMPARE(NoteFile::folder(), "/somewhere/notes");
+    qunsetenv("CLAY_STORAGE_DIR");
+    QVERIFY(NoteFile::folder().endsWith("/notes") && !NoteFile::folder().startsWith("/notes"));
+}
+
+int main(int argc, char *argv[])
+{
+    QCoreApplication app(argc, argv);
+    const QStringList args = app.arguments();
+    if (args.size() == 3 && args.at(1) == "--write-on-and-on") {
+        for (int n = 1;; ++n) {
+            const QString text = content(n);
+            fputs("<", stdout);
+            fflush(stdout);
+            NoteFile::write(args.at(2), text);
+            fputs(">", stdout);
+            fflush(stdout);
+        }
+    }
+    TestNoteFile tc;
+    QTEST_SET_MAIN_SOURCE_PATH
+    return QTest::qExec(&tc, argc, argv);
+}
+
+#include "tst_notefile.moc"
