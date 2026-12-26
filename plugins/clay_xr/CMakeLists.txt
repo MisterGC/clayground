@@ -107,5 +107,22 @@ if(BUILD_TESTING)
         set_tests_properties(xr_handover PROPERTIES
             LABELS "xr;render"
             ENVIRONMENT "QT_DISABLE_SHADER_DISK_CACHE=1;XR_RUNTIME_JSON=${CMAKE_CURRENT_BINARY_DIR}/no-runtime.json;XR_LOADER_DEBUG=none")
+
+        # The marks and texts of notes (#735), which need the built modules, too
+        add_executable(tst_xr_notemarks tests/tst_notemarks.cpp)
+        set_target_properties(tst_xr_notemarks PROPERTIES AUTOMOC ON)
+        target_compile_definitions(tst_xr_notemarks PRIVATE
+            QML_IMPORT_DIR="${CMAKE_BINARY_DIR}/bin/qml")
+        target_link_libraries(tst_xr_notemarks PRIVATE
+            Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick Qt6::Test
+        )
+        add_dependencies(tst_xr_notemarks clay_qml_modules)
+        foreach(_api native opengl)
+            add_test(NAME xr_notemarks_${_api} COMMAND tst_xr_notemarks)
+            set_tests_properties(xr_notemarks_${_api} PROPERTIES
+                LABELS "xr;render"
+                ENVIRONMENT "QT_DISABLE_SHADER_DISK_CACHE=1;XR_RUNTIME_JSON=${CMAKE_CURRENT_BINARY_DIR}/no-runtime.json;XR_LOADER_DEBUG=none")
+        endforeach()
+        set_property(TEST xr_notemarks_opengl APPEND PROPERTY ENVIRONMENT "QSG_RHI_BACKEND=opengl")
     endif()
 endif()
