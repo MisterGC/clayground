@@ -24,6 +24,9 @@ Model {
     // The picture's size
     property real width: 120
     property real height: 67.5
+    // How far the frame goes beyond it: at the sides and the top, and below
+    readonly property real rim: 1.8
+    readonly property real chin: 4
     // The colour a teleport fades to, and how far it has
     property color coverColor: "black"
     property real fade: 0
@@ -83,8 +86,7 @@ Model {
                 face([from[i], from[j], to[j], to[i]], normalAt(i, j), color);
             }
         }
-        const hw = width / 2, hh = height / 2;
-        const rim = 1.8, chin = 4;                  // sides and top, and below
+        const hw = width / 2, hh = height / 2, rim = frame.rim, chin = frame.chin;
         const back = -3.5, bevel = 0.9, front = 1.3;
         const steps = 5, round = 1.6;
         // Around the housing, pulled in by some

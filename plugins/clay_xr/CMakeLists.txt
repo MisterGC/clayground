@@ -14,6 +14,8 @@ clay_plugin(Xr
         keepawake.cpp
         keepawake.h
     RESOURCES
+        hand_ray.vert
+        hand_ray.frag
         monitor_frame.vert
         monitor_frame.frag
         monitor_screen.vert
@@ -22,6 +24,7 @@ clay_plugin(Xr
         ComfortPanel.qml
         ComfortSettings.qml
         HandRay.qml
+        LaserPointer.qml
         MonitorFrame.qml
         StillScreen.qml
         XrScene.qml
