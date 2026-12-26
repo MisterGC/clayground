@@ -443,8 +443,27 @@ QUrl ClayLiveLoader::sandboxUrl() const
 
 QString ClayLiveLoader::sandboxDir() const
 {
+    // Before somebody else's sandbox is there, and not the folder this was
+    // started in
+    if (joins_ && sbxIdx_ < 0)
+        return {};
     QFileInfo info(sandboxUrl().toLocalFile());
     return info.absolutePath();
+}
+
+void ClayLiveLoader::showOnly(const QString& sbxFile)
+{
+    allSbxs_.clear();
+    sbxIdx_ = USE_NONE_SBX_IDX;
+    if (!sbxFile.isEmpty()) {
+        allSbxs_ << QUrl::fromLocalFile(sbxFile);
+        sbxIdx_ = 0;
+        qputenv("CLAYGROUND_SBX_DIR", sandboxDir().toUtf8());
+        dwg_.setOutputDir(QDir(sandboxDir()).filePath(".clay/cad"));
+    }
+    emit sandboxesChanged();
+    emit sandboxUrlChanged();
+    emit sandboxDirChanged();
 }
 
 void ClayLiveLoader::setSbxIndex(int sbxIdx)

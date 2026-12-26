@@ -50,6 +50,12 @@ add_executable(tst_annotations
     ../mainwindow.h
     ../retroeffect.cpp
     ../retroeffect.h
+    ../sessionmode.cpp
+    ../sessionmode.h
+    ../sessionpage.cpp
+    ../sessionpage.h
+    ../viewplace.cpp
+    ../viewplace.h
     ../xrmode.cpp
     ../xrmode.h
     ../qmlres.qrc
@@ -70,6 +76,7 @@ target_include_directories(tst_annotations PRIVATE
 target_link_libraries(tst_annotations PRIVATE
     claytoolscommon
     clayscene
+    claysession
     Qt6::Core
     Qt6::Test
     Qt6::Quick
@@ -89,6 +96,75 @@ set_tests_properties(annotations PROPERTIES
     ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software"
     TIMEOUT 120
 )
+
+# --- A session (#743): a real loader with --share, and the window of somebody
+# who joins it, driven here. In bin/, where the QML modules are: it needs the
+# built ones, which the tests on Windows cannot load yet (#192). ---
+if(NOT WIN32)
+    add_executable(tst_loader_session
+        tst_session.cpp
+        ../clayannotationstore.cpp
+        ../clayannotationstore.h
+        ../clayinspector.cpp
+        ../clayinspector.h
+        ../claycontrols.cpp
+        ../claycontrols.h
+        ../clayliveloader.cpp
+        ../clayliveloader.h
+        ../hotreloadcontainer.cpp
+        ../hotreloadcontainer.h
+        ../mainwindow.cpp
+        ../mainwindow.h
+        ../retroeffect.cpp
+        ../retroeffect.h
+        ../sessionmode.cpp
+        ../sessionmode.h
+        ../sessionpage.cpp
+        ../sessionpage.h
+        ../viewplace.cpp
+        ../viewplace.h
+        ../xrmode.cpp
+        ../xrmode.h
+        ../qmlres.qrc
+    )
+    set_target_properties(tst_loader_session PROPERTIES AUTOMOC ON AUTORCC ON)
+    target_compile_definitions(tst_loader_session PRIVATE
+        LOADER_BIN="$<TARGET_FILE:clayliveloader>"
+        HALL_DIR="${CMAKE_SOURCE_DIR}/examples/xr-hall"
+        CLAY_LOADER_VERSION="${CLAYGROUND_PROJECT_VERSION}"
+    )
+    target_include_directories(tst_loader_session PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/..)
+    target_link_libraries(tst_loader_session PRIVATE
+        claytoolscommon
+        clayscene
+        claysession
+        Qt6::Core
+        Qt6::Test
+        Qt6::Quick
+        Qt6::Qml
+        Qt6::QuickControls2
+        Qt6::QuickWidgets
+        Qt6::Sql
+        Qt6::Widgets
+    )
+    add_dependencies(tst_loader_session clayliveloader clay_qml_modules)
+    add_test(NAME loader_session COMMAND tst_loader_session)
+    # Real connections, held against the clock, as the other network tests
+    set_tests_properties(loader_session PROPERTIES
+        LABELS "network;integration;plugins/clay_network"
+        ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software;CLAY_SOUND_MUTE=1;QT_DISABLE_SHADER_DISK_CACHE=1"
+        PROCESSORS 3
+        TIMEOUT 240
+    )
+    # The others are in the picture, with the platform's own graphics
+    add_test(NAME loader_session_drawn COMMAND tst_loader_session theOtherIsDrawn aWholeBuilding)
+    set_tests_properties(loader_session_drawn PROPERTIES
+        LABELS "network;integration;render;plugins/clay_network;examples/xr-hall"
+        ENVIRONMENT "CLAY_SOUND_MUTE=1;QT_DISABLE_SHADER_DISK_CACHE=1"
+        PROCESSORS 3
+        TIMEOUT 120
+    )
+endif()
 
 # --- The headset mode (#700), with a stand-in for the headset: it lies beside
 # the binary, where the loader looks for Clayground.Xr ---

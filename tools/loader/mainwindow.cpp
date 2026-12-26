@@ -6,6 +6,7 @@
 #include "clayinspector.h"
 #include "clayannotationstore.h"
 #include "claycontrols.h"
+#include "sessionmode.h"
 #include "xrmode.h"
 #include <QQuickWidget>
 #include <QQmlContext>
@@ -184,6 +185,8 @@ MainWindow::MainWindow(ClayLiveLoader* loader, QWidget *parent)
     
     if (m_liveLoader->xr())
         startXr();
+    if (m_liveLoader->shares() || m_liveLoader->joins())
+        startSession();
 
     // Set initial sandbox or show alt message
     if (!m_liveLoader->altMessage().isEmpty() && m_liveLoader->altMessage() != "N/A") {
@@ -197,6 +200,10 @@ MainWindow::MainWindow(ClayLiveLoader* loader, QWidget *parent)
 
 MainWindow::~MainWindow()
 {
+    // Before the headset mode, whose engine and stage it uses
+    if (m_liveLoader->joins())
+        m_inspector->leaveSandbox();
+    delete m_session;
     saveWindowGeometry();
     // Same reason as in closeEvent - a quit that never delivers a close event
     // must not be the one path that eats a half-typed note.
@@ -320,6 +327,14 @@ void MainWindow::startXr()
     m_xr->start();
 }
 
+void MainWindow::startSession()
+{
+    m_session = new SessionMode(m_liveLoader->shares() ? SessionMode::Host : SessionMode::Guest,
+                                m_liveLoader, m_container, m_xr, centralWidget(), this);
+    // Later: it is said from inside the network's own call
+    connect(m_session, &SessionMode::reloadNeeded, this, &MainWindow::onRestarted, Qt::QueuedConnection);
+}
+
 void MainWindow::putLabSrcFirst(QQmlEngine* engine)
 {
     // After every other addImportPath on the engine, because the last path
@@ -335,6 +350,11 @@ void MainWindow::onSandboxUrlChanged()
     QUrl url = m_liveLoader->sandboxUrl();
     qDebug() << "MainWindow::onSandboxUrlChanged - URL:" << url;
     qDebug() << "Sandbox dir:" << m_liveLoader->sandboxDir();
+    // Somebody else's sandbox is not there yet, or has gone
+    if (url.isEmpty() && m_liveLoader->joins()) {
+        m_inspector->leaveSandbox();
+        return;
+    }
     
     // Add sandbox directory to import paths
     auto* engine = m_container->engine();

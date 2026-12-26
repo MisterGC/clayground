@@ -71,6 +71,8 @@ public:
     };
 
     void setSandboxDir(const QString& dir);
+    // The folder is going away: nothing more is written into it or read (#743)
+    void leaveSandbox();
     void setControls(ClayTimeControl* timeCtrl, ClayInputControl* inputCtrl);
     // Must be called before setSandboxDir. A non-empty name scopes the
     // inspect dir to .clay/inspect/i/<name>/ so several instances of the

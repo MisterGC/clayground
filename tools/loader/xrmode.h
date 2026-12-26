@@ -38,6 +38,9 @@ public:
     // The XrStage, null while there is no headset. For the tests.
     QObject* stage() const { return m_stage.get(); }
 
+    // What the stage is made in; null before start()
+    QQmlEngine* engine() const { return m_engine.get(); }
+
     // Whether a sandbox file is a headset view itself. There can be only one
     // in a process, so such a file cannot go into this one.
     static bool isHeadsetFile(const QString& file);

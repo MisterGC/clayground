@@ -1,0 +1,58 @@
+// (c) Clayground Contributors - MIT License, see "LICENSE" file
+#pragma once
+
+#include <QWidget>
+
+class GuestSession;
+class QLabel;
+class QLineEdit;
+class QPushButton;
+
+// What somebody who joins a session sees while there is no scene (#743): the
+// field for the code, the question whether to let the scene in, and what goes
+// on in between. It covers the widget it is made in.
+class SessionPage : public QWidget
+{
+    Q_OBJECT
+
+public:
+    explicit SessionPage(QWidget* over);
+
+    void show(const GuestSession& guest);
+
+signals:
+    void entered(const QString& code);
+    void agreed();
+    void left();
+
+protected:
+    bool eventFilter(QObject* watched, QEvent* event) override;
+
+private:
+    QLabel* m_title;
+    QLabel* m_text;
+    QLineEdit* m_code;
+    QLabel* m_notice;
+    QPushButton* m_yes;
+    QPushButton* m_no;
+    bool m_asks = false;
+};
+
+// The line under the scene: whose session it is, and the way out.
+class SessionBar : public QWidget
+{
+    Q_OBJECT
+
+public:
+    explicit SessionBar(const QString& leave, QWidget* parent = nullptr);
+    void say(const QString& text);
+    // Nothing is left to end
+    void end();
+
+signals:
+    void left();
+
+private:
+    QLabel* m_line;
+    QPushButton* m_leave;
+};

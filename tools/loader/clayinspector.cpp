@@ -550,6 +550,15 @@ void ClayInspector::setSandboxDir(const QString& dir)
     m_savedViewPending = m_restoreViewOnStart;
 }
 
+void ClayInspector::leaveSandbox()
+{
+    stopWatching();
+    m_capturedViewState = QJsonValue::Null;
+    m_sandboxDir.clear();
+    m_inspectDir.clear();
+    m_crewDir.clear();
+}
+
 // The place the last process saved, for the first load to come back to. Read
 // at that load's ready, not before: until the container has its source the
 // sandbox file is not known, and only a file saved for this sandbox counts -

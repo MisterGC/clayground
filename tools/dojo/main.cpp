@@ -3,6 +3,7 @@
 #include "utilityfunctions.h"
 #include "claydojo.h"
 #include "claystorage.h"
+#include "sessioncode.h"
 #include <QTimer>
 #include <QGuiApplication>
 #include <QQmlApplicationEngine>
@@ -36,6 +37,16 @@ bool processCmdLineArgs(const QGuiApplication& app, ClayDojo& restarter)
         std::cerr << parser.helpText().toStdString();
         return false;
     }
+
+    auto const sessionError = sessionArgsError(parser);
+    if (!sessionError.isEmpty()) {
+        std::cerr << "ClayDojo: " << sessionError.toStdString() << std::endl;
+        return false;
+    }
+    // One code for as long as the dojo runs: a loader it starts again, after a
+    // rebuild or a crash, takes the friends back in (#743)
+    if (parser.isSet(SHARE_ARG) && qEnvironmentVariableIsEmpty("CLAY_SESSION_CODE"))
+        qputenv("CLAY_SESSION_CODE", SessionCode::make().toLatin1());
 
     if (parser.isSet(DYN_PLUGIN_ARG)) {
         for (auto const& val: parser.values(DYN_PLUGIN_ARG))

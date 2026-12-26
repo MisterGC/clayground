@@ -49,6 +49,17 @@ public:
     // --xr (#700): the sandbox's 3D scene shows in a VR headset
     bool xr() const { return xr_; }
     void setXr(bool on) { xr_ = on; }
+    // --share and --join (#743): this sandbox is shown to others, or somebody
+    // else's here. --as names the person at this computer.
+    bool shares() const { return shares_; }
+    void setShares(bool on) { shares_ = on; }
+    bool joins() const { return joins_; }
+    void setJoins(bool on) { joins_ = on; }
+    QString sessionName() const { return sessionName_; }
+    void setSessionName(const QString& name) { sessionName_ = name; }
+    // The one sandbox there is, or none for an empty name. Its folder is not
+    // watched: whoever writes it says when it is complete.
+    void showOnly(const QString& sbxFile);
     int numRestarts() const;
     // --lab-src (#570): the directory put first on every engine's import path
     // and the kernel source directory watched for edits; empty when not set.
@@ -117,6 +128,9 @@ private:
     bool restoreView_ = false;
     bool startPaused_ = false;
     bool xr_ = false;
+    bool shares_ = false;
+    bool joins_ = false;
+    QString sessionName_;
     int numRestarts_ = 0;
     QString labSrcImportDir_;
     QString labSrcDir_;

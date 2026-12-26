@@ -114,6 +114,12 @@ HotReloadContainer::HotReloadContainer(QWidget *parent)
     m_loadingEffect->setOpacity(0.0);
     
     // Create initial engine
+    makeEngine();
+    emit engineCreated();
+}
+
+void HotReloadContainer::makeEngine()
+{
     m_engine = std::make_unique<QQmlEngine>(this);
     m_engine->setProperty("QML_DISABLE_DISK_CACHE", true);
     // Absolute, off the binary rather than off the working directory. The
@@ -124,7 +130,6 @@ HotReloadContainer::HotReloadContainer(QWidget *parent)
     m_engine->addImportPath(QCoreApplication::applicationDirPath() + "/qml");
     m_engine->addImportPath("qml");
     ClayScene::applyStorageDir(m_engine.get());
-    emit engineCreated();
 }
 
 HotReloadContainer::~HotReloadContainer()
@@ -208,6 +213,26 @@ void HotReloadContainer::hotReload()
     createCandidate();
     if (m_nextWidget)
         m_nextWidget->setSource(m_source);
+}
+
+void HotReloadContainer::unload()
+{
+    emit engineAboutToBeDestroyed();
+    m_isReloading = false;
+    m_nextWidget.reset();
+    m_nextEngine.reset();
+    m_nextInterceptor.reset();
+    if (m_currentWidget) {
+        layout()->removeWidget(m_currentWidget.get());
+        m_currentWidget.reset();
+        m_currentEffect = nullptr;
+    }
+    m_loadingLabel->hide();
+    m_source.clear();
+    m_interceptor.reset();
+    makeEngine();
+    emit engineAboutToLoad(m_engine.get());
+    emit engineCreated();
 }
 
 void HotReloadContainer::showLoadingScreen()
