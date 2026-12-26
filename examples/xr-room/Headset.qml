@@ -2,7 +2,8 @@
 
 // The room in a headset. The movement is XrScene's own: walk for real, left
 // stick walks, right stick turns and teleports, and the menu button on the
-// left controller opens the comfort settings.
+// left controller opens the comfort settings. The grip of either hand switches a
+// laser pointer; what it is on is in the log.
 
 import QtQuick
 import QtQuick3D
@@ -98,6 +99,9 @@ XrScene {
                         + h.x.toFixed(0) + " " + h.y.toFixed(0) + " " + h.z.toFixed(0)
                         + ", ground " + scene.locomotion.groundPosition().y.toFixed(0)
                         + ", look " + scene.comfort.narrowingLook
+                        + (scene.laser.hit ? ", laser on " + scene.laser.object + " at "
+                           + scene.laser.position.x.toFixed(0) + " " + scene.laser.position.y.toFixed(0)
+                           + " " + scene.laser.position.z.toFixed(0) : scene.laser.shown ? ", laser on nothing" : "")
                         + (scene.monitorShown ? ", walking on the screen"
                            : scene.locomotion.walking ? ", walking" : ""));
         }
