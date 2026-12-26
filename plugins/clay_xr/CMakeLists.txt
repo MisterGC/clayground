@@ -21,6 +21,7 @@ clay_plugin(Xr
     QML_FILES
         ComfortPanel.qml
         ComfortSettings.qml
+        HandRay.qml
         MonitorFrame.qml
         StillScreen.qml
         XrScene.qml

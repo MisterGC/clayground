@@ -736,34 +736,9 @@ XrView {
     }
 
     // The ray of a hand, and a dot where it meets something
-    component RayPart: Model {
-        castsShadows: false
-        receivesShadows: false
-        materials: PrincipledMaterial {
-            baseColor: "#e8f0ff"
-            lighting: PrincipledMaterial.NoLighting
-        }
-    }
-    component Ray: Node {
+    component Ray: HandRay {
         id: ray
-        required property XrController from
-        property real reach: 300
-        property bool meets: false
-        visible: xr._pointerOn && from.visible
-        position: from.scenePosition
-        rotation: from.sceneRotation
-        RayPart {
-            source: "#Cylinder"
-            eulerRotation.x: -90
-            z: -ray.reach / 2
-            scale: Qt.vector3d(0.003, ray.reach / 100, 0.003)
-        }
-        RayPart {
-            source: "#Sphere"
-            visible: ray.meets
-            z: -ray.reach
-            scale: Qt.vector3d(0.014, 0.014, 0.014)
-        }
+        on: xr._pointerOn
         FrameAnimation {
             running: ray.visible
             onTriggered: {
