@@ -50,7 +50,7 @@ Node {
             if (ms <= 0) return;
             // Out of messages at the moment shown now: what comes is a gap
             // away from what is seen
-            const dry = now - sync.effectiveDelayMs > _lastSentAt + sync.clockOffsetMs;
+            const dry = _dry(now);
             if (Poses.jumped(_last, message, ms)) {
                 sync.reset();
                 _bridge = null;
@@ -79,9 +79,16 @@ Node {
     property bool _afterGap: false
     property var _bridge: null
 
+    function _dry(now) {
+        return now - sync.effectiveDelayMs > _lastSentAt + sync.clockOffsetMs;
+    }
+
     function _show(value) {
         const now = network.sessionTime;
         let next = Poses.unpack(value);
+        // The place pointed at is not guessed: from a table to the wall behind
+        // it is metres in one message
+        if (next.pointer && _last.beam && _dry(now)) next.pointer.end = Poses.endOf(_last);
         if (_afterGap) {
             _afterGap = false;
             _bridge = { gap: Poses.gapTo(_body, next), since: now };

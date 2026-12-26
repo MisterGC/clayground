@@ -3,11 +3,19 @@
 // What one person sends the other about their body, and what is made of it.
 // A pose is where something is and how it is turned, in the scene: {p, q}.
 // A body is {head, left, right, leftSeen, rightSeen}; a controller the
-// headset has lost is not seen.
+// headset has lost is not seen. Whoever points at something has a pointer as
+// well, {from, end, meets}: what it comes from, "left", "right" or "window",
+// the place it ends at, and whether it meets something there. The place is
+// sent and not only the way to it: the others may see another scene for a
+// moment, and are shown where this person points all the same (#746).
 
 .pragma library
 
 const parts = ["head", "left", "right"];
+// As numbers from 1
+const beams = ["left", "right", "window"];
+// Farther than this is no place somebody could be at or point to
+const farthest = 1e6;
 
 // Flat numbers, as a StateInterpolator blends them. A tenth of a millimetre
 // and a hundredth of a degree are finer than the headset is.
@@ -34,15 +42,26 @@ function pack(body, before) {
     }
     m.leftSeen = body.leftSeen ? 1 : 0;
     m.rightSeen = body.rightSeen ? 1 : 0;
+    // Nothing of it is sent while nobody points
+    const pointer = body.pointer;
+    if (pointer && isPlace(pointer.end.x, pointer.end.y, pointer.end.z)) {
+        m.beam = beams.indexOf(pointer.from) + 1;
+        m.meets = pointer.meets ? 1 : 0;
+        m.endX = round(pointer.end.x, 100);
+        m.endY = round(pointer.end.y, 100);
+        m.endZ = round(pointer.end.z, 100);
+    }
     return m;
 }
 
-// The two that must not be blended: a hand that comes back is there at once
-// and does not fly in from where it was lost
-const stepped = ["leftSeen", "rightSeen"];
+// What must not be blended: a hand that comes back is there at once and does
+// not fly in from where it was lost
+const stepped = ["leftSeen", "rightSeen", "beam", "meets"];
 
 function unpack(m) {
-    const body = { leftSeen: m.leftSeen === 1, rightSeen: m.rightSeen === 1 };
+    const body = { leftSeen: m.leftSeen === 1, rightSeen: m.rightSeen === 1,
+                   pointer: m.beam ? { from: beams[m.beam - 1], meets: m.meets === 1,
+                                       end: endOf(m) } : null };
     for (const part of parts) {
         body[part] = {
             p: Qt.vector3d(m[part + "X"], m[part + "Y"], m[part + "Z"]),
@@ -52,13 +71,20 @@ function unpack(m) {
     return body;
 }
 
+function endOf(m) { return Qt.vector3d(m.endX, m.endY, m.endZ); }
+
 // Every number there and finite: what comes from outside is drawn
 function complete(m) {
     if (!m || typeof m !== "object") return false;
     for (const part of parts)
         for (const axis of ["X", "Y", "Z", "S", "I", "J", "K"])
-            if (!Number.isFinite(m[part + axis]) || Math.abs(m[part + axis]) > 1e6) return false;
-    return true;
+            if (!isPlace(m[part + axis])) return false;
+    return m.beam === undefined
+        || (beams[m.beam - 1] !== undefined && (m.meets === 0 || m.meets === 1)
+            && isPlace(m.endX, m.endY, m.endZ));
+}
+function isPlace(...numbers) {
+    return numbers.every(v => Number.isFinite(v) && Math.abs(v) <= farthest);
 }
 
 // Whether somebody got from one message to the next by a jump, a teleport,
@@ -85,12 +111,18 @@ function gapTo(shown, arrived) {
     }
     // In the middle it is half as fast again as on average
     gap.ms = Math.min(400, Math.max(150, 1.5 * way / 0.4));
+    // The place pointed at glides along, however far it is: a small turn of a
+    // hand moves it by metres
+    if (shown.pointer && arrived.pointer)
+        gap.end = shown.pointer.end.minus(arrived.pointer.end);
     return gap;
 }
 
 // `share` of the gap is left, 1 to 0
 function bridged(body, gap, share) {
-    const out = { leftSeen: body.leftSeen, rightSeen: body.rightSeen };
+    const out = { leftSeen: body.leftSeen, rightSeen: body.rightSeen, pointer: body.pointer };
+    if (gap.end && body.pointer)
+        out.pointer = Object.assign({}, body.pointer, { end: body.pointer.end.plus(gap.end.times(share)) });
     for (const part of parts) {
         const q = gap[part].q;
         const sign = q.scalar < 0 ? -1 : 1;             // the short way around
@@ -106,6 +138,26 @@ function bridged(body, gap, share) {
 function shareLeft(gap, ms) {
     const t = Math.min(1, Math.max(0, ms / gap.ms));
     return 1 - t * t * (3 - 2 * t);
+}
+
+// ---------------------------------------------------------------- a beam
+
+// Where the beam of a body with a pointer starts: in the hand, or at the lower
+// edge of the screen somebody at a window looks out of
+function beamStart(body) {
+    if (body.pointer.from !== "window") return body[body.pointer.from].p;
+    return body.head.p.plus(body.head.q.times(Qt.vector3d(0, -12, -22)));
+}
+
+// How something at `from` is turned so that its own -z goes to `to`, the short
+// way around, and how far that is
+function toward(from, to) {
+    const way = to.minus(from), length = way.length();
+    if (length < 1e-6) return { q: Qt.quaternion(1, 0, 0, 0), length: 0 };
+    const d = way.times(1 / length);
+    // Straight back there are many short ways
+    if (d.z > 0.999999) return { q: Qt.quaternion(0, 0, 1, 0), length: length };
+    return { q: unit(1 - d.z, d.y, -d.x, 0), length: length };
 }
 
 // ---------------------------------------------------------------- where to stand

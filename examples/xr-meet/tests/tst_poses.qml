@@ -4,6 +4,7 @@
 
 import QtQuick
 import QtTest
+import ".."
 import "../poses.js" as Poses
 
 TestCase {
@@ -64,6 +65,92 @@ TestCase {
         // A rotation of nothing is none, not a division by zero
         const flat = Poses.unpack(Object.assign({}, good, { headS: 0, headI: 0, headJ: 0, headK: 0 }));
         compare(flat.head.q, Qt.quaternion(1, 0, 0, 0));
+    }
+
+    // ------------------------------------------------------------- a pointer (#746)
+
+    function pointing(from, x, meets) {
+        return Object.assign(body(0), { pointer: { from: from, end: Qt.vector3d(x, 100, -200),
+                                                   meets: meets !== false } });
+    }
+
+    function test_a_pointer_goes_along() {
+        for (const from of Poses.beams) {
+            const back = Poses.unpack(JSON.parse(JSON.stringify(Poses.pack(pointing(from, 12.345, false), null))));
+            compare(back.pointer.from, from);
+            compare(back.pointer.meets, false);
+            verify(apart(back.pointer.end, Qt.vector3d(12.35, 100, -200)) < 0.01);
+        }
+        // Whoever points at nothing sends nothing of it
+        const without = Poses.pack(body(0), null);
+        verify(!Object.keys(without).some(key => /beam|end|meets/.test(key)));
+        compare(Poses.unpack(without).pointer, null);
+        // A place too far to be one leaves the pose as it is
+        const far = Poses.pack(pointing("left", 1e7), null);
+        verify(Poses.complete(far));
+        compare(far.beam, undefined);
+    }
+
+    function test_a_pointer_that_is_none_is_refused_data() {
+        return [
+            { tag: "hand", wrong: { beam: 4 } }, { tag: "no hand", wrong: { beam: 0 } },
+            { tag: "half a hand", wrong: { beam: 1.5 } }, { tag: "name", wrong: { beam: "length" } },
+            { tag: "text", wrong: { endX: "1" } }, { tag: "nothing", wrong: { endY: null } },
+            { tag: "not finite", wrong: { endZ: Infinity } }, { tag: "far", wrong: { endZ: -1e7 } },
+            { tag: "meets", wrong: { meets: 2 } }, { tag: "no meets", wrong: { meets: undefined } }
+        ];
+    }
+    function test_a_pointer_that_is_none_is_refused(data) {
+        const good = Poses.pack(pointing("right", 0), null);
+        verify(Poses.complete(good));
+        verify(!Poses.complete(Object.assign({}, good, data.wrong)));
+    }
+
+    function test_a_beam_goes_to_its_end() {
+        const from = Qt.vector3d(10, 20, 30);
+        for (const way of [[0, 0, -100], [0, 0, 100], [0, 100, 0], [0, -100, 0], [50, -30, 80], [-1, 2, -3]]) {
+            const to = from.plus(Qt.vector3d(...way));
+            const beam = Poses.toward(from, to);
+            const end = from.plus(beam.q.times(Qt.vector3d(0, 0, -beam.length)));
+            verify(apart(end, to) < 0.01, way + " ends at " + end);
+        }
+        compare(Poses.toward(from, from).length, 0);
+        const held = pointing("right", 0), out = pointing("window", 0);
+        compare(Poses.beamStart(held), held.right.p);
+        verify(apart(Poses.beamStart(out), out.head.p) < 30);
+    }
+
+    function test_a_place_pointed_at_glides_over_a_gap() {
+        const shown = pointing("right", 0), arrived = pointing("right", 80);
+        const gap = Poses.gapTo(shown, arrived);
+        verify(apart(Poses.bridged(arrived, gap, 1).pointer.end, shown.pointer.end) < 0.01);
+        verify(apart(Poses.bridged(arrived, gap, 0).pointer.end, arrived.pointer.end) < 0.01);
+        compare(gap.ms, 150, "a hand that hardly moved does not take longer for it");
+        // Switched on or off meanwhile there is nothing to glide from or to
+        compare(Poses.bridged(arrived, Poses.gapTo(body(0), arrived), 1).pointer.end, arrived.pointer.end);
+        verify(!Poses.bridged(body(0), Poses.gapTo(shown, body(0)), 1).pointer);
+    }
+
+    // From a table to the wall behind it is metres in one message: while the
+    // next one is missing, that must not go on
+    QtObject {
+        id: clock
+        property real sessionTime: 0
+        function transitMs() { return 0; }
+    }
+    Component { id: personComponent; Person { nodeId: "one"; network: clock } }
+    function test_a_place_pointed_at_is_not_guessed() {
+        const one = createTemporaryObject(personComponent, parent);
+        clock.sessionTime = 1000;
+        for (const [sentAt, x] of [[960, 0], [980, 0], [1000, 500]])
+            one.take(Poses.pack(pointing("right", x), null), sentAt);
+        let farthest = 0;
+        for (let i = 0; i < 40; ++i) {
+            clock.sessionTime += 8;
+            wait(10);
+            if (one.body) farthest = Math.max(farthest, one.body.pointer.end.x);
+        }
+        compare(farthest, 500);
     }
 
     function test_a_teleport_is_told_from_a_walk() {
