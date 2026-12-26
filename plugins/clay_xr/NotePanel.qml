@@ -31,6 +31,7 @@ Rectangle {
     property bool _shift: false
     property bool _signs: false
     property bool _asksAll: false       // the question before all of them go
+    property bool _tells: false         // that nothing was stored
     readonly property bool _empty: notes._draftText.trim() === ""
     // Nothing but a phrase so far, so another one takes its place
     readonly property bool _onlyPhrase: notes.phrases.indexOf(notes._draftText.trim()) >= 0
@@ -68,7 +69,14 @@ Rectangle {
     }
     function _finish() {
         notes._keep();
-        done();
+        _end();
+    }
+    // Something was decided. Whoever is in the headset sees no log, so a page
+    // whose change was not stored stays and says so.
+    function _end() {
+        _asksAll = false;
+        if (notes.error === "") done();
+        else _tells = true;
     }
 
     // Where the words of the locale have y and z the German way, the keyboard
@@ -188,7 +196,7 @@ Rectangle {
         x: 30; y: 216
         width: panel.width - 60
         height: 396
-        visible: !panel._asksAll
+        visible: !panel._asksAll && !panel._tells
 
         Row {
             id: phraseRow
@@ -318,8 +326,32 @@ Rectangle {
             text: panel.notes.count === 1 ? qsTr("Delete it") : qsTr("Delete all %1").arg(panel.notes.count)
             onPicked: {
                 panel.notes.removeAll();
-                panel.done();
+                panel._end();
             }
+        }
+    }
+
+    // ---------------------------------------- nothing was stored
+
+    Item {
+        anchors.fill: keys
+        visible: panel._tells
+        Label {
+            objectName: "failed"
+            y: 60; width: parent.width; height: 120
+            horizontalAlignment: Text.AlignHCenter
+            wrapMode: Text.Wrap
+            font { pixelSize: 32; bold: true }
+            color: "#ff9a8a"
+            text: panel.notes.error
+        }
+        Button {
+            objectName: "close"
+            x: (parent.width - width) / 2; y: 230
+            width: 330
+            fill: "#3d7bd9"
+            text: qsTr("Close")
+            onPicked: panel.done()
         }
     }
 
@@ -328,7 +360,7 @@ Rectangle {
     Row {
         x: 30; y: 624
         spacing: 10
-        visible: !panel._asksAll
+        visible: !panel._asksAll && !panel._tells
         Button {
             objectName: "keep"
             width: 270
@@ -351,7 +383,7 @@ Rectangle {
             text: qsTr("Delete this note")
             onPicked: {
                 panel.notes.remove(panel.notes._draftId);
-                panel.done();
+                panel._end();
             }
         }
     }
@@ -371,7 +403,7 @@ Rectangle {
     // Small, and away from everything else that is pulled at
     Button {
         objectName: "askAll"
-        visible: panel.notes.count > 0 && !panel._asksAll
+        visible: panel.notes.count > 0 && !panel._asksAll && !panel._tells
         anchors { right: parent.right; rightMargin: 30 }
         y: 704
         width: 170; height: 42

@@ -943,6 +943,22 @@ Item {
             compareVec(mark.way, Qt.vector3d(0, 0, 1), "stands off it");
         }
 
+        function test_a_note_that_is_not_stored_is_said_in_front_of_me() {
+            const s = noteScene();
+            verify(files.write(top.folder + "/in-the-way", "x"));
+            s.notes.folder = top.folder + "/in-the-way";
+            ignoreWarning(new RegExp("SceneNotes: cannot write "));
+            aimAt(s.rightHand, Qt.vector3d(-60, 180, -100));
+            pull(s._rightTrigger);
+            click(s, "phrase:too low");
+            const p = notePage(s);
+            verify(p, "the page stays");
+            verify(named(p, "failed").visible);
+            click(s, "close");
+            verify(!notePage(s) && s.laser.shown);
+            compare(texts(s), "too low", "there until the app ends");
+        }
+
         function test_a_pull_on_a_note_opens_it_data() {
             return [{ tag: "from 3 m", z: 200 }, { tag: "from 20 m", z: 1900 }];
         }

@@ -214,6 +214,32 @@ Item {
             const p = open();
             verify(button(p, "about").text.includes("crane"));
         }
+        // The headset shows no log: the page stays and says it
+        function test_what_was_not_stored_is_said_at_once_data() {
+            return [
+                { tag: "a phrase", pull: ["phrase:too low"], left: "one|too low", fresh: true },
+                { tag: "a typed text", pull: ["key:x", "keep"], left: "onex" },
+                { tag: "deleted", pull: ["remove"], left: "" },
+                { tag: "all deleted", pull: ["askAll", "removeAll"], left: "" }
+            ];
+        }
+        function test_what_was_not_stored_is_said_at_once(d) {
+            // A file where the folder should be
+            const blocked = notes.folder + "-file";
+            verify(files.write(blocked, "x"));
+            notes.folder = blocked;
+            for (let i = 0; i < 2; ++i) ignoreWarning(new RegExp("SceneNotes: cannot write "));
+            const id = leave("one");
+            const p = open(d.fresh ? 0 : id);
+            for (const name of d.pull) press(p, name);
+            compare(done.count, 0, "it does not close as if all were well");
+            compare(button(p, "failed").text, notes.error);
+            verify(notes.error !== "");
+            compare(texts(), d.left, "done as far as it goes");
+            verify(!button(p, "keep") && !button(p, "key:a"));
+            press(p, "close");
+            compare(done.count, 1);
+        }
         function test_it_says_when_nothing_is_stored() {
             notes._error = "The notes cannot be stored.";
             compare(button(open(), "state").text, notes.error);

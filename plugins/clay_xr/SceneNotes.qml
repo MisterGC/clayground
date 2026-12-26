@@ -272,7 +272,7 @@ QtObject {
         const text = JSON.stringify({ format: 1, scene: scene, notes: written }, null, 2)
             .replace(/\[\n\s+(-?[\d.e+-]+),\s+(-?[\d.e+-]+),\s+(-?[\d.e+-]+)\s+\]/g, "[$1, $2, $3]") + "\n";
         const kept = _mayWrite && _files.write(file, text);
-        _error = kept ? "" : qsTr("The notes cannot be stored. They are gone when the app ends.");
+        _error = kept ? "" : qsTr("The notes cannot be stored. What changes now is gone when the app ends.");
         if (!kept) console.warn("SceneNotes: cannot write " + file);
     }
 
