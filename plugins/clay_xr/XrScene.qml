@@ -939,7 +939,11 @@ XrView {
 
     // ---------------------------------------------------------------- notes
 
-    SceneNotes { id: sceneNotes }
+    SceneNotes {
+        id: sceneNotes
+        // Where to find them. What is in them stays out of the log.
+        onActiveChanged: if (active) console.log("XrScene: the notes are in " + file)
+    }
     property int _pointedNote: 0        // the one the beam is on
 
     // Nothing of it exists while the mode is off

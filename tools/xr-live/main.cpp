@@ -89,7 +89,10 @@ int main(int argc, char* argv[])
                                   "quest-run and start it again: it installs a new one.") + (problem.isEmpty() ? QString() : "\n\n" + problem);
         stage->setProperty("message", text);
     };
-    QObject::connect(&source, &LiveSource::ready, &scene, &LiveScene::load);
+    QObject::connect(&source, &LiveSource::ready, &scene, [&](const QString& folder, const QString& entry) {
+        scene.setName(source.scene());
+        scene.load(folder, entry);
+    });
     QObject::connect(&source, &LiveSource::connectedChanged, &scene, tell);
     QObject::connect(&source, &LiveSource::needsInstallChanged, &scene, tell);
     QString shown;

@@ -13,6 +13,7 @@ Item {
     id: top
     width: 200; height: 200
 
+    NoteFile { id: files }
     Node { id: holder }
 
     Component {
@@ -208,6 +209,36 @@ Item {
             compare(s.locomotion.origin.rotation, turned);
             compare(second.camera.parent.parent, s.content);
             compare(s.content.children.length, 4, "only the second scene is in it");
+        }
+
+        // A save, for the person in the headset: another scene, the same notes (#735)
+        function test_notes_stay_when_the_scene_is_exchanged() {
+            const s = makeStage();
+            s.notes.folder = files.folder()
+                + "/clay-xrstage-suite-" + Date.now();
+            s.locomotion.castRay = ground(0);
+            s.notes.scene = "sandbox";
+            s.notes.on = true;
+            const first = createTemporaryObject(sandbox, top);
+            s.takeOver(first.view, true);
+            const place = Qt.vector3d(10, 20, 30);
+            s.notes.add(place, "too low", Qt.vector3d(0, 0, 1), "cube");
+            s.notes._begin(Qt.vector3d(1, 2, 3), Qt.vector3d(0, 1, 0), "");
+            s.notes._draftText = "half a";
+
+            const second = createTemporaryObject(sandbox, top);
+            s.letGo();
+            first.destroy();
+            s.notes.scene = "sandbox";
+            s.takeOver(second.view, false);
+            wait(50);
+            compare(s.notes.count, 1);
+            compare(s._noteMarks.item._drawnAt(0).place, place, "where it was");
+            verify(s.notes.on && s.notes.writing, "in the middle of writing one");
+            compare(s.notes._draftText, "half a");
+            s.notes.scene = "another";
+            compare(s.notes.count, 0, "another sandbox has its own");
+            verify(!s.notes.writing);
         }
 
         function test_letting_go_leaves_a_sky() {

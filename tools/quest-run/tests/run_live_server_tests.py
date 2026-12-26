@@ -97,6 +97,10 @@ check("listed: the folder and what it imports, by folder and by file", listed ==
     "kits/doors/Door.qml", "kits/walls/Wall.qml", "kits/walls/shaders/wall.frag", "room/Block.qml",
     "room/Same.qml", "room/Sandbox.qml", "room/assets/map.svg", "shared/calc.js", "shared/more.js"], str(listed))
 check("the entry is told", state(server)["entry"] == "room/Sandbox.qml")
+check("the sandbox has a name to be read", state(server)["scene"].startswith("room-Sandbox-"))
+# The literal is in tst_scene_eval, too: the dojo and the app name a sandbox alike
+check("the name is the dojo's", L.scene_name("/no/such/r\u00f6om/Sandbox.v2.qml") == "r\u00f6om-Sandbox.v2-1cffe38e",
+      L.scene_name("/no/such/r\u00f6om/Sandbox.v2.qml"))
 everything = b"".join(ask(server, "/file/" + f["sha256"])[1] for f in state(server)["files"])
 check("no hidden file, no link out, nothing from outside the checkout", b"password" not in everything)
 

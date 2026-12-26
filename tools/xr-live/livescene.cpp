@@ -33,6 +33,7 @@ bool carriesItsOwnState(QQuickItem* root)
 struct LiveScene::Loaded
 {
     QString folder;
+    QString name;
     SandboxInfo info;
     std::unique_ptr<QQmlEngine> engine;
     std::unique_ptr<QQmlComponent> component;
@@ -103,6 +104,7 @@ void LiveScene::load(const QString& versionFolder, const QString& entryFile)
     m_next = std::make_unique<Loaded>();
     auto& next = *m_next;
     next.folder = versionFolder;
+    next.name = m_name;
     next.info.dir = QFileInfo(entryFile).absolutePath();
     next.info.url = QUrl::fromLocalFile(entryFile);
     next.info.restarts = m_loads++;
@@ -156,6 +158,9 @@ void LiveScene::take(std::unique_ptr<Loaded> next)
     QJsonValue state;
     if (auto* old = this->root(); old && !carriesItsOwnState(old))
         state = ClayScene::captureDeclaredState(old);
+
+    if (auto* notes = m_stage->property("notes").value<QObject*>())
+        notes->setProperty("scene", next->name);
 
     const bool start = !m_shown;
     QMetaObject::invokeMethod(m_stage, "letGo");
