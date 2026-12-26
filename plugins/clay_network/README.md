@@ -104,6 +104,7 @@ Button { text: "Join"; onClicked: network.join(codeInput.text) }
 | `flushState()` | Send the keyed state updates queued so far now |
 | `stateAgeMs(nodeId[, key])` | ms since the newest accepted state from a node (for a key), -1 if none |
 | `sendTo(nodeId, data)` | Send to a specific node |
+| `connectionFingerprints(nodeId)` | The certificate fingerprints of both ends of the encrypted connection to a node, the same text on either side; empty in a browser |
 | `transitMs(nodeId)` | How long the fastest state from a node in the last 3 s took, in session ms (NaN before one arrived) |
 | `spawn(type, props, options)` | Create a replicated object, return its id; options `owner`, `onOwnerLeft` (`"despawn"` or `"host"`) |
 | `despawn(id)` | Remove an object everywhere (its owner or the host) |

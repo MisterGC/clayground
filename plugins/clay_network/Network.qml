@@ -869,6 +869,22 @@ Item {
     // ========== Replicated objects (#306) ==========
 
     /*!
+        \qmlmethod string Network::connectionFingerprints(string nodeId)
+        \brief The certificate fingerprints of both ends of the encrypted
+        connection to \a nodeId, the same text on either side.
+
+        Every connection has others. A tool can bind something to one
+        connection with them, as the Dojo's sessions do with their code.
+
+        Empty when this node has no connection of its own to \a nodeId, as
+        between two joiners in a Star, and always in a browser.
+    */
+    function connectionFingerprints(nodeId) {
+        return _backend && _backend.connectionFingerprints
+            ? _backend.connectionFingerprints(nodeId) : ""
+    }
+
+    /*!
         \qmlmethod string Network::spawn(string type, var props, var options)
         \brief Create a replicated object; returns its id, or an empty
                string when it could not be spawned.

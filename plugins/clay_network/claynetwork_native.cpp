@@ -659,6 +659,23 @@ void ClayNetwork::sendTo(const QString &nodeId, const QVariant &data)
     sendToPeer(nodeId, json);
 }
 
+QString ClayNetwork::connectionFingerprints(const QString &nodeId) const
+{
+    const auto peer = peers_.constFind(nodeId);
+    if (peer == peers_.constEnd() || !peer->pc)
+        return {};
+    QStringList ends;
+    for (const auto &description : {peer->pc->localDescription(), peer->pc->remoteDescription()}) {
+        const auto fingerprint = description ? description->fingerprint() : std::nullopt;
+        if (!fingerprint || !fingerprint->isValid())
+            return {};
+        ends << QString::fromStdString(fingerprint->value).toUpper();
+    }
+    // One side's local is the other's remote
+    ends.sort();
+    return ends.join(QLatin1Char(' '));
+}
+
 void ClayNetwork::sendRaw(const QString &nodeId, const QString &json)
 {
     sendToPeer(nodeId, json);

@@ -174,6 +174,10 @@ public slots:
     // How long the fastest state from nodeId in the last 3 s took, in
     // session ms; NaN before one arrived (#304)
     double transitMs(const QString &nodeId) const;
+    // The certificate fingerprints of both ends of the encrypted connection
+    // to nodeId, the same text on either side; empty for a node this one has
+    // no connection to (#743)
+    QString connectionFingerprints(const QString &nodeId) const;
 
     // Replicated objects (#306), see replica.h. A spawn returns the new
     // object's id, empty when refused; owner empty means this node, and
