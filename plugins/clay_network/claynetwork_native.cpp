@@ -667,7 +667,8 @@ QString ClayNetwork::connectionFingerprints(const QString &nodeId) const
     QStringList ends;
     for (const auto &description : {peer->pc->localDescription(), peer->pc->remoteDescription()}) {
         const auto fingerprint = description ? description->fingerprint() : std::nullopt;
-        if (!fingerprint || !fingerprint->isValid())
+        // Not isValid(): libdatachannel does not export it from its DLL
+        if (!fingerprint || fingerprint->value.empty())
             return {};
         ends << QString::fromStdString(fingerprint->value).toUpper();
     }
