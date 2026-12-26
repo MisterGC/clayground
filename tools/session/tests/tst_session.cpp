@@ -580,7 +580,7 @@ void TestSession::namesOfAHostThatMeansHarm()
     int files = 0;
     connect(&one->carrier, &SessionCarrier::say, this, [&](const QVariantMap& m) {
         const QByteArray target = m.value("g").toByteArray();
-        QByteArray body = target == "/turn" ? "{\"turn\":\"t\"}"
+        const QByteArray body = target == "/turn" ? QByteArray("{\"turn\":\"t\"}")
             : target.startsWith("/state") ? QJsonDocument(state).toJson() : content;
         files += target.startsWith("/file");
         one->carrier.hear({{"a", m.value("q")}, {"c", 200}, {"z", body.size()}, {"at", 0},
