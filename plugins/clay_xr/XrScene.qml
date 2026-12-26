@@ -782,8 +782,8 @@ XrView {
                     xr._aimLaser();
                     return;
                 }
-                const hit = xr.rayPick(ray.from.scenePosition, ray.from.forward);
-                ray.meets = hit.hitType !== PickResult.Null;
+                const hit = xr._pick(ray.from.scenePosition, ray.from.forward);
+                ray.meets = hit !== null && hit.hitType !== PickResult.Null;
                 ray.reach = ray.meets ? hit.distance : 300;
             }
         }

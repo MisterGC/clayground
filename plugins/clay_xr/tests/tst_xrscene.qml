@@ -242,6 +242,15 @@ Item {
             verify(t._mouseOn, "declared by the app");
         }
 
+        // Qt 6.10 crashes on a ray where there is no VR session
+        function test_pointing_without_a_headset() {
+            const s = createTemporaryObject(sceneComponent, holder, { pointing: true });
+            s.rightHand.visible = s.leftHand.visible = true;
+            verify(s._rightRay.visible);
+            wait(100);
+            verify(!s._rightRay.meets && !s._leftRay.meets);
+        }
+
         // The panel opens with the main hand's ray each time, so whoever uses
         // the other hand lost a pull on every opening (seen on the Quest 3)
         function test_either_hand_clicks_with_its_first_pull() {
