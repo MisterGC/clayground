@@ -27,6 +27,7 @@ clay_plugin(Xr
     QML_FILES
         ComfortPanel.qml
         ComfortSettings.qml
+        EyeProbe.qml
         HandRay.qml
         LaserPointer.qml
         MonitorFrame.qml
@@ -124,5 +125,24 @@ if(BUILD_TESTING)
                 ENVIRONMENT "QT_DISABLE_SHADER_DISK_CACHE=1;XR_RUNTIME_JSON=${CMAKE_CURRENT_BINARY_DIR}/no-runtime.json;XR_LOADER_DEBUG=none")
         endforeach()
         set_property(TEST xr_notemarks_opengl APPEND PROPERTY ENVIRONMENT "QSG_RHI_BACKEND=opengl")
+
+        # What becomes of a colour a shader writes for a headset (#736). It reads
+        # the picture back through Qt's own graphics layer.
+        find_package(Qt6 REQUIRED COMPONENTS GuiPrivate)
+        add_executable(tst_xr_encoding tests/tst_encoding.cpp)
+        set_target_properties(tst_xr_encoding PROPERTIES AUTOMOC ON)
+        target_compile_definitions(tst_xr_encoding PRIVATE
+            QML_IMPORT_DIR="${CMAKE_BINARY_DIR}/bin/qml")
+        target_link_libraries(tst_xr_encoding PRIVATE
+            Qt6::Core Qt6::Gui Qt6::GuiPrivate Qt6::Qml Qt6::Quick Qt6::Test
+        )
+        add_dependencies(tst_xr_encoding clay_qml_modules)
+        foreach(_api native opengl)
+            add_test(NAME xr_encoding_${_api} COMMAND tst_xr_encoding)
+            set_tests_properties(xr_encoding_${_api} PROPERTIES
+                LABELS "xr;render"
+                ENVIRONMENT "QT_DISABLE_SHADER_DISK_CACHE=1;XR_RUNTIME_JSON=${CMAKE_CURRENT_BINARY_DIR}/no-runtime.json;XR_LOADER_DEBUG=none")
+        endforeach()
+        set_property(TEST xr_encoding_opengl APPEND PROPERTY ENVIRONMENT "QSG_RHI_BACKEND=opengl")
     endif()
 endif()

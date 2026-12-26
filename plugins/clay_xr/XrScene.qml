@@ -291,6 +291,22 @@ XrView {
     readonly property size eyePixelSize: Qt.size(eyeProbe.Window.width, eyeProbe.Window.height)
 
     /*!
+        \qmlproperty bool XrScene::encodesColors
+        \readonly
+        \brief Whether the graphics hardware makes sRGB of the colours a shader
+        writes. False on a Quest, as in a window; true with Metal, so in Meta's
+        simulator on a Mac.
+
+        Only for an unshaded \c CustomMaterial of your own: what it writes should
+        be linear where this is true and sRGB where it is false. Qt's own
+        materials always write sRGB, which makes them paler in the simulator
+        than on a Quest. An app that wants them the same there sets the
+        environment's \c tonemapMode to \c SceneEnvironment.TonemapModeNone where
+        this is true.
+    */
+    readonly property bool encodesColors: eyeProbe.encodes
+
+    /*!
         \qmlproperty string XrScene::error
         \readonly
         \brief Why the scene is not shown in a headset; empty while it is.
@@ -1090,5 +1106,5 @@ XrView {
 
     // An empty item lands in the window Qt renders the eyes with, and that
     // window is as large as one eye's picture.
-    Node { Item { id: eyeProbe } }
+    Node { EyeProbe { id: eyeProbe } }
 }

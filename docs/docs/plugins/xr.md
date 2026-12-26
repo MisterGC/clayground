@@ -318,6 +318,14 @@ XrScene {
 }
 ```
 
+### Colours of a shader of your own
+
+An unshaded `CustomMaterial` writes its colour as it is shown on a Quest, as in a
+window: as sRGB. Meta's simulator on a Mac makes it lighter once more, as Qt draws
+into its picture in another way there. `scene.encodesColors` is true where that
+happens, and your shader should write linear colours then. Qt's own materials do
+not ask: they look right on a Quest and pale in the simulator.
+
 ## Good to know
 
 - **Ground and walls** answer the viewer's rays only with `pickable: true`.
