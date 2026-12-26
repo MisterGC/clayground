@@ -187,7 +187,7 @@ XrScene {
 
 Two people on the same Wi-Fi can meet in one scene and see each other's head and hands; the example `xr-meet` shows how.
 
-VR is a preview: it was run in Meta's simulator, and `XrScene` has not been seen in a headset yet.
+VR is a preview: it was tried on one Quest 3, and nobody has met in two headsets yet.
 
 </div>
 <div class="feature-visual" markdown="1">

@@ -208,10 +208,11 @@ the comfort settings, which the app also asks for on its first start.
 
 X on the left controller starts a comfort check: the same way through the room
 for two minutes, one marked place after the other, with turns to both sides,
-two places to jump to and the ramp. At the end it asks how uncomfortable you
-feel, from 0 to 10, shows the last mark of each preset beside it and writes the
-result into the log. To compare two presets, take a break in between until you
-feel as you did before the first.
+two places to jump to and the ramp. On the monitor an arrow at the edge of the
+picture says which way the next place is. At the end it asks how uncomfortable
+you feel, from 0 to 10, shows the last mark of each preset beside it and writes
+the result into the log. To compare two presets, take a break in between until
+you feel as you did before the first.
 
 Every five seconds the app logs how many pictures a second it reaches; the
 headset's own count is in the `VrApi` lines of the log file:
@@ -236,9 +237,10 @@ own gets onto the headset, is in
 ## One command to the headset
 
 `tools/quest-run/quest-run <app>` takes any app whose `clay_app()` has
-`QUEST`, by its name or its folder. Building and signing are checked, and so
-is the answer when no headset is connected; installing, starting and the log
-have only been run against a stand-in for `adb`, not with a headset yet.
+`QUEST`, by its name or its folder. Building, signing, installing, starting, the
+log and stopping the app from the Mac are checked with a Quest 3 on the cable,
+and so is the answer when no headset is connected; `--wifi` has only been run
+against a stand-in for `adb`.
 
 - **It finds the tools itself**, where this page installs them: Qt for Android,
   the SDK with `adb`, the NDK, and a Java that is new enough, also when your

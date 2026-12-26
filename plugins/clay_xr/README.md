@@ -10,8 +10,9 @@ that module is the same as before. An app that uses it needs Qt Quick 3D,
 which is under the GPL.
 
 > **Status.** The scene, the start position, the movement and the comfort
-> settings were run in Meta's XR Simulator on a Mac. In a headset the plugin
-> has not been checked yet.
+> settings were tried on a Quest 3. Where the settings stand in front of the
+> person and the choice of the height have changed since then, and nobody has
+> seen those changes in a headset yet.
 
 ## Getting Started
 
@@ -91,8 +92,8 @@ and `vignette`.
 
 People differ in what makes them sick, so how they are moved is theirs to
 choose. On the first start `XrScene` asks, once, and the menu button on the
-left controller brings up every setting later. Point with a controller - the
-ray shows where - and pull the trigger to click. The sticks do nothing while
+left controller brings up every setting later. Point with either controller -
+its ray shows where - and pull the trigger half way to click. The sticks do nothing while
 the panel is open. The choices are stored and hold on the next start.
 
 | Preset | Moving | Turning | Speed | Edge of the view |
@@ -102,9 +103,12 @@ the panel is open. The choices are stored and hold on the next start.
 | Advanced | stick and teleport | smooth | by stick | covered, may be off |
 
 Besides the preset there are the angle of one step (30, 45 or 90 degrees),
-black or a still grid for the covered edge or a still screen in its place, walking where the hand points or
-where the head looks, the main hand, and sitting. Choosing *Sitting* measures
-how far to raise the person to a standing height; minus and plus change it.
+black or a still grid for the covered edge or a still screen in its place,
+walking where the hand points or where the head looks, the main hand, and the
+height. *As I am*, the default, has the scene's ground where the real floor is,
+standing or sitting. *Raised* lets a person look from higher up; picking it
+while sitting measures how far to a standing height, and minus and plus change
+it.
 
 An app sets what a person starts with; what the person chose wins over it:
 
@@ -123,9 +127,9 @@ question out, and `openSettings()` shows the panel from an app's own menu.
 ### Walking on a still screen
 
 The third choice for *Cover with* is *Monitor*. While the stick walks, you stay
-where you are: a flat screen a metre ahead shows the walk, as a monitor on a
-desk would, and the room around it stands still and goes darker. When you let
-the stick go, you stand where the walk ended.
+where you are: a monitor a metre ahead shows the walk, and the room around it
+stands still and goes darker. When you let the stick go, you stand where the
+walk ended.
 
 - Teleport, turns and walking for real work as before. A turn made during the
   walk turns the picture, and you afterwards. A smooth turn while you stand
@@ -139,7 +143,9 @@ the stick go, you stand where the walk ended.
 
 `monitorWidth` and `monitorDistance` set the screen's size and place, 120 and
 100 scene units. While `monitorShown` is true, `locomotion.headScenePosition()`
-is where the person is in the scene; `head` is still where the walk began.
+is where the person is in the scene; `head` is still where the walk began. An
+app that puts something on the screen finds it with `monitorScreen` and
+`monitorCamera`; `examples/xr-room/CourseArrow.qml` does.
 
 The scene is drawn a third time for the screen, its shadows included. In a
 window with as many pixels as two eyes, on a Mac with an M5 Max, the room of
@@ -151,7 +157,9 @@ nothing is drawn for it.
 
 Any Qt Quick item in the scene can be used with the controller's ray and
 trigger while `pointing` is true, and `placeInFront()` puts a node ahead of
-the viewer:
+the viewer, where all of a panel of 90 x 90 units can be seen: in front of a
+wall or a table, or higher or to the side. While the comfort settings are open
+such a node waits, and only the settings can be used:
 
 ```qml
 XrScene {

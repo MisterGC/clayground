@@ -143,6 +143,27 @@ XrView {
     property alias monitorDistance: still.distance
 
     /*!
+        \qmlproperty Node XrScene::monitorScreen
+        \readonly
+        \brief The node in the middle of the still screen, turned to the
+        viewer. For what an app puts on the screen; its position and rotation
+        count while \l monitorShown.
+
+        The screen is drawn in front of the scene. What is put on it has to be
+        in front of that, and under the \c xrOrigin, which the picture leaves
+        out; \c {examples/xr-room/CourseArrow.qml} does both.
+    */
+    readonly property Node monitorScreen: still.place
+
+    /*!
+        \qmlproperty Camera XrScene::monitorCamera
+        \readonly
+        \brief The camera the picture on the still screen is taken with. Tells
+        whether something is on the picture.
+    */
+    readonly property Camera monitorCamera: still.camera
+
+    /*!
         \qmlproperty bool XrScene::askAtFirstStart
         \brief Whether the person is asked how they want to move when they
         have not been yet. Default true.
@@ -163,8 +184,9 @@ XrView {
         in the scene, as a mouse would. Default false; it is always so while
         the settings are open.
 
-        For an app's own panel, see \l placeInFront(). The main hand points
-        until the other one's trigger is pulled. The sticks keep working.
+        For an app's own panel, see \l placeInFront(). Both hands point,
+        each with a ray, and half a trigger's way is a click. The sticks keep
+        working.
     */
     property bool pointing: false
 
@@ -240,6 +262,7 @@ XrView {
     function recenter() {
         _endWalk();
         walker.placeHead(startPosition, startYaw);
+        if (_settingsOpen) _placeSettings();
     }
 
     /*!
@@ -258,6 +281,7 @@ XrView {
         // Whoever has seen the settings needs no question about them
         comfortSettings.asked = true;
         _settingsOpen = false;
+        _showBoards();
     }
 
     /*!
@@ -265,30 +289,26 @@ XrView {
         \brief Puts \a node \a distance units ahead of the viewer, a little
         below the eyes and turned to them.
 
-        With a wall in between it comes nearer and is scaled down by as much,
-        so it looks as large as it would have. The scale of \a node is set to
-        1 otherwise. For a panel: a \c Node with a Qt Quick item in it.
+        Where something stands in the way - a wall, or a table lower than the
+        eyes - it comes nearer and is scaled down by as much, so it looks as
+        large as it would have; where that would be too near, it goes higher
+        or to the side. Room is kept for 90 x 90 units. The scale of \a node is
+        set to 1 otherwise. For a panel: a \c Node with a Qt Quick item in it.
+
+        While the comfort settings are open, a node placed here is not shown.
+        One that is placed meanwhile gets its place when they are closed.
     */
     function placeInFront(node, distance) {
         _endWalk();
-        const eye = walker.headScenePosition();
-        const look = room.sceneRotation.times(headCamera.rotation);
-        let ahead = look.times(Qt.vector3d(0, 0, -1));
-        // Looking straight down, ahead is where the top of the head points
-        if (Math.hypot(ahead.x, ahead.z) < 0.1)
-            ahead = look.times(Qt.vector3d(0, ahead.y < 0 ? 1 : -1, 0));
-        ahead = Qt.vector3d(ahead.x, 0, ahead.z).normalized();
-        const wall = _drawing ? xr.rayPick(eye, ahead) : null;
-        const free = wall && wall.objectHit ? Math.max(30, wall.distance * 0.85) : distance;
-        const nearer = Math.min(1, free / distance);
-        const place = eye.plus(ahead.times(distance * nearer))
-                         .plus(Qt.vector3d(0, -0.1 * distance * nearer, 0));
-        const facing = Quaternion.fromAxisAndAngle(Qt.vector3d(0, 1, 0),
-                                                   Math.atan2(-ahead.x, -ahead.z) * 180 / Math.PI);
-        const parent = node.parent;
-        node.position = parent ? parent.mapPositionFromScene(place) : place;
-        node.rotation = parent ? parent.sceneRotation.inverted().times(facing) : facing;
-        node.scale = Qt.vector3d(nearer, nearer, nearer);
+        if (_boards.indexOf(node) < 0)
+            _boards = _boards.filter(b => b).concat(node);
+        if (_settingsOpen) {
+            _waiting = _waiting.filter(w => w.node && w.node !== node)
+                               .concat({ node: node, distance: distance });
+            node.scale = _gone;
+            return;
+        }
+        _place(node, distance, Qt.size(90, 90), false);
     }
 
     // ---------------------------------------------------------------- set up
@@ -333,8 +353,187 @@ XrView {
         walker.cancelTeleport();
         sticks.release();
         _asking = asking;
-        placeInFront(settingsPlace, 110);
+        _endWalk();
+        _hideBoards();
         _settingsOpen = true;
+        _placeSettings();
+    }
+
+    // ---------------------------------------------------------------- where a panel stands
+
+    // The page's own size at a millimetre a pixel; there is one while it is open
+    readonly property size _settingsSize: settingsLoader.item
+        ? Qt.size(settingsLoader.item.panel.width / 10, settingsLoader.item.panel.height / 10)
+        : Qt.size(68, 90)
+    function _placeSettings() { _place(settingsPlace, 110, _settingsSize, true); }
+
+    // An app's boards wait while the settings are open. By their scale, which
+    // placeInFront() owns: whether they are visible is the app's to say, and
+    // it may say so meanwhile. 0 would have no way back to a place in them.
+    readonly property vector3d _gone: Qt.vector3d(1e-5, 1e-5, 1e-5)
+    property var _boards: []        // what placeInFront() was given
+    property var _hidden: []        // of them, those hidden now, with their scale
+    property var _waiting: []       // those placed while the settings are open
+    function _hideBoards() {
+        _hidden = _boards.filter(b => b).map(b => ({ node: b, scale: Qt.vector3d(b.scale.x, b.scale.y, b.scale.z) }));
+        for (const h of _hidden) h.node.scale = _gone;
+    }
+    function _showBoards() {
+        const waiting = _waiting;
+        for (const h of _hidden)
+            if (h.node) h.node.scale = h.scale;
+        _hidden = [];
+        _waiting = [];
+        for (const w of waiting)
+            if (w.node) placeInFront(w.node, w.distance);
+    }
+
+    // Tried in this order: degrees to the left, and how much higher than
+    // usual, as a part of the distance
+    readonly property var _directions: [[0, 0], [0, 0.25], [0, 0.5], [40, 0], [-40, 0], [40, 0.25],
+        [-40, 0.25], [80, 0], [-80, 0], [80, 0.25], [-80, 0.25], [130, 0], [-130, 0], [180, 0]]
+    readonly property real _nearEnough: 60      // nearer than this is not looked at for long
+
+    function _place(node, distance, size, overItems) {
+        const eye = walker.headScenePosition();
+        const look = room.sceneRotation.times(headCamera.rotation);
+        let ahead = look.times(Qt.vector3d(0, 0, -1));
+        // Looking straight down, ahead is where the top of the head points
+        if (Math.hypot(ahead.x, ahead.z) < 0.1)
+            ahead = look.times(Qt.vector3d(0, ahead.y < 0 ? 1 : -1, 0));
+        ahead = Qt.vector3d(ahead.x, 0, ahead.z).normalized();
+        const solids = _unpickable();
+        let best = null;
+        for (const [degrees, higher] of _directions) {
+            const q = Quaternion.fromAxisAndAngle(Qt.vector3d(0, 1, 0), degrees);
+            const to = q.times(ahead), up = (higher - 0.1) * distance;
+            const free = _freeDepth(eye, to, up, distance, size, overItems, solids);
+            const depth = free >= distance ? distance : free * 0.85;
+            if (!best || depth > best.depth + 1) best = { to: to, up: up, depth: depth };
+            if (depth >= Math.min(_nearEnough, distance)) break;
+        }
+        const nearer = Math.max(30, best.depth) / distance;
+        const place = eye.plus(best.to.times(distance * nearer))
+                         .plus(Qt.vector3d(0, best.up * nearer, 0));
+        const facing = Quaternion.fromAxisAndAngle(Qt.vector3d(0, 1, 0),
+                                                   Math.atan2(-best.to.x, -best.to.z) * 180 / Math.PI);
+        const parent = node.parent;
+        node.position = parent ? parent.mapPositionFromScene(place) : place;
+        node.rotation = parent ? parent.sceneRotation.inverted().times(facing) : facing;
+        node.scale = Qt.vector3d(nearer, nearer, nearer);
+    }
+
+    // How deep ahead the first thing stands that would cover a part of a panel
+    // of that size, distance if there is none. A panel that comes nearer is
+    // scaled by as much, so it lies on the same lines of sight at every depth:
+    // one look along them, a hand's width apart, answers for all.
+    function _freeDepth(eye, ahead, up, distance, size, overItems, solids) {
+        const right = ahead.crossProduct(Qt.vector3d(0, 1, 0));
+        const near = solids.map(solid => _seenFrom(solid, eye, ahead, right, distance, size));
+        let free = distance;
+        const columns = Math.ceil(size.width / 14), rows = Math.ceil(size.height / 14);
+        for (let c = 0; c <= columns; ++c) {
+            for (let r = 0; r <= rows; ++r) {
+                const x = (c / columns - 0.5) * size.width / distance;
+                const y = ((r / rows - 0.5) * size.height + up) / distance;
+                const line = ahead.plus(right.times(x)).plus(Qt.vector3d(0, y, 0));
+                const length = line.length();
+                const hit = _firstHit(eye, line.times(1 / length), free * length, overItems);
+                if (hit >= 0) free = Math.min(free, hit / length);
+                for (const solid of near)
+                    if (solid) free = Math.min(free, _boxDepth(solid, x, y, free));
+            }
+        }
+        return free;
+    }
+
+    // Along a ray to the first model, and with overItems to the first Qt Quick
+    // item that is not the settings; -1 for nothing
+    function _firstHit(from, direction, length, overItems) {
+        if (walker.castRay) {
+            const hit = walker.castRay(from, direction, length);
+            return hit.hit ? hit.distance : -1;
+        }
+        if (!_drawing) return -1;
+        for (const hit of xr.rayPickAll(from, direction)) {
+            if (hit.distance > length) break;
+            if (hit.objectHit || (overItems && hit.itemHit && !_isSettings(hit.itemHit)))
+                return hit.distance;
+        }
+        return -1;
+    }
+    function _isSettings(item) {
+        const panel = settingsLoader.item ? settingsLoader.item.panel : null;
+        for (let i = panel; i; i = i.parent) if (i === item) return true;
+        for (let i = item; i; i = i.parent) if (i === panel) return true;
+        return false;
+    }
+
+    // Qt knows a model's bounds once it draws; a test has no picture
+    property var _boundsOf: (model) => model.bounds
+    // Rays do not find what is not pickable, and it covers a panel as well:
+    // those models by the box around them. What belongs to the viewer is not
+    // in the way.
+    function _unpickable() {
+        const found = [];
+        const walk = (node) => {
+            if (!node || !node.visible || _viewerNodes.indexOf(node) >= 0
+                    || _boards.indexOf(node) >= 0) return;
+            if (node instanceof Model && !node.pickable && node.opacity > 0) {
+                const around = _boundsOf(node), a = around.minimum, b = around.maximum;
+                if (a.x < b.x || a.y < b.y || a.z < b.z)
+                    found.push({ a: a, b: b, back: node.sceneTransform.inverted() });
+            }
+            for (let i = 0; i < node.children.length; ++i) walk(node.children[i]);
+        };
+        for (let i = 0; i < xr.children.length; ++i) walk(xr.children[i]);
+        return found;
+    }
+    // The box as the lines of sight see it: in its own space they all start at
+    // one point and are sums of three directions. Null for a box around the
+    // eye, a sky for one, which tells nothing about where its sides are.
+    function _seenFrom(solid, eye, ahead, right, distance, size) {
+        const o = solid.back.times(eye), a = solid.a, b = solid.b;
+        if (o.x > a.x && o.x < b.x && o.y > a.y && o.y < b.y && o.z > a.z && o.z < b.z) return null;
+        const way = (d) => solid.back.times(eye.plus(d)).minus(o);
+        const f = way(ahead), r = way(right), u = way(Qt.vector3d(0, 1, 0));
+        return { a: [a.x, a.y, a.z], b: [b.x, b.y, b.z], o: [o.x, o.y, o.z],
+                 f: [f.x, f.y, f.z], r: [r.x, r.y, r.z], u: [u.x, u.y, u.z] };
+    }
+    function _boxDepth(solid, x, y, most) {
+        let enter = 0, leave = most;
+        for (let k = 0; k < 3; ++k) {
+            const d = solid.f[k] + solid.r[k] * x + solid.u[k] * y;
+            if (Math.abs(d) < 1e-9) {
+                if (solid.o[k] < solid.a[k] || solid.o[k] > solid.b[k]) return most;
+                continue;
+            }
+            const one = (solid.a[k] - solid.o[k]) / d, two = (solid.b[k] - solid.o[k]) / d;
+            enter = Math.max(enter, Math.min(one, two));
+            leave = Math.min(leave, Math.max(one, two));
+            if (enter > leave) return most;
+        }
+        return enter;
+    }
+
+    // What stands in front of the open settings now: something that came, or a
+    // person whom the app has put elsewhere. Not while a button is down.
+    function _settingsCovered() {
+        const eye = walker.headScenePosition();
+        const to = settingsPlace.scenePosition.minus(eye);
+        const ahead = Qt.vector3d(to.x, 0, to.z);
+        const depth = ahead.length();
+        if (depth < 1) return true;
+        const size = Qt.size(_settingsSize.width * settingsPlace.scale.x,
+                             _settingsSize.height * settingsPlace.scale.x);
+        return _freeDepth(eye, ahead.times(1 / depth), to.y, depth, size, true, _unpickable())
+               < depth * 0.95;
+    }
+    Timer {
+        interval: 400
+        repeat: true
+        running: xr._settingsOpen
+        onTriggered: if (!mouse.leftMouseButton && xr._settingsCovered()) xr._placeSettings()
     }
 
     // Until the first pose the camera is at the origin's own place, which no
@@ -379,6 +578,7 @@ XrView {
         // raised to sit, or walks a step for real.
         Node {
             id: settingsPlace
+            Node { id: touch }
             Loader3D {
                 id: settingsLoader
                 active: xr._settingsOpen
@@ -447,29 +647,81 @@ XrView {
         if (!_pointerOn) mouse.leftMouseButton = false;
     }
 
-    // The other hand's first pull only takes the ray over: it clicks nothing
-    // the person has not seen the ray on.
+    // Either hand clicks, each has its ray: with one ray on the main hand, the
+    // other one's first pull only fetched it, and was lost on every opening.
+    // The ray moves over first, so that the press lands where that hand aims.
+    //
+    // While the settings are open only they can be reached, whatever stands
+    // between them and the hand - the table a panel hangs over, a board of the
+    // app. So the mouse does not start at the hand then, but right in front of
+    // the panel, where the ray meets it.
     function _trigger(controller, pressed) {
         if (!_pointerOn) return;
-        if (_pointer === controller) mouse.leftMouseButton = pressed;
-        else if (pressed && !mouse.leftMouseButton) _pointer = controller;
+        if (_pointer !== controller) {
+            if (!pressed || mouse.leftMouseButton) return;
+            _pointer = controller;
+        }
+        if (pressed && _settingsOpen) _touch();
+        mouse.leftMouseButton = pressed;
     }
 
+    // Where the ray of a hand meets the settings, in their own space, and how
+    // far that is; null beside them or behind
+    function _onSettings(controller) {
+        const from = settingsPlace.mapPositionFromScene(controller.scenePosition);
+        const d = settingsPlace.mapPositionFromScene(controller.scenePosition.plus(controller.forward))
+                               .minus(from);
+        if (from.z <= 0 || d.z >= -1e-6) return null;
+        const t = -from.z / d.z, x = from.x + d.x * t, y = from.y + d.y * t;
+        if (Math.abs(x) > _settingsSize.width / 2 || Math.abs(y) > _settingsSize.height / 2) return null;
+        return { x: x, y: y, distance: t };
+    }
+    function _touch() {
+        const at = _onSettings(_pointer);
+        // Beside the panel it touches nothing: there is nothing down there
+        touch.position = at ? Qt.vector3d(at.x, at.y, 1) : Qt.vector3d(0, -1e6, 1);
+    }
+    FrameAnimation {
+        running: xr._settingsOpen
+        onTriggered: xr._touch()
+    }
+
+    // Read by its way and not by Qt's pressed, which wants more than 0.9 of
+    // it: a light pull was no click. Down at half, up well below that, so a
+    // finger that trembles in between clicks once.
     component Trigger: XrInputAction {
+        id: trigger
+        required property XrController aimer
+        property bool _down: false
         actionId: [XrInputAction.TriggerPressed, XrInputAction.TriggerValue]
+        function read(way) {
+            const down = way >= (_down ? 0.3 : 0.5);
+            if (down === _down) return;
+            _down = down;
+            xr._trigger(aimer, down);
+        }
+        onValueChanged: read(value)
+        // A controller that went to sleep, or a headset taken off, in mid-pull
+        // never says that it was let go
+        readonly property Connections _asleep: Connections {
+            target: trigger.aimer
+            function onVisibleChanged() { if (!trigger.aimer.visible) trigger.read(0); }
+        }
     }
     Trigger {
+        id: leftTrigger
         controller: XrInputAction.LeftController
-        onPressedChanged: xr._trigger(leftController, pressed)
+        aimer: leftController
     }
     Trigger {
+        id: rightTrigger
         controller: XrInputAction.RightController
-        onPressedChanged: xr._trigger(rightController, pressed)
+        aimer: rightController
     }
     XrVirtualMouse {
         id: mouse
         view: xr
-        source: xr._pointer
+        source: xr._settingsOpen ? touch : xr._pointer
         enabled: xr._mouseOn && xr._drawing
     }
 
@@ -483,22 +735,23 @@ XrView {
         }
     }
 
-    // The ray, and a dot where it meets something
-    Node {
+    // The ray of a hand, and a dot where it meets something
+    component RayPart: Model {
+        castsShadows: false
+        receivesShadows: false
+        materials: PrincipledMaterial {
+            baseColor: "#e8f0ff"
+            lighting: PrincipledMaterial.NoLighting
+        }
+    }
+    component Ray: Node {
         id: ray
+        required property XrController from
         property real reach: 300
         property bool meets: false
-        visible: xr._pointerOn && xr._pointer.visible
-        position: xr._pointer.scenePosition
-        rotation: xr._pointer.sceneRotation
-        component RayPart: Model {
-            castsShadows: false
-            receivesShadows: false
-            materials: PrincipledMaterial {
-                baseColor: "#e8f0ff"
-                lighting: PrincipledMaterial.NoLighting
-            }
-        }
+        visible: xr._pointerOn && from.visible
+        position: from.scenePosition
+        rotation: from.sceneRotation
         RayPart {
             source: "#Cylinder"
             eulerRotation.x: -90
@@ -511,21 +764,30 @@ XrView {
             z: -ray.reach
             scale: Qt.vector3d(0.014, 0.014, 0.014)
         }
-    }
-    FrameAnimation {
-        running: ray.visible
-        onTriggered: {
-            const hit = xr.rayPick(xr._pointer.scenePosition, xr._pointer.forward);
-            ray.meets = hit.hitType !== PickResult.Null;
-            ray.reach = ray.meets ? hit.distance : 300;
+        FrameAnimation {
+            running: ray.visible
+            onTriggered: {
+                if (xr._settingsOpen) {
+                    const at = xr._onSettings(ray.from);
+                    ray.meets = at !== null;
+                    ray.reach = at ? at.distance : 300;
+                    return;
+                }
+                const hit = xr.rayPick(ray.from.scenePosition, ray.from.forward);
+                ray.meets = hit.hitType !== PickResult.Null;
+                ray.reach = ray.meets ? hit.distance : 300;
+            }
         }
     }
+    Ray { id: leftRay; from: leftController }
+    Ray { id: rightRay; from: rightController }
 
     // ---------------------------------------------------------------- the still screen
 
     // for the tests, too: they have no headset and may have Qt 6.10
     property bool _monitorWorks: still.possible
     readonly property StillScreen _still: still
+    readonly property var _viewerNodes: [room, leftRay, rightRay, still]
 
     StillScreen {
         id: still
@@ -533,7 +795,7 @@ XrView {
         room: room
         head: headCamera
         walker: walker
-        viewerNodes: [room, ray, still]
+        viewerNodes: xr._viewerNodes
         environment: xr.environment
         wanted: xr._monitorWorks && comfortSettings.narrowingLook === "monitor"
                 && comfortSettings.narrowing !== "off"
@@ -574,7 +836,11 @@ XrView {
     // for the tests
     readonly property XrSticks _stickLogic: sticks
     readonly property Loader3D _settingsLoader: settingsLoader
+    readonly property Node _settingsPlace: settingsPlace
+    readonly property Node _touched: touch
     readonly property XrVirtualMouse _mouse: mouse
+    readonly property Trigger _leftTrigger: leftTrigger
+    readonly property Trigger _rightTrigger: rightTrigger
     XrSticks {
         id: sticks
         mainHand: comfortSettings.mainHand
@@ -600,8 +866,8 @@ XrView {
         turnMode: comfortSettings.turning
         turnStep: comfortSettings.turnAngle
         speedByStick: comfortSettings.speedByStick
-        seated: comfortSettings.seated
-        seatedLift: comfortSettings.seatedLift
+        seated: comfortSettings.raised
+        seatedLift: comfortSettings.raisedBy
         moveStick: xr._awaitRest ? Qt.vector2d(0, 0) : sticks.moveStick
         turnStick: sticks.turnStick
         teleportAiming: sticks.teleportAiming

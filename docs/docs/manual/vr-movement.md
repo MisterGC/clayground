@@ -328,8 +328,8 @@ Locomotion3D {
     turnMode: comfort.turning
     turnStep: comfort.turnAngle
     speedByStick: comfort.speedByStick
-    seated: comfort.seated
-    seatedLift: comfort.seatedLift
+    seated: comfort.raised
+    seatedLift: comfort.raisedBy
 }
 ComfortVignette3D {
     // ...

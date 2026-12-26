@@ -375,7 +375,8 @@ A headset has no DWG converter, so the script converts on the Mac: a file that
 is not a `.dxf` goes through LibreDWG's `dwg2dxf`, into a temporary folder.
 `--y-up` is for a file whose Y axis points up. For `quest` the app has to be
 installed; [VR Setup on a Mac](../vr-quest-setup/#a-cad-file-in-the-headset)
-says how. The way onto the Quest has not been run on a headset yet.
+says how. The example's pulley was looked at on a Quest 3; a file of your own
+has not been tried there yet.
 
 In a window, Up and Down change the scale, R is real size, B goes back to the
 start, and W A S D, Q, E and Space move as in the locomotion example.

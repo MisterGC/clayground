@@ -14,11 +14,14 @@ clay_plugin(Xr
         keepawake.cpp
         keepawake.h
     RESOURCES
+        monitor_frame.vert
+        monitor_frame.frag
         monitor_screen.vert
         monitor_screen.frag
     QML_FILES
         ComfortPanel.qml
         ComfortSettings.qml
+        MonitorFrame.qml
         StillScreen.qml
         XrScene.qml
         XrStage.qml

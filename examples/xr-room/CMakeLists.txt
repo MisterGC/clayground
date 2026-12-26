@@ -23,7 +23,12 @@ clay_app( xr_room
         Headset.qml
         Room.qml
         Course.qml
+        CourseArrow.qml
         MarkBoard.qml
+
+    RES_FILES
+        course_arrow.vert
+        course_arrow.frag
 )
 
 # How long the room's ball falls, and whether the comfort check can be walked:

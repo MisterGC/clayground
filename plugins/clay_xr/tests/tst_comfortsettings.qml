@@ -41,7 +41,7 @@ Item {
             compare(c.narrowingLook, "grid");
             compare(c.steering, "hand");
             compare(c.mainHand, "right");
-            compare(c.seated, false);
+            compare(c.raised, false);
             compare(c.asked, false);
             wait(20);
             compare(stored(), null, "nothing is stored that nobody chose");
@@ -62,7 +62,7 @@ Item {
             c.narrowing = "off";
             c.narrowingLook = "black";
             c.mainHand = "left";
-            c.seated = true;
+            c.raised = true;
             compare(c.preset, "custom");
             c.applyPreset(d.tag);
             compare(c.preset, d.tag);
@@ -73,7 +73,7 @@ Item {
             compare(c.narrowing, "high");
             compare(c.narrowingLook, "grid");
             compare(c.mainHand, "left", "the hand is the person's");
-            verify(c.seated, "and so is sitting");
+            verify(c.raised, "and so is the height");
         }
 
         function test_what_leaves_a_preset() {
@@ -104,8 +104,8 @@ Item {
             c.turnAngle = 90;
             c.steering = "head";
             c.mainHand = "left";
-            c.seated = true;
-            c.seatedLift = 0.55;
+            c.raised = true;
+            c.raisedBy = 0.55;
             c.asked = true;
             tryVerify(() => stored() !== null, 1000, "stored without being told to");
             compare(stored().preset, "advanced");
@@ -116,8 +116,8 @@ Item {
             compare(next.turnAngle, 90);
             compare(next.steering, "head");
             compare(next.mainHand, "left");
-            verify(next.seated);
-            fuzzyCompare(next.seatedLift, 0.55, 1e-9);
+            verify(next.raised);
+            fuzzyCompare(next.raisedBy, 0.55, 1e-9);
             verify(next.asked);
         }
 
@@ -155,13 +155,32 @@ Item {
             compare(next.narrowing, "low");
         }
 
+        // Stored when the choice was still "Standing" or "Sitting"
+        function test_who_sat_is_still_raised_data() {
+            return [{ tag: "sitting", stored: { seated: true, seatedLift: 0.35 }, raised: true, by: 0.35 },
+                    { tag: "standing", stored: { seated: false, seatedLift: 0.4 }, raised: false, by: 0.4 },
+                    { tag: "nothing about it", stored: { mainHand: "left" }, raised: false, by: 0.4 },
+                    { tag: "both", stored: { seated: true, seatedLift: 0.35, raised: false, raisedBy: 0.2 },
+                      raised: false, by: 0.2 }];
+        }
+        function test_who_sat_is_still_raised(d) {
+            store.set("comfort", JSON.stringify(d.stored));
+            const c = createTemporaryObject(settings, top);
+            compare(c.raised, d.raised);
+            fuzzyCompare(c.raisedBy, d.by, 1e-9);
+            c.turnAngle = 90;           // stored again, under the names of today
+            tryVerify(() => stored().turnAngle === 90, 1000);
+            compare(stored().raised, d.raised);
+            verify(stored().seated === undefined);
+        }
+
         function test_bad_values_are_left_out() {
             store.set("comfort", JSON.stringify({
-                movement: "fly", turnAngle: "45", seatedLift: 40, narrowing: "low", asked: 1 }));
+                movement: "fly", turnAngle: "45", raisedBy: 40, narrowing: "low", asked: 1 }));
             const c = createTemporaryObject(settings, top);
             compare(c.movement, "both");
             compare(c.turnAngle, 45);
-            compare(c.seatedLift, 0.4);
+            compare(c.raisedBy, 0.4);
             compare(c.narrowing, "low", "the good one is taken");
             compare(c.asked, false);
         }

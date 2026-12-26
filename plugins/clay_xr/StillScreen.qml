@@ -45,6 +45,9 @@ Node {
 
     readonly property bool shown: _shown
     readonly property Node standIn: walkingRoom
+    // The picture's middle, and what it is taken with
+    readonly property Node place: screen
+    readonly property Camera camera: eye
     // How far the room around the screen is darkened now, 0 to 1
     readonly property real dim: _dim
 
@@ -196,6 +199,21 @@ Node {
             property real fade: Math.max(0, Math.min(1, still.fade))
             vertexShader: "monitor_screen.vert"
             fragmentShader: "monitor_screen.frag"
+        }
+    }
+
+    // The frame says what it is: a monitor, not a hole in the room
+    Loader3D {
+        active: still.wanted
+        position: screen.position
+        rotation: screen.rotation
+        sourceComponent: MonitorFrame {
+            visible: still._drawing
+            scale: still._shown ? Qt.vector3d(1, 1, 1) : Qt.vector3d(1e-5, 1e-5, 1e-5)
+            width: still.width
+            height: still.width * 9 / 16
+            coverColor: still.coverColor
+            fade: still.fade
         }
     }
 }

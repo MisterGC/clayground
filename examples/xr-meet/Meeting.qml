@@ -13,6 +13,8 @@ import "poses.js" as Poses
 Node {
     id: meeting
 
+    // Only meetings of the same id find and let in each other
+    property string appId: "org.clayground.xr_meet"
     // A function returning this person's body, see poses.js; null while there
     // is none
     property var ownBody: () => null
@@ -108,8 +110,8 @@ Node {
     property Network _network: Network {
         id: network
         signalingMode: Network.SignalingMode.Local
-        // Only this example, and no more than two
-        appId: "org.clayground.xr_meet"
+        // No more than two
+        appId: meeting.appId
         maxNodes: 2
         onNodeJoined: (nodeId) => {
             meeting._meet(nodeId);
