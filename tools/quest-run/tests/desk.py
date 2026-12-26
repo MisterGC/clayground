@@ -94,9 +94,8 @@ line = args[1]
 if line.startswith("getprop"): print(scene["ids"].get(serial, "ID1") + "\n14")
 elif line.startswith("ip "): print(scene.get("ip", ""))
 elif line.startswith("ls -1 /"):
-    folder = ROOT + "/headset" + line.split()[2]
-    if os.path.isdir(folder): print("\n".join(sorted(os.listdir(folder))))
-    print("answered")
+    # By a real shell and a real ls, which say themselves why they cannot
+    subprocess.run(["/bin/sh", "-c", line.replace("/sdcard", ROOT + "/headset/sdcard")], stderr=subprocess.STDOUT)
 elif line.startswith("pm path"):
     if has("apk"): print("package:/data/app/x/base.apk")
 elif line.startswith("sha256sum"): print(open(ROOT + "/apk").read() + "  /data/app/x/base.apk")

@@ -291,7 +291,7 @@ quest-run: ok
 | 2 | a wrong call, or a tool is missing |
 | 3 | no headset, or the connection to it was lost |
 | 4 | the build or the signing failed |
-| 5 | the headset did not install or start the app |
+| 5 | the headset did not install or start the app, or did not hand out its notes |
 | 130 | stopped before the app ran |
 
 ### Over Wi-Fi

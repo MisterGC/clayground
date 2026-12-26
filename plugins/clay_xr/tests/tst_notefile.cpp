@@ -97,6 +97,10 @@ void TestNoteFile::eachSceneHasAFile()
         paths << path;
     }
     QCOMPARE(paths.first(), "/n/hall.json");
+    // The literal is in run_quest_run_tests.py, too, which fetches the file
+    QCOMPARE(NoteFile::path("/n", QStringLiteral("\u0443\u0440\u043e\u0432\u0435\u043d\u044c-\u043f\u0435\u0440\u0432\u044b\u0439-\u043b\u0430\u0431\u043e\u0440\u0430\u0442\u043e\u0440\u0438\u044f-Sandbox-1a2b3c4d")),
+             "/n/%D1%83%D1%80%D0%BE%D0%B2%D0%B5%D0%BD%D1%8C-%D0%BF%D0%B5%D1%8"
+             "0%D0%B2%D1%8B%D0%B9-%D0%BB%D0%B0%D0%B1%D-e01349aa.json");
 }
 
 void TestNoteFile::setsAFileAsideOnce()

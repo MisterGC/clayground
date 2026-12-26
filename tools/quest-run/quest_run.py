@@ -26,7 +26,7 @@ The last lines say how it went; --json prints them as one JSON document.
 Exit code: 0 the app ran and ended without an error, 1 it crashed or ended
 with one, 2 a wrong call or a missing tool, 3 no headset or the connection to
 it was lost, 4 the build or the signing failed, 5 the headset did not install
-or start the app.
+or start the app, or did not hand out its notes.
 """
 
 import argparse
@@ -596,6 +596,15 @@ def app_to_ask(args):
         return name, f"org.clayground.{name}"
 
 
+def note_file(scene):
+    """The name of the file with a scene's notes: what NoteFile::path() in
+    plugins/clay_xr makes of it. Both test suites compare with one literal."""
+    name = urllib.parse.quote(scene, safe="")
+    if len(name) > 120:
+        name = f"{name[:100]}-{hashlib.sha256(scene.encode('utf-8', 'surrogateescape')).hexdigest()[:8]}"
+    return name + ".json"
+
+
 def fetch_notes(adb, headset, args, result):
     """Copies the files SceneNotes wrote to the build folder."""
     name, app_id = app_to_ask(args)
@@ -605,17 +614,23 @@ def fetch_notes(adb, headset, args, result):
         raise Stop(SETUP, f"{app_id} is no app's id")
     # The app's folder on the shared storage, which adb reads from any build
     there = f"/sdcard/Android/data/{app_id}/files/notes"
-    code, out = adb.run("shell", f"ls -1 {there} 2>/dev/null; echo answered", serial=serial)
-    if code != 0 or "answered" not in out:
+    code, out = adb.run("shell", f"ls -1 {there} 2>&1; echo answered $?", serial=serial)
+    listed, answered, ended = out.rpartition("answered ")
+    if code != 0 or not answered:
         raise Stop(NO_HEADSET, f"the headset does not answer: {out.strip()}")
+    # Only a folder that is not there means that there are no notes
+    if ended.strip() != "0":
+        if "No such file or directory" not in listed:
+            raise Stop(NOT_STARTED, f"the headset does not hand out the notes: {listed.strip()}")
+        listed = ""
     # A name becomes a path here, so it has to be one SceneNotes makes. What it
     # set aside as unreadable comes along.
-    names = [n for n in out.splitlines() if re.fullmatch(r"[\w.~%-]+\.json(\.unreadable\d*)?", n)]
+    names = [n for n in listed.splitlines() if re.fullmatch(r"[\w.~%-]+\.json(\.unreadable\d*)?", n)]
     if args.sbx:
         if not os.path.isfile(args.sbx):
             raise Stop(SETUP, f"there is no {args.sbx}")
         scene = live_server.scene_name(args.sbx)
-        own = urllib.parse.quote(scene, safe="") + ".json"
+        own = note_file(scene)
         names = [n for n in names if n.partition(".unreadable")[0] == own]
     build = os.path.abspath(args.build or os.path.join(args.source, "build-quest"))
     here = os.path.join(build, COMMAND, "notes", name)

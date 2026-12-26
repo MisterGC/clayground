@@ -20,6 +20,7 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from desk import APP, CABLE, FAILED, Desk, check  # noqa: E402
 import live_server  # noqa: E402
+import quest_run as Q  # noqa: E402
 
 CRASH = ["  777   777 F DEBUG   : Build fingerprint: 'oculus/eureka'",
          "  778   778 F DEBUG   : pid: 1111, tid: 1111, name: other  >>> com.other <<<",
@@ -232,6 +233,34 @@ with Desk() as desk:
     check("--sbx --notes: those of this sandbox only", code == 0 and [os.path.basename(n["file"]) for n in result["notes"]]
           == [live_server.scene_name(sandbox) + ".json"], str(result))
     check("a sandbox that is not there: exit 2", desk.run("--sbx", sandbox + "x", "--notes")[0] == 2)
+
+# The literal is in tst_notefile.cpp, too: the app names the file, this finds it
+LONG = "\u0443\u0440\u043e\u0432\u0435\u043d\u044c-\u043f\u0435\u0440\u0432\u044b\u0439-\u043b\u0430\u0431\u043e\u0440\u0430\u0442\u043e\u0440\u0438\u044f-Sandbox-1a2b3c4d"
+check("a long name is shortened as the app does it", Q.note_file(LONG) ==
+      "%D1%83%D1%80%D0%BE%D0%B2%D0%B5%D0%BD%D1%8C-%D0%BF%D0%B5%D1%8" + "0%D0%B2%D1%8B%D0%B9-%D0%BB%D0%B0%D0%B1%D-e01349aa.json",
+      Q.note_file(LONG))
+with Desk() as desk:
+    folder = "project/" + LONG.partition("-Sandbox")[0]
+    sandbox = desk.path(folder + "/Sandbox.qml")
+    desk.file(folder + "/Sandbox.qml")
+    name = Q.note_file(live_server.scene_name(sandbox))
+    check("which this sandbox's is", len(name) == 100 + 1 + 8 + 5, name)
+    desk.file(NOTES.format("org.clayground.xr_live") + name, TWO)
+    code, result, _ = desk.result("--sbx", sandbox, "--notes")
+    check("the notes of a sandbox with a long name are found", code == 0 and len(result["notes"]) == 1
+          and os.path.basename(result["notes"][0]["file"]) == name, str(result))
+
+with Desk() as desk:
+    here = NOTES.format("org.clayground.my_room")
+    desk.file(here + "hall.json", TWO)
+    os.chmod(desk.path(here), 0)
+    if os.access(desk.path(here), os.R_OK):
+        print("skipped: permissions do not hold this user back")
+    else:
+        code, result, _ = desk.result("my_room", "--notes")
+        check("a folder that cannot be read: exit 5, and why", code == 5 and "ermission denied" in result["error"]
+              and not result["ok"], str(result))
+    os.chmod(desk.path(here), 0o755)
 
 # -- a wrong call ------------------------------------------------------------
 with Desk() as desk:
