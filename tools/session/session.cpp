@@ -8,10 +8,13 @@
 #include <QDir>
 #include <QFileInfo>
 #include <QJsonArray>
+#include <QMetaMethod>
+#include <QMetaProperty>
 #include <QPointer>
 #include <QQmlComponent>
 #include <QQmlEngine>
 #include <QQmlListReference>
+#include <QQuickItem>
 #include <QThreadPool>
 
 #ifdef Q_OS_ANDROID
@@ -74,6 +77,19 @@ QString Session::version()
     return QStringLiteral(CLAY_SESSION_VERSION);
 }
 
+QString Session::misfit(const QString& whose, const QString& theirVersion, int theirProtocol)
+{
+    if (theirVersion != version())
+        return QStringLiteral("%1 runs on Clayground %2, and this is Clayground %3. Both have to be the same "
+                              "version.")
+            .arg(whose, theirVersion.isEmpty() ? QStringLiteral("of another kind") : theirVersion, version());
+    if (theirProtocol != kProtocol)
+        return QStringLiteral("%1 is %2 than this one, though both are Clayground %3. Both have to be the same "
+                              "version: build them from the same state, and install the headset's app again.")
+            .arg(whose, theirProtocol < kProtocol ? QStringLiteral("older") : QStringLiteral("newer"), version());
+    return {};
+}
+
 bool Session::open(QQmlEngine* engine)
 {
     if (m_room)
@@ -96,6 +112,7 @@ void Session::close(bool now)
     if (!m_room)
         return;
     leaveScene();
+    setPointing(false);
     // Says goodbye and stops listening now. The object goes later: this may
     // be called from one of its own functions.
     emit hangUp();
@@ -113,10 +130,16 @@ void Session::enterView(QObject* view)
     if (!m_room || !view)
         return;
     m_room->setProperty("stage", QVariant::fromValue<QObject*>(nullptr));
-    // Not through JS: a value of the sandbox's engine in this one outlives
-    // the sandbox and brings the garbage collector down
-    if (auto* people = m_room->property("people").value<QObject*>())
-        people->setProperty("parent", view->property("scene"));
+    standIn(view->property("scene"));
+}
+
+// Not through JS: a value of the sandbox's engine in this one outlives the
+// sandbox and brings the garbage collector down
+void Session::standIn(const QVariant& scene)
+{
+    for (const char* name : {"people", "own"})
+        if (auto* node = m_room->property(name).value<QObject*>())
+            node->setProperty("parent", scene);
 }
 
 void Session::enterStage(QObject* stage)
@@ -125,19 +148,18 @@ void Session::enterStage(QObject* stage)
     if (!m_room || !stage)
         return;
     m_room->setProperty("stage", QVariant::fromValue(stage));
-    if (auto* people = m_room->property("people").value<QObject*>())
-        people->setProperty("parent", QVariant::fromValue(stage));
+    standIn(QVariant::fromValue(stage));
 }
 
 void Session::leaveScene()
 {
     m_view = nullptr;
     m_looking = false;
+    m_points = false;
     if (!m_room)
         return;
     m_room->setProperty("stage", QVariant::fromValue<QObject*>(nullptr));
-    if (auto* people = m_room->property("people").value<QObject*>())
-        people->setProperty("parent", QVariant::fromValue<QObject*>(nullptr));
+    standIn(QVariant::fromValue<QObject*>(nullptr));
 }
 
 void Session::look()
@@ -145,10 +167,59 @@ void Session::look()
     // Asked every time: a scene may look through another camera now
     auto* camera = m_view ? m_view->property("camera").value<QObject*>() : nullptr;
     m_looking = camera != nullptr;
+    m_points = false;
     if (!camera)
         return;
     m_eyes = camera->property("scenePosition").value<QVector3D>();
     m_gaze = camera->property("sceneRotation").value<QQuaternion>();
+    if (m_pointing && m_mouse)
+        aim();
+}
+
+void Session::setPointing(bool on)
+{
+    if (m_pointing == on)
+        return;
+    m_pointing = on;
+    m_points = false;
+    emit pointingChanged();
+}
+
+// What is under the mouse, asked every picture: the scene moves, too. As with
+// the pointer of a headset it goes through what is not pickable.
+void Session::aim()
+{
+    auto* view = qobject_cast<QQuickItem*>(m_view.data());
+    if (!view)
+        return;
+    const QPointF at = view->mapFromScene(*m_mouse);
+    if (!view->contains(at))
+        return;
+    // The result's class is private to Qt, its properties are not
+    const QMetaObject* meta = view->metaObject();
+    const int index = meta->indexOfMethod("pick(float,float)");
+    if (index < 0)
+        return;
+    const QMetaMethod pick = meta->method(index);
+    QVariant found(pick.returnMetaType());
+    const QMetaObject* gadget = pick.returnMetaType().metaObject();
+    const float x = float(at.x()), y = float(at.y());
+    if (!gadget || !pick.invoke(view, Qt::DirectConnection,
+                                QGenericReturnArgument(pick.typeName(), found.data()),
+                                QGenericArgument("float", &x), QGenericArgument("float", &y)))
+        return;
+    const auto read = [&](const char* name) {
+        return gadget->property(gadget->indexOfProperty(name)).readOnGadget(found.constData());
+    };
+    m_meets = read("hitType").toInt() != 0;
+    if (m_meets)
+        m_end = read("scenePosition").value<QVector3D>();
+    else
+        // As far as the beam of a headset that meets nothing
+        QMetaObject::invokeMethod(view, "mapTo3DScene", Q_RETURN_ARG(QVector3D, m_end),
+                                  Q_ARG(QVector3D, QVector3D(at.x(), at.y(), 1000)));
+    // Nothing was drawn yet, and nobody can say what is there
+    m_points = m_meets || !m_end.isNull();
 }
 
 int Session::peopleShown() const
@@ -312,10 +383,12 @@ void HostSession::introduce(const QString& node, const QUrlQuery& query)
     if (guest->name.isEmpty())
         guest->name = QStringLiteral("Somebody");
     guest->in = in;
-    const QString theirs = plain(query.queryItemValue("v", QUrl::FullyDecoded));
-    if (theirs != version())
-        m_news = QStringLiteral("%1 cannot join with Clayground %2: this one is %3, and both have to be the "
-                                "same.").arg(guest->name, theirs, version());
+    // The first version of a session's messages did not say which it is
+    const QString why = misfit(QStringLiteral("%1's program").arg(guest->name),
+                               plain(query.queryItemValue("v", QUrl::FullyDecoded)),
+                               qMax(1, query.queryItemValue("p").toInt()));
+    if (!why.isEmpty())
+        m_news = QStringLiteral("%1 cannot join. ").arg(guest->name) + why;
     else if (in)
         m_news.clear();
     else
@@ -427,6 +500,9 @@ bool GuestSession::enter(QQmlEngine* engine, const QString& typed)
 void GuestSession::go(Phase phase)
 {
     m_phase = phase;
+    // Not in the session yet, or not any more
+    if (phase != Inside)
+        setPointing(false);
     emit changed();
 }
 
@@ -495,8 +571,9 @@ void GuestSession::introduce()
     const auto encoded = [](const QString& text) {
         return QString::fromLatin1(QUrl::toPercentEncoding(text));
     };
-    m_source.setIntroduction(QStringLiteral("&as=%1&v=%2&in=%3")
-                                 .arg(encoded(name()), encoded(version()), m_agreed ? "1" : "0")
+    m_source.setIntroduction(QStringLiteral("&as=%1&v=%2&p=%3&in=%4")
+                                 .arg(encoded(name()), encoded(version()), QString::number(kProtocol),
+                                      m_agreed ? "1" : "0")
                              + (m_id.isEmpty() ? QString() : QStringLiteral("&g=") + m_id));
 }
 
@@ -532,12 +609,9 @@ void GuestSession::onConnected()
     m_host = plain(about.value("host").toString());
     if (m_host.isEmpty())
         m_host = QStringLiteral("Somebody");
-    const QString theirs = plain(about.value("clayground").toString());
-    if (about.value("protocol").toInt() != kProtocol || theirs != version()) {
-        const QString why = QStringLiteral("%1's session runs on Clayground %2, and this is Clayground %3. "
-                                           "Both have to be the same version.")
-                                .arg(m_host, theirs.isEmpty() ? QStringLiteral("of another kind") : theirs,
-                                     version());
+    const QString why = misfit(QStringLiteral("%1's session").arg(m_host),
+                               plain(about.value("clayground").toString()), about.value("protocol").toInt());
+    if (!why.isEmpty()) {
         // The host gets to read the question this is the answer to
         QTimer::singleShot(0, this, [this, why] { leave(); setNotice(why); });
         return;

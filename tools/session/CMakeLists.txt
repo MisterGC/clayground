@@ -32,9 +32,16 @@ add_library (${PROJECT_NAME} STATIC
 set(_meet ${CMAKE_CURRENT_SOURCE_DIR}/../../examples/xr-meet)
 set_source_files_properties(${_meet}/Person.qml PROPERTIES QT_RESOURCE_ALIAS Person.qml)
 set_source_files_properties(${_meet}/poses.js PROPERTIES QT_RESOURCE_ALIAS poses.js)
+# And a beam looks as it does in a headset (#734). The files that draw it know
+# nothing of VR, so a build without Qt's VR module has them, too.
+set(_xr ${CMAKE_CURRENT_SOURCE_DIR}/../../plugins/clay_xr)
+foreach(_file HandRay.qml hand_ray.vert hand_ray.frag)
+    set_source_files_properties(${_xr}/${_file} PROPERTIES QT_RESOURCE_ALIAS ${_file})
+endforeach()
 qt_add_resources(${PROJECT_NAME} claysession_qml
     PREFIX "/claysession"
-    FILES SessionRoom.qml ${_meet}/Person.qml ${_meet}/poses.js
+    FILES SessionRoom.qml Beam.qml ${_meet}/Person.qml ${_meet}/poses.js
+          ${_xr}/HandRay.qml ${_xr}/hand_ray.vert ${_xr}/hand_ray.frag
 )
 
 target_include_directories(${PROJECT_NAME} PUBLIC .)

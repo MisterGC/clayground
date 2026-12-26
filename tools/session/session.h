@@ -7,6 +7,7 @@
 
 #include <QHash>
 #include <QObject>
+#include <QPointF>
 #include <QPointer>
 #include <QQuaternion>
 #include <QSet>
@@ -14,6 +15,7 @@
 #include <QVariantList>
 #include <QVector3D>
 #include <memory>
+#include <optional>
 
 class QQmlEngine;
 
@@ -39,11 +41,18 @@ class Session : public QObject
     Q_PROPERTY(bool looking READ looking)
     Q_PROPERTY(QVector3D eyes READ eyes)
     Q_PROPERTY(QQuaternion gaze READ gaze)
+    // Whether they have switched their pointer on; and, after look(), whether
+    // it points anywhere, where its beam ends, and whether it meets something
+    Q_PROPERTY(bool pointing READ pointing NOTIFY pointingChanged)
+    Q_PROPERTY(bool points READ points)
+    Q_PROPERTY(QVector3D end READ end)
+    Q_PROPERTY(bool meets READ meets)
 
 public:
     // What another version of the session's messages is called. Raise it
     // whenever an older build would take them for something else.
-    static constexpr int kProtocol = 1;
+    // 2: a person's pose says where they point (#746).
+    static constexpr int kProtocol = 2;
 
     ~Session() override;
 
@@ -76,11 +85,24 @@ public:
     static QString plain(const QString& name);
     static QString ownName();
     static QString version();
+    // Why two programs do not fit together, for a person to read; empty when
+    // they do. `whose` is "Anna's session" or "Ben's program".
+    static QString misfit(const QString& whose, const QString& theirVersion, int theirProtocol);
 
     Q_INVOKABLE void look();
     bool looking() const { return m_looking; }
     QVector3D eyes() const { return m_eyes; }
     QQuaternion gaze() const { return m_gaze; }
+
+    // The pointer of somebody at a window. In a headset it is the stage's.
+    void setPointing(bool on);
+    bool pointing() const { return m_pointing; }
+    // Where the mouse is in the window of the view, and that it has left it
+    void mouseAt(const QPointF& place) { m_mouse = place; }
+    void mouseGone() { m_mouse.reset(); }
+    bool points() const { return m_points; }
+    QVector3D end() const { return m_end; }
+    bool meets() const { return m_meets; }
 
     // How many of the others are shown, for the tests
     int peopleShown() const;
@@ -98,6 +120,7 @@ public slots:
 
 signals:
     void changed();
+    void pointingChanged();
     // To the room. A host's node takes no part until it is let in.
     void letIn(const QString& node);
     void putOut(const QString& node);
@@ -110,12 +133,20 @@ protected:
     explicit Session(QObject* parent);
 
 private:
+    void aim();
+    void standIn(const QVariant& scene);
+
     std::unique_ptr<QObject> m_room;
     QPointer<QObject> m_view;
     bool m_looking = false;
     QString m_name;
     QVector3D m_eyes;
     QQuaternion m_gaze;
+    bool m_pointing = false;
+    std::optional<QPointF> m_mouse;
+    bool m_points = false;
+    bool m_meets = false;
+    QVector3D m_end;
     int m_port = 0;
 };
 

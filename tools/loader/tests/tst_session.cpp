@@ -18,6 +18,9 @@
 #include <QApplication>
 #include <QDir>
 #include <QElapsedTimer>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QJsonValue>
 #include <QLabel>
 #include <QLineEdit>
@@ -26,14 +29,19 @@
 #include <QPushButton>
 #include <QQmlComponent>
 #include <QQmlEngine>
+#include <QQmlExpression>
 #include <QQmlListReference>
 #include <QQuickItem>
 #include <QQuickWidget>
 #include <QRandomGenerator>
+#include <QSocketNotifier>
 #include <QTemporaryDir>
 #include <QTest>
+#include <QTimer>
 #include <QVector3D>
+#include <cstdio>
 #include <memory>
+#include <unistd.h>
 
 namespace {
 const char* kCode = "482913706155";
@@ -69,6 +77,162 @@ bool draws()
 }
 
 const char* kPart = "import QtQuick\nItem { property string says: \"%1\" }\n";
+
+// A cube of a metre that a pointer meets, seen from the front, and a sandbox
+// that uses the mouse itself
+const char* kRoom = R"(import QtQuick
+import QtQuick3D
+Item {
+    property int version: %1
+    property int drags: 0
+    readonly property alias camera: eye
+    View3D {
+        anchors.fill: parent
+        camera: eye
+        environment: SceneEnvironment { clearColor: "black"; backgroundMode: SceneEnvironment.Color }
+        PerspectiveCamera { id: eye; z: 300 }
+        DirectionalLight {}
+        Model { source: "#Cube"; pickable: true; materials: PrincipledMaterial { baseColor: "gray" } }
+    }
+    MouseArea { anchors.fill: parent; onPositionChanged: ++parent.drags }
+}
+)";
+
+// Somebody in a headset that is made up: their right hand points at a wall two
+// metres behind the scene's middle, at one place of it while they walk
+const char* kHeadset = R"(import QtQuick
+import QtQuick3D
+import Clayground.Xr
+XrStage {
+    id: stage
+    property bool walking: false
+    property bool sweeping: false
+    property vector3d target: Qt.vector3d(30, 100, -200)
+    comfort.storeName: ""
+    askAtFirstStart: false
+    // Without a session Qt 6.10 crashes on a ray into the view
+    locomotion.castRay: () => ({ hit: false })
+    _pick: (from, dir) => {
+        if (dir.z > -0.01) return { hitType: PickResult.Null };
+        const far = (-200 - from.z) / dir.z;
+        return { hitType: PickResult.Model, distance: far, scenePosition: from.plus(dir.times(far)),
+                 sceneNormal: Qt.vector3d(0, 0, 1), objectHit: null, itemHit: null };
+    }
+    function aim() {
+        rightHand.rotation = Quaternion.lookAt(rightHand.scenePosition, target);
+    }
+    FrameAnimation {
+        running: stage.walking
+        onTriggered: {
+            stage.locomotion.origin.x = 80 * Math.sin(elapsedTime * 2);
+            stage.aim();
+        }
+    }
+    FrameAnimation {
+        running: stage.sweeping
+        onTriggered: {
+            stage.target = Qt.vector3d(30 + 100 * Math.sin(elapsedTime * 2), 100, -200);
+            stage.aim();
+        }
+    }
+    Component.onCompleted: {
+        _tracking = true;
+        locomotion.headPosition = Qt.vector3d(0, 160, 100);
+        rightHand.position = Qt.vector3d(20, 120, 70);
+        rightHand.visible = true;
+        aim();
+    }
+}
+)";
+
+// The beams somebody sees, by who points
+struct Beam
+{
+    bool on = false;
+    bool meets = false;
+    QVector3D start, end;
+    QString color;
+};
+QList<Beam> beamsOf(const Session& session)
+{
+    QList<Beam> out;
+    auto* people = session.room()->property("people").value<QObject*>();
+    const QQmlListReference all(people, "children");
+    for (int i = 0; i < all.count(); ++i) {
+        const QQmlListReference parts(all.at(i), "children");
+        auto* drawn = parts.at(parts.count() - 1);
+        Beam beam;
+        beam.on = drawn->property("visible").toBool();
+        beam.meets = drawn->property("meets").toBool();
+        beam.start = drawn->property("scenePosition").value<QVector3D>();
+        beam.end = beam.start + drawn->property("forward").value<QVector3D>() * drawn->property("reach").toFloat();
+        beam.color = drawn->property("tint").toString();
+        out << beam;
+    }
+    return out;
+}
+bool near(const QVector3D& a, const QVector3D& b, float most = 0.5f)
+{
+    return (a - b).length() < most;
+}
+
+// The other process of a test about pointing: the host of a sandbox, in that
+// headset. It does what it reads and writes down whom it sees point.
+int headset(int argc, char** argv)
+{
+    QGuiApplication app(argc, argv);
+    QQmlEngine engine;
+    engine.addImportPath(QCoreApplication::applicationDirPath() + "/qml");
+    QQmlComponent component(&engine);
+    component.setData(kHeadset, QUrl());
+    std::unique_ptr<QObject> stage(component.create());
+    if (!stage) {
+        qCritical().noquote() << component.errorString();
+        return 1;
+    }
+    HostSession host(QString::fromLatin1(kCode), QString::fromLatin1(kSecret));
+    host.setName("Anna");
+    const QString file = QString::fromLocal8Bit(argv[2]);
+    host.share(file);
+    if (!host.open(&engine))
+        return 1;
+    host.enterStage(stage.get());
+
+    QByteArray read;
+    QSocketNotifier input(STDIN_FILENO, QSocketNotifier::Read);
+    QObject::connect(&input, &QSocketNotifier::activated, &app, [&] {
+        char some[4096];
+        const auto size = ::read(STDIN_FILENO, some, sizeof some);
+        if (size <= 0) {
+            input.setEnabled(false);
+            app.quit();
+            return;
+        }
+        read.append(some, size);
+        for (qsizetype end; (end = read.indexOf('\n')) >= 0; read.remove(0, end + 1)) {
+            const QString line = QString::fromUtf8(read.left(end));
+            if (line == "share") {
+                host.share(file);
+                continue;
+            }
+            QQmlExpression expression(QQmlEngine::contextForObject(stage.get()), stage.get(), line);
+            expression.evaluate();
+            if (expression.hasError())
+                qWarning().noquote() << expression.error().toString();
+        }
+    });
+    QTimer often;
+    QObject::connect(&often, &QTimer::timeout, &app, [&] {
+        QJsonArray all;
+        for (const Beam& beam : beamsOf(host))
+            all << QJsonObject{{"on", beam.on}, {"meets", beam.meets}, {"color", beam.color},
+                               {"end", QJsonArray{beam.end.x(), beam.end.y(), beam.end.z()}}};
+        std::printf("sees %s\n", QJsonDocument(all).toJson(QJsonDocument::Compact).constData());
+        std::fflush(stdout);
+    });
+    often.start(20);
+    return app.exec();
+}
 } // namespace
 
 class TestSession : public QObject
@@ -94,12 +258,22 @@ private slots:
     void theHostComesBack();
     void anotherHostWithTheCodeIsAskedAbout();
     void theDoorAloneIsNotEnough();
+    void anotherVersionIsSaid_data();
     void anotherVersionIsSaid();
+    void aBeamFromAHeadset();
+    void twoWhoPointAreToldApart();
     void withoutTheSwitchNobodyIsFound();
 
 private:
     void write(const QString& name, const QString& text);
     void host(const QStringList& more = {"--share", "--as", "Anna"});
+    void hostInHeadset();
+    void tell(const char* line) { m_host->write(QByteArray(line) + '\n'); }
+    // What the other process saw last of the only one who is there
+    Beam headsetSees();
+    // The only one this process sees
+    Beam seen() const { return beamsOf(*guest()).value(0); }
+    QQuickWidget* scene() const { return container()->findChild<QQuickWidget*>(); }
     void stopHost();
     void join(const QString& code = QString::fromLatin1(kCode));
     void enterAndAgree();
@@ -164,6 +338,42 @@ void TestSession::host(const QStringList& more)
     m_host->setProcessEnvironment(environment);
     m_host->start(LOADER_BIN, QStringList{"--sbx", m_dir->filePath("Sandbox.qml")} + more);
     QVERIFY(m_host->waitForStarted());
+}
+
+void TestSession::hostInHeadset()
+{
+    write("Sandbox.qml", QString::fromLatin1(kRoom).arg(1));
+    m_host = std::make_unique<QProcess>();
+    m_host->setProcessChannelMode(QProcess::MergedChannels);
+    auto environment = QProcessEnvironment::systemEnvironment();
+    environment.insert("QT_QPA_PLATFORM", "offscreen");
+    environment.insert("QT_QUICK_BACKEND", "software");
+    // No headset and no simulator is asked
+    environment.insert("XR_RUNTIME_JSON", m_dir->filePath("no-runtime.json"));
+    environment.insert("XR_LOADER_DEBUG", "none");
+    m_host->setProcessEnvironment(environment);
+    m_host->start(QCoreApplication::applicationFilePath(), {"--headset", m_dir->filePath("Sandbox.qml")});
+    QVERIFY(m_host->waitForStarted());
+}
+
+Beam TestSession::headsetSees()
+{
+    hostLog();
+    const qsizetype end = m_hostLog.lastIndexOf('\n');
+    const qsizetype begin = m_hostLog.lastIndexOf("sees ", end);
+    if (begin < 0 || end < begin)
+        return {};
+    const auto all = QJsonDocument::fromJson(m_hostLog.mid(begin + 5, end - begin - 5)).array();
+    if (all.size() != 1)
+        return {};
+    const auto one = all.first().toObject();
+    const auto place = one["end"].toArray();
+    Beam beam;
+    beam.on = one["on"].toBool();
+    beam.meets = one["meets"].toBool();
+    beam.color = one["color"].toString();
+    beam.end = QVector3D(place[0].toDouble(), place[1].toDouble(), place[2].toDouble());
+    return beam;
 }
 
 void TestSession::stopHost()
@@ -346,15 +556,15 @@ void TestSession::theOtherIsDrawn()
         QSKIP("needs a GPU, which this platform plugin has none of");
     host();
     enterAndAgree();
-    // Orange is the host's head, seen from behind it and over the gray cube
-    const auto orange = [this] {
+    // Blue is the host's head, seen from behind it and over the gray cube
+    const auto blue = [this] {
         auto* widget = container()->findChild<QQuickWidget*>();
         const QImage image = widget ? widget->grabFramebuffer().convertToFormat(QImage::Format_RGB32) : QImage();
         int count = 0;
         for (int y = 0; y < image.height(); ++y)
             for (int x = 0; x < image.width(); ++x) {
                 const QColor c = image.pixelColor(x, y);
-                count += c.red() > 60 && c.red() - c.blue() > 40 && c.red() > c.green() && c.green() > c.blue();
+                count += c.blue() > 60 && c.blue() - c.red() > 40 && c.blue() > c.green() && c.green() > c.red();
             }
         if (qEnvironmentVariableIsSet("CLAY_SESSION_PICTURES"))
             image.save(qEnvironmentVariable("CLAY_SESSION_PICTURES") + QStringLiteral("/version-%1.png")
@@ -370,10 +580,10 @@ void TestSession::theOtherIsDrawn()
             // head that near is not drawn
             QTRY_COMPARE_WITH_TIMEOUT(guest()->peopleShown(), 1, 10000);
             QTest::qWait(500);
-            QCOMPARE(orange(), 0);
+            QCOMPARE(blue(), 0);
             root()->property("camera").value<QObject*>()->setProperty("position", QVector3D(0, 20, 420));
         }
-        QTRY_VERIFY2_WITH_TIMEOUT(orange() > 1000, "the other one is not in the picture", 5000);
+        QTRY_VERIFY2_WITH_TIMEOUT(blue() > 1000, "the other one is not in the picture", 5000);
     }
 }
 
@@ -578,6 +788,17 @@ void TestSession::anotherHostWithTheCodeIsAskedAbout()
     other.close();
 }
 
+// What somebody at a window sends who points at this place
+static QVariantMap pose(const QVector3D& end)
+{
+    QVariantMap out{{"window", 1}, {"leftSeen", 0}, {"rightSeen", 0}, {"beam", 3}, {"meets", 1},
+                    {"endX", end.x()}, {"endY", end.y()}, {"endZ", end.z()}};
+    for (const char* part : {"head", "left", "right"})
+        for (const char* axis : {"X", "Y", "Z", "S", "I", "J", "K"})
+            out.insert(QLatin1String(part) + QLatin1String(axis), axis[0] == 'S' ? 1 : 0);
+    return out;
+}
+
 // A node that got into the network and proves nothing after that
 void TestSession::theDoorAloneIsNotEnough()
 {
@@ -620,7 +841,9 @@ Network {
     QVERIFY(host.showsItself());
     if (there.elapsed() < HostSession::kProveMs)
         QVERIFY(node->property("connected").toBool());
-    QVariantMap state{{"headX", 1}};
+    // It says a whole pose and that it points, and the host has some of its own
+    const QVariantMap state = pose({1, 2, 3});
+    QMetaObject::invokeMethod(net, "broadcastState", Q_ARG(QVariant, state), Q_ARG(QVariant, QVariant()));
     QMetaObject::invokeMethod(node.get(), "broadcastState", Q_ARG(QVariant, state), Q_ARG(QVariant, QVariant()));
     QTRY_VERIFY_WITH_TIMEOUT(!node->property("connected").toBool(), HostSession::kProveMs + 3000);
     qInfo() << "put out after about" << there.elapsed() << "ms";
@@ -631,8 +854,23 @@ Network {
     host.close();
 }
 
+void TestSession::anotherVersionIsSaid_data()
+{
+    QTest::addColumn<QString>("version");
+    QTest::addColumn<int>("protocol");
+    QTest::addColumn<QString>("said");
+    QTest::newRow("another Clayground") << "2020.1" << Session::kProtocol << "Clayground 2020.1";
+    // One of the two does not know the pointer (#746)
+    QTest::newRow("an older one of the same") << Session::version() << 1 << "Anna's session is older";
+    QTest::newRow("a newer one of the same") << Session::version() << Session::kProtocol + 1
+                                             << "Anna's session is newer";
+}
+
 void TestSession::anotherVersionIsSaid()
 {
+    QFETCH(QString, version);
+    QFETCH(int, protocol);
+    QFETCH(QString, said);
     // A host in this process, so that its version can be another one
     QQmlEngine engine;
     engine.addImportPath(QCoreApplication::applicationDirPath() + "/qml");
@@ -640,10 +878,10 @@ void TestSession::anotherVersionIsSaid()
     other.setName("Anna");
     other.share(m_dir->filePath("Sandbox.qml"));
     const_cast<SandboxShare&>(other.files()).setAbout(
-        {{"protocol", Session::kProtocol}, {"clayground", "2020.1"}, {"host", "Anna"}, {"sandbox", "x"}});
+        {{"protocol", protocol}, {"clayground", version}, {"host", "Anna"}, {"sandbox", "x"}});
     QVERIFY(other.open(&engine));
     join();
-    QTRY_VERIFY_WITH_TIMEOUT(guest()->notice().contains("Clayground 2020.1")
+    QTRY_VERIFY_WITH_TIMEOUT(guest()->notice().contains(said)
                                  && guest()->notice().contains(Session::version()), 15000);
     QCOMPARE(guest()->phase(), GuestSession::Entering);
     QVERIFY(!root());
@@ -668,5 +906,180 @@ void TestSession::withoutTheSwitchNobodyIsFound()
     QTRY_VERIFY_WITH_TIMEOUT(guest()->notice().contains("No session found"), 15000);
 }
 
-QTEST_MAIN(TestSession)
+// Somebody in a headset in the other process: seen here from the hand to the
+// dot, at one place while they walk, and no longer once it is off
+void TestSession::aBeamFromAHeadset()
+{
+    hostInHeadset();
+    enterAndAgree();
+    QVERIFY(shows(1));
+    QTRY_COMPARE_WITH_TIMEOUT(guest()->peopleShown(), 1, 10000);
+    QTest::qWait(300);
+    QVERIFY(!seen().on);
+
+    tell("laser.on = true");
+    QTRY_VERIFY_WITH_TIMEOUT(seen().on, 5000);
+    const QVector3D target(30, 100, -200);
+    QTRY_VERIFY2_WITH_TIMEOUT(near(seen().end, target), qPrintable(QDebug::toString(seen().end)), 5000);
+    QVERIFY(seen().meets);
+    QTRY_VERIFY(near(seen().start, {20, 120, 70}));
+
+    // Every picture for two seconds
+    tell("walking = true");
+    float astray = 0, from = 1e6f, to = -1e6f;
+    QElapsedTimer since;
+    since.start();
+    while (since.elapsed() < 2000) {
+        QTest::qWait(8);
+        const Beam beam = seen();
+        QVERIFY(beam.on);
+        astray = qMax(astray, (beam.end - target).length());
+        from = qMin(from, beam.start.x());
+        to = qMax(to, beam.start.x());
+    }
+    QVERIFY2(to - from > 60, qPrintable(QString::number(to - from)));
+    QVERIFY2(astray < 0.5f, qPrintable(QString::number(astray)));
+
+    // The dot is swept over the wall, at 2 m/s at the most: it goes along and
+    // does not jump
+    tell("walking = false; sweeping = true");
+    QTest::qWait(200);
+    float widest = 0, step = 0;
+    QVector3D before = seen().end;
+    QElapsedTimer picture;
+    picture.start();
+    since.restart();
+    while (since.elapsed() < 2000) {
+        QTest::qWait(8);
+        const QVector3D now = seen().end;
+        widest = qMax(widest, (now - target).length());
+        // What it moved more than such a hand does in this time
+        step = qMax(step, (now - before).length() - 0.2f * picture.restart());
+        before = now;
+    }
+    qInfo() << "swept over" << widest << "cm to a side, and jumped by" << step << "cm at the most";
+    QVERIFY(widest > 70);
+    QVERIFY(step < 20);
+    tell("sweeping = false; target = Qt.vector3d(30, 100, -200); aim()");
+
+    if (draws()) {
+        // The person's blue where the dot is, left of the cube and well below the hand, also
+        // in the scenes that come after a save
+        tell("walking = false");
+        tell("target = Qt.vector3d(-150, 60, -200)");
+        tell("aim()");
+        const auto blue = [this] {
+            const QImage image = scene()->grabFramebuffer().convertToFormat(QImage::Format_RGB32);
+            if (qEnvironmentVariableIsSet("CLAY_SESSION_PICTURES"))
+                image.save(qEnvironmentVariable("CLAY_SESSION_PICTURES")
+                           + QStringLiteral("/beam-%1-%2.png").arg(root()->property("version").toInt())
+                                 .arg(seen().on ? "on" : "off"));
+            int count = 0;
+            for (int y = image.height() / 4; y < image.height(); ++y)
+                for (int x = 0; x < image.width() * 3 / 8; ++x) {
+                    const QColor c = image.pixelColor(x, y);
+                    count += qAbs(c.red() - 0x4a) < 12 && qAbs(c.green() - 0x90) < 12 && qAbs(c.blue() - 0xd9) < 12;
+                }
+            return count;
+        };
+        for (int version = 1; version <= 3; ++version) {
+            if (version > 1) {
+                write("Sandbox.qml", QString::fromLatin1(kRoom).arg(version));
+                tell("share");
+            }
+            QVERIFY(shows(version));
+            QTRY_VERIFY2_WITH_TIMEOUT(blue() > 50, "the beam is not in the picture", 5000);
+        }
+        tell("laser.on = false");
+        QTRY_VERIFY(!seen().on);
+        QTRY_COMPARE(blue(), 0);
+        tell("laser.on = true");
+        QTRY_VERIFY(seen().on);
+    }
+
+    // The one that notes are taken with is their own
+    tell("laser.on = false");
+    QTRY_VERIFY(!seen().on);
+    tell("notes.scene = 'test'; notes.active = true");
+    QTest::qWait(500);
+    QVERIFY(!seen().on);
+}
+
+void TestSession::twoWhoPointAreToldApart()
+{
+    hostInHeadset();
+    enterAndAgree();
+    QVERIFY(shows(1));
+    tell("laser.on = true");
+    QTRY_VERIFY_WITH_TIMEOUT(seen().on, 5000);
+
+    QQmlEngine engine;
+    engine.addImportPath(QCoreApplication::applicationDirPath() + "/qml");
+    const auto comes = [&](const char* folder) {
+        auto one = std::make_unique<GuestSession>(m_dir->filePath(QLatin1String(folder)));
+        auto* raw = one.get();
+        connect(&raw->source(), &LiveSource::ready, raw, [raw](const QString& version) { raw->shown(version); });
+        raw->enter(&engine, QString::fromLatin1(kCode));
+        if (QTest::qWaitFor([&] { return raw->phase() == GuestSession::Asking; }, 15000))
+            raw->agree();
+        if (!QTest::qWaitFor([&] { return raw->phase() == GuestSession::Inside; }, 15000))
+            one.reset();
+        return one;
+    };
+    // They have no scene here, so what they send is made up
+    const QVector3D place(10, 20, 30);
+    const auto says = [](const GuestSession& one, const QVariantMap& what) {
+        QMetaObject::invokeMethod(one.room()->property("net").value<QObject*>(), "broadcastState",
+                                  Q_ARG(QVariant, what), Q_ARG(QVariant, QVariant()));
+    };
+    const auto colors = [this] {
+        QSet<QString> out;
+        for (const Beam& beam : beamsOf(*guest()))
+            if (beam.on)
+                out << beam.color;
+        return out.size();
+    };
+    auto carol = comes(".carol");
+    QVERIFY(carol);
+    QVERIFY(QTest::qWaitFor([&] { says(*carol, pose(place)); return colors() == 2; }, 5000));
+
+    // What is no place is not drawn, and neither is the pose it came with
+    const auto pointsThere = [&] {
+        const auto all = beamsOf(*guest());
+        return std::any_of(all.cbegin(), all.cend(),
+                           [&](const Beam& beam) { return beam.on && near(beam.end, place); });
+    };
+    QVERIFY(QTest::qWaitFor([&] { says(*carol, pose(place)); return pointsThere(); }, 5000));
+    const std::pair<const char*, QVariant> wrongs[] = {
+        {"endX", 1e9}, {"endY", "up"}, {"endZ", QVariant()}, {"beam", 9}, {"beam", "length"}, {"meets", 7}};
+    for (const auto& [key, value] : wrongs) {
+        QVariantMap wrong = pose({500, 500, 500});
+        wrong[QLatin1String(key)] = value;
+        says(*carol, wrong);
+        QTest::qWait(60);
+        QVERIFY2(pointsThere(), key);
+    }
+
+    // Whoever comes after somebody left does not get the colour of one who
+    // stayed
+    auto dave = comes(".dave");
+    QVERIFY(dave);
+    QVERIFY(QTest::qWaitFor([&] { says(*carol, pose(place)); says(*dave, pose(place)); return colors() == 3; }, 5000));
+    carol->leave();
+    QTRY_COMPARE(guest()->peopleShown(), 2);
+    auto erin = comes(".erin");
+    QVERIFY(erin);
+    QVERIFY(QTest::qWaitFor([&] { says(*dave, pose(place)); says(*erin, pose(place)); return colors() == 3; }, 5000));
+    erin->leave();
+    dave->leave();
+}
+
+int main(int argc, char** argv)
+{
+    if (argc == 3 && qstrcmp(argv[1], "--headset") == 0)
+        return headset(argc, argv);
+    QApplication app(argc, argv);
+    TestSession test;
+    return QTest::qExec(&test, argc, argv);
+}
 #include "tst_session.moc"
