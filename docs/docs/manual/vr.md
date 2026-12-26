@@ -9,12 +9,11 @@ controllers. The headset it is made for is the Meta Quest 3, where the app runs
 by itself, without a computer. Start on this page; it links to the ones that
 go deeper.
 
-> **Status.** The example room, its movement and the comfort settings were run
-> in Meta's simulator on a Mac. On a Quest 3 itself only Qt's own example
-> `xr_simple` has been installed and seen. The movement was tried in a Quest 3
-> with a test app that ran on a Mac and streamed its picture to the headset.
-> Nobody has seen `XrScene`, the comfort settings or the examples below in a
-> headset yet.
+> **Status.** The example room, its movement, the comfort settings and the
+> examples below were tried on a Quest 3, over the cable. Where the settings
+> stand in front of you and the choice of your height have changed since then,
+> and nobody has seen those changes in a headset yet. What else is still open is
+> said where it is described.
 
 ## Try it without a headset
 
@@ -217,9 +216,9 @@ to a headset, and the example has them in one file each:
 - **Nothing to type.** `LanRooms` finds the open rooms; on the Quest that needs
   the permission in `CMakeLists.txt` (`Meeting.qml`).
 
-> **Status.** Two of these apps met on one Mac, one of them in Meta's simulator,
-> and the app builds for the Quest. Nobody has met in two headsets yet, so
-> neither the search nor the connection has been tried over a real Wi-Fi.
+> **Status.** One Quest 3 found a room that a Mac had opened on the same Wi-Fi,
+> joined it by itself and showed the made-up person, with 60 to 72 poses a second
+> in one run. Nobody has met in two headsets yet.
 
 ## Checking without a headset
 
@@ -330,9 +329,10 @@ over Wi-Fi. That opens the headset, not your computer. The headset takes `adb`
 connections from the network, only from computers you allowed, and what goes over
 is not encrypted. `adb usb` or a restart of the headset switches it off.
 
-> **Status.** The app was run on a Mac in Meta's simulator, with the server it
-> uses on the Quest, and the command against a stand-in for `adb`. The app builds
-> for the Quest. Nobody has run it on one yet, over the cable or over Wi-Fi.
+> **Status.** On a Quest 3 on the cable, a changed colour, a save with an error
+> and its repair showed one to two seconds after the save, and the person stayed
+> in place. What the headset says when the cable comes out or when the app has to
+> be installed again, and `--wifi`, have not been tried on one yet.
 
 ### In the Dojo on a Mac
 

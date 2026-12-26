@@ -606,7 +606,7 @@ the network tests against what Android gets.
 |----------|---------------|-------------|
 | Desktop (Linux, macOS, Windows) | WebRTC via libdatachannel | ClayHttpClient |
 | WebAssembly (Browser) | WebRTC via PeerJS | ClayHttpClient |
-| Android | WebRTC via libdatachannel, with Mbed TLS; built for the Quest, not run on one yet | ClayHttpClient |
+| Android | WebRTC via libdatachannel, with Mbed TLS; built for the Quest; a Quest 3 joined a room on a Mac over Wi-Fi | ClayHttpClient |
 | iOS | not in iOS builds yet: libdatachannel needs an OpenSSL for iOS (#476) | - |
 
 ## ClayHttpClient

@@ -15,8 +15,9 @@ that module is the same as before. An app that uses it needs Qt Quick 3D,
 which is under the GPL.
 
 > **Status.** The scene, the start position, the movement and the comfort
-> settings were run in Meta's XR Simulator on a Mac. In a headset the plugin
-> has not been checked yet.
+> settings were tried on a Quest 3. Where the settings stand in front of the
+> person and the choice of the height have changed since then, and nobody has
+> seen those changes in a headset yet.
 
 ## Getting Started
 
