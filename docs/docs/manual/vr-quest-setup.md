@@ -204,7 +204,8 @@ tools/quest-run/quest-run xr_room
 
 In the room, A on the right controller lets the boxes and the ball fall again,
 and B puts you back at the start. The menu button on the left controller opens
-the comfort settings, which the app also asks for on its first start.
+the comfort settings, which the app also asks for on its first start. The grip
+of either hand switches a laser pointer on and off.
 
 X on the left controller starts a comfort check: the same way through the room
 for two minutes, one marked place after the other, with turns to both sides,

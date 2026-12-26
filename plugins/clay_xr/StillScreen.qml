@@ -74,6 +74,25 @@ Node {
         _shown = false;
     }
 
+    // What somebody finds who looks or points along a line of the scene: null
+    // when the monitor is not on it, else how far away it is and, on the
+    // picture, the line to look along for what the picture shows there. On the
+    // frame there is none.
+    function along(from, direction) {
+        if (!_shown) return null;
+        const back = screen.sceneRotation.inverted();
+        const o = back.times(from.minus(screen.scenePosition)), d = back.times(direction);
+        if (o.z <= 0 || d.z >= -1e-6) return null;
+        const t = -o.z / d.z, x = o.x + d.x * t, y = o.y + d.y * t;
+        const hw = width / 2, hh = width * 9 / 32;
+        const frame = monitor.item;
+        const rim = frame ? frame.rim : 0, chin = frame ? frame.chin : 0;
+        if (Math.abs(x) > hw + rim || y > hh + rim || y < -hh - chin) return null;
+        const onPicture = Math.abs(x) <= hw && Math.abs(y) <= hh;
+        return { distance: t * direction.length(), onPicture: onPicture, from: eye.scenePosition,
+                 direction: eye.sceneRotation.times(Qt.vector3d(x, y, -distance)).normalized() };
+    }
+
     // ---------------------------------------------------------------- private
 
     property bool _shown: false
@@ -204,6 +223,7 @@ Node {
 
     // The frame says what it is: a monitor, not a hole in the room
     Loader3D {
+        id: monitor
         active: still.wanted
         position: screen.position
         rotation: screen.rotation

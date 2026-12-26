@@ -36,6 +36,8 @@ import Clayground.Canvas3D
     \row \li right stick forward \li aims a teleport, letting go jumps
     \row \li menu button, on the left controller \li opens and closes the
          comfort settings
+    \row \li grip, on either controller \li switches that hand's laser
+         pointer on and off
     \endtable
 
     While the stick walks, the edge of the view is covered by a grid that
@@ -78,6 +80,12 @@ import Clayground.Canvas3D
     Floors and walls must be \c {pickable: true}: they answer the rays that
     keep the viewer on the ground and out of walls.
 
+    \section2 Showing what you mean
+
+    A press of the grip gives that hand a laser pointer: a beam that ends in a
+    dot on what it meets. \l laser says which place and which object that is,
+    and lets an app switch it, or keep the button to itself.
+
     \section2 The real room
 
     The scene stands on the real floor. A virtual wall stops the stick, never
@@ -96,7 +104,7 @@ import Clayground.Canvas3D
     When there is no VR runtime or no headset, nothing is shown, \l error says
     why and \c initializeFailed is emitted; the app runs on.
 
-    \sa ComfortSettings, ComfortPanel, XrSticks, Locomotion3D,
+    \sa ComfortSettings, ComfortPanel, LaserPointer, XrSticks, Locomotion3D,
         ComfortVignette3D
 */
 XrView {
@@ -189,6 +197,16 @@ XrView {
         working.
     */
     property bool pointing: false
+
+    /*!
+        \qmlproperty LaserPointer XrScene::laser
+        \brief The beam the person points with: whether it is on, its hand, its
+        button, and what it meets. Off until it is switched on.
+
+        Unlike \l pointing it leaves the trigger alone. With both, the
+        trigger clicks.
+    */
+    property alias laser: laserPointer
 
     /*!
         \qmlproperty XrCamera XrScene::head
@@ -689,24 +707,31 @@ XrView {
     // Read by its way and not by Qt's pressed, which wants more than 0.9 of
     // it: a light pull was no click. Down at half, up well below that, so a
     // finger that trembles in between clicks once.
-    component Trigger: XrInputAction {
-        id: trigger
+    component Pull: XrInputAction {
+        id: pull
         required property XrController aimer
+        property real downAt: 0.5
+        property real upAt: 0.3
         property bool _down: false
-        actionId: [XrInputAction.TriggerPressed, XrInputAction.TriggerValue]
+        signal turned(bool down)
         function read(way) {
-            const down = way >= (_down ? 0.3 : 0.5);
+            const down = way >= (_down ? upAt : downAt);
             if (down === _down) return;
             _down = down;
-            xr._trigger(aimer, down);
+            turned(down);
         }
         onValueChanged: read(value)
         // A controller that went to sleep, or a headset taken off, in mid-pull
         // never says that it was let go
         readonly property Connections _asleep: Connections {
-            target: trigger.aimer
-            function onVisibleChanged() { if (!trigger.aimer.visible) trigger.read(0); }
+            target: pull.aimer
+            function onVisibleChanged() { if (!pull.aimer.visible) pull.read(0); }
         }
+    }
+    component Trigger: Pull {
+        id: trigger
+        actionId: [XrInputAction.TriggerPressed, XrInputAction.TriggerValue]
+        onTurned: (down) => xr._trigger(trigger.aimer, down)
     }
     Trigger {
         id: leftTrigger
@@ -736,34 +761,14 @@ XrView {
     }
 
     // The ray of a hand, and a dot where it meets something
-    component RayPart: Model {
-        castsShadows: false
-        receivesShadows: false
-        materials: PrincipledMaterial {
-            baseColor: "#e8f0ff"
-            lighting: PrincipledMaterial.NoLighting
-        }
-    }
-    component Ray: Node {
+    component Ray: HandRay {
         id: ray
-        required property XrController from
-        property real reach: 300
-        property bool meets: false
-        visible: xr._pointerOn && from.visible
-        position: from.scenePosition
-        rotation: from.sceneRotation
-        RayPart {
-            source: "#Cylinder"
-            eulerRotation.x: -90
-            z: -ray.reach / 2
-            scale: Qt.vector3d(0.003, ray.reach / 100, 0.003)
-        }
-        RayPart {
-            source: "#Sphere"
-            visible: ray.meets
-            z: -ray.reach
-            scale: Qt.vector3d(0.014, 0.014, 0.014)
-        }
+        laser: xr._laserShown && xr._laserHand === from
+        on: xr._pointerOn || laser
+        color: laserPointer.color
+        eye: headCamera
+        coverColor: cover.color
+        fade: walker.fade
         FrameAnimation {
             running: ray.visible
             onTriggered: {
@@ -773,14 +778,93 @@ XrView {
                     ray.reach = at ? at.distance : 300;
                     return;
                 }
-                const hit = xr.rayPick(ray.from.scenePosition, ray.from.forward);
-                ray.meets = hit.hitType !== PickResult.Null;
+                if (ray.laser) {
+                    xr._aimLaser();
+                    return;
+                }
+                const hit = xr._pick(ray.from.scenePosition, ray.from.forward);
+                ray.meets = hit !== null && hit.hitType !== PickResult.Null;
                 ray.reach = ray.meets ? hit.distance : 300;
             }
         }
     }
     Ray { id: leftRay; from: leftController }
     Ray { id: rightRay; from: rightController }
+
+    // ---------------------------------------------------------------- the laser pointer
+
+    LaserPointer {
+        id: laserPointer
+        hand: comfortSettings.mainHand
+    }
+    readonly property XrController _laserHand:
+        laserPointer.hand === "left" ? leftController : rightController
+    // The settings alone are pointed at while they are open
+    readonly property bool _laserShown: laserPointer.on && !_settingsOpen && _laserHand.visible
+    on_LaserShownChanged: _aimLaser()
+    on_LaserHandChanged: _aimLaser()
+
+    // What a ray meets first. For the tests, too: they have no picture
+    property var _pick: (from, direction) => _drawing ? xr.rayPick(from, direction) : null
+
+    // One ray a frame, and none while the pointer is off
+    function _aimLaser() {
+        const left = _laserHand === leftController;
+        const ray = left ? leftRay : rightRay;
+        (left ? rightRay : leftRay).over = "";
+        const from = _laserHand.scenePosition, ahead = _laserHand.forward;
+        if (!_laserShown) {
+            ray.over = "";
+            laserPointer._report(false, null, ahead);
+            return;
+        }
+        const monitor = still.along(from, ahead);
+        // On the picture it is what the picture shows there: the dot is on the
+        // screen, and the place is where the walk has come to
+        const line = monitor ? monitor : { from: from, direction: ahead, onPicture: true };
+        let found = line.onPicture ? _pick(line.from, line.direction) : null;
+        if (found && (found.hitType === PickResult.Null || found.distance > headCamera.clipFar))
+            found = null;
+        ray.reach = monitor ? monitor.distance : found ? found.distance : _laserNowhere;
+        // Beside the screen the beam may still end behind it, for the eye
+        if (found && !monitor && still.shown) {
+            const eye = headCamera.scenePosition, way = found.scenePosition.minus(eye);
+            const between = still.along(eye, way);
+            if (between && between.distance < way.length()) found = null;
+        }
+        ray.over = !still.shown ? "" : monitor ? "screen" : "room";
+        ray.meets = found !== null;
+        laserPointer._report(true, found, line.direction);
+    }
+    // Where it ends when it meets nothing: 10 m, long enough to give a direction
+    readonly property real _laserNowhere: 1000
+
+    // The way of the grip a hand has to mean: it lies under a finger that holds
+    // on to the controller. All four stay as they are whatever the button is:
+    // in Qt 6.11.1 an action that changes its ids, or goes, takes the app's
+    // actions on the same input with it.
+    component LaserButton: Pull {
+        id: laserButton
+        required property string input
+        downAt: 0.7
+        upAt: 0.4
+        onTurned: (down) => {
+            if (!down || laserPointer.button !== input || !xr._tracking || xr._settingsOpen) return;
+            laserPointer.toggle(laserButton.aimer === leftController ? "left" : "right");
+        }
+    }
+    component LaserGrip: LaserButton {
+        input: "grip"
+        actionId: [XrInputAction.SqueezePressed, XrInputAction.SqueezeValue]
+    }
+    component LaserStick: LaserButton {
+        input: "stick"
+        actionId: [XrInputAction.ThumbstickPressed]
+    }
+    LaserGrip { id: leftGrip; controller: XrInputAction.LeftController; aimer: leftController }
+    LaserGrip { id: rightGrip; controller: XrInputAction.RightController; aimer: rightController }
+    LaserStick { id: leftPress; controller: XrInputAction.LeftController; aimer: leftController }
+    LaserStick { id: rightPress; controller: XrInputAction.RightController; aimer: rightController }
 
     // ---------------------------------------------------------------- the still screen
 
@@ -841,6 +925,10 @@ XrView {
     readonly property XrVirtualMouse _mouse: mouse
     readonly property Trigger _leftTrigger: leftTrigger
     readonly property Trigger _rightTrigger: rightTrigger
+    readonly property HandRay _leftRay: leftRay
+    readonly property HandRay _rightRay: rightRay
+    readonly property var _laserButtons: ({ leftGrip: leftGrip, rightGrip: rightGrip,
+                                            leftStick: leftPress, rightStick: rightPress })
     XrSticks {
         id: sticks
         mainHand: comfortSettings.mainHand

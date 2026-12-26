@@ -31,6 +31,8 @@ import Clayground.Xr
   up on the first start and with the menu button.
 - **XrStage** - An `XrScene` for tools that exchange the scene while the person
   stays where they are; the Dojo with `--xr` uses it. An app needs `XrScene`.
+- **LaserPointer** - The beam a person points with and what it meets. `XrScene`
+  has one as `laser`, switched with the grip.
 - **XrSticks** - Turns the two sticks into walking, turning and aiming, so
   that one push of the right stick means one thing. `XrScene` has one.
 
@@ -81,6 +83,7 @@ and a `View3D { Room {} }` shows the same file in a window.
 | right stick sideways | turns by 45 degrees |
 | right stick forward | aims a teleport; letting go jumps |
 | menu button, left controller | opens and closes the comfort settings |
+| grip, either controller | switches that hand's laser pointer on and off |
 
 While the stick walks, the edge of the view is covered by a grid that stands
 still, as far in as `ComfortVignette3D` goes. What `Locomotion3D` and
@@ -152,6 +155,45 @@ window with as many pixels as two eyes, on a Mac with an M5 Max, the room of
 `examples/xr-room` took 1.64 ms of GPU time a frame with the screen and 1.18 ms
 with the grid. It has not been measured on a Quest yet. With another look
 nothing is drawn for it.
+
+### A laser pointer
+
+A press of the grip gives that hand a beam that ends in a dot on what it meets.
+What it meets is there to read, and `moved()` says when it has changed:
+
+```qml
+XrScene {
+    id: scene
+    laser.onMoved: {
+        const l = scene.laser;
+        if (l.hit) console.log(l.hand, "points at", l.object, "at", l.position, "facing", l.normal);
+    }
+    Room {}
+}
+```
+
+| Property of `laser` | What it is |
+|---|---|
+| `on`, `hand` | whether it is switched on, and for `"left"` or `"right"`; both can be set |
+| `button` | `"grip"`, `"stick"` for pressing a stick in, or `"none"` |
+| `color` | of the beam and the dot |
+| `shown` | there is a beam: not while the settings are open or the controller is not tracked |
+| `hit` | it meets something |
+| `position`, `normal` | the place in the scene, and the way the surface faces there |
+| `object`, `item` | the model or the Qt Quick item it meets |
+
+- It starts switched off and is not stored. `laser.on: true` starts with it.
+- An app that uses the grip itself sets `laser.button: "none"` and calls
+  `laser.toggle("right")` from a button of its choice.
+- The trigger is not used, so an app can act on it with an `XrInputAction` of its
+  own. While `pointing` is true, the trigger clicks as always. Create such an
+  action once and keep it: in Qt 6.11.1 one that is destroyed switches off every
+  other one on the same button, `XrScene`'s included.
+- While the still screen shows a walk and the beam is on it, `position` is the
+  place the picture shows under the dot, not a place on the screen.
+- It costs one `rayPick` a frame while it is on. That took 0.11 ms with 2000
+  pickable models and 0.29 ms with 5000, in a window on a Mac with an M5 Max. It
+  has not been measured on a Quest yet.
 
 ### A panel of your own
 

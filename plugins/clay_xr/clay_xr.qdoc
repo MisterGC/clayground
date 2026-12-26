@@ -27,5 +27,6 @@
     \li ComfortSettings - how the person wants to be moved, stored
     \li ComfortPanel - shows and changes the comfort settings
     \li XrSticks - what the two sticks mean
+    \li LaserPointer - the beam a person points with, and what it meets
     \endlist
 */
