@@ -5,6 +5,7 @@
 // a stand-in that writes down what is asked of it; the real one is tested in
 // plugins/clay_xr, the real server in tools/quest-run.
 
+#include "carrier.h"
 #include "livescene.h"
 #include "livesource.h"
 
@@ -239,7 +240,10 @@ private:
     }
     std::unique_ptr<LiveSource> source() const
     {
-        return std::make_unique<LiveSource>(m_mac->url(), kWord, copy());
+        auto* carrier = new HttpCarrier(m_mac->url());
+        auto live = std::make_unique<LiveSource>(carrier, kWord, copy());
+        carrier->setParent(live.get());
+        return live;
     }
     QString copy() const { return m_dir->filePath("copy"); }
 
@@ -303,7 +307,7 @@ void TestXrLive::onlyThisDevice()
 {
     QFETCH(QString, url);
     QFETCH(bool, allowed);
-    QCOMPARE(LiveSource::isAllowed(QUrl(url)), allowed);
+    QCOMPARE(HttpCarrier::isAllowed(QUrl(url)), allowed);
 }
 
 void TestXrLive::namesStayInTheFolder_data()
@@ -423,7 +427,7 @@ void TestXrLive::anEscapingNameWritesNothing()
     m_mac->files["../../escaped.qml"] = "x";
     auto live = source();
     QSignalSpy ready(live.get(), &LiveSource::ready);
-    QTest::ignoreMessage(QtWarningMsg, "xr-live: refused a file named ../../escaped.qml");
+    QTest::ignoreMessage(QtWarningMsg, "live: refused a file named ../../escaped.qml");
     live->start();
     QVERIFY(!ready.wait(800));
     QCOMPARE(m_mac->asked.filter("/file/"), QStringList());

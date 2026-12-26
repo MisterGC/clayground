@@ -3,6 +3,7 @@ project (clayground_tools)
 
 add_subdirectory (common)
 add_subdirectory (scene)
+add_subdirectory (session)
 add_subdirectory (dojo)
 add_subdirectory (loader)
 add_subdirectory (render)

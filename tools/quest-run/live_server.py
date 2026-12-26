@@ -188,7 +188,7 @@ class AppSources:
     """What the installed app was built from. A change here is not in it: not in
     Clayground's own code, be it C++, JS or QML."""
 
-    FOLDERS = ("cmake", "plugins", "thirdparty", "tools/scene", "tools/xr-live")
+    FOLDERS = ("cmake", "plugins", "thirdparty", "tools/scene", "tools/session", "tools/xr-live")
     LEAVE_OUT = {"tests", "docs", "demo", ".git"}
     TEXTS = (".md", ".qdoc")
 

@@ -20,8 +20,6 @@ clay_app(xr_live
     SOURCES
         livescene.cpp
         livescene.h
-        livesource.cpp
-        livesource.h
 
     LINK_LIBS
         Qt::Core
@@ -32,6 +30,7 @@ clay_app(xr_live
         Qt::Quick3DPhysics
         Qt::Quick3DXr
         clayscene
+        claysession
 
     QML_FILES
         LiveStage.qml
@@ -46,12 +45,10 @@ if(BUILD_TESTING AND NOT (ANDROID OR WIN32))
         tests/tst_xrlive.cpp
         livescene.cpp
         livescene.h
-        livesource.cpp
-        livesource.h
     )
     target_include_directories(tst_xr_live PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     target_link_libraries(tst_xr_live PRIVATE
-        clayscene Qt6::Core Qt6::Gui Qt6::Network Qt6::Qml Qt6::Quick Qt6::Test)
+        clayscene claysession Qt6::Core Qt6::Gui Qt6::Network Qt6::Qml Qt6::Quick Qt6::Test)
     add_dependencies(tst_xr_live clay_qml_modules)
     add_test(NAME xr_live COMMAND tst_xr_live)
     set_tests_properties(xr_live PROPERTIES

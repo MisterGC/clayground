@@ -64,7 +64,7 @@ int main(int argc, char* argv[])
     const QUrl server(parser.value(QStringLiteral("live")));
     const QByteArray word = parser.isSet(QStringLiteral("word"))
         ? parser.value(QStringLiteral("word")).toUtf8() : qgetenv("CLAY_LIVE_WORD");
-    if (!LiveSource::isAllowed(server) || word.isEmpty()) {
+    if (!HttpCarrier::isAllowed(server) || word.isEmpty()) {
         qWarning() << "xr-live: not started by quest-run --sbx";
         stage->setProperty("message", QStringLiteral(
             "This app shows a sandbox from your computer. Start it there:\n\n"
@@ -73,7 +73,8 @@ int main(int argc, char* argv[])
     }
 
     LiveScene scene(stage.get());
-    LiveSource source(server, word, QStandardPaths::writableLocation(QStandardPaths::CacheLocation)
+    HttpCarrier carrier(server);
+    LiveSource source(&carrier, word, QStandardPaths::writableLocation(QStandardPaths::CacheLocation)
                                         + QStringLiteral("/sandbox"));
 
     // The most pressing thing first

@@ -130,6 +130,7 @@ if(CLAYGROUND_WITH_TOOLS)
         # What quest-run --sbx installs on the headset (#676). A game that
         # pulls Clayground in gets no part of it.
         add_subdirectory (tools/scene)
+        add_subdirectory (tools/session)
         add_subdirectory (tools/xr-live)
     endif()
 endif()

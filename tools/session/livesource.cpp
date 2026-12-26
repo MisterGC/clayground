@@ -9,19 +9,11 @@
 #include <QFileInfo>
 #include <QJsonDocument>
 #include <QMessageAuthenticationCode>
-#include <QNetworkProxy>
-#include <QNetworkReply>
-#include <QNetworkRequest>
 #include <QRandomGenerator>
 #include <QRegularExpression>
 
 namespace {
-// The server holds a question back for 10 s
-constexpr int kTimeoutMs = 20000;
 constexpr int kAgainMs = 1000;
-// On the reply: what its proof is made over
-constexpr const char* kNonce = "clayNonce";
-constexpr const char* kTarget = "clayTarget";
 
 bool isHash(const QString& text)
 {
@@ -30,28 +22,34 @@ bool isHash(const QString& text)
 }
 } // namespace
 
-LiveSource::LiveSource(const QUrl& server, const QByteArray& word, const QString& folder,
+LiveSource::LiveSource(Carrier* carrier, const QByteArray& word, const QString& folder,
                        QObject* parent)
     : QObject(parent)
-    , m_server(server)
+    , m_carrier(carrier)
     , m_word(word)
     , m_folder(folder)
 {
     // What an earlier run left behind is of no use to this one
     QDir(m_folder).removeRecursively();
     QDir().mkpath(m_folder + "/files");
-    // A proxy set on the device would take requests to it out of the device
-    m_net.setProxy(QNetworkProxy::NoProxy);
     m_again.setSingleShot(true);
     m_again.setInterval(kAgainMs);
     connect(&m_again, &QTimer::timeout, this, &LiveSource::ask);
-}
-
-bool LiveSource::isAllowed(const QUrl& server)
-{
-    return server.isValid() && server.scheme() == QLatin1String("http")
-        && server.host() == QLatin1String("127.0.0.1") && server.port() > 0
-        && server.userInfo().isEmpty();
+    connect(m_carrier, &Carrier::answered, this, [this](quint64 id, Carrier::Answer answer) {
+        const auto open = m_open.constFind(id);
+        if (open == m_open.cend())
+            return;
+        const Open asked = *open;
+        m_open.erase(open);
+        // The content is null when it is not what somebody with the word
+        // answered; empty but not null, for an empty file
+        const QByteArray right = proof(m_word, {"answer", asked.nonce, asked.target, answer.body});
+        if (answer.code != 200 || answer.proof != right)
+            answer.body = QByteArray();
+        else if (answer.body.isNull())
+            answer.body = QByteArray("");
+        asked.take(answer);
+    });
 }
 
 bool LiveSource::isSafePath(const QString& path)
@@ -78,54 +76,43 @@ QByteArray LiveSource::proof(const QByteArray& word, const QList<QByteArray>& pa
 
 void LiveSource::start()
 {
+    m_running = true;
     ask();
 }
 
-QNetworkReply* LiveSource::get(const QString& path, const QString& query)
+void LiveSource::stop()
 {
-    QUrl url(m_server);
-    url.setPath(path);
-    url.setQuery(query);
+    m_running = false;
+    m_again.stop();
+    drop();
+    setConnected(false);
+}
+
+void LiveSource::accept()
+{
+    m_accepted = true;
+    // What was offered may be an older version by now
+    if (m_running)
+        ask();
+}
+
+void LiveSource::get(const QByteArray& target, const Taker& take)
+{
     quint32 random[4];
     QRandomGenerator::system()->fillRange(random);
     const QByteArray nonce = QByteArray(reinterpret_cast<const char*>(random), sizeof random).toHex();
-    const QByteArray target = url.toEncoded(QUrl::RemoveScheme | QUrl::RemoveAuthority);
-    QNetworkRequest request(url);
-    request.setRawHeader("Clay-Nonce", nonce);
-    if (!m_turn.isEmpty())
-        request.setRawHeader("Clay-Proof", proof(m_word, {"question", nonce, m_turn, target}));
-    request.setTransferTimeout(kTimeoutMs);
-    request.setAttribute(QNetworkRequest::RedirectPolicyAttribute,
-                         QNetworkRequest::ManualRedirectPolicy);
-    auto* reply = m_net.get(request);
-    reply->setProperty(kNonce, nonce);
-    reply->setProperty(kTarget, target);
-    m_open.insert(reply);
-    connect(reply, &QNetworkReply::finished, this, [this, reply] { m_open.remove(reply); });
-    connect(reply, &QNetworkReply::finished, reply, &QObject::deleteLater);
-    return reply;
-}
-
-QByteArray LiveSource::contentOf(QNetworkReply* reply) const
-{
-    if (reply->error() != QNetworkReply::NoError)
-        return {};
-    // Empty but not null, for an empty file
-    QByteArray content = reply->readAll();
-    if (content.isNull())
-        content = QByteArray("");
-    const QByteArray right = proof(m_word, {"answer", reply->property(kNonce).toByteArray(),
-                                            reply->property(kTarget).toByteArray(), content});
-    return reply->rawHeader("Clay-Proof") == right ? content : QByteArray();
+    const quint64 id = ++m_lastId;
+    m_open.insert(id, {nonce, target, take});
+    m_carrier->ask(id, {target, nonce, m_turn.isEmpty()
+                        ? QByteArray() : proof(m_word, {"question", nonce, m_turn, target})});
 }
 
 void LiveSource::askForTurn()
 {
-    auto* reply = get(QStringLiteral("/turn"));
-    connect(reply, &QNetworkReply::finished, this, [this, reply] {
-        m_turn = QJsonDocument::fromJson(contentOf(reply)).object().value("turn").toString().toUtf8();
+    get("/turn", [this](const Carrier::Answer& answer) {
+        m_turn = QJsonDocument::fromJson(answer.body).object().value("turn").toString().toUtf8();
         if (m_turn.isEmpty())
-            giveUp(reply);
+            giveUp(answer);
         else
             ask();
     });
@@ -137,56 +124,65 @@ void LiveSource::ask()
         askForTurn();
         return;
     }
-    auto* reply = get(QStringLiteral("/state"), QStringLiteral("known=") + m_stamp);
-    connect(reply, &QNetworkReply::finished, this, [this, reply] { onState(reply); });
+    get(("/state?known=" + m_stamp + m_introduction).toUtf8(),
+        [this](const Carrier::Answer& answer) { onState(answer); });
 }
 
-void LiveSource::askLater()
+void LiveSource::drop()
 {
     m_missing.clear();
     m_stamp.clear();
     m_turn.clear();
     // What is still asked belongs to a try that is over
-    const auto open = std::exchange(m_open, {});
-    for (auto* reply : open) {
-        reply->disconnect(this);
-        reply->abort();
-    }
+    m_open.clear();
+    m_carrier->drop();
+}
+
+void LiveSource::askLater()
+{
+    drop();
     m_again.start();
 }
 
-void LiveSource::giveUp(QNetworkReply* reply)
+void LiveSource::giveUp(const Carrier::Answer& answer)
 {
     if (m_connected)
-        qWarning().noquote() << "xr-live: the Mac does not answer:"
-                             << (reply->error() == QNetworkReply::NoError
-                                     ? QStringLiteral("not an answer of quest-run") : reply->errorString());
+        qWarning().noquote() << "live: the computer with the sandbox does not answer:"
+                             << (answer.error.isEmpty() ? QStringLiteral("that was not its answer")
+                                                        : answer.error);
     setConnected(false);
-    // The other connections kept open lead to the same server that is gone,
-    // and each would cost another try
-    m_net.clearConnectionCache();
+    m_carrier->forgetConnections();
     askLater();
+    emit unanswered();
 }
 
-void LiveSource::onState(QNetworkReply* reply)
+void LiveSource::onState(const Carrier::Answer& answer)
 {
-    const auto doc = QJsonDocument::fromJson(contentOf(reply));
+    const auto doc = QJsonDocument::fromJson(answer.body);
     if (!doc.isObject()) {
-        giveUp(reply);
+        giveUp(answer);
         return;
     }
-    setConnected(true);
     m_state = doc.object();
     m_stamp = m_state.value("stamp").toString();
+    setConnected(true);
     const bool install = m_state.value("install").toBool();
     if (install != m_needsInstall) {
         m_needsInstall = install;
         emit needsInstallChanged();
     }
-    if (m_state.value("version").toString() == m_version)
+    const QString version = m_state.value("version").toString();
+    // Without one there is nothing to show yet, and the next news brings it
+    if (version.isEmpty() || version == m_version) {
         ask();
-    else
-        fetchMissing();
+        return;
+    }
+    if (m_asksFirst && !m_accepted) {
+        // accept() goes on
+        emit offered();
+        return;
+    }
+    fetchMissing();
 }
 
 void LiveSource::fetchMissing()
@@ -197,7 +193,7 @@ void LiveSource::fetchMissing()
         const QString hash = file.toObject().value("sha256").toString();
         const QString path = file.toObject().value("path").toString();
         if (!isHash(hash) || !isSafePath(path)) {
-            qWarning().noquote() << "xr-live: refused a file named" << path;
+            qWarning().noquote() << "live: refused a file named" << path;
             askLater();
             return;
         }
@@ -210,17 +206,17 @@ void LiveSource::fetchMissing()
     }
     const auto missing = m_missing;
     for (const QString& hash : missing) {
-        auto* reply = get(QStringLiteral("/file/") + hash);
-        connect(reply, &QNetworkReply::finished, this, [this, reply, hash] { onFile(reply, hash); });
+        get("/file/" + hash.toLatin1(),
+            [this, hash](const Carrier::Answer& answer) { onFile(answer, hash); });
     }
 }
 
-void LiveSource::onFile(QNetworkReply* reply, const QString& hash)
+void LiveSource::onFile(const Carrier::Answer& answer, const QString& hash)
 {
     // One of this version failed already, and the version was given up
     if (!m_missing.contains(hash))
         return;
-    const QByteArray content = contentOf(reply);
+    const QByteArray& content = answer.body;
     const bool good = !content.isNull()
         && QCryptographicHash::hash(content, QCryptographicHash::Sha256).toHex() == hash.toLatin1();
     QFile file(blob(hash));
@@ -248,7 +244,7 @@ void LiveSource::assemble()
     }
     const QString entry = m_state.value("entry").toString();
     if (!whole || !isSafePath(entry) || !QFile::exists(version + '/' + entry)) {
-        qWarning() << "xr-live: the sandbox could not be stored on this device";
+        qWarning() << "live: the sandbox could not be stored on this device";
         QDir(version).removeRecursively();
         askLater();
         return;
