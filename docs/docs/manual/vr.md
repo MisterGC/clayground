@@ -91,12 +91,39 @@ anything:
 | right stick sideways | turns by 45 degrees |
 | right stick forward | aims a teleport; letting go jumps |
 | menu button, left controller | opens and closes the comfort settings |
+| grip, either controller | switches that hand's laser pointer on and off |
 
 The stick walk stops before walls, goes up and down ramps and low steps, and
 does not go over a high edge. While it moves you, a grid that stands still
 covers the edge of the view, because being moved without walking is what makes
 people sick. [VR Movement](../vr-movement/) has the distances, speeds and
 limits, and says how to use the same movement without `XrScene`.
+
+## Showing what you mean
+
+Press the grip, the button under your middle finger, and a beam goes from that
+hand to a dot on what you point at. Another press puts it away, and a press of
+the other hand's grip moves it over. The dot is as large 30 m away as it is
+near by. The pointer is off whenever the app starts.
+
+- **You can do everything else meanwhile**: walk, turn, teleport and open the
+  settings. While the settings are open they alone can be pointed at; the beam
+  is back afterwards.
+- **While you walk by stick** the main hand also says where you go. To point
+  elsewhere, use the other hand, or set *Walk where* to *I look*.
+- **With the look *Monitor*** you point at the screen or at the dark room around it. The
+  dot is where you see it: on the picture, or on the thing in the room. Behind
+  the screen there is none.
+- **When there is no dot**, the beam meets nothing: it goes through whatever is
+  not `pickable: true`, such as the drawing in `examples/xr-cad`, and ends after
+  10 m.
+- **Somebody you meet** in one scene, as in `examples/xr-meet`, does not see
+  your beam.
+
+An app can read the place and the object, and can switch the pointer or give it
+another button: [XR Plugin](../../plugins/xr/#a-laser-pointer).
+
+> **Status.** Nobody has seen the beam in a headset yet.
 
 ## The comfort settings
 
