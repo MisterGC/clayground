@@ -124,8 +124,8 @@ near by. The pointer is off whenever the app starts.
 - **When there is no dot**, the beam meets nothing: it goes through whatever is
   not `pickable: true`, such as the drawing in `examples/xr-cad`, and ends after
   10 m.
-- **Somebody you meet** in one scene, as in `examples/xr-meet`, does not see
-  your beam.
+- **Others see your beam** in a [session](../session/#showing-what-you-mean) of the
+  Dojo. Somebody you meet in an app's own scene, as in `examples/xr-meet`, does not.
 
 An app can read the place and the object, and can switch the pointer or give it
 another button: [XR Plugin](../../plugins/xr/#a-laser-pointer).

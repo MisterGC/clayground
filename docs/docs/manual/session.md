@@ -60,7 +60,9 @@ without a computer. Type the code on its board with a controller. A on the right
 controller brings the board back, to leave.
 
 It has to be the same version of Clayground as the other one's Dojo, so install it
-again after an update.
+again after an update. That includes the change that made pointers visible to
+everybody: an app or a Dojo from before it says when joining that the two do not
+fit together.
 
 ### With you in the headset
 
@@ -81,6 +83,33 @@ the headset on.
 - A sandbox without a `View3D` works too, without anybody in it.
 - After a save everybody stands where they stood. At a window that is the camera,
   unless the save itself gave it another start.
+
+## Showing what you mean
+
+Switch your pointer on, and everybody in the session sees a beam from you to a dot
+on what you point at, in your colour.
+
+- **In a headset** press the grip, the button under your middle finger. It is the
+  [laser pointer](../vr/#showing-what-you-mean) you have without a session, too, and
+  looks the same to you.
+- **At a window** press *Pointer* in the line under the scene, or `Ctrl+P` (`Cmd+P` on
+  a Mac), and point with the mouse. The scene still gets the mouse, so you can drag to
+  look around meanwhile. You see your own beam in red. When the mouse leaves the
+  scene, the beam is gone until it is back.
+- **The same again** switches it off.
+
+The dot is where you see it, at the same place of the scene for everybody, also while
+you walk and right after a save. The beam starts in your hand, or at the lower edge
+of the screen in front of your head. Each of the others has a colour of their own,
+the one of their head and hands. It can be another one in your picture than in
+somebody else's, so say "the box on the left" and not "where the blue one points".
+
+- **When there is no dot**, you point at nothing that can be met: a model has to be
+  `pickable: true`, as for the laser pointer in a headset. The beam then ends after
+  10 m.
+- **Your pointer is off** when you have just joined, and after the connection was lost.
+  When somebody else's connection is lost, their beam goes after a second.
+- **While you take notes** in a headset, the beam you do it with is only yours.
 
 ## Who can join, and what runs where
 
@@ -123,7 +152,7 @@ not load at your friend's. The line names such an import.
 - **Editing.** The files are yours; your friend looks on and moves.
 - **Plugins that have to be built.** A sandbox that uses one works only for
   somebody who has it.
-- **Laser pointers and notes.** Each sees their own.
+- **Notes.** Each sees their own.
 - **The internet.** Both have to be on the same Wi-Fi.
 
 ## Leaving
@@ -143,6 +172,6 @@ comes back in without another question. When you start it anew there is a new co
 | *No session found on this Wi-Fi yet* | You are in different networks, or macOS was told no, see above. Or the Wi-Fi hides devices from each other in the search: type the longer code from the end of the other one's first line, fifteen digits at most |
 | the longer code finds nothing either | The Wi-Fi keeps its devices apart altogether, as guest networks in hotels and offices often do. Use another one, or a phone's hotspot |
 | *has another code* | A session is there, and a digit is wrong |
-| *Both have to be the same version* | Update one of the two. For a Quest, install *Clayground Live* again |
+| *Both have to be the same version* | Update one of the two. For a Quest, install *Clayground Live* again. When it says *older* or *newer* with the same number on both sides, build the two from the same state of the code |
 | *could not prove the code* | Something answered in place of the session. Nothing was taken from it. Try another Wi-Fi |
 | *The last change did not load here* | It loaded at the other one's and not at yours, for instance for a plugin you do not have. You keep the scene before it |
