@@ -205,7 +205,8 @@ tools/quest-run/quest-run xr_room
 In the room, A on the right controller lets the boxes and the ball fall again,
 and B puts you back at the start. The menu button on the left controller opens
 the comfort settings, which the app also asks for on its first start. The grip
-of either hand switches a laser pointer on and off.
+of either hand switches a laser pointer on and off. *Take notes* on the comfort
+settings lets you [leave notes](../vr/#leaving-notes-in-a-scene) in the room.
 
 X on the left controller starts a comfort check: the same way through the room
 for two minutes, one marked place after the other, with turns to both sides,
@@ -265,6 +266,7 @@ The options, `--help` has the rest:
 | `--wifi` | over Wi-Fi, see below |
 | `--device <serial or IP>` | which headset, when several are connected |
 | `--sbx <file>` | show a sandbox and change it on every save, see [VR](../vr/#on-the-quest-itself); no app to name |
+| `--notes` | fetch the [notes left in the app](../vr/#reading-them-on-the-computer), or with `--sbx` in that sandbox; starts nothing |
 | `--seconds <n>` | stop the app after n seconds |
 | `--build-only` | build and sign, no headset needed |
 | `--json` | the result as one JSON document on stdout, all else on stderr |
