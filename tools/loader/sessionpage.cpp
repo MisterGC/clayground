@@ -9,6 +9,7 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QPushButton>
+#include <QShortcut>
 #include <QVBoxLayout>
 
 namespace {
@@ -128,6 +129,7 @@ void SessionPage::show(const GuestSession& guest)
 SessionBar::SessionBar(const QString& leave, QWidget* parent)
     : QWidget(parent)
     , m_line(plainLabel("sessionLine", this))
+    , m_pointer(new QPushButton(this))
     , m_leave(new QPushButton(leave, this))
 {
     setObjectName("sessionBar");
@@ -135,15 +137,30 @@ SessionBar::SessionBar(const QString& leave, QWidget* parent)
     setStyleSheet("#sessionBar { background-color: #16213e; }"
                   "QLabel { color: #eaeaea; font-size: 13px; background: transparent; }"
                   "QPushButton { color: white; background-color: #2a3f6f; padding: 4px 12px;"
-                  " border: 1px solid #53617e; border-radius: 4px; }");
+                  " border: 1px solid #53617e; border-radius: 4px; }"
+                  "QPushButton:checked { background-color: #ff3020; border-color: white; }");
     m_line->setTextInteractionFlags(Qt::TextSelectableByMouse);
     m_leave->setObjectName("sessionLeave");
     // The keyboard belongs to the sandbox
     m_leave->setFocusPolicy(Qt::NoFocus);
     m_line->setFocusPolicy(Qt::NoFocus);
+    m_pointer->setObjectName("sessionPointer");
+    m_pointer->setFocusPolicy(Qt::NoFocus);
+    m_pointer->setCheckable(true);
+    m_pointer->hide();
+    const QKeySequence keys(QStringLiteral("Ctrl+P"));
+    m_pointer->setText(QStringLiteral("Pointer (%1)").arg(keys.toString(QKeySequence::NativeText)));
+    // On the window and not the button, whose own would be taken off with its
+    // text
+    connect(new QShortcut(keys, this), &QShortcut::activated, this, [this] {
+        if (m_pointer->isVisible())
+            m_pointer->toggle();
+    });
+    connect(m_pointer, &QPushButton::toggled, this, &SessionBar::pointerAsked);
     auto* row = new QHBoxLayout(this);
     row->setContentsMargins(10, 6, 10, 6);
     row->addWidget(m_line, 1);
+    row->addWidget(m_pointer, 0, Qt::AlignTop);
     row->addWidget(m_leave, 0, Qt::AlignTop);
     connect(m_leave, &QPushButton::clicked, this, &SessionBar::left);
 }
@@ -153,7 +170,18 @@ void SessionBar::say(const QString& text)
     m_line->setText(text);
 }
 
+void SessionBar::offerPointer(bool offered)
+{
+    m_pointer->setVisible(offered);
+}
+
+void SessionBar::showPointer(bool on)
+{
+    m_pointer->setChecked(on);
+}
+
 void SessionBar::end()
 {
+    m_pointer->hide();
     m_leave->hide();
 }

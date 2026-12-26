@@ -158,7 +158,7 @@ if(NOT WIN32)
     )
     # The others are in the picture, with the platform's own graphics
     add_test(NAME loader_session_drawn COMMAND tst_loader_session theOtherIsDrawn aWholeBuilding
-        aBeamFromAHeadset)
+        aBeamFromAHeadset aBeamFromAWindow)
     set_tests_properties(loader_session_drawn PROPERTIES
         LABELS "network;integration;render;plugins/clay_network;examples/xr-hall"
         ENVIRONMENT "CLAY_SOUND_MUTE=1;QT_DISABLE_SHADER_DISK_CACHE=1"

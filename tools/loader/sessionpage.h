@@ -46,13 +46,18 @@ class SessionBar : public QWidget
 public:
     explicit SessionBar(const QString& leave, QWidget* parent = nullptr);
     void say(const QString& text);
+    // The button that switches the pointer, for whoever can point (#746)
+    void offerPointer(bool offered);
+    void showPointer(bool on);
     // Nothing is left to end
     void end();
 
 signals:
     void left();
+    void pointerAsked(bool on);
 
 private:
     QLabel* m_line;
+    QPushButton* m_pointer;
     QPushButton* m_leave;
 };

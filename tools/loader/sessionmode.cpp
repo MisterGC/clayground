@@ -17,6 +17,7 @@
 #include <QFileInfo>
 #include <QLayout>
 #include <QLockFile>
+#include <QMouseEvent>
 #include <QQmlEngine>
 #include <QQuickItem>
 #include <QSaveFile>
@@ -117,6 +118,8 @@ SessionMode::SessionMode(Side side, ClayLiveLoader* loader, HotReloadContainer* 
     if (!m_loader->sessionName().isEmpty())
         session()->setName(m_loader->sessionName());
     window->layout()->addWidget(m_bar);
+    connect(m_bar, &SessionBar::pointerAsked, session(), &Session::setPointing);
+    connect(session(), &Session::pointingChanged, m_bar, [this] { m_bar->showPointer(session()->pointing()); });
 
     // After XrMode, which was made before: it says whether the scene that
     // comes up is in the headset
@@ -136,6 +139,7 @@ SessionMode::SessionMode(Side side, ClayLiveLoader* loader, HotReloadContainer* 
             // The headset is gone, and with it the stage the others stood on
             if (!m_xr->inHeadset())
                 session()->leaveScene();
+            tell();
         });
 
     if (m_host) {
@@ -179,13 +183,66 @@ void SessionMode::enterScene()
     auto* root = m_container->rootObject();
     m_place.begin(root);
     session()->enterView(root ? ClayScene::findView3D(root) : nullptr);
+    watchMouse(true);
 }
 
 void SessionMode::leaveScene()
 {
     if (!m_xr || !m_xr->inHeadset())
         m_place.end(m_container->rootObject());
+    // Before the widget goes, which says at its end that the mouse has left it
+    watchMouse(false);
     session()->leaveScene();
+}
+
+void SessionMode::watchMouse(bool on)
+{
+    if (m_watched)
+        m_watched->removeEventFilter(this);
+    m_watched = nullptr;
+    if (!on)
+        return;
+    const auto widgets = m_container->findChildren<QQuickWidget*>();
+    for (auto* widget : widgets) {
+        if (!widget->rootObject() || widget->rootObject() != m_container->rootObject())
+            continue;
+        m_watched = widget;
+        // Also while no button is held
+        widget->setMouseTracking(true);
+        widget->installEventFilter(this);
+    }
+}
+
+bool SessionMode::eventFilter(QObject* watched, QEvent* event)
+{
+    if (watched == m_watched) {
+        switch (event->type()) {
+        case QEvent::Enter:
+            session()->mouseAt(static_cast<QEnterEvent*>(event)->position());
+            break;
+        case QEvent::MouseButtonPress:
+        case QEvent::MouseMove:
+            session()->mouseAt(static_cast<QMouseEvent*>(event)->position());
+            break;
+        case QEvent::Leave:
+            session()->mouseGone();
+            break;
+        default:
+            break;
+        }
+    }
+    return QObject::eventFilter(watched, event);
+}
+
+// In a headset the grip is the switch
+bool SessionMode::canPoint() const
+{
+    if (m_xr && m_xr->inHeadset())
+        return false;
+    if (m_guest ? m_guest->phase() != GuestSession::Inside : !m_host->isOpen())
+        return false;
+    auto* root = m_container->rootObject();
+    return root && ClayScene::findView3D(root);
 }
 
 void SessionMode::onLoaded()
@@ -275,6 +332,7 @@ void SessionMode::unload()
 
 void SessionMode::tell()
 {
+    m_bar->offerPointer(canPoint());
     if (m_host) {
         m_bar->say(m_host->line());
         return;

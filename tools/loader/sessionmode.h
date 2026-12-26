@@ -5,6 +5,8 @@
 
 #include <QLockFile>
 #include <QObject>
+#include <QPointer>
+#include <QQuickWidget>
 #include <QString>
 #include <QTemporaryDir>
 #include <memory>
@@ -46,6 +48,10 @@ public:
     HostSession* host() const { return m_host.get(); }
     GuestSession* guest() const { return m_guest.get(); }
 
+    // Where the mouse is over the sandbox. Only looked on: the sandbox gets
+    // every event as without a session.
+    bool eventFilter(QObject* watched, QEvent* event) override;
+
 signals:
     // The files of the sandbox are another version now: load it again
     void reloadNeeded();
@@ -60,6 +66,8 @@ private:
     void showVersion();
     void tell();
     void unload();
+    void watchMouse(bool on);
+    bool canPoint() const;
 
     ClayLiveLoader* m_loader = nullptr;
     HotReloadContainer* m_container = nullptr;
@@ -73,6 +81,7 @@ private:
     SessionPage* m_page = nullptr;
     SessionBar* m_bar = nullptr;
     ViewPlace m_place;
+    QPointer<QQuickWidget> m_watched;
     QString m_version;          // the folder last copied from
     QString m_entry;
     bool m_waits = false;       // a version came while one was being loaded

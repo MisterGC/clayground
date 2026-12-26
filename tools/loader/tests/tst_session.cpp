@@ -25,6 +25,7 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QLockFile>
+#include <QMouseEvent>
 #include <QProcess>
 #include <QPushButton>
 #include <QQmlComponent>
@@ -261,6 +262,8 @@ private slots:
     void anotherVersionIsSaid_data();
     void anotherVersionIsSaid();
     void aBeamFromAHeadset();
+    void aBeamFromAWindow();
+    void aBeamIsGoneWithTheConnection();
     void twoWhoPointAreToldApart();
     void withoutTheSwitchNobodyIsFound();
 
@@ -1002,6 +1005,111 @@ void TestSession::aBeamFromAHeadset()
     QTRY_VERIFY(!seen().on);
     tell("notes.scene = 'test'; notes.active = true");
     QTest::qWait(500);
+    QVERIFY(!seen().on);
+}
+
+// Somebody at a window here, seen in the other process
+void TestSession::aBeamFromAWindow()
+{
+    if (!draws())
+        QSKIP("needs a GPU: without one a window does not know what the mouse is over");
+    hostInHeadset();
+    enterAndAgree();
+    QVERIFY(shows(1));
+    auto* button = part<QPushButton>("sessionPointer");
+    QTRY_VERIFY(button->isVisible());
+    const auto over = [this](double x, double y) {
+        return QPoint(int(scene()->width() * x), int(scene()->height() * y));
+    };
+    // Not QTest's, which moves the computer's own mouse
+    const auto move = [this](QPoint to, Qt::MouseButtons held = {}) {
+        QMouseEvent event(QEvent::MouseMove, to, scene()->mapToGlobal(to), Qt::NoButton, held, {});
+        QApplication::sendEvent(scene(), &event);
+    };
+    // More than once: the computer's own mouse may lie over this window, and
+    // then says where it is each time a scene comes up
+    const auto meets = [&](QPoint at, const QVector3D& place, Qt::MouseButtons held = {}) {
+        return QTest::qWaitFor([&] {
+            move(at, held);
+            const Beam beam = headsetSees();
+            return beam.on && beam.meets && near(beam.end, place, 2);
+        }, 5000);
+    };
+    move(over(0.5, 0.5));
+    QTest::qWait(300);
+    QVERIFY(!headsetSees().on);
+
+    QTest::mouseClick(button, Qt::LeftButton);
+    QTRY_VERIFY_WITH_TIMEOUT(headsetSees().on, 5000);
+    QVERIFY2(meets(over(0.5, 0.5), {0, 0, 50}), qPrintable(QDebug::toString(headsetSees().end)));
+    // Beside the cube there is no dot
+    move(over(0.95, 0.05));
+    QTRY_VERIFY(headsetSees().on && !headsetSees().meets);
+    QTRY_VERIFY2(headsetSees().end.z() < -300, qPrintable(QDebug::toString(headsetSees().end)));
+
+    // The sandbox still has the mouse
+    const int drags = root()->property("drags").toInt();
+    QTest::mousePress(scene(), Qt::LeftButton, {}, over(0.4, 0.5));
+    move(over(0.45, 0.5), Qt::LeftButton);
+    QVERIFY(root()->property("drags").toInt() > drags);
+    QVERIFY(meets(over(0.5, 0.5), {0, 0, 50}, Qt::LeftButton));
+    QTest::mouseRelease(scene(), Qt::LeftButton, {}, over(0.5, 0.5));
+
+    // It stays on in the scene of the next save, and meets what is there now
+    write("Sandbox.qml", QString::fromLatin1(kRoom).arg(2).replace("source: \"#Cube\"", "z: 40; source: \"#Cube\""));
+    tell("share");
+    QVERIFY(shows(2));
+    QVERIFY(button->isChecked());
+    QTRY_VERIFY_WITH_TIMEOUT(headsetSees().on, 5000);
+    QVERIFY2(meets(over(0.5, 0.5), {0, 0, 90}), qPrintable(QDebug::toString(headsetSees().end)));
+    if (qEnvironmentVariableIsSet("CLAY_SESSION_PICTURES"))
+        m_window->grab().save(qEnvironmentVariable("CLAY_SESSION_PICTURES") + "/own-beam.png");
+
+    // Off and on again, and the mouse out of the scene
+    QTest::mouseClick(button, Qt::LeftButton);
+    QTRY_VERIFY(!headsetSees().on);
+    QTest::mouseClick(button, Qt::LeftButton);
+    QTRY_VERIFY(headsetSees().on);
+    QEvent out(QEvent::Leave);
+    QApplication::sendEvent(scene(), &out);
+    QTRY_VERIFY(!headsetSees().on);
+}
+
+void TestSession::aBeamIsGoneWithTheConnection()
+{
+    hostInHeadset();
+    enterAndAgree();
+    QVERIFY(shows(1));
+    tell("laser.on = true");
+    QTRY_VERIFY_WITH_TIMEOUT(seen().on, 5000);
+    auto* button = part<QPushButton>("sessionPointer");
+    QTRY_VERIFY(button->isVisible());
+    // The key and the button do the same
+    QVERIFY(QTest::qWaitForWindowActive(m_window.get()));
+    QTest::keyClick(m_window.get(), Qt::Key_P, Qt::ControlModifier);
+    QVERIFY(guest()->pointing() && button->isChecked());
+    QTest::mouseClick(button, Qt::LeftButton);
+    QVERIFY(!guest()->pointing());
+    QTest::keyClick(m_window.get(), Qt::Key_P, Qt::ControlModifier);
+    QVERIFY(guest()->pointing());
+
+    // Without a goodbye
+    QElapsedTimer since;
+    since.start();
+    stopHost();
+    QTRY_VERIFY_WITH_TIMEOUT(!seen().on, 3000);
+    qInfo() << "the beam of somebody who is gone went after" << since.elapsed() << "ms";
+    QTRY_VERIFY_WITH_TIMEOUT(guest()->phase() == GuestSession::Searching, 15000);
+    QVERIFY(!guest()->pointing());
+    QVERIFY(!button->isVisible());
+    QTest::keyClick(m_window.get(), Qt::Key_P, Qt::ControlModifier);
+    QVERIFY(!guest()->pointing());
+
+    // And is off when it is back
+    hostInHeadset();
+    QTRY_VERIFY_WITH_TIMEOUT(button->isVisible(), 25000);
+    QVERIFY(!button->isChecked());
+    QTRY_COMPARE_WITH_TIMEOUT(guest()->peopleShown(), 1, 5000);
     QVERIFY(!seen().on);
 }
 
