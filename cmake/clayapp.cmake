@@ -88,6 +88,15 @@ macro(clay_app CLAY_APP_NAME)
                             "${multiValueArgs}"
                             ${ARGN})
 
+    # A session runs what somebody else's computer sends (#743). That is for
+    # people who develop together, never in an app that is handed out: quest-upload
+    # refuses whatever is marked DEVELOPMENT.
+    if("claysession" IN_LIST CLAY_APP_LINK_LIBS AND NOT CLAY_APP_DEVELOPMENT)
+        message(FATAL_ERROR "clay_app: ${CLAY_APP_NAME} links claysession, so it could join a "
+                            "session and run somebody else's code. Only an app marked "
+                            "DEVELOPMENT may.")
+    endif()
+
     project (${CLAY_APP_NAME} VERSION ${CLAY_APP_VERSION})
 
     set(CMAKE_INCLUDE_CURRENT_DIR ON)

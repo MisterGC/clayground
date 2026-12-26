@@ -1,0 +1,609 @@
+// (c) Clayground Contributors - MIT License, see "LICENSE" file
+
+#include "session.h"
+#include "sessioncode.h"
+
+#include <QCoreApplication>
+#include <QDebug>
+#include <QDir>
+#include <QFileInfo>
+#include <QJsonArray>
+#include <QPointer>
+#include <QQmlComponent>
+#include <QQmlEngine>
+#include <QQmlListReference>
+#include <QThreadPool>
+
+#ifdef Q_OS_ANDROID
+#include <QJniObject>
+#endif
+
+namespace {
+constexpr const char* kPortVar = "CLAY_SESSION_PORT";
+constexpr int kMaxName = 40;
+constexpr int kFindMs = 6000;
+constexpr int kRetryMs = 3000;
+
+// "12 files, 0.3 MB"
+QString amount(qsizetype files, qint64 bytes)
+{
+    const QString size = bytes < 100'000
+        ? QStringLiteral("%1 kB").arg(qMax<qint64>(1, bytes / 1000))
+        : QStringLiteral("%1 MB").arg(double(bytes) / 1e6, 0, 'f', 1);
+    return files == 1 ? QStringLiteral("1 file, ") + size : QStringLiteral("%1 files, %2").arg(files).arg(size);
+}
+} // namespace
+
+// ---------------------------------------------------------------------------
+// Session
+// ---------------------------------------------------------------------------
+
+Session::Session(QObject* parent)
+    : QObject(parent)
+    , m_name(ownName())
+    , m_port(qEnvironmentVariableIntValue(kPortVar))
+{
+}
+
+Session::~Session() = default;
+
+QString Session::plain(const QString& name)
+{
+    QString out;
+    for (const QChar c : name) {
+        // No line breaks, and nothing that turns the direction of the text
+        if (c.isPrint() && c.category() != QChar::Other_Format)
+            out += c;
+    }
+    return out.simplified().left(kMaxName);
+}
+
+QString Session::ownName()
+{
+#ifdef Q_OS_ANDROID
+    const QString model = QJniObject::getStaticObjectField<jstring>("android/os/Build", "MODEL").toString();
+    return plain(model.isEmpty() ? QStringLiteral("Headset") : model);
+#else
+    QString name = plain(qEnvironmentVariable("USER", qEnvironmentVariable("USERNAME")));
+    return name.isEmpty() ? QStringLiteral("Somebody") : name;
+#endif
+}
+
+QString Session::version()
+{
+    return QStringLiteral(CLAY_SESSION_VERSION);
+}
+
+bool Session::open(QQmlEngine* engine)
+{
+    if (m_room)
+        return true;
+    QQmlComponent component(engine, QUrl(QStringLiteral("qrc:/claysession/SessionRoom.qml")));
+    m_room.reset(component.createWithInitialProperties(
+        {{"session", QVariant::fromValue<QObject*>(this)}}));
+    if (!m_room) {
+        const QString why = component.errorString().trimmed();
+        qWarning().noquote() << "Session:" << why;
+        failed(QStringLiteral("no-network"), why);
+        return false;
+    }
+    QQmlEngine::setObjectOwnership(m_room.get(), QQmlEngine::CppOwnership);
+    return true;
+}
+
+void Session::close(bool now)
+{
+    if (!m_room)
+        return;
+    leaveScene();
+    // Says goodbye and stops listening now. The object goes later: this may
+    // be called from one of its own functions.
+    emit hangUp();
+    disconnect(m_room.get(), nullptr, this, nullptr);
+    if (now)
+        m_room.reset();
+    else
+        m_room.release()->deleteLater();
+}
+
+void Session::enterView(QObject* view)
+{
+    leaveScene();
+    m_view = view;
+    if (!m_room || !view)
+        return;
+    m_room->setProperty("stage", QVariant::fromValue<QObject*>(nullptr));
+    // Not through JS: a value of the sandbox's engine in this one outlives
+    // the sandbox and brings the garbage collector down
+    if (auto* people = m_room->property("people").value<QObject*>())
+        people->setProperty("parent", view->property("scene"));
+}
+
+void Session::enterStage(QObject* stage)
+{
+    leaveScene();
+    if (!m_room || !stage)
+        return;
+    m_room->setProperty("stage", QVariant::fromValue(stage));
+    if (auto* people = m_room->property("people").value<QObject*>())
+        people->setProperty("parent", QVariant::fromValue(stage));
+}
+
+void Session::leaveScene()
+{
+    m_view = nullptr;
+    m_looking = false;
+    if (!m_room)
+        return;
+    m_room->setProperty("stage", QVariant::fromValue<QObject*>(nullptr));
+    if (auto* people = m_room->property("people").value<QObject*>())
+        people->setProperty("parent", QVariant::fromValue<QObject*>(nullptr));
+}
+
+void Session::look()
+{
+    // Asked every time: a scene may look through another camera now
+    auto* camera = m_view ? m_view->property("camera").value<QObject*>() : nullptr;
+    m_looking = camera != nullptr;
+    if (!camera)
+        return;
+    m_eyes = camera->property("scenePosition").value<QVector3D>();
+    m_gaze = camera->property("sceneRotation").value<QQuaternion>();
+}
+
+int Session::peopleShown() const
+{
+    auto* people = m_room ? m_room->property("people").value<QObject*>() : nullptr;
+    if (!people || !people->property("parent").value<QObject*>())
+        return 0;
+    return int(QQmlListReference(people, "children").size());
+}
+
+// ---------------------------------------------------------------------------
+// HostSession
+// ---------------------------------------------------------------------------
+
+HostSession::HostSession(const QString& code, QObject* parent)
+    : Session(parent)
+    , m_code(code)
+    , m_tag(SessionCode::makeTag())
+    , m_key(SessionCode::key(m_code, m_tag))
+{
+    connect(&m_share, &SandboxShare::say, this, &Session::say);
+    connect(&m_share, &SandboxShare::proven, this, &HostSession::introduce);
+    connect(&m_share, &SandboxShare::wrongProof, this, [this](const QString& node) {
+        qWarning().noquote() << "Session: a question from" << node << "that does not prove the code";
+        m_news = QStringLiteral("Somebody who does not prove the code was turned away.");
+        emit changed();
+    });
+}
+
+QString HostSession::door() const
+{
+    return SessionCode::door(m_key);
+}
+
+bool HostSession::showsItself() const
+{
+    for (auto it = m_guests.cbegin(); it != m_guests.cend(); ++it)
+        if (!m_share.isProven(it.key()))
+            return false;
+    return !m_guests.isEmpty();
+}
+
+void HostSession::share(const QString& entry)
+{
+    const QFileInfo file(entry);
+    m_share.setAbout({{"protocol", kProtocol}, {"clayground", version()}, {"host", name()},
+                      {"sandbox", QString(file.dir().dirName() + u'/' + file.fileName())}});
+    const bool first = m_entry != entry;
+    m_entry = entry;
+    m_whyNot.clear();
+    if (!m_share.take(entry, &m_whyNot)) {
+        qWarning().noquote() << "Session: the sandbox is not shared:" << m_whyNot;
+        emit changed();
+        return;
+    }
+    if (first) {
+        qInfo().noquote() << "Session: shares" << m_share.folder() + ","
+                          << amount(m_share.paths().size(), m_share.bytes());
+        for (const QString& what : m_share.outside())
+            qWarning().noquote() << "Session:" << what + ", from outside the folder. That stays here,"
+                                 << "so the scene is not complete for the others.";
+    }
+    for (const QString& path : m_share.added())
+        qInfo().noquote() << "Session: new in the folder and shared:" << path;
+    emit changed();
+}
+
+void HostSession::shareNothing()
+{
+    m_entry.clear();
+    m_whyNot.clear();
+    m_share.clear();
+    emit changed();
+}
+
+QString HostSession::line() const
+{
+    QStringList lines;
+    QString code = QStringLiteral("Session on this Wi-Fi, code %1").arg(SessionCode::spoken(m_code));
+    if (m_number > 0)
+        code += QStringLiteral("  (not found? then %1 %2)").arg(SessionCode::spoken(m_code)).arg(m_number);
+    lines << code;
+    if (m_trouble == 1)
+        lines << QStringLiteral("Nobody can find it: another program here has its port. End that one and "
+                                "start again.");
+    if (!m_whyNot.isEmpty())
+        lines << QStringLiteral("Not shared: %1.").arg(m_whyNot);
+    else if (m_share.folder().isEmpty())
+        lines << QStringLiteral("Nothing is shared yet: the sandbox has not loaded.");
+    else {
+        QString what = QStringLiteral("Shares %1, %2").arg(m_share.folder(),
+                                                         amount(m_share.paths().size(), m_share.bytes()));
+        const QStringList added = m_share.added();
+        if (!added.isEmpty())
+            what += QStringLiteral(" - new: %1").arg(added.mid(0, 3).join(QStringLiteral(", ")))
+                + (added.size() > 3 ? QStringLiteral(" and %1 more").arg(added.size() - 3) : QString());
+        lines << what;
+        if (!m_share.outside().isEmpty())
+            lines << QStringLiteral("Not complete for the others: %1, from outside the folder.")
+                         .arg(m_share.outside().first());
+    }
+    QStringList here;
+    for (const Guest& guest : m_guests)
+        if (guest.in)
+            here << guest.name;
+    here.sort();
+    if (!here.isEmpty())
+        lines << QStringLiteral("Here: %1").arg(here.join(QStringLiteral(", ")));
+    if (!m_news.isEmpty())
+        lines << m_news;
+    return lines.join(u'\n');
+}
+
+void HostSession::nodeCame(const QString& node, const QString& fingerprints)
+{
+    m_guests.insert(node, {});
+    m_share.admit(node, SessionCode::word(m_key, fingerprints));
+    emit changed();
+}
+
+void HostSession::nodeWent(const QString& node)
+{
+    const Guest guest = m_guests.take(node);
+    m_share.dismiss(node);
+    if (guest.in)
+        m_news = QStringLiteral("%1 has left.").arg(guest.name);
+    qInfo().noquote() << "Session:" << (guest.name.isEmpty() ? node : guest.name) << "has left";
+    emit changed();
+}
+
+void HostSession::heard(const QString& node, const QVariantMap& message)
+{
+    m_share.hear(node, message);
+}
+
+void HostSession::introduce(const QString& node, const QUrlQuery& query)
+{
+    const auto guest = m_guests.find(node);
+    if (guest == m_guests.end())
+        return;
+    const bool in = query.queryItemValue("in") == QLatin1String("1");
+    const bool isNew = guest->name.isEmpty();
+    if (!isNew && in == guest->in)
+        return;
+    guest->name = plain(query.queryItemValue("as", QUrl::FullyDecoded));
+    if (guest->name.isEmpty())
+        guest->name = QStringLiteral("Somebody");
+    guest->in = in;
+    const QString theirs = plain(query.queryItemValue("v", QUrl::FullyDecoded));
+    if (theirs != version())
+        m_news = QStringLiteral("%1 cannot join with Clayground %2: this one is %3, and both have to be the "
+                                "same.").arg(guest->name, theirs, version());
+    else if (in)
+        m_news.clear();
+    else
+        m_news = QStringLiteral("%1 has the code and is asked whether to join.").arg(guest->name);
+    qInfo().noquote() << "Session:" << (in ? guest->name + " is here" : m_news);
+    emit changed();
+}
+
+void HostSession::ownNumberIs(int number)
+{
+    m_number = number;
+    emit changed();
+}
+
+void HostSession::troubled(int trouble)
+{
+    m_trouble = trouble;
+    emit changed();
+}
+
+void HostSession::failed(const QString&, const QString& message)
+{
+    m_news = QStringLiteral("The session did not open: %1").arg(message);
+    qWarning().noquote() << "Session:" << m_news;
+    emit changed();
+}
+
+// ---------------------------------------------------------------------------
+// GuestSession
+// ---------------------------------------------------------------------------
+
+GuestSession::GuestSession(const QString& folder, QObject* parent)
+    : Session(parent)
+    , m_source(&m_carrier, {}, folder)
+{
+    m_source.setAsksFirst(true);
+    // The host's own rule for what goes, held up on this side as well
+    m_source.setRefuses(&SandboxShare::staysHere);
+    connect(&m_carrier, &SessionCarrier::say, this, [this](const QVariantMap& message) {
+        if (!m_hostNode.isEmpty())
+            emit say(m_hostNode, message);
+    });
+    connect(&m_source, &LiveSource::connectedChanged, this, [this] {
+        if (m_source.connected())
+            onConnected();
+    });
+    connect(&m_source, &LiveSource::unanswered, this, [this] {
+        // Proven once it is only slow, and is asked again
+        if (!m_known && !m_hostNode.isEmpty())
+            giveUpRoom(QStringLiteral("Something here answered as this session and could not prove the "
+                                      "code. Nothing was taken from it."));
+    });
+    connect(&m_source, &LiveSource::offered, this, [this] {
+        const QJsonArray files = m_source.state().value("files").toArray();
+        qint64 bytes = 0;
+        for (const auto& file : files)
+            bytes += qint64(file.toObject().value("size").toDouble());
+        m_what = plain(m_source.state().value("session").toObject().value("sandbox").toString())
+               + QStringLiteral(", ") + amount(files.size(), bytes);
+        go(Asking);
+    });
+    m_patience.setSingleShot(true);
+    m_patience.setInterval(kFindMs);
+    connect(&m_patience, &QTimer::timeout, this, [this] {
+        if (m_phase == Searching && m_rooms.isEmpty())
+            setNotice(QStringLiteral("No session found on this Wi-Fi yet. Both computers have to be in the "
+                                     "same one. Some Wi-Fis hide devices from each other: then type the "
+                                     "longer code, with the number at its end."));
+    });
+}
+
+bool GuestSession::enter(QQmlEngine* engine, const QString& typed)
+{
+    const auto read = SessionCode::read(typed);
+    if (read.code.isEmpty()) {
+        setNotice(QStringLiteral("The code has twelve digits."));
+        return false;
+    }
+    if (m_phase != Entering)
+        leave();
+    m_code = read.code;
+    m_number = read.number;
+    m_notice.clear();
+    go(Searching);
+    if (!open(engine)) {
+        go(Entering);
+        return false;
+    }
+    if (m_number > 0)
+        emit askNumber(m_number);
+    m_patience.start();
+    return true;
+}
+
+void GuestSession::go(Phase phase)
+{
+    m_phase = phase;
+    emit changed();
+}
+
+void GuestSession::setNotice(const QString& notice)
+{
+    if (m_notice == notice)
+        return;
+    m_notice = notice;
+    if (!notice.isEmpty())
+        qInfo().noquote() << "Session:" << notice;
+    emit changed();
+}
+
+void GuestSession::roomsFound(const QVariantList& rooms)
+{
+    m_rooms = rooms;
+    tryNext();
+}
+
+void GuestSession::tryNext()
+{
+    if (m_phase != Searching || !m_knocking.isEmpty() || !m_hostNode.isEmpty())
+        return;
+    for (const QVariant& found : std::as_const(m_rooms)) {
+        const QString code = found.toMap().value("code").toString();
+        const QString tag = found.toMap().value("name").toString();
+        if (m_tried.contains(code) || !SessionCode::isTag(tag))
+            continue;
+        m_knocking = code;
+        // Slow on purpose, and somebody in a headset must not wait for it
+        const int which = ++m_try;
+        QPointer<GuestSession> self(this);
+        QThreadPool::globalInstance()->start([self, which, code, tag, digits = m_code] {
+            const QByteArray key = SessionCode::key(digits, tag);
+            QMetaObject::invokeMethod(qApp, [self, which, code, key] {
+                if (!self || self->m_try != which || self->m_phase != Searching)
+                    return;
+                self->m_key = key;
+                self->m_door = SessionCode::door(key);
+                emit self->changed();
+                emit self->knock(code, self->m_door);
+            }, Qt::QueuedConnection);
+        });
+        return;
+    }
+}
+
+void GuestSession::nodeCame(const QString& node, const QString& fingerprints)
+{
+    m_hostNode = node;
+    m_known = false;
+    const QByteArray word = SessionCode::word(m_key, fingerprints);
+    if (word.isEmpty()) {
+        giveUpRoom(QStringLiteral("The connection cannot be checked, so nothing was taken from it."));
+        return;
+    }
+    m_source.setWord(word);
+    introduce();
+    m_source.start();
+}
+
+void GuestSession::introduce()
+{
+    // Percent-encoded: a "+" or "&" in a name stays one
+    const auto encoded = [](const QString& text) {
+        return QString::fromLatin1(QUrl::toPercentEncoding(text));
+    };
+    m_source.setIntroduction(QStringLiteral("&as=%1&v=%2&in=%3")
+                                 .arg(encoded(name()), encoded(version()), m_agreed ? "1" : "0"));
+}
+
+void GuestSession::onConnected()
+{
+    // The first answer that proves the code: only now is anything of it told
+    m_known = true;
+    m_patience.stop();
+    const QJsonObject about = m_source.state().value("session").toObject();
+    m_host = plain(about.value("host").toString());
+    if (m_host.isEmpty())
+        m_host = QStringLiteral("Somebody");
+    const QString theirs = plain(about.value("clayground").toString());
+    if (about.value("protocol").toInt() != kProtocol || theirs != version()) {
+        const QString why = QStringLiteral("%1's session runs on Clayground %2, and this is Clayground %3. "
+                                           "Both have to be the same version.")
+                                .arg(m_host, theirs.isEmpty() ? QStringLiteral("of another kind") : theirs,
+                                     version());
+        // The host gets to read the question this is the answer to
+        QTimer::singleShot(0, this, [this, why] { leave(); setNotice(why); });
+        return;
+    }
+    m_notice.clear();
+    if (m_agreed)
+        go(m_source.hasVersion() ? Inside : Arriving);
+    else if (m_source.state().value("version").toString().isEmpty())
+        setNotice(QStringLiteral("Found %1's session. Its scene has not loaded there yet.").arg(m_host));
+}
+
+QString GuestSession::question() const
+{
+    return QStringLiteral(
+        "This is %1's session: %2.\n\n"
+        "It is a program from %1's computer. On this device it runs with your rights: it could read your "
+        "files. So could every change %1 saves while you are in the session. Join only somebody you "
+        "trust.").arg(m_host, m_what);
+}
+
+void GuestSession::agree()
+{
+    if (m_phase != Asking)
+        return;
+    m_agreed = true;
+    introduce();
+    go(Arriving);
+    m_source.accept();
+}
+
+void GuestSession::shown(const QString& versionFolder)
+{
+    m_source.keepOnly(versionFolder);
+    m_notice.clear();
+    if (m_source.connected())
+        go(Inside);
+}
+
+void GuestSession::leave()
+{
+    ++m_try;
+    m_patience.stop();
+    m_source.forget();
+    close();
+    m_code.clear();
+    m_door.clear();
+    m_key.clear();
+    m_knocking.clear();
+    m_hostNode.clear();
+    m_host.clear();
+    m_what.clear();
+    m_notice.clear();
+    m_rooms.clear();
+    m_tried.clear();
+    m_agreed = false;
+    m_known = false;
+    go(Entering);
+}
+
+void GuestSession::giveUpRoom(const QString& notice)
+{
+    m_source.stop();
+    m_tried.insert(m_knocking);
+    m_knocking.clear();
+    m_hostNode.clear();
+    emit hangUp();
+    go(Searching);
+    setNotice(notice);
+    QTimer::singleShot(0, this, &GuestSession::tryNext);
+}
+
+void GuestSession::nodeWent(const QString&)
+{
+    // A guest hears of its host by failed()
+}
+
+void GuestSession::heard(const QString& node, const QVariantMap& message)
+{
+    if (node == m_hostNode)
+        m_carrier.hear(message);
+}
+
+void GuestSession::failed(const QString& reason, const QString& message)
+{
+    if (reason == QLatin1String("no-network")) {
+        setNotice(QStringLiteral("This build has no Clayground.Network: %1").arg(message));
+        return;
+    }
+    // Each failure comes with a reason and once more without; the second has
+    // nothing left to end
+    if (m_knocking.isEmpty())
+        return;
+    const QString room = std::exchange(m_knocking, {});
+    const bool was = !m_hostNode.isEmpty();
+    m_hostNode.clear();
+    m_source.stop();
+    if (was) {
+        const QString host = m_host.isEmpty() ? QStringLiteral("The host") : m_host;
+        const bool left = reason == QLatin1String("host-left");
+        go(Searching);
+        setNotice((left ? QStringLiteral("%1 has ended the session.") : QStringLiteral("The connection to %1 was lost."))
+                      .arg(host)
+                  + (m_agreed ? QStringLiteral(" This is the last scene. It goes on when the session is back.")
+                              : QString()));
+        return;
+    }
+    if (reason == QLatin1String("wrong-password")) {
+        m_tried.insert(room);
+        setNotice(QStringLiteral("The session found here has another code. Check the digits."));
+    } else if (reason == QLatin1String("incompatible-version")) {
+        m_tried.insert(room);
+        setNotice(QStringLiteral("The session found here runs on another version of Clayground than %1. "
+                                 "Both have to be the same.").arg(version()));
+    } else {
+        // Full, or somebody went at the wrong moment: tried again
+        m_tried.insert(room);
+        QTimer::singleShot(kRetryMs, this, [this, room] { m_tried.remove(room); tryNext(); });
+        setNotice(message == QLatin1String("Network full")
+                      ? QStringLiteral("The session is full.")
+                      : QStringLiteral("The session did not answer. Trying again."));
+    }
+    QTimer::singleShot(0, this, &GuestSession::tryNext);
+}

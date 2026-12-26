@@ -1,0 +1,547 @@
+// (c) Clayground Contributors - MIT License, see "LICENSE" file
+//
+// Who gets an answer in a session, and what is taken from whom (#743). The two
+// sides talk through this test instead of a network, so that it can listen,
+// change what they say, and send it again.
+
+#include "livesource.h"
+#include "sandboxshare.h"
+#include "sessioncarrier.h"
+#include "sessioncode.h"
+
+#include <QCryptographicHash>
+#include <QDir>
+#include <QDirIterator>
+#include <QFile>
+#include <QFileInfo>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QProcess>
+#include <QSignalSpy>
+#include <QTemporaryDir>
+#include <QTest>
+#include <memory>
+
+namespace {
+const QString kCode = QStringLiteral("482913706155");
+const QString kTag = QStringLiteral("0123456789abcdef0123456789abcdef");
+const QString kEnds = QStringLiteral("AA:11 BB:22");
+
+// Slow to make, so once
+const QByteArray& key()
+{
+    static const QByteArray made = SessionCode::key(kCode, kTag);
+    return made;
+}
+
+QStringList filesBelow(const QString& folder)
+{
+    QStringList out;
+    QDirIterator it(folder, QDir::Files | QDir::Hidden, QDirIterator::Subdirectories);
+    while (it.hasNext())
+        out << QDir(folder).relativeFilePath(it.next());
+    out.sort();
+    return out;
+}
+} // namespace
+
+class TestSession : public QObject
+{
+    Q_OBJECT
+
+private slots:
+    void init();
+
+    void codes_data();
+    void codes();
+    void aCodeIsRandom();
+    void theKeyNeedsTheCodeAndTheTag();
+
+    void onlyWhatIsForOthersGoes();
+    void whatIsRefused();
+    void whatIsNewIsNamed();
+    void importsFromOutsideAreNamed();
+
+    void theSandboxArrives();
+    void aLargeFileArrivesInPieces();
+    void nothingIsFetchedBeforeItIsAgreedTo();
+    void aSaveArrives();
+    void aWrongWordGetsNothing();
+    void somebodyInBetweenGetsNothing();
+    void whatWasHeardOnceIsWorthNothingInAnotherSession();
+    void whatWasHeardOnceIsWorthNothingAfterANewStart();
+    void anAnswerIsNotTakenForAnotherOne();
+    void namesOfAHostThatMeansHarm_data();
+    void namesOfAHostThatMeansHarm();
+
+private:
+    void put(const QString& path, const QByteArray& content = "x");
+    QString entry() const { return m_dir->filePath("games/room/Sandbox.qml"); }
+    QString came() const { return m_dir->filePath("came"); }
+    QStringList stored() const
+    {
+        QStringList out = filesBelow(came());
+        out.removeIf([](const QString& path) { return path.startsWith("files/"); });
+        return out;
+    }
+    // One friend's side, with the word it goes by
+    struct Friend
+    {
+        SessionCarrier carrier;
+        std::unique_ptr<LiveSource> source;
+    };
+    std::unique_ptr<Friend> aFriend(const QByteArray& word);
+    // Everything either says reaches the other, a moment later as in a network
+    void connectBoth(SandboxShare& share, Friend& one, const QString& peer = "one");
+
+    std::unique_ptr<QTemporaryDir> m_dir;
+    QList<QVariantMap> m_heard;     // what the friend said
+};
+
+void TestSession::init()
+{
+    m_heard.clear();
+    m_dir = std::make_unique<QTemporaryDir>();
+    QCOMPARE(QProcess::execute("git", {"init", "-q", m_dir->filePath("games")}), 0);
+    put("games/room/Sandbox.qml", "import QtQuick\nBlock {}\n");
+    put("games/room/Block.qml", "import QtQuick\nItem {}\n");
+}
+
+void TestSession::put(const QString& path, const QByteArray& content)
+{
+    const QString full = m_dir->filePath(path);
+    QDir().mkpath(QFileInfo(full).absolutePath());
+    QFile file(full);
+    QVERIFY2(file.open(QIODevice::WriteOnly), qPrintable(full));
+    file.write(content);
+}
+
+std::unique_ptr<TestSession::Friend> TestSession::aFriend(const QByteArray& word)
+{
+    auto one = std::make_unique<Friend>();
+    one->source = std::make_unique<LiveSource>(&one->carrier, word, came());
+    one->source->setRefuses(&SandboxShare::staysHere);
+    return one;
+}
+
+void TestSession::connectBoth(SandboxShare& share, Friend& one, const QString& peer)
+{
+    connect(&one.carrier, &SessionCarrier::say, &share, [&share, this, peer](const QVariantMap& m) {
+        m_heard << m;
+        share.hear(peer, m);
+    }, Qt::QueuedConnection);
+    connect(&share, &SandboxShare::say, &one.carrier, [&one, peer](const QString& to, const QVariantMap& m) {
+        if (to == peer)
+            one.carrier.hear(m);
+    }, Qt::QueuedConnection);
+}
+
+// ---------------------------------------------------------------------------
+
+void TestSession::codes_data()
+{
+    QTest::addColumn<QString>("typed");
+    QTest::addColumn<QString>("code");
+    QTest::addColumn<int>("number");
+    QTest::newRow("as read out") << "482 913 706 155" << kCode << 0;
+    QTest::newRow("in one") << kCode << kCode << 0;
+    QTest::newRow("with lines") << " 482-913-706-155 " << kCode << 0;
+    QTest::newRow("with the number") << "482 913 706 155 43" << kCode << 43;
+    QTest::newRow("too few") << "482 913 706 15" << "" << 0;
+    QTest::newRow("too many") << "482 913 706 155 4343" << "" << 0;
+    QTest::newRow("no such number") << "482 913 706 155 255" << "" << 0;
+    QTest::newRow("letters") << "482 913 706 15O" << "" << 0;
+    QTest::newRow("nothing") << "" << "" << 0;
+}
+
+void TestSession::codes()
+{
+    QFETCH(QString, typed);
+    const auto read = SessionCode::read(typed);
+    QTEST(read.code, "code");
+    QTEST(read.number, "number");
+    if (!read.code.isEmpty())
+        QCOMPARE(SessionCode::read(SessionCode::spoken(read.code)).code, read.code);
+}
+
+void TestSession::aCodeIsRandom()
+{
+    QSet<QString> seen;
+    for (int i = 0; i < 200; ++i) {
+        const QString code = SessionCode::make();
+        QCOMPARE(SessionCode::read(code).code, code);
+        seen << code;
+    }
+    QCOMPARE(seen.size(), 200);
+    QVERIFY(SessionCode::isTag(SessionCode::makeTag()));
+    QVERIFY(SessionCode::makeTag() != SessionCode::makeTag());
+    QVERIFY(!SessionCode::isTag("Anna's room"));
+}
+
+void TestSession::theKeyNeedsTheCodeAndTheTag()
+{
+    QCOMPARE(key().size(), 32);
+    QVERIFY(SessionCode::key("482913706156", kTag) != key());
+    QVERIFY(SessionCode::key(kCode, SessionCode::makeTag()) != key());
+    // What is shown at the door says nothing about the word
+    QVERIFY(SessionCode::door(key()).toLatin1() != SessionCode::word(key(), kEnds));
+    QVERIFY(SessionCode::word(key(), kEnds) != SessionCode::word(key(), "AA:11 CC:33"));
+    // A connection without fingerprints has no word, and not an empty one
+    QVERIFY(SessionCode::word(key(), "").isEmpty());
+    SandboxShare share;
+    QSignalSpy said(&share, &SandboxShare::say);
+    share.admit("one", {});
+    share.hear("one", {{"q", 1}, {"g", "/turn"}, {"n", "n"}});
+    QCOMPARE(said.count(), 0);
+}
+
+// ---------------------------------------------------------------------------
+
+void TestSession::onlyWhatIsForOthersGoes()
+{
+    put("games/room/assets/map.svg");
+    put("games/room/.env", "password");
+    put("games/room/.clay/crew/annotations/index.json", "password");
+    put("games/room/deep/.hidden/key", "password");
+    put("games/room/private.txt", "password");
+    put("games/room/drafts/letter.txt", "password");
+    put("games/.gitignore", "private.txt\ndrafts/\n*.qsb\n");
+    put("games/room/wall.frag");
+    put("games/room/wall.frag.qsb");
+    put("games/room/other.qsb", "password");
+    put("games/room/libthing.dylib", "password");
+    put("games/room/libthing.so.1", "password");
+    put("games/room/thing.DLL", "password");
+    put("games/kits/Wall.qml", "password");
+    put("outside/key", "password");
+    QVERIFY(QFile::link(m_dir->filePath("outside/key"), m_dir->filePath("games/room/linked.txt")));
+    QVERIFY(QFile::link(m_dir->filePath("outside"), m_dir->filePath("games/room/linked")));
+    QVERIFY(QFile::link(m_dir->filePath("games/kits/Wall.qml"), m_dir->filePath("games/room/Wall.qml")));
+    QVERIFY(QFile::link("Block.qml", m_dir->filePath("games/room/Same.qml")));
+    QVERIFY(QFile::link(".env", m_dir->filePath("games/room/settings.txt")));
+    QVERIFY(QFile::link("private.txt", m_dir->filePath("games/room/public.txt")));
+
+    SandboxShare share;
+    QString why;
+    QVERIFY2(share.take(entry(), &why), qPrintable(why));
+    QCOMPARE(share.paths(), QStringList({"Block.qml", "Same.qml", "Sandbox.qml", "assets/map.svg",
+                                         "wall.frag", "wall.frag.qsb"}));
+    QCOMPARE(share.folder(), QFileInfo(entry()).absolutePath());
+}
+
+void TestSession::whatIsRefused()
+{
+    SandboxShare share;
+    QString why;
+    put("loose/Sandbox.qml", "Item {}");
+    put("loose/taxes.pdf", "password");
+    QVERIFY(!share.take(m_dir->filePath("loose/Sandbox.qml"), &why));
+    QVERIFY2(why.contains("in no git checkout"), qPrintable(why));
+    QVERIFY(share.paths().isEmpty());
+
+    QVERIFY(share.take(entry()));
+    put("games/room/large.bin", QByteArray(SandboxShare::kMaxBytes, 'x'));
+    QVERIFY(!share.take(entry(), &why));
+    QVERIFY2(why.contains("50 MB"), qPrintable(why));
+    // Nor is what went before given any more
+    QVERIFY(share.paths().isEmpty());
+    QFile::remove(m_dir->filePath("games/room/large.bin"));
+
+    for (int i = 0; i < SandboxShare::kMaxFiles; ++i)
+        put(QStringLiteral("games/room/many/%1").arg(i), "");
+    QVERIFY(!share.take(entry(), &why));
+    QVERIFY2(why.contains("more than 500"), qPrintable(why));
+
+    put("games/.gitignore", "Sandbox.qml\nmany\n");
+    QVERIFY(!share.take(entry(), &why));
+    QVERIFY2(why.contains("git ignores"), qPrintable(why));
+}
+
+void TestSession::whatIsNewIsNamed()
+{
+    SandboxShare share;
+    QVERIFY(share.take(entry()));
+    QCOMPARE(share.added(), QStringList());
+    put("games/room/letter.txt");
+    QVERIFY(share.take(entry()));
+    QCOMPARE(share.added(), QStringList({"letter.txt"}));
+    QVERIFY(share.take(entry()));
+    QCOMPARE(share.added(), QStringList());
+}
+
+void TestSession::importsFromOutsideAreNamed()
+{
+    put("games/room/Sandbox.qml", "import QtQuick\nimport \"../kits\"\nimport \"parts\"\nItem {}\n");
+    put("games/room/parts/calc.js", ".import \"../../shared/more.js\" as More\n.import \"../own.js\" as Own\n");
+    SandboxShare share;
+    QVERIFY(share.take(entry()));
+    QCOMPARE(share.outside(), QStringList({"Sandbox.qml imports ../kits",
+                                           "parts/calc.js imports ../../shared/more.js"}));
+}
+
+// ---------------------------------------------------------------------------
+
+void TestSession::theSandboxArrives()
+{
+    put("games/room/assets/empty.txt", "");
+    SandboxShare share;
+    share.setAbout({{"host", "Anna"}});
+    QVERIFY(share.take(entry()));
+    const QByteArray word = SessionCode::word(key(), kEnds);
+    share.admit("one", word);
+    auto one = aFriend(word);
+    connectBoth(share, *one);
+    QSignalSpy ready(one->source.get(), &LiveSource::ready);
+    QSignalSpy proven(&share, &SandboxShare::proven);
+    one->source->setIntroduction("&as=B%26n");
+    one->source->start();
+    QVERIFY(ready.wait(5000));
+    const QString folder = ready.at(0).at(0).toString();
+    QCOMPARE(filesBelow(folder), QStringList({"Block.qml", "Sandbox.qml", "assets/empty.txt"}));
+    QCOMPARE(ready.at(0).at(1).toString(), folder + "/Sandbox.qml");
+    QCOMPARE(one->source->state().value("session").toObject().value("host").toString(), QString("Anna"));
+    QVERIFY(share.isProven("one"));
+    QCOMPARE(proven.at(0).at(1).value<QUrlQuery>().queryItemValue("as", QUrl::FullyDecoded), QString("B&n"));
+}
+
+void TestSession::aLargeFileArrivesInPieces()
+{
+    QByteArray large;
+    for (int i = 0; large.size() < 5 * SandboxShare::kAhead * SandboxShare::kPiece + 77; ++i)
+        large += QByteArray::number(i * 7919);
+    put("games/room/large.bin", large);
+    // Exactly at the edge of what is sent before the friend asks for more
+    put("games/room/edge.bin", large.left(SandboxShare::kAhead * SandboxShare::kPiece));
+    SandboxShare share;
+    QVERIFY(share.take(entry()));
+    share.admit("one", "word");
+    auto one = aFriend("word");
+    connectBoth(share, *one);
+    int longest = 0;
+    connect(&share, &SandboxShare::say, this, [&](const QString&, const QVariantMap& m) {
+        longest = qMax(longest, int(m.value("d").toString().size()));
+    });
+    QSignalSpy ready(one->source.get(), &LiveSource::ready);
+    one->source->start();
+    QVERIFY(ready.wait(10000));
+    QFile file(ready.at(0).at(0).toString() + "/large.bin");
+    QVERIFY(file.open(QIODevice::ReadOnly));
+    QVERIFY(file.readAll() == large);
+    // A message has to get through any data channel
+    QVERIFY(longest < 60000);
+}
+
+void TestSession::nothingIsFetchedBeforeItIsAgreedTo()
+{
+    SandboxShare share;
+    QVERIFY(share.take(entry()));
+    share.admit("one", "word");
+    auto one = aFriend("word");
+    one->source->setAsksFirst(true);
+    connectBoth(share, *one);
+    QSignalSpy offered(one->source.get(), &LiveSource::offered);
+    QSignalSpy ready(one->source.get(), &LiveSource::ready);
+    one->source->start();
+    QVERIFY(offered.wait(5000));
+    QVERIFY(!ready.wait(300));
+    for (const auto& said : std::as_const(m_heard))
+        QVERIFY(!said.value("g").toString().startsWith("/file"));
+    QCOMPARE(filesBelow(came()), QStringList());
+    one->source->accept();
+    QVERIFY(ready.wait(5000));
+
+    // Somebody else's needs another answer
+    one->source->forget();
+    QCOMPARE(filesBelow(came()), QStringList());
+    one->source->start();
+    QVERIFY(offered.wait(5000));
+    QVERIFY(!ready.wait(300));
+}
+
+void TestSession::aSaveArrives()
+{
+    SandboxShare share;
+    QVERIFY(share.take(entry()));
+    share.admit("one", "word");
+    auto one = aFriend("word");
+    connectBoth(share, *one);
+    QSignalSpy ready(one->source.get(), &LiveSource::ready);
+    one->source->start();
+    QVERIFY(ready.wait(5000));
+    // The snapshot counts and not the disk: a save that has not loaded at the
+    // host goes nowhere
+    put("games/room/Block.qml", "import QtQuick\nItem { width: 1 }\n");
+    QVERIFY(!ready.wait(300));
+    QVERIFY(share.take(entry()));
+    QVERIFY(ready.wait(5000));
+    QFile block(ready.at(1).at(0).toString() + "/Block.qml");
+    QVERIFY(block.open(QIODevice::ReadOnly));
+    QVERIFY(block.readAll().contains("width: 1"));
+    // Loaded again without a change is no news
+    QVERIFY(share.take(entry()));
+    QVERIFY(!ready.wait(300));
+}
+
+void TestSession::aWrongWordGetsNothing()
+{
+    SandboxShare share;
+    QVERIFY(share.take(entry()));
+    share.admit("one", SessionCode::word(key(), kEnds));
+    QSignalSpy wrong(&share, &SandboxShare::wrongProof);
+    QSignalSpy said(&share, &SandboxShare::say);
+    // Straight to the files, without a proof and with one of another word
+    const QString file = "/file/" + QString::fromLatin1(
+        QCryptographicHash::hash("import QtQuick\nItem {}\n", QCryptographicHash::Sha256).toHex());
+    for (const QString& target : {QStringLiteral("/state?known="), file}) {
+        share.hear("one", {{"q", 1}, {"g", target}, {"n", "n"}});
+        share.hear("one", {{"q", 1}, {"g", target}, {"n", "n"},
+                           {"p", QString::fromLatin1(LiveSource::proof("other", {"question", "n", "", target.toUtf8()}))}});
+    }
+    QCOMPARE(wrong.count(), 4);
+    for (const auto& answer : std::as_const(said)) {
+        const QVariantMap message = answer.at(1).toMap();
+        QCOMPARE(message.value("c").toInt(), 403);
+        QVERIFY(!message.contains("d") && !message.contains("p"));
+    }
+    QVERIFY(!share.isProven("one"));
+    // And somebody nobody let in is not even answered
+    said.clear();
+    share.hear("two", {{"q", 1}, {"g", "/turn"}, {"n", "n"}});
+    QCOMPARE(said.count(), 0);
+}
+
+// All that is said reaches the other side, but the two are not on one
+// connection: the fingerprints differ
+void TestSession::somebodyInBetweenGetsNothing()
+{
+    SandboxShare share;
+    QVERIFY(share.take(entry()));
+    share.admit("one", SessionCode::word(key(), "AA:11 EE:55"));
+    auto one = aFriend(SessionCode::word(key(), "BB:22 EE:55"));
+    connectBoth(share, *one);
+    QSignalSpy unanswered(one->source.get(), &LiveSource::unanswered);
+    QSignalSpy ready(one->source.get(), &LiveSource::ready);
+    one->source->start();
+    QVERIFY(unanswered.wait(5000));
+    QVERIFY(!ready.wait(1500));
+    QVERIFY(!one->source->connected());
+    QVERIFY(one->source->state().isEmpty());
+    QCOMPARE(filesBelow(came()), QStringList());
+    QVERIFY(!share.isProven("one"));
+}
+
+void TestSession::whatWasHeardOnceIsWorthNothingInAnotherSession()
+{
+    SandboxShare share;
+    QVERIFY(share.take(entry()));
+    const QByteArray word = SessionCode::word(key(), kEnds);
+    share.admit("one", word);
+    auto one = aFriend(word);
+    connectBoth(share, *one);
+    QSignalSpy ready(one->source.get(), &LiveSource::ready);
+    one->source->start();
+    QVERIFY(ready.wait(5000));
+
+    // The same host and code, another connection
+    SandboxShare next;
+    QVERIFY(next.take(entry()));
+    next.admit("one", SessionCode::word(key(), "AA:11 CC:33"));
+    QSignalSpy said(&next, &SandboxShare::say);
+    for (const auto& message : std::as_const(m_heard))
+        next.hear("one", message);
+    QVERIFY(said.count() > 2);
+    for (const auto& answer : std::as_const(said))
+        QVERIFY(answer.at(1).toMap().value("c").toInt() == 403
+                || QByteArray::fromBase64(answer.at(1).toMap().value("d").toByteArray()).startsWith("{\"turn\""));
+    QVERIFY(!next.isProven("one"));
+}
+
+void TestSession::whatWasHeardOnceIsWorthNothingAfterANewStart()
+{
+    SandboxShare share;
+    QVERIFY(share.take(entry()));
+    share.admit("one", "word");
+    auto one = aFriend("word");
+    connectBoth(share, *one);
+    QSignalSpy ready(one->source.get(), &LiveSource::ready);
+    one->source->start();
+    QVERIFY(ready.wait(5000));
+    // Even the same word: each start has a turn of its own
+    one->source->stop();
+    share.dismiss("one");
+    share.admit("one", "word");
+    QSignalSpy wrong(&share, &SandboxShare::wrongProof);
+    const auto heard = m_heard;
+    for (const auto& message : heard)
+        if (message.value("g").toString() != "/turn" && message.contains("g"))
+            share.hear("one", message);
+    QVERIFY(wrong.count() > 1);
+    QVERIFY(!share.isProven("one"));
+}
+
+// An answer that is right for one question, given to another
+void TestSession::anAnswerIsNotTakenForAnotherOne()
+{
+    auto one = aFriend("word");
+    QHash<QString, QVariantMap> asked;
+    connect(&one->carrier, &SessionCarrier::say, this, [&](const QVariantMap& m) {
+        asked.insert(m.value("g").toString().section('?', 0, 0), m);
+    });
+    QSignalSpy unanswered(one->source.get(), &LiveSource::unanswered);
+    one->source->start();
+    QVERIFY(asked.contains("/turn"));
+    const QByteArray body = "{\"turn\":\"t\"}";
+    const QVariantMap question = asked.value("/turn");
+    one->carrier.hear({{"a", question.value("q")}, {"c", 200}, {"z", body.size()}, {"at", 0},
+                       {"d", QString::fromLatin1(body.toBase64())},
+                       {"p", QString::fromLatin1(LiveSource::proof("word", {"answer", "older", "/turn", body}))}});
+    QCOMPARE(unanswered.count(), 1);
+    QVERIFY(!asked.contains("/state"));
+}
+
+void TestSession::namesOfAHostThatMeansHarm_data()
+{
+    QTest::addColumn<QString>("path");
+    QTest::newRow("out of the folder") << "../../escaped.qml";
+    QTest::newRow("out of it later") << "parts/../../../escaped.qml";
+    QTest::newRow("from the root") << "/escaped.qml";
+    QTest::newRow("hidden") << ".clay/inspect/request.json";
+    QTest::newRow("hidden deeper") << "parts/.ssh/config";
+    QTest::newRow("built code") << "parts/libthing.dylib";
+}
+
+// It knows the word, so all it says is proven. That is no reason to write
+// where it wants.
+void TestSession::namesOfAHostThatMeansHarm()
+{
+    QFETCH(QString, path);
+    if (QDir::isAbsolutePath(path))
+        path = m_dir->filePath("escaped.qml");
+    const QByteArray content = "harm";
+    const QString hash = QString::fromLatin1(QCryptographicHash::hash(content, QCryptographicHash::Sha256).toHex());
+    const QJsonObject state{{"version", "1"}, {"stamp", "1"}, {"entry", "Sandbox.qml"},
+                            {"files", QJsonArray{QJsonObject{{"path", "Sandbox.qml"}, {"size", 4}, {"sha256", hash}},
+                                                 QJsonObject{{"path", path}, {"size", 4}, {"sha256", hash}}}}};
+    auto one = aFriend("word");
+    int files = 0;
+    connect(&one->carrier, &SessionCarrier::say, this, [&](const QVariantMap& m) {
+        const QByteArray target = m.value("g").toByteArray();
+        QByteArray body = target == "/turn" ? "{\"turn\":\"t\"}"
+            : target.startsWith("/state") ? QJsonDocument(state).toJson() : content;
+        files += target.startsWith("/file");
+        one->carrier.hear({{"a", m.value("q")}, {"c", 200}, {"z", body.size()}, {"at", 0},
+                           {"d", QString::fromLatin1(body.toBase64())},
+                           {"p", QString::fromLatin1(LiveSource::proof(
+                               "word", {"answer", m.value("n").toByteArray(), target, body}))}});
+    }, Qt::QueuedConnection);
+    const QStringList before = filesBelow(m_dir->path());
+    QSignalSpy ready(one->source.get(), &LiveSource::ready);
+    QTest::ignoreMessage(QtWarningMsg, QRegularExpression("live: refused a file named"));
+    one->source->start();
+    QVERIFY(!ready.wait(700));
+    QCOMPARE(files, 0);
+    QCOMPARE(filesBelow(m_dir->path()), before);
+}
+
+QTEST_GUILESS_MAIN(TestSession)
+#include "tst_session.moc"

@@ -91,9 +91,20 @@ void LiveSource::stop()
 void LiveSource::accept()
 {
     m_accepted = true;
-    // What was offered may be an older version by now
+    // Asked anew, as what was offered may be an older version by now - and as
+    // if nothing was known, or the answer waits until something changes
+    m_stamp.clear();
     if (m_running)
         ask();
+}
+
+void LiveSource::forget()
+{
+    stop();
+    m_accepted = false;
+    m_version.clear();
+    m_state = {};
+    keepOnly({});
 }
 
 void LiveSource::get(const QByteArray& target, const Taker& take)
@@ -192,7 +203,7 @@ void LiveSource::fetchMissing()
     for (const auto& file : files) {
         const QString hash = file.toObject().value("sha256").toString();
         const QString path = file.toObject().value("path").toString();
-        if (!isHash(hash) || !isSafePath(path)) {
+        if (!isHash(hash) || !isSafePath(path) || (m_refuses && m_refuses(path))) {
             qWarning().noquote() << "live: refused a file named" << path;
             askLater();
             return;

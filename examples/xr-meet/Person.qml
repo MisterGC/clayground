@@ -21,6 +21,13 @@ Node {
     required property string nodeId
     required property var network
     property color color: "#e07a3f"
+    // Somebody at a window has no hands to show, and a screen in place of the
+    // headset
+    property bool atWindow: false
+    // Whoever looks from nearer than this to the head does not see it, or they
+    // would look at it from the inside; 0 always shows it
+    property real nearest: 0
+    property vector3d eyes: Qt.vector3d(0, 0, 0)
 
     // The body as it is shown; null before the first message
     readonly property var body: _body
@@ -120,9 +127,18 @@ Node {
         id: head
         position: person._body ? person._body.head.p : Qt.vector3d(0, 0, 0)
         rotation: person._body ? person._body.head.q : Qt.quaternion(1, 0, 0, 0)
+        visible: person.nearest <= 0
+                 || head.position.minus(person.eyes).length() > person.nearest
         Part { source: "#Sphere"; z: 8; scale: Qt.vector3d(0.19, 0.24, 0.21) }
         // The headset, on the side they look to
-        Part { source: "#Cube"; z: -4; scale: Qt.vector3d(0.17, 0.09, 0.07); tint: "#20242e" }
+        Part {
+            source: "#Cube"; z: -4; scale: Qt.vector3d(0.17, 0.09, 0.07); tint: "#20242e"
+            visible: !person.atWindow
+        }
+        Part {
+            source: "#Cube"; z: -22; scale: Qt.vector3d(0.36, 0.22, 0.015); tint: "#20242e"
+            visible: person.atWindow
+        }
     }
     component Hand: Node {
         id: hand

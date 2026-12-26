@@ -52,11 +52,19 @@ public:
     // accept(). Everything after that comes without another question.
     void setAsksFirst(bool on) { m_asksFirst = on; }
     void accept();
+    // A name for which this says yes is refused, as one that leaves the folder
+    // is, and the whole version with it.
+    void setRefuses(const std::function<bool(const QString&)>& refuses) { m_refuses = refuses; }
+    // Another sandbox may come next, from somebody else: agreed to anew, and
+    // fetched whole.
+    void forget();
 
     // The scene shown now comes from this version folder; the others can go.
     void keepOnly(const QString& versionFolder);
 
     bool connected() const { return m_connected; }
+    // Whether a version was named by ready()
+    bool hasVersion() const { return !m_version.isEmpty(); }
     bool needsInstall() const { return m_needsInstall; }
     // The name of the sandbox, the same for all of its versions, whose folders
     // here are not. For what is kept of it on this device (#735).
@@ -96,6 +104,7 @@ private:
     };
 
     Carrier* m_carrier = nullptr;
+    std::function<bool(const QString&)> m_refuses;
     QByteArray m_word;
     QString m_folder;
     QTimer m_again;
