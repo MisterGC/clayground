@@ -22,12 +22,16 @@ clay_plugin(Xr
         monitor_frame.frag
         monitor_screen.vert
         monitor_screen.frag
+        note_mark.vert
+        note_mark.frag
     QML_FILES
         ComfortPanel.qml
         ComfortSettings.qml
         HandRay.qml
         LaserPointer.qml
         MonitorFrame.qml
+        NoteMarks.qml
+        NotePanel.qml
         SceneNotes.qml
         StillScreen.qml
         XrScene.qml
