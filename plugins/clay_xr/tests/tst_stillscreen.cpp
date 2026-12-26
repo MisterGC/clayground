@@ -4,7 +4,8 @@
 // without a headset: StillScreen.qml in a window whose main view draws the way
 // the headset's does. The screen has to show what the stand-in sees, the right
 // way up and in the colours of the scene, without the viewer's hands, and in
-// front of the cover that dims the room and of a wall nearer than itself.
+// front of the cover that dims the room and of a wall nearer than itself. And
+// the laser pointer's beam and dot, in the room and over the screen (#734).
 //
 // Run twice, with the platform's own graphics API and with OpenGL: a Quest app
 // uses OpenGL, where a view's picture is stored the other way up. The test
@@ -20,6 +21,7 @@
 #include <QSurfaceFormat>
 #include <QTemporaryDir>
 #include <QTest>
+#include <QVector3D>
 #include <QVersionNumber>
 #include <QtMath>
 
@@ -41,6 +43,10 @@ Item {
     property bool nearWall: false
     property bool plainMaterial: false
     property real fade: 0
+    // The laser pointer: where its dot is, and what it is drawn over
+    property bool pointing: false
+    property vector3d spot: Qt.vector3d(0, 0, 0)
+    property string over: ""
     readonly property bool possible: still.possible
     readonly property bool shown: still.shown
     function walk() {
@@ -73,7 +79,7 @@ Item {
             PerspectiveCamera {
                 id: head
                 y: 160
-                clipNear: 5; clipFar: 1000
+                clipNear: 5; clipFar: 10000
                 ComfortVignette3D { running: false; strength: "off"; fade: root.dimmed ? 0.6 : 0 }
             }
             // Held in the hand: beside the screen for the viewer, right in
@@ -86,13 +92,31 @@ Item {
         Plain { position: Qt.vector3d(-45, 0, -100); scale: Qt.vector3d(0.2, 0.2, 1); color: "#c04020" }
         Plain { visible: root.nearWall; z: -20; scale: Qt.vector3d(4, 4, 1); color: "#00ff00" }
 
+        Node {
+            id: hand
+            position: Qt.vector3d(20, -30, -30)
+            readonly property vector3d way: root.spot.minus(position)
+            rotation: Quaternion.lookAt(Qt.vector3d(0, 0, 0), way)
+        }
+        HandRay {
+            id: ray
+            from: hand
+            on: root.pointing
+            laser: true
+            eye: head
+            reach: hand.way.length()
+            meets: true
+            over: root.over
+            fade: root.fade
+        }
+
         StillScreen {
             id: still
             scene: scene
             room: room
             head: head
             walker: walker
-            viewerNodes: [room, still]
+            viewerNodes: [room, still, ray]
             canvas: root.ready ? root : null
             environment: main.environment
             wanted: true
@@ -141,9 +165,16 @@ private slots:
     void aNearWallDoesNotCoverIt();
     void fadesWithATeleport();
     void hasTheFrameOfAMonitor();
+    void theLaserIsSeenAcrossAHall();
+    void theLaserIsOverTheScreen();
+    void theLaserIsBrightInTheDimmedRoom();
+    void theLaserEndsBehindTheScreen();
     void goesWithTheWalk();
 
 private:
+    void pointAt(double x, double y, double z, const QString &over);
+    // The dot is there, in its colour and with its rim
+    static bool dotAt(const QImage &image, double x, double y, double z);
     QImage grab(const QString &name);
     // The colour at (x, y), in units of the scene at \a depth ahead
     static QColor at(const QImage &image, double x, double y, double depth = 100.0);
@@ -306,6 +337,86 @@ void TestStillScreen::hasTheFrameOfAMonitor()
     m_view->rootObject()->setProperty("fade", 1.0);
     for (const QColor &part : parts(grab(QStringLiteral("frame_faded"))))
         QVERIFY2(part.lightness() < 4, qPrintable(part.name()));
+}
+
+void TestStillScreen::pointAt(double x, double y, double z, const QString &over)
+{
+    QObject *root = m_view->rootObject();
+    root->setProperty("spot", QVector3D(x, y, z));
+    root->setProperty("over", over);
+    root->setProperty("pointing", true);
+}
+
+bool TestStillScreen::dotAt(const QImage &image, double x, double y, double z)
+{
+    const QColor middle = at(image, x, y, -z);
+    const double focal = image.height() / 2.0 / std::tan(qDegreesToRadians(30.0));
+    const QPoint spot(int(image.width() / 2.0 - x / z * focal), int(image.height() / 2.0 + y / z * focal));
+    int white = 0;
+    for (int dx = -8; dx <= 8; ++dx)
+        for (int dy = -8; dy <= 8; ++dy) {
+            const QColor c(image.pixel(spot + QPoint(dx, dy)));
+            white += c.red() > 200 && c.green() > 200 && c.blue() > 200;
+        }
+    return middle.red() > 180 && middle.green() < 110 && middle.blue() < 110 && white > 0;
+}
+
+void TestStillScreen::theLaserIsSeenAcrossAHall()
+{
+    QVERIFY(!dotAt(grab(QStringLiteral("laser_off")), -1350, 900, -3000));
+    pointAt(-1350, 900, -3000, QString());      // 34 m away
+    const QImage image = grab(QStringLiteral("laser_far"));
+    QVERIFY(dotAt(image, -1350, 900, -3000));
+    // The beam, about a pixel of this window wide, is there all the way
+    const QVector3D hand(20, -30, -30), end(-1350, 900, -3000);
+    const double focal = image.height() / 2.0 / std::tan(qDegreesToRadians(30.0));
+    for (double part = 0.3; part < 0.9; part += 0.05) {
+        const QVector3D p = hand + (end - hand) * part;
+        int most = 0;
+        for (int dx = -1; dx <= 1; ++dx)
+            for (int dy = -1; dy <= 1; ++dy) {
+                const QColor c(image.pixel(int(image.width() / 2.0 - p.x() / p.z() * focal) + dx,
+                                           int(image.height() / 2.0 + p.y() / p.z() * focal) + dy));
+                most = qMax(most, c.red() - c.green());
+            }
+        QVERIFY2(most > 40, qPrintable(QStringLiteral("at %1 of the way: %2").arg(part).arg(most)));
+    }
+    // A wall in front of it hides it
+    m_view->rootObject()->setProperty("nearWall", true);
+    QVERIFY(!dotAt(grab(QStringLiteral("laser_wall")), -1350, 900, -3000));
+}
+
+void TestStillScreen::theLaserIsOverTheScreen()
+{
+    pointAt(-10, 5, -100, QStringLiteral("screen"));
+    QVERIFY(dotAt(grab(QStringLiteral("laser_screen")), -10, 5, -100));
+    // The screen is nearer than anything of the room, so without this
+    m_view->rootObject()->setProperty("over", QString());
+    QVERIFY(!dotAt(grab(QStringLiteral("laser_screen_not_over")), -10, 5, -100));
+    m_view->rootObject()->setProperty("over", QStringLiteral("screen"));
+    m_view->rootObject()->setProperty("dimmed", true);
+    QVERIFY(dotAt(grab(QStringLiteral("laser_screen_dimmed")), -10, 5, -100));
+    m_view->rootObject()->setProperty("fade", 1.0);
+    const QColor faded = at(grab(QStringLiteral("laser_screen_faded")), -10, 5);
+    QVERIFY2(faded.lightness() < 4, qPrintable(faded.name()));
+}
+
+void TestStillScreen::theLaserIsBrightInTheDimmedRoom()
+{
+    m_view->rootObject()->setProperty("dimmed", true);
+    pointAt(-400, 300, -1000, QStringLiteral("room"));
+    QVERIFY(dotAt(grab(QStringLiteral("laser_room")), -400, 300, -1000));
+    m_view->rootObject()->setProperty("over", QString());
+    QVERIFY2(!dotAt(grab(QStringLiteral("laser_room_not_over")), -400, 300, -1000),
+             "the cover is over what is only in the room");
+}
+
+void TestStillScreen::theLaserEndsBehindTheScreen()
+{
+    const QImage before = grab(QStringLiteral("laser_behind_off"));
+    pointAt(-100, 50, -1000, QStringLiteral("room"));
+    const QImage image = grab(QStringLiteral("laser_behind"));
+    QCOMPARE(at(image, -100, 50, 1000), at(before, -100, 50, 1000));
 }
 
 void TestStillScreen::goesWithTheWalk()
