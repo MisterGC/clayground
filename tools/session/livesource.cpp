@@ -98,6 +98,13 @@ void LiveSource::accept()
         ask();
 }
 
+void LiveSource::askAgain()
+{
+    m_accepted = false;
+    // Fetched and shown anew, also when it is the same
+    m_version.clear();
+}
+
 void LiveSource::forget()
 {
     stop();
@@ -176,6 +183,7 @@ void LiveSource::onState(const Carrier::Answer& answer)
     }
     m_state = doc.object();
     m_stamp = m_state.value("stamp").toString();
+    emit told();
     setConnected(true);
     const bool install = m_state.value("install").toBool();
     if (install != m_needsInstall) {

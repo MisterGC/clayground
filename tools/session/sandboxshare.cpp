@@ -275,6 +275,10 @@ void SandboxShare::question(const QString& peer, const QVariantMap& message)
                          message.value("g").toString().toUtf8()};
     const Peer known = m_peers.value(peer);
     if (asked.target == "/turn") {
+        // A new start: what was still on its way belongs to one that is over,
+        // and nobody will ask for the rest of it
+        m_sending.remove(peer);
+        m_waiting.removeIf([&](const Question& q) { return q.peer == peer; });
         answer(asked, 200, compact({{"turn", QString::fromLatin1(known.turn)}}));
         return;
     }
@@ -297,9 +301,7 @@ void SandboxShare::question(const QString& peer, const QVariantMap& message)
             m_tick.start();
             return;
         }
-        QJsonObject state = m_state;
-        state.insert("session", m_about);
-        answer(asked, 200, compact(state));
+        answerState(asked);
         return;
     }
     if (target.startsWith(QLatin1String("/file/"))) {
@@ -310,6 +312,20 @@ void SandboxShare::question(const QString& peer, const QVariantMap& message)
         }
     }
     answer(asked, 404);
+}
+
+void SandboxShare::answerState(const Question& question)
+{
+    QJsonObject about = m_about;
+    if (m_aboutFor) {
+        const QString target = QString::fromUtf8(question.target);
+        const QJsonObject more = m_aboutFor(question.peer, QUrlQuery(target.mid(target.indexOf(u'?') + 1)));
+        for (auto it = more.begin(); it != more.end(); ++it)
+            about.insert(it.key(), it.value());
+    }
+    QJsonObject state = m_state;
+    state.insert("session", about);
+    answer(question, 200, compact(state));
 }
 
 void SandboxShare::answer(const Question& question, int code, const QByteArray& body)
@@ -353,12 +369,10 @@ void SandboxShare::sendPieces(const QString& peer, double id, qsizetype from, QV
 
 void SandboxShare::tellNews()
 {
-    QJsonObject state = m_state;
-    state.insert("session", m_about);
     const auto waiting = std::exchange(m_waiting, {});
     m_tick.stop();
     for (const Question& question : waiting)
-        answer(question, 200, compact(state));
+        answerState(question);
 }
 
 void SandboxShare::tick()
@@ -369,8 +383,6 @@ void SandboxShare::tick()
     m_waiting = waiting;
     if (m_waiting.isEmpty())
         m_tick.stop();
-    QJsonObject state = m_state;
-    state.insert("session", m_about);
     for (const Question& question : std::as_const(due))
-        answer(question, 200, compact(state));
+        answerState(question);
 }

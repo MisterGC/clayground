@@ -1027,6 +1027,13 @@ Item {
             _backend.sendRaw(nodeId, json)
     }
 
+    // For the Dojo's sessions, not API, and not in a browser (#743): the host
+    // keeps a node apart from the others until it lets it in, or ends its
+    // connection. Hold it in onNodeJoined, before it hears of anybody.
+    function _holdNode(nodeId) { _backend.holdNode(nodeId) }
+    function _releaseNode(nodeId) { _backend.releaseNode(nodeId) }
+    function _removeNode(nodeId) { _backend.removeNode(nodeId) }
+
     // Test hook, not API: the sequence entries this node keeps for object
     // states, which despawns free again (net gym, #306)
     function _objectSequenceEntries() {

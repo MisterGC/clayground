@@ -52,6 +52,8 @@ public:
     // accept(). Everything after that comes without another question.
     void setAsksFirst(bool on) { m_asksFirst = on; }
     void accept();
+    // The next version needs another answer, whatever was agreed to before.
+    void askAgain();
     // A name for which this says yes is refused, as one that leaves the folder
     // is, and the whole version with it.
     void setRefuses(const std::function<bool(const QString&)>& refuses) { m_refuses = refuses; }
@@ -74,6 +76,8 @@ public:
 
 signals:
     void offered();
+    // state() is another answer, before anything is done with it
+    void told();
     // A question got no answer from somebody with the word
     void unanswered();
     void ready(const QString& versionFolder, const QString& entryFile);

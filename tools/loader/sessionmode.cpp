@@ -26,6 +26,8 @@ namespace {
 // The dojo sets it for the loaders it starts, so that a loader started again,
 // after a rebuild or a crash, goes on with the session it had
 constexpr const char* kCodeVar = "CLAY_SESSION_CODE";
+// What its guests know it again by
+constexpr const char* kSecretVar = "CLAY_SESSION_SECRET";
 
 const QString kFolder = QStringLiteral("clayground-session-");
 
@@ -79,7 +81,7 @@ SessionMode::SessionMode(Side side, ClayLiveLoader* loader, HotReloadContainer* 
         QString code = SessionCode::read(qEnvironmentVariable(kCodeVar)).code;
         if (code.isEmpty())
             code = SessionCode::make();
-        m_host = std::make_unique<HostSession>(code);
+        m_host = std::make_unique<HostSession>(code, qEnvironmentVariable(kSecretVar));
         m_bar = new SessionBar(QStringLiteral("End session"), window);
         connect(m_bar, &SessionBar::left, this, [this] {
             m_host->close();

@@ -98,7 +98,9 @@ public slots:
 
 signals:
     void changed();
-    // To the room
+    // To the room. A host's node takes no part until it is let in.
+    void letIn(const QString& node);
+    void putOut(const QString& node);
     void say(const QString& node, const QVariantMap& message);
     void knock(const QString& code, const QString& door);
     void askNumber(int number);
@@ -123,7 +125,12 @@ class HostSession : public Session
     Q_OBJECT
 
 public:
-    explicit HostSession(const QString& code, QObject* parent = nullptr);
+    // How long a node may be there without proving the code
+    static constexpr int kProveMs = 5000;
+
+    // The secret is what guests know this host again by; one that comes back
+    // for the same guests has the same. Another one for every host otherwise.
+    explicit HostSession(const QString& code, const QString& secret = {}, QObject* parent = nullptr);
     ~HostSession() override { close(true); }
 
     bool hosting() const override { return true; }
@@ -152,11 +159,15 @@ private:
     {
         QString name;
         bool in = false;        // agreed, and sees the scene
+        QByteArray word;
+        QString id;             // what its token was made for
     };
+    QJsonObject aboutFor(const QString& node, const QUrlQuery& query);
     void introduce(const QString& node, const QUrlQuery& query);
 
     QString m_code;
     QString m_tag;
+    QString m_secret;
     QByteArray m_key;
     SandboxShare m_share;
     QString m_entry;
@@ -222,6 +233,7 @@ private:
     void go(Phase phase);
     void tryNext();
     void onConnected();
+    void onTold();
     void giveUpRoom(const QString& notice);
     void introduce();
 
@@ -240,6 +252,10 @@ private:
     QString m_host;
     QString m_what;
     QString m_notice;
+    QByteArray m_word;
+    QString m_id;                   // under which the host knows this guest,
+    QString m_token;                // and what only that host can make for it
+    bool m_other = false;           // another host than the one agreed to
     bool m_agreed = false;
     bool m_known = false;           // the host has proven the code
     int m_try = 0;                  // a key made for an older try is not used

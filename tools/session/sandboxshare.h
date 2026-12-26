@@ -12,6 +12,7 @@
 #include <QTimer>
 #include <QUrlQuery>
 #include <QVariantMap>
+#include <functional>
 
 // The host's side of a session's sandbox (#743): which files go, and an answer
 // to each question about them from somebody who has the word. It speaks what
@@ -56,6 +57,9 @@ public:
 
     // Goes with every answer about the state: who the host is, and so on
     void setAbout(const QJsonObject& about) { m_about = about; }
+    // And what is only for the one who asks, by what they ask with
+    using AboutFor = std::function<QJsonObject(const QString& peer, const QUrlQuery& query)>;
+    void setAboutFor(const AboutFor& about) { m_aboutFor = about; }
 
     // A connection and the word it has to prove. Without one, no answer.
     void admit(const QString& peer, const QByteArray& word);
@@ -104,6 +108,7 @@ private:
     void findOutside();
     void publish(const QString& entry);
     void question(const QString& peer, const QVariantMap& message);
+    void answerState(const Question& question);
     void answer(const Question& question, int code, const QByteArray& body = {});
     void sendPieces(const QString& peer, double id, qsizetype from, QVariantMap first = {});
     void tellNews();
@@ -115,6 +120,7 @@ private:
     QStringList m_added;
     QStringList m_outside;
     QJsonObject m_about;
+    AboutFor m_aboutFor;
     QJsonObject m_state;
     QHash<QString, Peer> m_peers;
     QList<Question> m_waiting;

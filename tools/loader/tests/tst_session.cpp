@@ -24,7 +24,9 @@
 #include <QLockFile>
 #include <QProcess>
 #include <QPushButton>
+#include <QQmlComponent>
 #include <QQmlEngine>
+#include <QQmlListReference>
 #include <QQuickItem>
 #include <QQuickWidget>
 #include <QRandomGenerator>
@@ -35,6 +37,7 @@
 
 namespace {
 const char* kCode = "482913706155";
+const char* kSecret = "00112233445566778899aabbccddeeff";
 
 // A camera that somebody moves, a file of its own, and a number to tell the
 // versions apart
@@ -89,6 +92,8 @@ private slots:
     void whatAKilledGuestLeftGoes();
     void theHostEndsIt();
     void theHostComesBack();
+    void anotherHostWithTheCodeIsAskedAbout();
+    void theDoorAloneIsNotEnough();
     void anotherVersionIsSaid();
     void withoutTheSwitchNobodyIsFound();
 
@@ -154,6 +159,7 @@ void TestSession::host(const QStringList& more)
     m_host->setProcessChannelMode(QProcess::MergedChannels);
     auto environment = QProcessEnvironment::systemEnvironment();
     environment.insert("CLAY_SESSION_CODE", kCode);
+    environment.insert("CLAY_SESSION_SECRET", kSecret);
     environment.insert("CLAY_STORAGE_DIR", m_dir->filePath(".store"));
     m_host->setProcessEnvironment(environment);
     m_host->start(LOADER_BIN, QStringList{"--sbx", m_dir->filePath("Sandbox.qml")} + more);
@@ -537,6 +543,92 @@ void TestSession::theHostComesBack()
     host();
     QVERIFY(shows(2, 25000));
     QCOMPARE(guest()->notice(), QString());
+}
+
+// The code is known to everybody in a session, so it does not say whose
+// session it is
+void TestSession::anotherHostWithTheCodeIsAskedAbout()
+{
+    QQmlEngine engine;
+    engine.addImportPath(QCoreApplication::applicationDirPath() + "/qml");
+    auto anna = std::make_unique<HostSession>(QString::fromLatin1(kCode));
+    anna->setName("Anna");
+    anna->share(m_dir->filePath("Sandbox.qml"));
+    QVERIFY(anna->open(&engine));
+    enterAndAgree();
+    QVERIFY(shows(1));
+    anna.reset();
+    QTRY_VERIFY_WITH_TIMEOUT(guest()->phase() == GuestSession::Searching, 15000);
+
+    write("Sandbox.qml", QString::fromLatin1(kSandbox).arg(2));
+    HostSession other(QString::fromLatin1(kCode));
+    other.setName("Carol");
+    other.share(m_dir->filePath("Sandbox.qml"));
+    QVERIFY(other.open(&engine));
+    QTRY_COMPARE_WITH_TIMEOUT(guest()->phase(), GuestSession::Asking, 15000);
+    const QString asked = part<QLabel>("sessionText")->text();
+    QVERIFY2(asked.contains("another session than before, Carol's"), qPrintable(asked));
+    QVERIFY(part<QWidget>("sessionPage")->isVisible());
+    QTest::qWait(1000);
+    QVERIFY(!guest()->source().hasVersion());
+    QCOMPARE(root()->property("version").toInt(), 1);
+    // And no sooner than somebody agrees
+    press("sessionYes");
+    QVERIFY(shows(2));
+    other.close();
+}
+
+// A node that got into the network and proves nothing after that
+void TestSession::theDoorAloneIsNotEnough()
+{
+    QQmlEngine engine;
+    engine.addImportPath(QCoreApplication::applicationDirPath() + "/qml");
+    HostSession host(QString::fromLatin1(kCode));
+    host.share(m_dir->filePath("Sandbox.qml"));
+    QVERIFY(host.open(&engine));
+    auto* net = host.room()->property("net").value<QObject*>();
+    QTRY_VERIFY(!net->property("networkId").toString().isEmpty() && net->property("connected").toBool());
+
+    QQmlComponent component(&engine);
+    component.setData(R"(import QtQuick
+import Clayground.Network
+Network {
+    property int heard: 0
+    signalingMode: Network.SignalingMode.Local
+    appId: "org.clayground.session"
+    iceServers: [{ urls: "" }]
+    onNodeJoined: (node) => { if (node !== hostId) ++heard; }
+    onMessageReceived: ++heard
+    onStateReceived: ++heard
+})", QUrl());
+    std::unique_ptr<QObject> node(component.create());
+    QVERIFY2(node, qPrintable(component.errorString()));
+    node->setProperty("password", host.door());
+    QMetaObject::invokeMethod(node.get(), "join", Q_ARG(QVariant, net->property("networkId")));
+    QTRY_VERIFY_WITH_TIMEOUT(node->property("connected").toBool(), 15000);
+    QElapsedTimer there;
+    there.start();
+
+    // Meanwhile somebody comes who does prove it, asks, and moves about
+    enterAndAgree();
+    QVERIFY(shows(1));
+    // This host has no scene, so whoever it would show is counted
+    const auto shapes = [&host] {
+        return QQmlListReference(host.room()->property("people").value<QObject*>(), "children").size();
+    };
+    QTRY_COMPARE_WITH_TIMEOUT(shapes(), 1, 5000);
+    QVERIFY(host.showsItself());
+    if (there.elapsed() < HostSession::kProveMs)
+        QVERIFY(node->property("connected").toBool());
+    QVariantMap state{{"headX", 1}};
+    QMetaObject::invokeMethod(node.get(), "broadcastState", Q_ARG(QVariant, state), Q_ARG(QVariant, QVariant()));
+    QTRY_VERIFY_WITH_TIMEOUT(!node->property("connected").toBool(), HostSession::kProveMs + 3000);
+    qInfo() << "put out after about" << there.elapsed() << "ms";
+    QCOMPARE(node->property("heard").toInt(), 0);
+    // The two who belong there go on
+    QCOMPARE(guest()->phase(), GuestSession::Inside);
+    QCOMPARE(shapes(), 1);
+    host.close();
 }
 
 void TestSession::anotherVersionIsSaid()

@@ -163,12 +163,14 @@ int Session::peopleShown() const
 // HostSession
 // ---------------------------------------------------------------------------
 
-HostSession::HostSession(const QString& code, QObject* parent)
+HostSession::HostSession(const QString& code, const QString& secret, QObject* parent)
     : Session(parent)
     , m_code(code)
     , m_tag(SessionCode::makeTag())
+    , m_secret(SessionCode::isTag(secret) ? secret : SessionCode::makeTag())
     , m_key(SessionCode::key(m_code, m_tag))
 {
+    m_share.setAboutFor([this](const QString& node, const QUrlQuery& query) { return aboutFor(node, query); });
     connect(&m_share, &SandboxShare::say, this, &Session::say);
     connect(&m_share, &SandboxShare::proven, this, &HostSession::introduce);
     connect(&m_share, &SandboxShare::wrongProof, this, [this](const QString& node) {
@@ -185,10 +187,11 @@ QString HostSession::door() const
 
 bool HostSession::showsItself() const
 {
+    // The others are held back, and what is sent passes them by
     for (auto it = m_guests.cbegin(); it != m_guests.cend(); ++it)
-        if (!m_share.isProven(it.key()))
-            return false;
-    return !m_guests.isEmpty();
+        if (m_share.isProven(it.key()))
+            return true;
+    return false;
 }
 
 void HostSession::share(const QString& entry)
@@ -264,8 +267,18 @@ QString HostSession::line() const
 
 void HostSession::nodeCame(const QString& node, const QString& fingerprints)
 {
-    m_guests.insert(node, {});
-    m_share.admit(node, SessionCode::word(m_key, fingerprints));
+    Guest guest;
+    guest.word = SessionCode::word(m_key, fingerprints);
+    m_guests.insert(node, guest);
+    m_share.admit(node, guest.word);
+    QTimer::singleShot(kProveMs, this, [this, node] {
+        if (!m_guests.contains(node) || m_share.isProven(node))
+            return;
+        qWarning().noquote() << "Session: put out" << node + ", which did not prove the code";
+        m_news = QStringLiteral("Somebody who does not prove the code was turned away.");
+        emit putOut(node);
+        emit changed();
+    });
     emit changed();
 }
 
@@ -291,6 +304,8 @@ void HostSession::introduce(const QString& node, const QUrlQuery& query)
         return;
     const bool in = query.queryItemValue("in") == QLatin1String("1");
     const bool isNew = guest->name.isEmpty();
+    if (isNew)
+        emit letIn(node);
     if (!isNew && in == guest->in)
         return;
     guest->name = plain(query.queryItemValue("as", QUrl::FullyDecoded));
@@ -307,6 +322,19 @@ void HostSession::introduce(const QString& node, const QUrlQuery& query)
         m_news = QStringLiteral("%1 has the code and is asked whether to join.").arg(guest->name);
     qInfo().noquote() << "Session:" << (in ? guest->name + " is here" : m_news);
     emit changed();
+}
+
+QJsonObject HostSession::aboutFor(const QString& node, const QUrlQuery& query)
+{
+    const auto guest = m_guests.find(node);
+    if (guest == m_guests.end())
+        return {};
+    const QString known = query.queryItemValue("g");
+    if (SessionCode::isTag(known))
+        return {{"again", SessionCode::tokenProof(SessionCode::token(m_secret, known), guest->word)}};
+    if (guest->id.isEmpty())
+        guest->id = SessionCode::makeTag();
+    return {{"guest", guest->id}, {"token", SessionCode::token(m_secret, guest->id)}};
 }
 
 void HostSession::ownNumberIs(int number)
@@ -343,6 +371,7 @@ GuestSession::GuestSession(const QString& folder, QObject* parent)
         if (!m_hostNode.isEmpty())
             emit say(m_hostNode, message);
     });
+    connect(&m_source, &LiveSource::told, this, &GuestSession::onTold);
     connect(&m_source, &LiveSource::connectedChanged, this, [this] {
         if (m_source.connected())
             onConnected();
@@ -454,6 +483,7 @@ void GuestSession::nodeCame(const QString& node, const QString& fingerprints)
         giveUpRoom(QStringLiteral("The connection cannot be checked, so nothing was taken from it."));
         return;
     }
+    m_word = word;
     m_source.setWord(word);
     introduce();
     m_source.start();
@@ -466,7 +496,31 @@ void GuestSession::introduce()
         return QString::fromLatin1(QUrl::toPercentEncoding(text));
     };
     m_source.setIntroduction(QStringLiteral("&as=%1&v=%2&in=%3")
-                                 .arg(encoded(name()), encoded(version()), m_agreed ? "1" : "0"));
+                                 .arg(encoded(name()), encoded(version()), m_agreed ? "1" : "0")
+                             + (m_id.isEmpty() ? QString() : QStringLiteral("&g=") + m_id));
+}
+
+// Every answer comes by here first, before anything it names is fetched
+void GuestSession::onTold()
+{
+    const QJsonObject about = m_source.state().value("session").toObject();
+    const bool same = !m_token.isEmpty()
+        && about.value("again").toString() == SessionCode::tokenProof(m_token, m_word);
+    if (!m_known && !same && (m_agreed || !m_token.isEmpty())) {
+        // Not the host this guest was with: what was agreed to there says
+        // nothing about this one
+        m_other = m_agreed;
+        m_agreed = false;
+        m_id.clear();
+        m_token.clear();
+        m_source.askAgain();
+        introduce();
+    }
+    const QString id = about.value("guest").toString();
+    if (m_token.isEmpty() && SessionCode::isTag(id)) {
+        m_id = id;
+        m_token = about.value("token").toString();
+    }
 }
 
 void GuestSession::onConnected()
@@ -497,11 +551,12 @@ void GuestSession::onConnected()
 
 QString GuestSession::question() const
 {
-    return QStringLiteral(
-        "This is %1's session: %2.\n\n"
+    return (m_other ? QStringLiteral("This is another session than before, %1's: %2.\n\n")
+                    : QStringLiteral("This is %1's session: %2.\n\n")).arg(m_host, m_what)
+        + QStringLiteral(
         "It is a program from %1's computer. On this device it runs with your rights: it could read your "
         "files. So could every change %1 saves while you are in the session. Join only somebody you "
-        "trust.").arg(m_host, m_what);
+        "trust.").arg(m_host);
 }
 
 void GuestSession::agree()
@@ -509,6 +564,7 @@ void GuestSession::agree()
     if (m_phase != Asking)
         return;
     m_agreed = true;
+    m_other = false;
     introduce();
     go(Arriving);
     m_source.accept();
@@ -538,6 +594,10 @@ void GuestSession::leave()
     m_notice.clear();
     m_rooms.clear();
     m_tried.clear();
+    m_word.clear();
+    m_id.clear();
+    m_token.clear();
+    m_other = false;
     m_agreed = false;
     m_known = false;
     go(Entering);

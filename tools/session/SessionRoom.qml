@@ -38,7 +38,10 @@ QtObject {
         iceServers: [{ urls: "" }]
 
         onNodeJoined: (node) => {
-            if (isHost) room.session.nodeCame(node, connectionFingerprints(node));
+            if (!isHost) return;
+            // It has the door and has proven nothing yet
+            _holdNode(node);
+            room.session.nodeCame(node, connectionFingerprints(node));
         }
         onNodeLeft: (node) => {
             room._takeOut(node);
@@ -72,6 +75,8 @@ QtObject {
 
     property Connections _asked: Connections {
         target: room.session
+        function onLetIn(node) { network._releaseNode(node); }
+        function onPutOut(node) { network._removeNode(node); }
         function onSay(node, message) { network.sendTo(node, message); }
         function onKnock(code) { network.join(code); }
         function onAskNumber(number) { lanRooms.ask(String(number)); }

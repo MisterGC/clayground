@@ -90,7 +90,7 @@ void ClayNetwork::setupReplicas()
     io.broadcast = [this](const QJsonObject &op, const QString &except) {
         const QString json = QString::fromUtf8(QJsonDocument(op).toJson(QJsonDocument::Compact));
         for (auto it = peers_.constBegin(); it != peers_.constEnd(); ++it)
-            if (it.key() != except && it->admitted)
+            if (it.key() != except && it->takesPart())
                 sendToPeer(it.key(), json);
     };
     io.isNode = [this](const QString &nodeId) { return nodes_.contains(nodeId); };
@@ -585,7 +585,7 @@ void ClayNetwork::broadcast(const QVariant &data)
     QString json = QString::fromUtf8(QJsonDocument(msg).toJson(QJsonDocument::Compact));
 
     for (auto it = peers_.constBegin(); it != peers_.constEnd(); ++it)
-        if (it->admitted)
+        if (it->takesPart())
             sendToPeer(it.key(), json);
 }
 
@@ -602,7 +602,7 @@ void ClayNetwork::broadcastState(const QVariant &data)
     QString json = QString::fromUtf8(QJsonDocument(msg).toJson(QJsonDocument::Compact));
 
     for (auto it = peers_.constBegin(); it != peers_.constEnd(); ++it)
-        if (it->admitted)
+        if (it->takesPart())
             sendStateToPeer(it.key(), json);
 }
 
@@ -638,7 +638,7 @@ void ClayNetwork::flushState()
     for (const QByteArray &batch : batches) {
         const QString json = QString::fromUtf8(batch);
         for (auto it = peers_.constBegin(); it != peers_.constEnd(); ++it)
-            if (it->admitted)
+            if (it->takesPart())
                 sendStateToPeer(it.key(), json);
     }
 }
@@ -680,6 +680,27 @@ QString ClayNetwork::connectionFingerprints(const QString &nodeId) const
 void ClayNetwork::sendRaw(const QString &nodeId, const QString &json)
 {
     sendToPeer(nodeId, json);
+}
+
+void ClayNetwork::holdNode(const QString &nodeId)
+{
+    if (isHost_ && peers_.contains(nodeId))
+        peers_[nodeId].held = true;
+}
+
+void ClayNetwork::releaseNode(const QString &nodeId)
+{
+    if (!isHost_ || !peers_.contains(nodeId) || !peers_[nodeId].held)
+        return;
+    peers_[nodeId].held = false;
+    if (topology_ == Star)
+        introduceNode(nodeId);
+}
+
+void ClayNetwork::removeNode(const QString &nodeId)
+{
+    if (isHost_ && peers_.contains(nodeId) && peers_[nodeId].admitted)
+        dropPeer(nodeId);
 }
 
 QString ClayNetwork::spawnObject(const QString &type, const QVariantMap &props,
@@ -968,6 +989,7 @@ void ClayNetwork::setupPeerConnection(const QString &peerId, bool isOfferer)
     peer.pc = pc;
     peer.ready = false;
     peer.admitted = false;
+    peer.held = false;
     peer.refused = false;
 
     pc->onStateChange([this, guard = guard_, peerId](rtc::PeerConnection::State state) {
@@ -1337,6 +1359,11 @@ void ClayNetwork::processMessage(const QString &fromId, const std::string &messa
         return;
     }
 
+    // Held: a message is the host's own business, anything else is not taken
+    const bool held = peers_.contains(fromId) && peers_[fromId].held;
+    if (held && type != "m")
+        return;
+
     // An object operation (#306): the table judges where it came from and
     // who sent it, and the host sends it on itself - never relayed as is
     if (type == "o") {
@@ -1417,18 +1444,18 @@ void ClayNetwork::processMessage(const QString &fromId, const std::string &messa
         objectsOnly["from"] = fromId;
         const QString relayJson = QString::fromUtf8(QJsonDocument(objectsOnly).toJson(QJsonDocument::Compact));
         for (auto it = peers_.constBegin(); it != peers_.constEnd(); ++it)
-            if (it.key() != fromId && it->admitted)
+            if (it.key() != fromId && it->takesPart())
                 sendStateToPeer(it.key(), relayJson);
     }
 
     // Host in Star topology: relay to other peers
-    if (isHost_ && autoRelay_ && topology_ == Star) {
+    if (isHost_ && autoRelay_ && topology_ == Star && !held) {
         // Add "from" field and relay to all OTHER peers; state goes over
         // the lossy channel, messages stay reliable
         obj["from"] = fromId;
         QString relayJson = QString::fromUtf8(QJsonDocument(obj).toJson(QJsonDocument::Compact));
         for (auto it = peers_.constBegin(); it != peers_.constEnd(); ++it) {
-            if (it.key() == fromId || !it->admitted)
+            if (it.key() == fromId || !it->takesPart())
                 continue;
             if (type == "s" || type == "b")
                 sendStateToPeer(it.key(), relayJson);
@@ -1501,17 +1528,21 @@ void ClayNetwork::admitJoiner(const QString &peerId, const QString &clientToken)
     // Star topology: the host owns the roster - tell the new node about
     // everyone and everyone about the new node, so joiners can see each
     // other despite only connecting to us.
-    if (topology_ == Star) {
-        sendRosterTo(peerId);
-        QJsonObject joined;
-        joined["t"] = "y";
-        joined["sys"] = "node_joined";
-        joined["nodeId"] = peerId;
-        hostBroadcastSystem(joined, peerId);
-        // Every live object and the session properties, before anything
-        // that happens to them later (#306)
-        replicas_.admitted(peerId);
-    }
+    if (topology_ == Star && peers_.contains(peerId) && !peers_[peerId].held)
+        introduceNode(peerId);
+}
+
+void ClayNetwork::introduceNode(const QString &peerId)
+{
+    sendRosterTo(peerId);
+    QJsonObject joined;
+    joined["t"] = "y";
+    joined["sys"] = "node_joined";
+    joined["nodeId"] = peerId;
+    hostBroadcastSystem(joined, peerId);
+    // Every live object and the session properties, before anything
+    // that happens to them later (#306)
+    replicas_.admitted(peerId);
 }
 
 void ClayNetwork::refuseJoiner(const QString &peerId, const QString &reason,
@@ -1626,7 +1657,7 @@ void ClayNetwork::sendRosterTo(const QString &peerId)
     msg["sys"] = "roster";
     QJsonArray arr;
     for (const QString &id : nodes_)
-        if (id != peerId)
+        if (id != peerId && !peers_.value(id).held)
             arr.append(id);
     msg["nodes"] = arr;
     sendToPeer(peerId, QString::fromUtf8(QJsonDocument(msg).toJson(QJsonDocument::Compact)));
@@ -1636,7 +1667,7 @@ void ClayNetwork::hostBroadcastSystem(const QJsonObject &msg, const QString &exc
 {
     QString json = QString::fromUtf8(QJsonDocument(msg).toJson(QJsonDocument::Compact));
     for (auto it = peers_.constBegin(); it != peers_.constEnd(); ++it)
-        if (it.key() != exceptPeer && it->admitted)
+        if (it.key() != exceptPeer && it->takesPart())
             sendToPeer(it.key(), json);
 }
 

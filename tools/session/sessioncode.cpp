@@ -77,3 +77,13 @@ QByteArray SessionCode::word(const QByteArray& key, const QString& fingerprints)
         return {};
     return LiveSource::proof(key, {"word", fingerprints.toLatin1()});
 }
+
+QString SessionCode::token(const QString& secret, const QString& guest)
+{
+    return QString::fromLatin1(LiveSource::proof(secret.toLatin1(), {"guest", guest.toLatin1()}));
+}
+
+QString SessionCode::tokenProof(const QString& token, const QByteArray& word)
+{
+    return QString::fromLatin1(LiveSource::proof(token.toLatin1(), {"again", word}));
+}

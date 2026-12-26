@@ -41,4 +41,12 @@ QString door(const QByteArray& key);
 // Null without fingerprints: a connection nobody vouches for has no word
 QByteArray word(const QByteArray& key, const QString& fingerprints);
 
+// How a guest knows its host again after a lost connection. Everybody in a
+// session has its code, so that alone says nothing about whose it is. The host
+// gives each guest a token of its own, made from a secret that lives as long as
+// the host's dojo and is told to nobody, and never gives out the same one twice.
+// Later it shows that it can make that token, on the new connection's word.
+QString token(const QString& secret, const QString& guest);
+QString tokenProof(const QString& token, const QByteArray& word);
+
 } // namespace SessionCode

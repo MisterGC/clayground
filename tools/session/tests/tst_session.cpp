@@ -66,6 +66,7 @@ private slots:
     void aLargeFileArrivesInPieces();
     void nothingIsFetchedBeforeItIsAgreedTo();
     void aSaveArrives();
+    void interruptedDownloadsLeaveNothingBehind();
     void aWrongWordGetsNothing();
     void somebodyInBetweenGetsNothing();
     void whatWasHeardOnceIsWorthNothingInAnotherSession();
@@ -385,6 +386,54 @@ void TestSession::aSaveArrives()
     // Loaded again without a change is no news
     QVERIFY(share.take(entry()));
     QVERIFY(!ready.wait(300));
+}
+
+// A friend who starts over does not say so, and asks for the rest of nothing
+void TestSession::interruptedDownloadsLeaveNothingBehind()
+{
+    const auto large = [](int round, int file) {
+        return QByteArray(2 * SandboxShare::kAhead * SandboxShare::kPiece, 'x')
+               + QByteArray::number(round * 100 + file);
+    };
+    const auto save = [&](int round) {
+        for (int i = 0; i < 4; ++i)
+            put(QStringLiteral("games/room/%1.bin").arg(i), large(round, i));
+    };
+    save(0);
+    SandboxShare share;
+    QVERIFY(share.take(entry()));
+    share.admit("one", "word");
+    auto one = aFriend("word");
+    connectBoth(share, *one);
+    QSignalSpy ready(one->source.get(), &LiveSource::ready);
+    // Broken off in the second large file of a round, so in all more of them
+    // are left halfway than the host sends at a time
+    const int rounds = 12;
+    int round = 1, pieces = 0;
+    bool stopped = false;
+    connect(&share, &SandboxShare::say, this, [&](const QString&, const QVariantMap& m) {
+        if (round > rounds || stopped || m.value("d").toString().size() < SandboxShare::kPiece)
+            return;
+        if (++pieces > SandboxShare::kAhead) {
+            stopped = true;
+            one->source->stop();
+        }
+    });
+    one->source->start();
+    for (; round <= rounds;) {
+        QTRY_VERIFY_WITH_TIMEOUT(stopped, 3000);
+        QCOMPARE(ready.count(), 0);
+        save(round);
+        QVERIFY(share.take(entry()));
+        ++round;
+        pieces = 0;
+        stopped = false;
+        one->source->start();
+    }
+    QVERIFY(ready.wait(5000));
+    QFile last(ready.last().at(0).toString() + "/3.bin");
+    QVERIFY(last.open(QIODevice::ReadOnly));
+    QVERIFY(last.readAll() == large(rounds, 3));
 }
 
 void TestSession::aWrongWordGetsNothing()

@@ -136,7 +136,7 @@ Item {
             s._tracking = true;
             s.page = "ask";
             s.pageTitle = "Join " + "W".repeat(30) + "?";
-            s.pageText = ("This is %1's session: %2, 500 files, 50.0 MB.\n\nIt is a program from %1's computer. "
+            s.pageText = ("This is another session than before, %1's: %2, 500 files, 50.0 MB.\n\nIt is a program from %1's computer. "
                 + "On this device it runs with your rights: it could read your files. So could every change "
                 + "%1 saves while you are in the session. Join only somebody you trust.")
                 .arg("Anna Lena Beispielname").arg("examples/xr-hall/Sandbox.qml");
