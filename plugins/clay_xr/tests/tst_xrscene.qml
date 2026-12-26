@@ -37,6 +37,11 @@ Item {
         XrScene { comfort.storeName: ""; pointing: true }
     }
 
+    Component {
+        id: laserFromTheStart
+        XrScene { comfort.storeName: ""; laser.on: true; laser.hand: "left"; laser.color: "#40ff80" }
+    }
+
     // The table's size and place, in the way of rays for nobody
     Component { id: plainCube; Model { source: "#Cube"; position: Qt.vector3d(0, 50, 180); scale: Qt.vector3d(0.7, 1, 0.7) } }
     Component { id: boardComponent; Node {} }
@@ -521,6 +526,297 @@ Item {
             s.locomotion.teleportTo(Qt.vector3d(0, 0, 0));
             s.locomotion.step(0.075);
             fuzzyCompare(s.vignette.fade, 0.5, 1e-6);
+        }
+
+        // ------------------------------------------------ the laser pointer (#734)
+
+        SignalSpy { id: moved; signalName: "moved" }
+
+        // A floor and a wall as rayPick would answer for them, by what is asked
+        function answers(s) {
+            s._pick = (from, dir) => {
+                const r = floorAndWall(from, dir, Infinity);
+                if (!r.hit) return { hitType: PickResult.Null };
+                return { hitType: PickResult.Model, distance: r.distance, scenePosition: r.position,
+                         sceneNormal: r.normal.times(100), objectHit: wall, itemHit: null };
+            };
+        }
+        Model { id: wall }
+        // Somebody at (0, 0, 300) with a hand at (20, 120, 280) that points ahead
+        function laserScene(props) {
+            const s = monitorScene(Object.assign({ narrowingLook: "grid" }, props || {}));
+            s.rightHand.position = Qt.vector3d(40, 120, -20);
+            s.leftHand.position = Qt.vector3d(0, 120, -20);
+            s.rightHand.visible = s.leftHand.visible = true;    // as Qt does once they are tracked
+            answers(s);
+            moved.target = s.laser;
+            moved.clear();
+            return s;
+        }
+        function press(button) { button.read(1); button.read(0); }
+        function point(hand, up, left) {
+            hand.rotation = Quaternion.fromEulerAngles(up, left, 0);
+        }
+
+        function test_the_grip_switches_the_laser() {
+            const s = laserScene();
+            const l = s.laser, b = s._laserButtons;
+            verify(!l.on && !l.shown && !l.hit && !s._rightRay.visible, "off at the start");
+            press(b.rightGrip);
+            verify(l.on && l.shown && s._rightRay.visible && !s._leftRay.visible);
+            compare(l.hand, "right");
+            press(b.leftGrip);
+            verify(l.on && s._leftRay.visible && !s._rightRay.visible, "over to the other hand");
+            compare(l.hand, "left");
+            press(b.leftGrip);
+            verify(!l.on && !l.shown && !l.hit && !s._leftRay.visible);
+            press(b.leftStick);
+            verify(!l.on, "the stick is not its button");
+        }
+
+        // The finger under the grip holds on to the controller
+        function test_holding_the_controller_is_no_press() {
+            const s = laserScene();
+            const b = s._laserButtons.rightGrip;
+            b.read(0.6);
+            verify(!s.laser.on);
+            b.read(0.75);
+            verify(s.laser.on);
+            b.read(0.5);
+            b.read(0.8);
+            verify(s.laser.on, "a press that trembles is one");
+            b.read(0.1);
+            verify(s.laser.on, "and letting go is none");
+        }
+
+        function test_an_app_chooses_the_button() {
+            const s = laserScene();
+            const b = s._laserButtons;
+            s.laser.button = "stick";
+            press(b.rightGrip);
+            verify(!s.laser.on);
+            press(b.rightStick);
+            verify(s.laser.on);
+            s.laser.button = "none";
+            press(b.rightStick);
+            press(b.rightGrip);
+            verify(s.laser.on, "the person cannot");
+            s.laser.on = false;
+            verify(!s.laser.shown, "the app can");
+            s.laser.toggle("left");
+            verify(s.laser.shown);
+            compare(s.laser.hand, "left");
+            ignoreWarning(new RegExp("LaserPointer: no hand"));
+            s.laser.toggle("both");
+            compare(s.laser.hand, "left");
+        }
+
+        function test_an_app_can_have_it_on_from_the_start() {
+            const s = createTemporaryObject(laserFromTheStart, holder);
+            verify(s.laser.on && !s.laser.shown, "no controller yet");
+            s.leftHand.visible = true;
+            verify(s.laser.shown && s._leftRay.visible);
+            verify(!s.laser.hit, "there is no picture to look into");
+        }
+
+        function test_the_main_hand_has_it_until_a_grip_is_pressed() {
+            const s = laserScene({ mainHand: "left" });
+            s.laser.on = true;
+            compare(s.laser.hand, "left");
+            press(s._laserButtons.rightGrip);
+            s.comfort.mainHand = "right";
+            s.comfort.mainHand = "left";
+            compare(s.laser.hand, "right", "the hand that was pressed keeps it");
+        }
+
+        function test_the_laser_says_what_it_meets() {
+            const s = laserScene();
+            const l = s.laser;
+            press(s._laserButtons.rightGrip);
+            compareVec(l.position, Qt.vector3d(20, 120, -100), "on the wall");
+            compareVec(l.normal, Qt.vector3d(0, 0, 1), "of length 1");
+            verify(l.hit && l.object === wall && l.item === null);
+            fuzzyCompare(s._rightRay.reach, 380, 1e-3, "the beam ends there");
+            verify(s._rightRay.meets, "in a dot");
+            verify(moved.count >= 1);
+
+            moved.clear();
+            s._aimLaser();
+            compare(moved.count, 0, "nothing new, nothing said");
+            let seen = null;
+            const look = () => { seen = { at: l.position.y, up: l.normal.y, hand: l.hand }; };
+            l.moved.connect(look);
+            point(s.rightHand, -45, 0);
+            s._aimLaser();
+            compare(moved.count, 1, "once for all of it");
+            fuzzyCompare(seen.at, 0, 1e-2);
+            fuzzyCompare(seen.up, 1, 1e-4);
+            compare(seen.hand, "right");
+            press(s._laserButtons.leftGrip);
+            compare(seen.hand, "left");
+            verify(l.hit);
+            press(s._laserButtons.leftGrip);
+            compare(seen.at, 0);
+            verify(!l.hit && l.object === null, "told when it goes");
+            l.moved.disconnect(look);
+        }
+
+        function test_a_surface_seen_from_behind_faces_me() {
+            const s = laserScene();
+            const ask = s._pick;
+            s._pick = (from, dir) => { const r = ask(from, dir); r.sceneNormal = r.sceneNormal.times(-1); return r; };
+            s.laser.on = true;
+            compareVec(s.laser.normal, Qt.vector3d(0, 0, 1), "to the hand");
+        }
+
+        function test_the_beam_ends_somewhere_where_nothing_is() {
+            const s = laserScene();
+            point(s.rightHand, 60, 180);
+            s.laser.on = true;
+            verify(s.laser.shown && !s.laser.hit && !s._rightRay.meets, "no dot, no place");
+            compare(s.laser.position, Qt.vector3d(0, 0, 0));
+            compare(s.laser.object, null);
+            compare(s._rightRay.reach, 1000);
+            // further than the camera shows is nothing either
+            point(s.rightHand, -0.2, 90);
+            s._aimLaser();
+            verify(!s.laser.hit, "the floor 340 m away");
+        }
+
+        function test_a_controller_asleep_takes_its_beam_along() {
+            const s = laserScene();
+            s.laser.on = true;
+            moved.clear();
+            s.rightHand.visible = false;
+            verify(!s._rightRay.visible && !s.laser.shown && !s.laser.hit);
+            compare(moved.count, 1);
+            verify(s.laser.on, "it is still switched on");
+            s.rightHand.visible = true;
+            verify(s._rightRay.visible && s.laser.hit, "back with the controller");
+        }
+
+        function test_the_settings_come_before_the_laser() {
+            const s = laserScene();
+            press(s._laserButtons.rightGrip);
+            s.openSettings();
+            verify(!s.laser.shown && !s.laser.hit && s.laser.on);
+            verify(!s._rightRay.laser && s._rightRay.visible, "the ray is the settings'");
+            press(s._laserButtons.rightGrip);
+            press(s._laserButtons.leftGrip);
+            verify(s.laser.on, "the grip waits");
+            compare(s.laser.hand, "right");
+            s._rightTrigger.read(1);
+            verify(s._mouse.leftMouseButton, "and the trigger clicks");
+            s._rightTrigger.read(0);
+            s.closeSettings();
+            verify(s.laser.shown && s.laser.hit && s._rightRay.laser, "back afterwards");
+            verify(!s._leftRay.visible);
+        }
+
+        function test_the_laser_leaves_the_trigger_alone() {
+            const s = laserScene();
+            s.laser.on = true;
+            verify(!s._mouseOn);
+            s._rightTrigger.read(1);
+            verify(!s._mouse.leftMouseButton, "for the app");
+            s._rightTrigger.read(0);
+            // With a panel of the app's the trigger clicks, and both show
+            s.pointing = true;
+            verify(s._rightRay.laser && s._leftRay.visible && !s._leftRay.laser);
+            s._rightTrigger.read(1);
+            verify(s._mouse.leftMouseButton);
+            s._rightTrigger.read(0);
+            s.laser.on = false;
+            verify(s._rightRay.visible && !s._rightRay.laser, "the panel's ray stays");
+        }
+
+        function test_with_the_laser_on_i_move_as_before() {
+            const s = laserScene();
+            press(s._laserButtons.rightGrip);
+            walk(s, 0.5);
+            fuzzyCompare(at(s.head).z, 250, 1e-2, "walked");
+            s._aimLaser();
+            fuzzyCompare(s._rightRay.reach, 330, 1e-2, "and the beam came along");
+            letGo(s);
+            s._readSticks(0, 0, 1, 0);
+            fuzzyCompare(s.head.sceneRotation.times(Qt.vector3d(0, 0, -1)).x, Math.SQRT1_2, 1e-4, "turned");
+            s._readSticks(0, 0, 0, 0);
+            point(s.rightHand, -45, 0);
+            s._readSticks(0, 0, 0, 1);
+            s.locomotion.step(1 / 60);
+            verify(s.locomotion.targetValid);
+            const target = s.locomotion.target;
+            s._readSticks(0, 0, 0, 0);
+            s.locomotion.step(1 / 60);
+            fuzzyCompare(at(s.head).x, target.x, 1e-2, "teleported");
+            fuzzyCompare(at(s.head).z, target.z, 1e-2);
+            s._aimLaser();
+            verify(s.laser.shown && s.laser.hit);
+            s.openSettings();
+            verify(s.settingsOpen);
+        }
+
+        // The screen is a metre ahead of the eye, 120 wide, at z = 200 here
+        function aimAt(hand, place) {
+            const way = place.minus(hand.scenePosition).normalized();
+            hand.rotation = Quaternion.lookAt(Qt.vector3d(0, 0, 0), way);
+        }
+        function test_the_laser_on_the_still_screen() {
+            const s = laserScene({ narrowingLook: "monitor" });
+            walk(s, 1);
+            verify(s.monitorShown);
+            aimAt(s.rightHand, Qt.vector3d(10, 165 - 20, 200));
+            s.laser.on = true;
+            const ray = s._rightRay;
+            compare(ray.over, "screen");
+            const dot = ray.mapPositionToScene(Qt.vector3d(0, 0, -ray.reach));
+            compareVec(dot, Qt.vector3d(10, 145, 200), "the dot is on the screen");
+            // The walk has come from z = 300 to 200: the picture shows the wall
+            // 300 from there, three times as far as the screen
+            const walked = s.locomotion.headScenePosition();
+            const far = (walked.z + 100) / 100;
+            compareVec(s.laser.position, Qt.vector3d(10 * far, 165 - 20 * far, -100), "what is under it");
+            // The same, asked of the camera that takes the picture
+            const under = s.laser.position.minus(s.monitorCamera.scenePosition);
+            fuzzyCompare(under.x / -under.z, 10 / 100, 1e-3);
+            fuzzyCompare(under.y / -under.z, -20 / 100, 1e-3);
+            letGo(s);
+            tryVerify(() => !s.monitorShown, 1000);
+            s._aimLaser();
+            compare(ray.over, "");
+        }
+
+        function test_the_laser_beside_the_still_screen() {
+            const s = laserScene({ narrowingLook: "monitor" });
+            walk(s, 1);
+            s.laser.on = true;
+            const ray = s._rightRay;
+            // Left of it, at the wall of the room that stands still
+            aimAt(s.rightHand, Qt.vector3d(-300, 150, -100));
+            s._aimLaser();
+            compare(ray.over, "room");
+            verify(s.laser.hit && ray.meets);
+            compareVec(s.laser.position, Qt.vector3d(-300, 150, -100), "where it is");
+            compareVec(ray.mapPositionToScene(Qt.vector3d(0, 0, -ray.reach)), s.laser.position, "the dot too");
+            // Below the screen and up behind it: the eye does not see that spot
+            aimAt(s.rightHand, Qt.vector3d(0, 130, -100));
+            s._aimLaser();
+            compare(ray.over, "room");
+            verify(!s.laser.hit && !ray.meets, "nothing I could see");
+            // On the frame, half a chin below the picture
+            aimAt(s.rightHand, Qt.vector3d(0, 165 - 33.75 - 2, 200));
+            s._aimLaser();
+            compare(ray.over, "screen");
+            verify(!s.laser.hit && !ray.meets);
+        }
+
+        function test_the_beam_is_not_on_the_picture() {
+            const s = laserScene({ narrowingLook: "monitor" });
+            if (!s._still.possible) skip("needs Qt 6.11");
+            walk(s, 0.1);
+            s.laser.on = true;              // during the walk
+            for (const part of s._rightRay.children)
+                compare(part.layers, s._still._hiddenLayer);
         }
 
         // ------------------------------------------------ the still screen (#706)
