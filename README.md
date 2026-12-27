@@ -116,6 +116,9 @@ A bunch of example application allow you to try it out easily:
 - TopDown: Starting point for a topdown game (for example a classical RPG), comes with network support
 - PluginLive: Demonstrates how to use the Clayground LiveLoader to develop a C++ plugin
 - CAD: A CAD file (DXF) in a 3D scene, with a list to switch its layers and a control for its scale
+- Locomotion: Walk, turn and teleport through a small 3D room in a window, the way a VR viewer moves
+- XR Room, XR Hall, XR CAD: A room, an exhibition hall and a CAD file to walk through in a VR headset or in a window
+- XR Meet: Two people meet in one VR scene and see each other's head and hands
 
 ### How to build?
 

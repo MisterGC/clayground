@@ -10,4 +10,10 @@ if(Python3_FOUND)
                 ${CMAKE_CURRENT_SOURCE_DIR}/tests/run_ctest_retry_tests.py
                 ${CMAKE_COMMAND} ${CMAKE_CTEST_COMMAND} ${CMAKE_GENERATOR})
     set_tests_properties(ci_ctest_retry PROPERTIES LABELS "tools;unit" TIMEOUT 60)
+
+    # .github/scripts/qt_cve_check.py, which can stop a release; no network
+    add_test(NAME ci_qt_cve_check
+        COMMAND ${Python3_EXECUTABLE}
+                ${CMAKE_CURRENT_SOURCE_DIR}/tests/run_qt_cve_check_tests.py)
+    set_tests_properties(ci_qt_cve_check PROPERTIES LABELS "tools;unit" TIMEOUT 30)
 endif()
