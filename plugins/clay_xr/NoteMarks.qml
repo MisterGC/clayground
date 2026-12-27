@@ -28,16 +28,18 @@ Node {
     property bool texts: true
 
     // Up to here, in scene units, a text shows by itself; no more than so many
-    readonly property real near: 250
+    property real near: 250
     readonly property int most: 12
     // The mark is 6 high at its place, and from here on as large as it looks
     // there: a degree, some 25 pixels of a Quest 3
     readonly property real _apart: 350
-    readonly property real _height: 6
+    readonly property real _height: 6 * enlarge
     // A text is 2 cm high up to a metre and a half, and then stays as large as
     // it looks there, a bit less than a degree
     readonly property real _textApart: 150
-    readonly property real _textScale: 0.07
+    readonly property real _textScale: 0.07 * enlarge
+    // How much larger all of it is where a degree has fewer pixels, as in a window
+    property real enlarge: 1
 
     // The notes whose text shows, by id
     property var _shown: []
@@ -67,7 +69,8 @@ Node {
     }
     onPointedChanged: _choose()
     onTextsChanged: _choose()
-    Component.onCompleted: _choose()
+    property bool _made: false
+    Component.onCompleted: { _made = true; _arrange(); _choose(); }
     Connections {
         target: marks.notes
         function onChanged() { marks._choose(); }
@@ -130,7 +133,7 @@ Node {
             }
         return corners;
     }
-    // All marks in one mesh, see note_mark.vert
+    // The marks of these places in one mesh, see note_mark.vert
     function _build(places) {
         const offsets = [], origins = [], ids = [], shades = [], indexes = [];
         for (const [x, y, z, nx, ny, nz, id] of places) {
@@ -146,27 +149,21 @@ Node {
         }
         return { offsets: offsets, origins: origins, ids: ids, shades: shades, indexes: indexes };
     }
-    Model {
-        id: drawn
-        // And the place of a note that is being written
-        readonly property var places: {
-            const p = marks.notes._draftPosition, n = marks.notes._draftNormal;
-            return marks.notes.writing && marks.notes._draftId === 0
-                ? marks._flat.concat([[p.x, p.y, p.z, n.x, n.y, n.z, -1]]) : marks._flat;
-        }
-        visible: places.length > 0
-        castsShadows: false
-        receivesShadows: false
-        pickable: false
-        geometry: ProceduralMesh {
-            id: mesh
-            readonly property var parts: marks._build(drawn.places)
+    component Marks: Model {
+        property var places: []
+        readonly property ProceduralMesh mesh: ProceduralMesh {
+            readonly property var parts: marks._build(places)
             positions: parts.offsets
             normals: parts.origins
             uv0s: parts.ids
             colors: parts.shades
             indexes: parts.indexes
         }
+        visible: places.length > 0
+        castsShadows: false
+        receivesShadows: false
+        pickable: false
+        geometry: mesh
         materials: CustomMaterial {
             shadingMode: CustomMaterial.Unshaded
             property color tint: marks.notes.color
@@ -175,6 +172,64 @@ Node {
             property real pointed: marks.pointed
             vertexShader: "note_mark.vert"
             fragmentShader: "note_mark.frag"
+        }
+    }
+
+    // In groups: to build a mark takes some 0.1 ms, and one more note is to cost
+    // those of its group and not those of all. A note stays in its group for as
+    // long as it is there. Many at once, as for somebody who joins a session
+    // (#747), are built a group a picture.
+    readonly property int _perGroup: 25
+    property var _members: []           // the ids in each group
+    property var _due: []               // the groups that are still to be built
+    on_FlatChanged: _arrange()
+    function _arrange() {
+        if (!_made) return;
+        const byId = {}, placed = {};
+        for (const n of _flat) byId[n[6]] = n;
+        const members = _members.map(ids => ids.filter(id => {
+            if (byId[id]) placed[id] = true;
+            return byId[id] !== undefined;
+        }));
+        let free = 0;
+        for (const n of _flat) {
+            if (placed[n[6]]) continue;
+            while (free < members.length && members[free].length >= _perGroup) ++free;
+            if (free === members.length) members.push([]);
+            members[free].push(n[6]);
+        }
+        while (members.length > 0 && members[members.length - 1].length === 0) members.pop();
+        _members = members;
+        while (groupList.count < members.length) groupList.append({});
+        while (groupList.count > members.length) groupList.remove(groupList.count - 1);
+        const same = (a, b) => a.length === b.length && a.every((n, i) => n.every((v, k) => v === b[i][k]));
+        _due = members.map((ids, i) => i).filter(i => {
+            const group = groups.objectAt(i);
+            group.wanted = members[i].map(id => byId[id]);
+            return !same(group.places, group.wanted);
+        });
+        _buildNext();
+    }
+    function _buildNext() {
+        if (_due.length === 0) return;
+        const group = groups.objectAt(_due[0]);
+        group.places = group.wanted;
+        _due = _due.slice(1);
+    }
+    Repeater3D {
+        id: groups
+        // A list, as another number would make all of them anew
+        model: ListModel { id: groupList; dynamicRoles: true }
+        Marks { property var wanted: [] }
+    }
+    FrameAnimation { running: marks._due.length > 0; onTriggered: marks._buildNext() }
+
+    // The place of a note that is being written
+    Marks {
+        places: {
+            if (!marks.notes || !marks.notes.writing || marks.notes._draftId !== 0) return [];
+            const p = marks.notes._draftPosition, n = marks.notes._draftNormal;
+            return [[p.x, p.y, p.z, n.x, n.y, n.z, -1]];
         }
     }
 
@@ -227,8 +282,8 @@ Node {
                     // hide the wall behind it from the walk (#735).
                     enabled: false
                     x: -width / 2; y: -height / 2
-                    width: words.width + 28
-                    height: words.height + 18
+                    width: Math.max(words.width, who.width) + 28
+                    height: words.height + (who.visible ? who.height : 0) + 18
                     radius: 8
                     color: "#1c2333"
                     border { color: label.noteId === marks.pointed ? "white" : marks.notes.color; width: 3 }
@@ -244,6 +299,18 @@ Node {
                         // What it would take on one line
                         Text { id: measure; visible: false; text: words.text; textFormat: Text.PlainText; font: words.font }
                     }
+                    // Whose it is, in a session (#747)
+                    Text {
+                        id: who
+                        x: 14; y: 9 + words.height
+                        visible: text !== ""
+                        width: Math.min(implicitWidth, 380)
+                        text: marks.notes ? marks.notes._who(label.note) : ""
+                        textFormat: Text.PlainText
+                        elide: Text.ElideRight
+                        color: "#aebbd3"
+                        font.pixelSize: 21
+                    }
                 }
             }
         }
@@ -251,10 +318,15 @@ Node {
 
     // for the tests
     readonly property Repeater3D _labels: labels
-    // Where the mark of the nth note is drawn, and the way it stands off
+    // Where the mark of the nth note is drawn, and the way it stands off; and how
+    // many there are, once all are built
     function _drawnAt(n) {
-        const at = n * _corners.length, top = at + 2;
-        return { count: mesh.normals.length / _corners.length, place: mesh.normals[at],
-                 way: mesh.positions[top].normalized() };
+        while (_due.length > 0) _buildNext();
+        const id = _flat[n][6], g = _members.findIndex(ids => ids.indexOf(id) >= 0);
+        const mesh = groups.objectAt(g).mesh, at = _members[g].indexOf(id) * _corners.length;
+        let count = 0;
+        for (let i = 0; i < groups.count; ++i) count += groups.objectAt(i).mesh.normals.length;
+        return { count: count / _corners.length, place: mesh.normals[at],
+                 way: mesh.positions[at + 2].normalized() };
     }
 }

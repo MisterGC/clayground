@@ -1196,6 +1196,31 @@ Item {
         }
         Component { id: keeperComponent; QtObject { property bool ready: true; property string away: "" } }
 
+        // Five hundred, and one more: only what is new is built (#742, #747)
+        function test_one_more_note_builds_a_few() {
+            const s = noteScene();
+            const list = [];
+            for (let i = 1; i <= 500; ++i) list.push({ id: i, text: "note", position: [i, 100, -100] });
+            s.notes._keeper = createTemporaryObject(keeperComponent, top);
+            s.notes._take("hall", list);
+            const marks = s._noteMarks.item;
+            compare(marks._due.length, 19, "a group a picture");
+            tryVerify(() => marks._due.length === 0);
+            compare(marks._drawnAt(499).count, 500);
+            compareVec(marks._drawnAt(321).place, Qt.vector3d(322, 100, -100), "each at its place");
+            const timed = (what) => { const t = Date.now(); what(); return Date.now() - t; };
+            const added = timed(() => s.notes._put({ id: 501, text: "x", position: [9, 9, 9] }));
+            compare(marks._due.length, 0);
+            compare(marks._drawnAt(500).count, 501);
+            const opened = timed(() => s.notes._begin(Qt.vector3d(0, 100, -100), Qt.vector3d(0, 1, 0), ""));
+            const closed = timed(() => s.notes._drop());
+            s.notes._lose(1, "");
+            compare(marks._due.length, 0, "one group");
+            compare(marks._drawnAt(0).count, 500);
+            compareVec(marks._drawnAt(0).place, Qt.vector3d(2, 100, -100), "the others stay");
+            console.log("500 notes: one more took " + added + " ms, a page opened " + opened + " and closed " + closed);
+        }
+
         function test_notes_on_the_still_screen() {
             const s = noteScene({ narrowingLook: "monitor" });
             walk(s, 1);
