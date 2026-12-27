@@ -1,6 +1,6 @@
-// LabelBatch3D fragment shader for labels with a pill.
+// LabelBatch3D fragment shader for labels with a pill, after label_text.glsl.
 // The pill is a rounded-rect SDF in its base-px local space, the text the SDF
-// atlas as in label_batch.frag. Both unlit, straight-alpha blend. Uniforms:
+// atlas. Both unlit, straight-alpha blend. Uniforms:
 //   pillColor  = fill rgba
 //   pillRadius = corner radius in base px
 //   atlasTex   = R8 SDF atlas (sampler)
@@ -10,6 +10,7 @@
 //   writesDepth  = 1 when the label writes depth
 
 VARYING vec2 vUV;
+VARYING vec4 vCell;
 VARYING vec4 vColor;
 VARYING float vOpacity;
 VARYING vec2 vLocal;
@@ -24,17 +25,7 @@ void MAIN()
     float edgePx = max(fwidth(dist), 1.0);
     vec4 pillInk = vec4(pillColor.rgb, pillColor.a * (1.0 - smoothstep(-edgePx, edgePx, dist)));
 
-    float d = texture(atlasTex, vUV).r;
-    float aa = max(fwidth(d), 0.001);
-    float textCov = smoothstep(0.5 - aa, 0.5 + aa, d);
-    float haloCov = 0.0;
-    if (haloWidth > 0.0) {
-        float edge = 0.5 - haloWidth;
-        haloCov = smoothstep(edge - aa, edge + aa, d);
-    }
-    vec4 textInk = vec4(mix(haloColor.rgb, vColor.rgb, textCov),
-                        max(textCov * vColor.a, haloCov * haloColor.a));
-
+    vec4 textInk = labelText(atlasTex, vUV, vCell, vColor, haloColor, haloWidth);
     vec4 ink = vText > 0.5 ? textInk : pillInk;
     ink.a *= vOpacity * labelOpacity;
 

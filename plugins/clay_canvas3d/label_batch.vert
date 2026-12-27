@@ -19,6 +19,7 @@
 //   orientationMode  = 0 -> Billboard (face camera), 1 -> Flat (ground XZ plane)
 
 VARYING vec2 vUV;
+VARYING vec4 vCell; // the glyph in the atlas
 VARYING vec4 vColor;
 VARYING float vOpacity;
 
@@ -40,6 +41,7 @@ void MAIN()
 
     // corner.y == 1 is the quad top (offY + glyphH) -> atlas top row (v0).
     vUV = vec2(mix(u0, u1, corner.x), mix(v1, v0, corner.y));
+    vCell = vec4(u0, v0, u1, v1);
     vColor = INSTANCE_COLOR;
     vOpacity = INSTANCE_DATA.y;
 

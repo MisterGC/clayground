@@ -16,6 +16,10 @@ clay_compose_shader(box3d.frag
         box3d_toon.glsl         # shared - half-lambert lighting
 )
 
+# The two kinds of label, without and with a plate, write their text alike.
+clay_compose_shader(label_batch.frag PARTS label_text.glsl label_batch_main.glsl)
+clay_compose_shader(label_pill.frag PARTS label_text.glsl label_pill_main.glsl)
+
 # Where the shared parts live, for the plugins that compose their own shaders
 # out of them. A cache variable rather than a relative path in the consumer, so
 # a plugin does not have to know how many directories up canvas3d sits.
@@ -62,9 +66,9 @@ clay_plugin( Canvas3D
         line_batch.frag
         line_batch.vert
         line_batch_shadow.frag
-        label_batch.frag
+        ${label_batch_SHADER}
         label_batch.vert
-        label_pill.frag
+        ${label_pill_SHADER}
         label_pill.vert
         path_word.frag
         path_word.vert

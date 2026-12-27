@@ -20,6 +20,8 @@
 #include <QSurfaceFormat>
 #include <QTemporaryDir>
 #include <QTest>
+#include <QtMath>
+#include <cmath>
 
 namespace {
 
@@ -46,6 +48,9 @@ Item {
     // Out of the scene and in again before the first picture, as XrStage takes a
     // scene over: Qt goes through what lies in it the other way round then
     property bool turned: false
+    property string words: "HHHHHHHH"
+    property real opening: 90   // of the camera, in degrees
+    property bool pill: true
     Component.onCompleted: {
         view.renderStats.extendedDataCollectionEnabled = true;
         if (!turned) return;
@@ -55,7 +60,7 @@ Item {
     }
     function show() {
         const s = away / 150;
-        const all = [{ position: Qt.vector3d(0, 0, -away), text: "HHHHHHHH", color: ink, size: letter * s }];
+        const all = [{ position: Qt.vector3d(0, 0, -away), text: words, color: ink, size: letter * s }];
         if (second) all.push({ position: Qt.vector3d(0, 0, -away * 1.1), text: "HHHHHHHH", color: "#ff0000", size: 13 * s });
         // Near and far mixed, more than fit into one row of the table of glyphs
         for (let i = 0; i < behind; ++i) {
@@ -78,7 +83,7 @@ Item {
         // No multisampling: Qt crashes on it with the OpenGL 4.1 of a Mac
         environment: SceneEnvironment { clearColor: "#0000ff"; backgroundMode: SceneEnvironment.Color }
         PerspectiveCamera {
-            fieldOfView: 90; clipNear: 5; clipFar: 10000
+            fieldOfView: root.opening; clipNear: 5; clipFar: 10000
             z: root.fromBehind ? -root.away * 3.1 : 0
             eulerRotation.y: root.aside + (root.fromBehind ? 180 : 0)
         }
@@ -86,7 +91,7 @@ Item {
             id: batch
             sizeMode: LabelBatch3D.World
             writesDepth: root.writesDepth
-            pill: true; pillColor: root.plate; halo: false; pillPadding: 14
+            pill: root.pill; pillColor: root.plate; halo: false; pillPadding: 14
         }
         LabelBatch3D {
             id: other
@@ -149,6 +154,8 @@ private slots:
     void aPlateOneSeesThroughShowsTheLabelBehindIt();
     void withWritesDepthThePlateHidesWhatIsDrawnLater();
     void withWritesDepthANearLabelHidesOneOfAnotherBatch();
+    void farTextIsSteady_data();
+    void farTextIsSteady();
 
 private:
     void show(bool turned);
@@ -375,6 +382,65 @@ void TestLabelBatch::withWritesDepthANearLabelHidesOneOfAnotherBatch()
     const QImage image = look(150, 0, 0);
     QVERIFY2(count(image, isText) > letters * 0.95, qPrintable(QString::number(count(image, isText))));
     QCOMPARE(count(image, isSecondText), 0);
+}
+
+// The camera turns by an eighth of a pixel at a time, at the 792 pixels a radian of
+// a Quest 3. How the picture changes is compared with the same one drawn eight times
+// as fine and averaged. With one look at the letters a pixel, 75 to 93 % of the change
+// was not what it should have been, and the text shimmered (#748).
+void TestLabelBatch::farTextIsSteady_data()
+{
+    QTest::addColumn<double>("away");
+    QTest::addColumn<bool>("pill");
+    QTest::newRow("5 m") << 500.0 << true;
+    QTest::newRow("9 m") << 900.0 << true;
+    QTest::newRow("14 m") << 1400.0 << true;
+    QTest::newRow("9 m, no plate") << 900.0 << false;
+}
+
+void TestLabelBatch::farTextIsSteady()
+{
+    QFETCH(double, away);
+    QFETCH(bool, pill);
+    constexpr int kFiner = 8, kSteps = 12;
+    m_view->resize(640, 640);
+    QObject *root = m_view->rootObject();
+    root->setProperty("words", "Blue 7");
+    root->setProperty("letter", 10 * 150 / away);    // 10 cm, some 7 of them for a capital
+    root->setProperty("plate", QColor(16, 22, 31));
+    root->setProperty("pill", pill);
+    const int height = look(away, 0, 0).height();
+    const auto opening = [&](double perRadian) { return qRadiansToDegrees(2 * std::atan(height / 2 / perRadian)); };
+    const int part = height / kFiner, from = (height - part) / 2;
+    double ideal = 0, astray = 0;
+    QList<double> last, lastIdeal;
+    for (int step = 0; step <= kSteps; ++step) {
+        const double turn = qRadiansToDegrees(double(step) / kFiner / 792);
+        root->setProperty("opening", opening(792));
+        const QImage image = look(away, turn, 0);
+        root->setProperty("opening", opening(792 * kFiner));
+        const QImage fine = look(away, turn, 0);
+        QList<double> now, nowIdeal;
+        for (int y = 0; y < part; ++y) {
+            for (int x = 0; x < part; ++x) {
+                now << qRed(image.pixel(from + x, from + y));
+                double sum = 0;
+                for (int v = 0; v < kFiner; ++v)
+                    for (int u = 0; u < kFiner; ++u)
+                        sum += qRed(fine.pixel(x * kFiner + u, y * kFiner + v));
+                nowIdeal << sum / (kFiner * kFiner);
+            }
+        }
+        for (int i = 0; step > 0 && i < now.size(); ++i) {
+            const double moved = now[i] - last[i], should = nowIdeal[i] - lastIdeal[i];
+            ideal += std::abs(should);
+            astray += std::abs(moved - should);
+        }
+        last = now;
+        lastIdeal = nowIdeal;
+    }
+    QVERIFY(ideal > 0);
+    QVERIFY2(astray < 0.25 * ideal, qPrintable(QStringLiteral("%1 %").arg(100 * astray / ideal)));
 }
 
 int main(int argc, char *argv[])

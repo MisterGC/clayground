@@ -17,6 +17,7 @@
 //   writesDepth = 1 when the label writes depth, see LabelBatch3D
 
 VARYING vec2 vUV;
+VARYING vec4 vCell; // the glyph in the atlas
 VARYING vec4 vColor;
 VARYING float vOpacity;
 VARYING vec2 vLocal; // base-px offset from the pill center
@@ -39,6 +40,7 @@ void MAIN()
     vLocal = (corner - 0.5) * c2.yz;
     vText = quad > 0 ? 1.0 : 0.0;
     vUV = vec2(0.0);
+    vCell = vec4(0.0);
 
     vec2 l = c0.xy + vLocal;
     if (quad > 0) {
@@ -46,6 +48,7 @@ void MAIN()
         vec4 box = texelFetch(glyphBoxes, ivec2(texel % 1024, texel / 1024), 0);
         vec4 uv = texelFetch(glyphBoxes, ivec2(texel % 1024 + 1, texel / 1024), 0);
         l = box.xy + corner * box.zw;
+        vCell = uv;
         vUV = vec2(mix(uv.x, uv.z, corner.x), mix(uv.w, uv.y, corner.y));
     }
 
