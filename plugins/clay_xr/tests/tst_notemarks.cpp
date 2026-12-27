@@ -14,6 +14,7 @@
 #include <QQmlError>
 #include <QQuickItem>
 #include <QQuickView>
+#include <QRegularExpression>
 #include <QSurfaceFormat>
 #include <QTemporaryDir>
 #include <QTest>
@@ -136,6 +137,7 @@ void TestNoteMarks::initTestCase()
 
 void TestNoteMarks::init()
 {
+    QTest::failOnWarning(QRegularExpression(QStringLiteral("Item2D is not initialized")));
     m_view = new QQuickView(&m_engine, nullptr);
     m_view->setResizeMode(QQuickView::SizeRootObjectToView);
     m_view->resize(600, 600);
@@ -163,6 +165,10 @@ QImage TestNoteMarks::grab(const QString &name)
     QImage image;
     for (int frame = 0; frame < 4; ++frame) {
         QTest::qWait(30);
+        // Qt readies a 2D item in a 3D scene when the window says this, before
+        // each picture of its own and in a headset. grabWindow() does not say it:
+        // a page made since the last picture would be left out, for good.
+        emit m_view->afterAnimating();
         image = m_view->grabWindow();
     }
     const QByteArray dumpDir = qgetenv("CLAY_TEST_IMAGE_DIR");
