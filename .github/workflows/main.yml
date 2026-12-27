@@ -39,25 +39,28 @@ concurrency:
 
 
 env:
-  # Pin to 6.10.1 - wildcard causes issues when new versions are released (checksum propagation delays)
-  # The WASM pin was re-measured against 6.11.1 on 2026-09-19 (#264) and stays:
-  # the four browser audio gates below pass on both, with the same markers and
-  # peak RMS within noise, and Music still reports position 0 through a whole
-  # track on 6.11.1. What 6.11.1 does cost is 2.6 MB of raw wasm (39,190,933
-  # -> 41,936,825 bytes), leaving 6 KB under the 40 MB the size report warns
-  # at. Measure again once 6.12 is out - it replaces the OpenAL backend behind
-  # QAudioSink/QAudioSource on wasm with WebAudio AudioWorklets.
-  QT_VERSION: '6.10.1'
-  QT_VERSION_WASM: '6.10.1'
+  # One Qt version for every platform, the Quest included; package.yml,
+  # docs-check.yml and release-dev-server.yml pin the same. Pinned, because a
+  # wildcard fails while a new version is still being copied to the mirrors.
+  # A release needs a version without a published high CVE (qt_cve_check.py).
+  # On the web the browser sound gates below pass on 6.11.3 (measured
+  # 2026-12-27); clayground.wasm is 43,270,070 bytes, 6.10.1 made 40,445,736 (#264).
+  QT_VERSION: '6.11.3'
+  QT_VERSION_WASM: '6.11.3'
   QT_MODULES: 'qtmultimedia qtquick3d qtquick3dphysics qtquicktimeline qtshadertools qt5compat qtimageformats'
   CMAKE_BUILD_TYPE: Release
   AQT_VERSION: '>=3.2.0'
+  # aqtinstall for the Windows kit: from 6.11 on Qt keeps each Windows
+  # compiler's packages in a folder of its own, and aqtinstall 3.3.0, the
+  # newest release, looks in the old one. This is the commit that merged the
+  # fix (miurahr/aqtinstall#1000). Once a release after 3.3.0 is on PyPI, drop
+  # AQT_SOURCE_WINDOWS and every aqtsource here and in package.yml.
+  AQT_SOURCE_WINDOWS: 'git+https://github.com/miurahr/aqtinstall.git@8c3695d4a4e1ceabf6a74dc6c79681656dc6b74b'
   EMSDK_VERSION: '4.0.7'
   # The Quest build's own pins, the versions tools/quest-run and the manual's
-  # page "VR Setup on a Mac" use (#675). Qt is newer here than above: Qt 6.11
-  # is what the Quest apps are built with, and Clayground.Xr's still screen
-  # needs it.
-  QT_VERSION_ANDROID: '6.11.1'
+  # page "VR Setup on a Mac" use (#675). Its Qt is the one above; it has to be
+  # 6.11 or newer, because Clayground.Xr's still screen needs that.
+  QT_VERSION_ANDROID: '6.11.3'
   ANDROID_PACKAGES: 'platform-tools platforms;android-36 build-tools;36.0.0 ndk;27.2.12479018'
   ANDROID_NDK_VERSION: '27.2.12479018'
 
@@ -114,6 +117,7 @@ jobs:
         arch: ${{ matrix.qt-arch }}
         modules: ${{ env.QT_MODULES }}
         aqtversion: ${{ env.AQT_VERSION }}
+        aqtsource: ${{ runner.os == 'Windows' && env.AQT_SOURCE_WINDOWS || '' }}
         cache: true
 
     - name: Install Linux Dependencies

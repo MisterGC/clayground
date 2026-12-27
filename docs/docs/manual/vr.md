@@ -40,8 +40,8 @@ Apple Silicon:
 
 | For | You need |
 |---|---|
-| the simulator | Qt 6.11.1 for macOS, Meta XR Simulator |
-| a Quest 3 | Qt 6.11.1 for macOS and for Android, Java 21, the Android SDK and NDK, a headset in developer mode |
+| the simulator | Qt 6.11.3 for macOS, Meta XR Simulator |
+| a Quest 3 | Qt 6.11.3 for macOS and for Android, Java 21, the Android SDK and NDK, a headset in developer mode |
 
 With that in place:
 
