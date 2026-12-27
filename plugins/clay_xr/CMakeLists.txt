@@ -15,6 +15,7 @@ clay_plugin(Xr
         keepawake.h
         notefile.cpp
         notefile.h
+        notefiles.h
     RESOURCES
         hand_ray.vert
         hand_ray.frag
