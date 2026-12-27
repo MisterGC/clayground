@@ -10,8 +10,7 @@ there too, whether you made it or an agent did. Each of you moves freely, and
 you see where the other one is, what they point at, and the notes they leave.
 
 > **Status.** A Quest 3 has joined a session of a Mac over the Wi-Fi, and the
-> shared pointer worked. Two computers have not been tried yet, nor have the notes in a
-> headset: those have run between two processes on one Mac.
+> shared pointer and shared notes worked. Two computers have not been tried yet.
 
 ## Start
 
