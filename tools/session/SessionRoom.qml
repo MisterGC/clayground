@@ -256,13 +256,13 @@ QtObject {
     // As in a headset, the beam notes are taken with is nobody else's
     function _whileNoting(body) {
         const found = notes.writing ? null : _noteUnder();
-        _pointedNote = found ? found.id : 0;
         const own = Object.assign({}, body);
         if (notes.writing) own.pointer = null;
         else if (found) own.pointer = { from: "window", meets: true,
                                         end: session.lineFrom.plus(session.lineWay.times(found.distance)) };
         _ownBeam = own;
         body.pointer = null;
+        return found ? found.id : 0;
     }
 
     // -------------------------------------------------------------- the others
@@ -363,10 +363,10 @@ QtObject {
         onTriggered: {
             const body = room.stage ? room._inHeadset() : room._atWindow();
             room._ownBeam = room.stage ? null : body;
-            room._pointedNote = 0;
             if (!body) return;
             room._eyes = body.head.p;
-            if (!room.stage && room.session.noting) room._whileNoting(body);
+            // Set once: its text comes and goes with it
+            room._pointedNote = !room.stage && room.session.noting ? room._whileNoting(body) : 0;
             if (!seen) return;
             room._sent = Poses.pack(body, room._sent);
             network.broadcastState(Object.assign({ window: room.stage ? 0 : 1 }, room._sent));

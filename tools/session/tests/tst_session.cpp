@@ -634,7 +634,6 @@ void TestSession::onlyWholeNotesAreTaken_data()
     QTest::addColumn<QString>("key");
     QTest::addColumn<QVariant>("value");
     QTest::addColumn<bool>("taken");
-    const double far = 1e9;
     QTest::newRow("whole") << "object" << QVariant("wall") << true;
     QTest::newRow("no id") << "id" << QVariant() << false;
     QTest::newRow("an id of a half") << "id" << QVariant(1.5) << false;
@@ -644,7 +643,7 @@ void TestSession::onlyWholeNotesAreTaken_data()
     QTest::newRow("two numbers") << "position" << QVariant(QVariantList{1, 2}) << false;
     QTest::newRow("words for numbers") << "position" << QVariant(QVariantList{1, 2, "3"}) << false;
     QTest::newRow("not a number") << "position" << QVariant(QVariantList{1, 2, qQNaN()}) << false;
-    QTest::newRow("too far") << "position" << QVariant(QVariantList{1, far, 2}) << false;
+    QTest::newRow("too far") << "position" << QVariant(QVariantList{1, 1e9, 2}) << false;
     QTest::newRow("a way up is made") << "normal" << QVariant(QVariantList{0, 0, 0}) << true;
 }
 
@@ -686,7 +685,7 @@ void TestSession::onlyWhatIsKnownIsAskedFor()
     QVERIFY(!asked("add", "position") && !asked("add", "text") && !asked("change", "id") && !asked("remove", "id"));
     for (const char* other : {"", "all", "set", "gone", "done", "ADD", "write"})
         QVERIFY2(!asked(other), other);
-    QVERIFY(!NoteTalk::request({{"note", QVariantMap()}}));
+    QVERIFY(!NoteTalk::request(QVariantMap{{"note", QVariant(QVariantMap())}}));
 }
 
 void TestSession::nobodyAsksWithoutEnd()
