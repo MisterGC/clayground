@@ -1181,6 +1181,21 @@ Item {
             verify(one < 5, one + " ms");
         }
 
+        // What somebody else leaves in a session is seen without the mode (#747)
+        function test_notes_of_others_show_without_the_mode() {
+            const s = noteScene();
+            s.notes.on = false;
+            s.notes._keeper = createTemporaryObject(keeperComponent, top);
+            verify(!s._noteMarks.item);
+            s.notes._take("hall", [{ id: 1, text: "too low", position: [20, 120, -100], by: "Anna" }]);
+            verify(s._noteMarks.item);
+            compareVec(s._noteMarks.item._drawnAt(0).place, Qt.vector3d(20, 120, -100), "where it was left");
+            verify(!s.laser.shown, "and the controllers do what they did");
+            s.notes._clear("Anna");
+            verify(!s._noteMarks.item);
+        }
+        Component { id: keeperComponent; QtObject { property bool ready: true; property string away: "" } }
+
         function test_notes_on_the_still_screen() {
             const s = noteScene({ narrowingLook: "monitor" });
             walk(s, 1);

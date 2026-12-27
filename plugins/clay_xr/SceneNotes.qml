@@ -55,6 +55,9 @@ import QtQuick
     the scene. A write that fails or is cut off leaves the file as it was. A file
     that cannot be understood is copied aside before the next write.
 
+    A note that was left in a session of the Dojo also has \c by, the name of
+    whoever left it, and \c changedBy once somebody else changed it.
+
     The type knows nothing about VR.
 
     \sa XrScene, LaserPointer
@@ -122,7 +125,7 @@ QtObject {
         \readonly
         \brief The file of this scene's notes, there from the first note on.
     */
-    readonly property string file: scene === "" ? "" : _files.path(folder || _files.folder(), scene)
+    readonly property string file: scene === "" || _keeper ? "" : _files.path(folder || _files.folder(), scene)
 
     /*!
         \qmlproperty string SceneNotes::error
@@ -144,21 +147,29 @@ QtObject {
         or while there is no \l scene. \a normal, upwards, and \a object may be
         left out.
     */
-    function add(position, text, normal, object) {
+    function add(position, text, normal, object) { return _add(position, text, normal, object, ""); }
+    function _add(position, text, normal, object, by) {
         text = _tidy(text);
         if (scene === "" || text === "") return 0;
         const up = normal && normal.length() > 0 ? normal.normalized() : Qt.vector3d(0, 1, 0);
+        if (_keeper) {
+            _ask({ note: "add", text: text, position: [position.x, position.y, position.z],
+                   normal: [up.x, up.y, up.z], object: object || "" });
+            return 0;
+        }
         const id = _list.reduce((most, n) => Math.max(most, n.id), _lastId) + 1;
         _lastId = id;
         _set(_list.concat({ id: id, text: text, position: _copy(position), normal: _copy(up),
-                            object: object || "", written: new Date().toISOString() }));
+                            object: object || "", written: new Date().toISOString(),
+                            by: by, changedBy: "" }));
         return id;
     }
 
     /*!
         \qmlmethod var SceneNotes::note(int id)
         \brief The note as an object with \c id, \c text, \c position,
-        \c normal, \c object and \c written, or null.
+        \c normal, \c object and \c written, or null. \c by and \c changedBy are
+        names in a note of a session, and empty in any other.
     */
     function note(id) {
         const found = _list.find(n => n.id === id);
@@ -176,10 +187,15 @@ QtObject {
         \brief Gives a note another text. False when there is no such note, or
         no letter in the text.
     */
-    function change(id, text) {
+    function change(id, text) { return _change(id, text, ""); }
+    function _change(id, text, by) {
         text = _tidy(text);
         if (text === "" || !note(id)) return false;
-        _set(_list.map(n => n.id === id ? Object.assign({}, n, { text: text }) : n));
+        if (_keeper) return _ask({ note: "change", id: id, text: text });
+        // Changed outside a session, they are no longer the words of anybody who
+        // was in one
+        _set(_list.map(n => n.id !== id ? n : Object.assign({}, n, { text: text },
+            by === "" ? { by: "", changedBy: "" } : { changedBy: by })));
         return true;
     }
 
@@ -189,6 +205,7 @@ QtObject {
     */
     function remove(id) {
         if (!note(id)) return false;
+        if (_keeper) return _ask({ note: "remove", id: id });
         _set(_list.filter(n => n.id !== id));
         return true;
     }
@@ -197,7 +214,11 @@ QtObject {
         \qmlmethod void SceneNotes::removeAll()
         \brief Deletes all notes of this scene, without a question.
     */
-    function removeAll() { if (count > 0) _set([]); }
+    function removeAll() {
+        if (count === 0) return;
+        if (_keeper) _ask({ note: "none" });
+        else _set([]);
+    }
 
     // ---------------------------------------------------------------- the note being written
 
@@ -221,7 +242,7 @@ QtObject {
         _draftPosition = _copy(position);
         _draftNormal = _copy(normal);
         _draftObject = object || "";
-        _writing = true;
+        _startWriting();
     }
     function _open(id) {
         const n = note(id);
@@ -231,17 +252,119 @@ QtObject {
         _draftPosition = n.position;
         _draftNormal = n.normal;
         _draftObject = n.object;
+        _startWriting();
+    }
+    function _startWriting() {
+        _refused = "";
+        _meanwhile = "";
         _writing = true;
     }
     // The page stays until _drop(): it is still handling its click
     function _keep() {
-        if (!_writing || _tidy(_draftText) === "") return;
+        if (!_writing || _waits || _tidy(_draftText) === "") return;
         if (_draftId) change(_draftId, _draftText);
         else _draftId = add(_draftPosition, _draftText, _draftNormal, _draftObject);
     }
     function _drop() { _writing = false; }
 
     onActiveChanged: if (!active) _drop()
+
+    // ---------------------------------------------------------------- kept by somebody else
+
+    // In a session of the Dojo its host keeps the notes (#747). Then this is a
+    // picture of them: no file is read or written, what the person does is asked
+    // of the keeper, and what became of it comes back by _take(), _put(),
+    // _lose() and _clear(). The keeper has
+    //   ask(notes, request)   to be answered by _answer(), perhaps at once
+    //   ready, away           whether it can be asked now, and why not
+    property QtObject _keeper: null
+    readonly property bool _ready: !_keeper || _keeper.ready
+    // Whether there is something to draw: a note of somebody else's shows also
+    // while this person takes none
+    readonly property bool _drawn: active || (_keeper !== null && count > 0)
+    property bool _waits: false         // for an answer
+    property string _refused: ""        // why the last thing asked was not done
+    property string _meanwhile: ""      // what others did to the note that is open
+    property string _key: ""            // which list this is a picture of
+
+    function _ask(request) {
+        if (_waits) return false;
+        if (!_ready) {
+            _refused = _keeper.away;
+            return false;
+        }
+        _refused = "";
+        _waits = true;
+        _keeper.ask(notes, request);
+        return true;
+    }
+    // That it does not wait any more comes last: a page goes on with that
+    function _answer(refused, error) {
+        if (!_waits) return;
+        _error = error;
+        _refused = refused;
+        if (refused !== "" && _writing && _draftId && !note(_draftId)) _orphan("");
+        _waits = false;
+    }
+    on_ReadyChanged: if (!_ready && _waits)
+        _answer(qsTr("The connection broke. If the note is not there when it is back, try again."), "")
+
+    function _take(key, list) {
+        if (key !== _key) _drop();
+        _key = key;
+        const before = _draftId ? note(_draftId) : null;
+        _list = list.map(_read).filter(n => n);
+        if (_writing && before) {
+            const now = note(_draftId);
+            if (now && now.written === before.written) _follow(before, now);
+            else _orphan("");
+        }
+        changed();
+    }
+    function _put(one) {
+        const now = _read(one);
+        if (!now) return;
+        const before = note(now.id);
+        _list = before ? _list.map(n => n.id === now.id ? now : n) : _list.concat(now);
+        if (_writing && before && _draftId === now.id) _follow(before, now);
+        changed();
+    }
+    function _lose(id, by) {
+        _list = _list.filter(n => n.id !== id);
+        if (_writing && _draftId === id) _orphan(by);
+        changed();
+    }
+    function _clear(by) {
+        _list = [];
+        if (_writing && _draftId) _orphan(by);
+        changed();
+    }
+    // Not while this person waits: it may be their own doing, and _answer() tells
+    function _follow(before, now) {
+        if (_waits || now.text === before.text) return;
+        if (_draftText === before.text) _draftText = now.text;
+        else _meanwhile = now.changedBy === "" ? qsTr("Changed meanwhile. Saving yours takes its place.")
+                 : qsTr("Changed meanwhile by %1. Saving yours takes its place.").arg(now.changedBy);
+    }
+    // What was typed is not lost with the note
+    function _orphan(by) {
+        if (_waits && _refused === "") return;
+        _draftId = 0;
+        _meanwhile = by === "" ? qsTr("This note was deleted meanwhile. You can leave it here again.")
+                               : qsTr("Deleted meanwhile by %1. You can leave it here again.").arg(by);
+    }
+    // Who wrote a note, to be read
+    function _who(n) {
+        if (!n) return "";
+        if (n.changedBy === "" || n.changedBy === n.by) return n.by;
+        return (n.by === "" ? "" : n.by + ", ") + qsTr("changed by %1").arg(n.changedBy);
+    }
+
+    on_KeeperChanged: {
+        _waits = false;
+        _refused = "";
+        _key = "";
+    }
 
     // ---------------------------------------------------------------- the files
 
@@ -264,9 +387,7 @@ QtObject {
     }
 
     function _save() {
-        const rounded = (v) => [v.x, v.y, v.z].map(k => Math.round(k * 1000) / 1000 + 0);
-        const written = _list.map(n => ({ id: n.id, text: n.text, position: rounded(n.position),
-            normal: rounded(n.normal), object: n.object, written: n.written }));
+        const written = _list.map(_plain);
         // A place on one line, not on five. A text never matches: a line break in
         // one is written as \n.
         const text = JSON.stringify({ format: 1, scene: scene, notes: written }, null, 2)
@@ -276,13 +397,34 @@ QtObject {
         if (!kept) console.warn("SceneNotes: cannot write " + file);
     }
 
+    // A note as the file has it, and as it goes to others
+    function _plain(n) {
+        const rounded = (v) => [v.x, v.y, v.z].map(k => Math.round(k * 1000) / 1000 + 0);
+        const out = { id: n.id, text: n.text, position: rounded(n.position),
+                      normal: rounded(n.normal), object: n.object, written: n.written };
+        if (n.by !== "") out.by = n.by;
+        if (n.changedBy !== "") out.changedBy = n.changedBy;
+        return out;
+    }
+    // And back; null for what is none
+    function _read(n) {
+        const place = (a) => a && a.length === 3 && [a[0], a[1], a[2]].every(k => Number.isFinite(k))
+                             ? Qt.vector3d(a[0], a[1], a[2]) : null;
+        const words = (t) => typeof t === "string" ? t : "";
+        const position = n ? place(n.position) : null;
+        if (!position || typeof n.text !== "string" || !Number.isInteger(n.id) || n.id < 1) return null;
+        return { id: n.id, text: n.text, position: position,
+                 normal: place(n.normal) || Qt.vector3d(0, 1, 0), object: words(n.object),
+                 written: words(n.written), by: words(n.by), changedBy: words(n.changedBy) };
+    }
+
     function _load() {
         _drop();
         _lastId = 0;
         _error = "";
         _mayWrite = true;
         let list = [];
-        if (scene !== "") {
+        if (file !== "") {
             const found = _files.read(file);
             if (found.exists) {
                 const all = found.ok ? _parse(found.text) : { whole: false, list: [] };
@@ -306,18 +448,12 @@ QtObject {
         let stored = null;
         try { stored = JSON.parse(text); } catch (e) {}
         if (!stored || !Array.isArray(stored.notes)) return { whole: false, list: [] };
-        const place = (a) => Array.isArray(a) && a.length === 3 && a.every(k => Number.isFinite(k))
-                             ? Qt.vector3d(a[0], a[1], a[2]) : null;
         const list = [], ids = {};
-        for (const n of stored.notes) {
-            const position = n ? place(n.position) : null;
-            if (!position || typeof n.text !== "string" || !Number.isInteger(n.id) || n.id < 1 || ids[n.id])
-                continue;
+        for (const one of stored.notes) {
+            const n = _read(one);
+            if (!n || ids[n.id]) continue;
             ids[n.id] = true;
-            list.push({ id: n.id, text: n.text, position: position,
-                        normal: place(n.normal) || Qt.vector3d(0, 1, 0),
-                        object: typeof n.object === "string" ? n.object : "",
-                        written: typeof n.written === "string" ? n.written : "" });
+            list.push(n);
         }
         return { whole: stored.format === 1 && list.length === stored.notes.length, list: list };
     }

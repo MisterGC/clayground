@@ -260,5 +260,80 @@ Item {
             notes._error = "The notes cannot be stored.";
             compare(button(open(), "state").text, notes.error);
         }
+
+        // ------------------------------------------------ in a session (#747)
+
+        Component {
+            id: keeperComponent
+            QtObject {
+                property bool ready: true
+                property string away: "The connection is lost."
+                property int asked: 0
+                function ask() { ++asked; }
+            }
+        }
+        function share(texts) {
+            notes._keeper = createTemporaryObject(keeperComponent, top);
+            notes._take("hall", texts.map((t, i) => ({ id: i + 1, text: t, position: [0, 0, 0], by: "Anna" })));
+        }
+
+        function test_the_page_waits_for_the_answer() {
+            share(["one"]);
+            const p = open();
+            press(p, "phrase:too low");
+            compare(done.count, 0);
+            press(p, "keep");
+            compare(notes._keeper.asked, 1, "not twice");
+            notes._answer("That was too much at once.", "");
+            compare(done.count, 0, "refused, so the text is still here");
+            compare(button(p, "state").text, "That was too much at once.");
+            press(p, "keep");
+            notes._answer("", "");
+            compare(done.count, 1);
+        }
+        function test_a_note_of_somebody_else() {
+            share(["one"]);
+            const p = open(1);
+            compare(button(p, "about").text, "Anna");
+            press(p, "remove");
+            notes._lose(1, "me");
+            compare(done.count, 0);
+            notes._answer("", "");
+            compare(done.count, 1);
+        }
+        function test_what_the_other_side_cannot_store_is_said() {
+            share(["one"]);
+            const p = open(1);
+            press(p, "key:x");
+            press(p, "keep");
+            notes._answer("", "It cannot be stored there.");
+            compare(done.count, 0);
+            compare(button(p, "failed").text, "It cannot be stored there.");
+        }
+        function test_all_go_for_everybody() {
+            share(["one", "two"]);
+            const p = open(1);
+            press(p, "askAll");
+            const asked = button(p, "question").text;
+            verify(asked.includes("2") && asked.includes("for everybody"), asked);
+            compare(notes._keeper.asked, 0);
+            press(p, "removeAll");
+            compare(notes._keeper.asked, 1);
+        }
+        function test_without_a_connection_nothing_can_be_left() {
+            share(["one"]);
+            const p = open(1);
+            press(p, "key:x");
+            notes._keeper.ready = false;
+            compare(button(p, "state").text, "The connection is lost.");
+            verify(!button(p, "askAll"));
+            press(p, "keep");
+            press(p, "remove");
+            compare(notes._keeper.asked, 0);
+            compare(notes._draftText, "onex");
+            notes._keeper.ready = true;
+            press(p, "keep");
+            compare(notes._keeper.asked, 1);
+        }
     }
 }

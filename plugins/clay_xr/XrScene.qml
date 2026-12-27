@@ -964,14 +964,15 @@ XrView {
     SceneNotes {
         id: sceneNotes
         // Where to find them. What is in them stays out of the log.
-        onActiveChanged: if (active) console.log("XrScene: the notes are in " + file)
+        onActiveChanged: if (active && file !== "") console.log("XrScene: the notes are in " + file)
     }
     property int _pointedNote: 0        // the one the beam is on
 
-    // Nothing of it exists while the mode is off
+    // Nothing of it exists while the mode is off, but in a session (#747): there
+    // the notes of the others show all the time
     Loader3D {
         id: noteMarks
-        active: sceneNotes.active
+        active: sceneNotes._drawn
         sourceComponent: NoteMarks {
             id: drawnNotes
             notes: sceneNotes

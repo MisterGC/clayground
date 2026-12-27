@@ -229,5 +229,151 @@ Item {
             n.scene = scene + "b";
             verify(!n.writing && n.on);
         }
+
+        // ------------------------------------------------ kept by somebody else (#747)
+
+        // A keeper that writes down what it is asked and answers when it is told to
+        Component {
+            id: keeperComponent
+            QtObject {
+                property bool ready: true
+                property string away: "not there"
+                property var asked: []
+                function ask(notes, request) { asked.push(request); }
+            }
+        }
+        function one(id, text, more) {
+            return Object.assign({ id: id, text: text, position: [id, 2, 3], normal: [0, 0, 1], object: "crane",
+                                   written: "2026-12-27T10:00:0" + id + ".000Z", by: "Anna" }, more || {});
+        }
+        function shared(list) {
+            const keeper = createTemporaryObject(keeperComponent, top);
+            const n = make({ on: true });
+            n._keeper = keeper;
+            n._take("hall", list || []);
+            return n;
+        }
+
+        function test_a_picture_of_somebody_elses_notes() {
+            const n = shared([one(1, "too low"), { id: 2, text: 3, position: [0, 0, 0] }, one(3, "missing")]);
+            compare(texts(n), "too low|missing", "and what is none is left out");
+            compare(n.note(1).by, "Anna");
+            compare(n.file, "");
+            n._put(one(1, "too high", { changedBy: "Ben" }));
+            n._put(one(4, "ask", { by: "Ben" }));
+            compare(texts(n), "too high|missing|ask");
+            compare(n._who(n.note(1)), "Anna, changed by Ben");
+            compare(n._who(n.note(4)), "Ben");
+            compare(n._who(one(1, "x", { by: "", changedBy: "" })), "");
+            n._lose(3, "Ben");
+            compare(texts(n), "too high|ask");
+            n._clear("Ben");
+            compare(n.count, 0);
+            verify(!files.read(files.path(top.folder, scene)).exists, "nothing is written");
+        }
+
+        function test_what_is_done_is_asked() {
+            const n = shared([one(1, "too low")]);
+            const asked = n._keeper.asked;
+            compare(n.add(v(1, 2, 3), " here ", v(0, 0, 2), "wall"), 0);
+            compare(JSON.stringify(n._keeper.asked), JSON.stringify([{ note: "add", text: "here",
+                position: [1, 2, 3], normal: [0, 0, 1], object: "wall" }]));
+            compare(n.count, 1, "there once the keeper says so");
+            verify(!n.remove(1), "one after the other");
+            n._answer("", "");
+            verify(n.remove(1));
+            n._answer("", "");
+            verify(n.change(1, "x"));
+            n._answer("", "");
+            n.removeAll();
+            compare(n._keeper.asked.map(r => r.note).join(), "add,remove,change,none");
+            compare(texts(n), "too low");
+        }
+
+        function test_the_file_is_back_without_the_keeper() {
+            const n = make({ on: true });
+            n.add(v(0, 0, 0), "my own");
+            n._keeper = createTemporaryObject(keeperComponent, top);
+            compare(n.count, 0);
+            n._take("hall", [one(1, "of a session")]);
+            n._keeper = null;
+            compare(texts(n), "my own");
+            verify(n.add(v(0, 0, 0), "another") > 0);
+            compare(stored().notes.map(k => k.text).join(), "my own,another");
+        }
+
+        function test_names_are_kept_in_the_file() {
+            let n = make();
+            const id = n._add(v(1, 2, 3), "too low", v(0, 1, 0), "", "Anna");
+            n._change(id, "too high", "Ben");
+            compare(stored().notes[0].by + stored().notes[0].changedBy, "AnnaBen");
+            n = restarted(n);
+            compare(n._who(n.note(id)), "Anna, changed by Ben");
+            n.change(id, "mine now");
+            compare(n._who(n.note(id)), "", "not their words any more");
+        }
+
+        function test_what_others_do_to_the_open_note() {
+            const n = shared([one(1, "too low"), one(2, "missing"), one(3, "ask")]);
+            n._open(1);
+            n._put(one(1, "too high", { changedBy: "Ben" }));
+            compare(n._draftText, "too high", "nothing was typed yet");
+            compare(n._meanwhile, "");
+            n._draftText = "too high by a hand";
+            n._put(one(1, "fine now", { changedBy: "Ben" }));
+            compare(n._draftText, "too high by a hand");
+            verify(n._meanwhile.includes("by Ben"));
+            n._lose(2, "Ben");
+            compare(n._draftId, 1);
+            n._lose(1, "Ben");
+            verify(n.writing && n._meanwhile.includes("Deleted meanwhile by Ben"));
+            compare(n._draftId, 0);
+            n._keep();
+            compare(n._keeper.asked[0].note + n._keeper.asked[0].text, "addtoo high by a hand", "at its place again");
+            compare(n._keeper.asked[0].position[0], 1);
+            n._answer("", "");
+
+            // Deleted at the same time as this person saves it
+            n._open(3);
+            n._draftText = "why?";
+            n._keep();
+            n._lose(3, "Ben");
+            compare(n._draftId, 3, "it may be my own doing");
+            n._answer("It was deleted.", "");
+            compare(n._draftId, 0);
+            compare(n._draftText, "why?");
+        }
+
+        function test_the_list_comes_again() {
+            const n = shared([one(1, "too low"), one(2, "missing")]);
+            n._open(2);
+            n._draftText = "half a";
+            n._take("hall", [one(1, "too low"), one(2, "missing")]);
+            verify(n.writing && n._draftId === 2 && n._meanwhile === "", "as after a lost connection");
+            // Another note has its number now
+            n._take("hall", [one(2, "another", { written: "2026-12-27T11:00:00.000Z" })]);
+            compare(n._draftId, 0);
+            compare(n._draftText, "half a");
+            n._take("pavilion", [one(2, "another")]);
+            verify(!n.writing, "its place is gone");
+        }
+
+        function test_without_a_connection() {
+            const n = shared([one(1, "too low")]);
+            n._begin(v(1, 2, 3), v(0, 1, 0), "");
+            n._draftText = "here";
+            n._keep();
+            verify(n._waits);
+            n._keeper.ready = false;
+            verify(!n._waits && n._refused !== "");
+            n._keep();
+            compare(n._refused, "not there");
+            compare(n._keeper.asked.length, 1);
+            verify(n.writing);
+            compare(n.count, 1, "what was there stays to be read");
+            n._keeper.ready = true;
+            n._keep();
+            compare(n._keeper.asked.length, 2);
+        }
     }
 }

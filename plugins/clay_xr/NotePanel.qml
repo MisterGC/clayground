@@ -72,9 +72,21 @@ Rectangle {
         _end();
     }
     // Something was decided. Whoever is in the headset sees no log, so a page
-    // whose change was not stored stays and says so.
+    // whose change was not stored stays and says so. In a session (#747) somebody
+    // else does it: the page goes on once they have said what became of it, and
+    // one that was refused stays as it is.
+    property bool _ends: false
+    Connections {
+        target: panel.notes
+        function on_WaitsChanged() { if (panel._ends && !panel.notes._waits) panel._end(); }
+    }
+    readonly property bool _shared: notes._keeper !== null
+    readonly property bool _free: notes._ready && !notes._waits
     function _end() {
+        _ends = notes._waits;
+        if (_ends) return;
         _asksAll = false;
+        if (notes._refused !== "") return;
         if (notes.error === "") done();
         else _tells = true;
     }
@@ -142,7 +154,12 @@ Rectangle {
         elide: Text.ElideRight
         font.pixelSize: 22
         color: "#aebbd3"
-        text: panel.notes._draftObject === "" ? "" : qsTr("about %1").arg(panel.notes._draftObject)
+        text: {
+            const who = panel.notes._draftId ? panel.notes._who(panel.notes.note(panel.notes._draftId)) : "";
+            const thing = panel.notes._draftObject;
+            return who + (who !== "" && thing !== "" ? " \u00b7 " : "")
+                 + (thing === "" ? "" : qsTr("about %1").arg(thing));
+        }
     }
 
     Rectangle {
@@ -300,14 +317,16 @@ Rectangle {
             horizontalAlignment: Text.AlignHCenter
             wrapMode: Text.Wrap
             font { pixelSize: 32; bold: true }
-            text: panel.notes.count === 1 ? qsTr("Delete the only note of this scene?")
-                                          : qsTr("Delete all %1 notes of this scene?").arg(panel.notes.count)
+            text: (panel.notes.count === 1 ? qsTr("Delete the only note of this scene")
+                                           : qsTr("Delete all %1 notes of this scene").arg(panel.notes.count))
+                  + (panel._shared ? qsTr(" for everybody?") : "?")
         }
         Label {
             y: 140; width: parent.width; height: 40
             horizontalAlignment: Text.AlignHCenter
             color: "#aebbd3"
-            text: panel.notes.count === 1 ? qsTr("It cannot be brought back.")
+            text: panel._shared ? qsTr("They go for all of you, whoever left them.")
+                  : panel.notes.count === 1 ? qsTr("It cannot be brought back.")
                                           : qsTr("They cannot be brought back.")
         }
         Button {
@@ -323,6 +342,7 @@ Rectangle {
             y: 210
             width: 330
             fill: "#8c2f2f"
+            usable: panel._free
             text: panel.notes.count === 1 ? qsTr("Delete it") : qsTr("Delete all %1").arg(panel.notes.count)
             onPicked: {
                 panel.notes.removeAll();
@@ -365,7 +385,7 @@ Rectangle {
             objectName: "keep"
             width: 270
             fill: "#3d7bd9"
-            usable: !panel._empty
+            usable: !panel._empty && panel._free
             text: panel.notes._draftId ? qsTr("Save") : qsTr("Leave it here")
             onPicked: panel._finish()
         }
@@ -378,6 +398,7 @@ Rectangle {
         Button {
             objectName: "remove"
             visible: panel.notes._draftId > 0
+            usable: panel._free
             width: 280
             fill: "#8c2f2f"
             text: qsTr("Delete this note")
@@ -394,8 +415,13 @@ Rectangle {
         fontSizeMode: Text.HorizontalFit
         minimumPixelSize: 14
         font.pixelSize: 20
-        color: panel.notes.error === "" ? "#aebbd3" : "#ff9a8a"
-        text: panel.notes.error !== "" ? panel.notes.error
+        color: panel.notes.error !== "" || panel.notes._refused !== "" ? "#ff9a8a"
+               : _aside !== "" ? "#ffcc80" : "#aebbd3"
+        // What the person did not do and should know of
+        readonly property string _aside: !panel.notes._ready ? panel.notes._keeper.away : panel.notes._meanwhile
+        text: panel.notes._refused !== "" ? panel.notes._refused
+              : panel.notes.error !== "" ? panel.notes.error
+              : _aside !== "" ? _aside
               : panel.notes.count === 0 ? qsTr("No notes in this scene yet")
               : panel.notes.count === 1 ? qsTr("1 note in this scene")
               : qsTr("%1 notes in this scene").arg(panel.notes.count)
@@ -403,7 +429,7 @@ Rectangle {
     // Small, and away from everything else that is pulled at
     Button {
         objectName: "askAll"
-        visible: panel.notes.count > 0 && !panel._asksAll && !panel._tells
+        visible: panel.notes.count > 0 && panel._free && !panel._asksAll && !panel._tells
         anchors { right: parent.right; rightMargin: 30 }
         y: 704
         width: 170; height: 42
