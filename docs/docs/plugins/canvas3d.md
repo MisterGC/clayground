@@ -359,13 +359,28 @@ PathLabel3D {
 
 Draws very large sets of short labels - tens of thousands - as instanced
 signed-distance-field glyphs over a shared atlas (deck.gl's TextLayer model): N
-labels cost one draw call for the glyphs plus one for the optional pills. Each
+labels cost one draw call, with background pills (`pill: true`) or without. Each
 label is a world-anchored point with its own text, color and size; glyphs stay
 crisp at any zoom. `sizeMode` picks screen-constant (billboard) or world units,
 `orientation` picks billboard or flat-on-ground, and moving labels can be repositioned
 without re-shaping via `updatePositionsBulk`. It is the mass-scale sibling of
 `Label3D`, not a replacement - rich per-label content, icons and leaders stay
 `Label3D`'s job.
+
+Labels with a pill are sorted by their distance, so a near one covers one behind
+it; that is done again whenever the camera turns. It holds within one
+`LabelBatch3D`: two of them are drawn one after the other, each as a whole, and a
+label of the second can cover a nearer one of the first. So put labels that may
+overlap into one batch, or set `writesDepth: true` on all of them.
+
+They write no depth by themselves: what is half-transparent itself and drawn later,
+such as a line behind a label, shows over the pill. `writesDepth: true` makes the
+pill hide it. Leave it off in an app for the Quest: there, labels that wrote depth
+lost pieces of their text while the head moved.
+
+In World size a far label gets small in the eye. `minViewAngle: 0.8` keeps it at
+least that many degrees large, so that it can still be read from the other end of a
+hall; nearer labels keep their size.
 
 ```qml
 LabelBatch3D {
@@ -436,6 +451,39 @@ fleet.updatePoses(0, poseBuf.buffer)
 
 The neoncity demo drives its whole car fleet (body + cabin + window + 4 wheels =
 four tables) this way.
+
+### Moving a Viewer
+
+`Locomotion3D` moves a viewer through a scene the way a VR app does - teleport
+with an arc and a landing marker, turning in steps or smoothly, walking by
+stick at a fixed speed with a soft stop at walls, and seated use. It moves one
+node, the viewer's room, from plain stick and head values, so it runs in a
+headset, on the desktop with a keyboard or a gamepad, and in a test that feeds
+made-up values. It imports nothing from Qt's VR module.
+
+```qml
+Node { id: room; PerspectiveCamera { position: walker.headPosition } }
+
+Locomotion3D {
+    id: walker
+    origin: room
+    view: view                      // the floor and walls are pickable
+    moveStick: Qt.vector2d(pad.axisX, pad.axisY)
+    turnStick: pad.axisRightX
+    teleportAiming: pad.buttonAPressed
+}
+```
+
+`ComfortVignette3D`, put inside the camera, covers the edge of the view while
+the stick moves the viewer, by how fast it moves, to keep motion sickness down:
+
+```qml
+PerspectiveCamera { ComfortVignette3D { locomotion: walker; strength: "medium" } }
+```
+
+The manual page [VR Movement](/docs/manual/vr-movement/) covers every movement,
+the narrowed view and how to test them; `examples/locomotion` is a room to walk
+on the desktop.
 
 ## Toon Shading
 

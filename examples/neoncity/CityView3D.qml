@@ -94,8 +94,8 @@ Item {
     property bool overview: false
     property bool benchmark: false
 
-    // Fly-camera pose, exposed so the Sandbox can capture/restore it across a
-    // dojo reload (traffic is not deterministic - camera + toggles is the point).
+    // Fly-camera pose, exposed so the Sandbox can keep it across a dojo reload
+    // (traffic is not deterministic - camera + toggles is the point).
     property alias cameraPosition: camera.position
     property alias cameraRotation: camera.eulerRotation
 
@@ -112,7 +112,8 @@ Item {
         var out = []
         for (var i = 0; i < txs.length; ++i) {
             var t = txs[i]
-            out.push({ position: t.scenePosition, text: t.txId, color: "#eaf6ff", size: 17 })
+            // Clear of the ball at the tip, which would cover the text
+            out.push({ position: t.scenePosition.plus(Qt.vector3d(0, 6, 0)), text: t.txId, color: "#eaf6ff", size: 17 })
         }
         txLabels.setLabels(out)
     }

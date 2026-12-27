@@ -14,14 +14,6 @@ elseif (EMSCRIPTEN)
     # WASM outputs go to bin for easy deployment
     set(CMAKE_ARCHIVE_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/lib)
     set(CMAKE_RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin)
-elseif (ANDROID)
-    # In some environments Qt (Creator) produces a gradle properties
-    # file with an invalid androidBuildToolsVersion value - the following
-    # option allows to workaround this bug by allowing to provide the version
-    # explicitly. (See https://bugreports.qt.io/browse/QTBUG-94956)
-    set(CLAY_ANDROID_BUILD_TOOLS_VERSION
-        "DO_NOT_USE" CACHE STRING
-        "Set to the used version, if you need to workaround QTBUG-94956")
 endif()
 
 # Set the QML import path

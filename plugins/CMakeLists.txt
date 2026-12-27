@@ -13,9 +13,24 @@ add_subdirectory (clay_gamecontroller)
 add_subdirectory (clay_sound)
 add_subdirectory (clay_storage)
 add_subdirectory (clay_svg)
+add_subdirectory (clay_cad)
+add_subdirectory (clay_cad3d)
+
+# clay_xr: a scene in a VR headset. Needs Qt Quick 3D Xr, which not every Qt
+# kit has; without it everything else builds as before (#672).
+option(CLAYGROUND_WITH_XR "Build Clayground.Xr when Qt has its VR module" ON)
+if (CLAYGROUND_WITH_XR)
+    find_package(Qt6 QUIET OPTIONAL_COMPONENTS Quick3DXr)
+endif()
+if (CLAYGROUND_WITH_XR AND TARGET Qt6::Quick3DXr)
+    add_subdirectory (clay_xr)
+else()
+    message(STATUS "Clayground: clay_xr is not built, Qt Quick 3D Xr is missing or switched off (#672)")
+endif()
 
 # clay_network: WebRTC/PeerJS on WASM, TCP/UDP on native. Not on iOS yet:
 # libdatachannel needs an OpenSSL, and a Mac has none built for iOS (#476).
+# Android has none either and builds Mbed TLS for it (#702).
 if (IOS)
     message(STATUS "Clayground: clay_network is not part of iOS builds yet (#476)")
 else()
@@ -31,9 +46,12 @@ add_subdirectory (clay_behavior)
 add_subdirectory (clay_lab)
 
 # AI plugin: LLM, STT, TTS. Not on iOS yet: under the Xcode generator
-# llama.cpp's ggml-metal .m files compile as plain C and fail (#475).
+# llama.cpp's ggml-metal .m files compile as plain C and fail (#475). Not on
+# Android either: every app there would carry llama.cpp, used or not (#672).
 if (IOS)
     message(STATUS "Clayground: clay_ai is not part of iOS builds yet (#475)")
+elseif (ANDROID)
+    message(STATUS "Clayground: clay_ai is not part of Android builds (#672)")
 else()
     add_subdirectory (clay_ai)
 endif()

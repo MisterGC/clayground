@@ -40,6 +40,7 @@ check("an unknown directory runs all", S.component("misc/thing.txt"), S.ALL)
 check("an unknown top-level file runs all", S.component("setup.cfg"), S.ALL)
 check("top-level Markdown reaches no test", S.component("README.md"), None)
 check(".github reaches no test", S.component(".github/workflows/main.yml"), None)
+check("the Qt check is tools/ci", S.component(".github/scripts/qt_cve_check.py"), "tools/ci")
 check("verify.sh is tools/verify", S.component("verify.sh"), "tools/verify")
 
 # -- which labels name a component ------------------------------------------

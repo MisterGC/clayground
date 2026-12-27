@@ -21,6 +21,14 @@ static constexpr const char* DYN_IMPORT_DIR_ARG_DESCR =
                       "may change while the app is running. This can be a part "
                       "with used QML files as well as a dir containing a plugin.";
 
+static constexpr const char* WATCH_DIR_ARG = "watch";
+static constexpr const char* WATCH_DIR_ARG_DESCR =
+                      "Watches a directory the sandbox reads files from - "
+                      "sounds, images, drawings - also one outside the "
+                      "sandbox's own: a change to a file in it reloads the "
+                      "sandbox. It is watched only, never put on the QML "
+                      "import path.";
+
 static constexpr const char* SBX_ARG = "sbx";
 static constexpr const char* SBX_ARG_DESCR =
                       "Adds the specified qml file as a loadable Sandbox. "
@@ -57,6 +65,33 @@ static constexpr const char* PAUSED_ARG_DESCR =
                       "request: a stepped run gets a lab whose clock never "
                       "advanced, without a reload to reach one.";
 
+static constexpr const char* XR_ARG = "xr";
+static constexpr const char* XR_ARG_DESCR =
+                      "Shows the sandbox's 3D scene in a VR headset and keeps "
+                      "hot reload: a save changes the scene around you, and you "
+                      "stay where you stand. Goes through the VR runtime "
+                      "XR_RUNTIME_JSON names, else the system's. Without one the "
+                      "sandbox shows in its window.";
+
+static constexpr const char* SHARE_ARG = "share";
+static constexpr const char* SHARE_ARG_DESCR =
+                      "Opens a session on this Wi-Fi and shows a code of twelve "
+                      "digits. Whoever you give it to sees the sandbox on their "
+                      "own computer or headset, and every change you save. The "
+                      "files of the sandbox's folder go to them, except hidden "
+                      "ones and those git ignores.";
+
+static constexpr const char* JOIN_ARG = "join";
+static constexpr const char* JOIN_ARG_DESCR =
+                      "Joins somebody's session: asks for its code, says whose "
+                      "it is, and shows their sandbox once you agree. It is a "
+                      "program from their computer that runs here with your "
+                      "rights. Takes no --sbx.";
+
+static constexpr const char* AS_ARG = "as";
+static constexpr const char* AS_ARG_DESCR =
+                      "Your name in a session, instead of your login name.";
+
 static constexpr const char* LAB_SRC_ARG = "lab-src";
 static constexpr const char* LAB_SRC_ARG_DESCR =
                       "Loads Clayground.Lab from its source directory "
@@ -80,6 +115,8 @@ static constexpr const char* LIVE_LOADER_CAT = "ClayLiveLoad";
 static constexpr int RAPID_CHANGE_CATCHTIME = 50;
 
 void addCommonArgs(QCommandLineParser &parser);
+// Why --share and --join cannot be taken as they were given, or empty
+QString sessionArgsError(const QCommandLineParser &parser);
 
 // What --lab-src points at, both fixed by the build tree: the directory to put
 // first on the import path (it holds Clayground/Lab/qmldir, written by

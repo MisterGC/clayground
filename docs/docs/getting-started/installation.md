@@ -23,7 +23,7 @@ CMake needs to find your Qt installation. The easiest options:
 - **Command line** — Set `CMAKE_PREFIX_PATH` to point to your Qt installation:
 
 ```bash
-export CMAKE_PREFIX_PATH=~/Qt/6.10.1/gcc_64  # Adjust for your platform
+export CMAKE_PREFIX_PATH=~/Qt/6.11.3/gcc_64  # Adjust for your platform
 ```
 
 ### Platform-Specific Notes

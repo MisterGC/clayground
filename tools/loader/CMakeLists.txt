@@ -24,6 +24,16 @@ add_executable(${PROJECT_NAME}
     mainwindow.h
     retroeffect.cpp
     retroeffect.h
+    notecard.cpp
+    notecard.h
+    sessionmode.cpp
+    sessionmode.h
+    sessionpage.cpp
+    sessionpage.h
+    viewplace.cpp
+    viewplace.h
+    xrmode.cpp
+    xrmode.h
     main.qml
 )
 
@@ -36,6 +46,7 @@ target_link_libraries(${PROJECT_NAME}
 PRIVATE
   claytoolscommon
   clayscene
+  claysession
   Qt::Core
   Qt::Quick
   Qt::QuickControls2

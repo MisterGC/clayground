@@ -869,6 +869,22 @@ Item {
     // ========== Replicated objects (#306) ==========
 
     /*!
+        \qmlmethod string Network::connectionFingerprints(string nodeId)
+        \brief The certificate fingerprints of both ends of the encrypted
+        connection to \a nodeId, the same text on either side.
+
+        Every connection has others. A tool can bind something to one
+        connection with them, as the Dojo's sessions do with their code.
+
+        Empty when this node has no connection of its own to \a nodeId, as
+        between two joiners in a Star, and always in a browser.
+    */
+    function connectionFingerprints(nodeId) {
+        return _backend && _backend.connectionFingerprints
+            ? _backend.connectionFingerprints(nodeId) : ""
+    }
+
+    /*!
         \qmlmethod string Network::spawn(string type, var props, var options)
         \brief Create a replicated object; returns its id, or an empty
                string when it could not be spawned.
@@ -1010,6 +1026,13 @@ Item {
         if (_backend && connected && nodeId)
             _backend.sendRaw(nodeId, json)
     }
+
+    // For the Dojo's sessions, not API, and not in a browser (#743): the host
+    // keeps a node apart from the others until it lets it in, or ends its
+    // connection. Hold it in onNodeJoined, before it hears of anybody.
+    function _holdNode(nodeId) { _backend.holdNode(nodeId) }
+    function _releaseNode(nodeId) { _backend.releaseNode(nodeId) }
+    function _removeNode(nodeId) { _backend.removeNode(nodeId) }
 
     // Test hook, not API: the sequence entries this node keeps for object
     // states, which despawns free again (net gym, #306)

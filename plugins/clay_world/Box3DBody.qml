@@ -65,6 +65,19 @@ DynamicRigidBody {
     */
     property alias faceScale: _box.faceScale
 
+    /*!
+        \qmlproperty bool Box3DBody::keepState
+        \brief Preview: whether a world keeps this entity's state across a
+        reload.
+
+        Set it to \c false for an entity that should start where its code
+        puts it after every reload, although it has a name and a moving
+        body. Default \c true.
+
+        \sa ClayWorldBase::entityKey, ClayWorld3d::stateName
+    */
+    property bool keepState: true
+
     massMode: DynamicRigidBody.CustomDensity
     density: 10
 

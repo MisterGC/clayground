@@ -1,0 +1,162 @@
+// (c) Clayground Contributors - MIT License, see "LICENSE" file
+//
+// The stage of the app itself (#676), not a stand-in: what it adds to XrStage
+// must leave alone what XrStage does. There is no headset here: where the head
+// is is made up.
+
+import QtQuick
+import QtQuick3D
+import QtTest
+import ".."
+
+Item {
+    id: top
+    width: 200; height: 200
+
+    Node { id: holder }
+
+    Component {
+        id: stageComponent
+        LiveStage { comfort.storeName: ""; askAtFirstStart: false }
+    }
+    Component {
+        id: sandbox
+        Item {
+            property alias view: view
+            property alias sky: sky
+            property alias thing: thing
+            View3D {
+                id: view
+                environment: SceneEnvironment { id: sky; clearColor: "#3060a0" }
+                PerspectiveCamera { y: 200 }
+                Model { id: thing; source: "#Cube" }
+            }
+        }
+    }
+
+    TestCase {
+        name: "LiveStage"
+        when: windowShown
+
+        function makeStage() {
+            const s = createTemporaryObject(stageComponent, holder);
+            verify(s, "the stage is made");
+            s.locomotion.headPosition = Qt.vector3d(0, 160, 0);
+            return s;
+        }
+        function test_a_sandbox_shows_with_its_own_sky_data() {
+            return [ { tag: "nothing to say", message: "" },
+                     { tag: "with the board up", message: "Sandbox.qml:3 wrong" } ];
+        }
+        function test_a_sandbox_shows_with_its_own_sky(data) {
+            const s = makeStage();
+            s._tracking = true;
+            s.message = data.message;
+            const own = s._sky;
+            const first = createTemporaryObject(sandbox, top);
+            s.takeOver(first.view, true);
+            verify(first.thing.parent === s.content, "the scene is on the stage");
+            verify(s._sky === first.sky, "and its sky is what the headset shows");
+            const second = createTemporaryObject(sandbox, top);
+            s.takeOver(second.view, false);
+            verify(s._sky === second.sky, "the next one's after a save");
+            s.letGo();
+            verify(s._sky === own, "an empty stage has its own again");
+        }
+
+        // What somebody joins a session with (#743)
+        function click(board, name) {
+            const button = findChild(board, name);
+            verify(button && button.visible, name + " is there");
+            verify(button.enabled, name + " can be picked");
+            button.picked();
+        }
+        function test_a_code_is_typed_on_the_board() {
+            const s = makeStage();
+            const codes = [];
+            s.codeEntered.connect(code => codes.push(code));
+            s.page = "code";
+            verify(!s.joinBoard.visible && !s.pointing, "nobody is there yet");
+            s._tracking = true;
+            verify(s.joinBoard.visible && s.pointing, "with a ray to hit it with");
+            tryVerify(() => s.joinBoard.scenePosition.minus(s.locomotion.headScenePosition()).length() > 50);
+            const board = s.joinPage.board;
+            for (const digit of "48291370615") click(board, "key:" + digit);
+            verify(!findChild(board, "find").enabled, "eleven digits are no code");
+            click(board, "key:9");
+            click(board, "key:\u2190");
+            click(board, "key:5");
+            compare(findChild(board, "typed").text, "482 913 706 155");
+            click(board, "find");
+            tryCompare(codes, "length", 1);
+            compare(codes[0], "482913706155");
+        }
+        function test_the_question_has_two_answers_apart() {
+            const s = makeStage();
+            let yes = 0, no = 0;
+            s.agreed.connect(() => ++yes);
+            s.leaveAsked.connect(() => ++no);
+            s._tracking = true;
+            s.page = "code";
+            s.pageText = "This is <b>Anna</b>'s session.";
+            const find = findChild(s.joinPage.board, "find");
+            const at = Qt.rect(find.x, find.y, find.width, find.height);
+            s.page = "ask";
+            const board = s.joinPage.board;
+            compare(findChild(board, "text").textFormat, Text.PlainText);
+            const agree = findChild(board, "yes"), refuse = findChild(board, "no");
+            verify(agree.visible && refuse.visible);
+            // The trigger pulled once more after the code agrees to nothing
+            verify(agree.y + agree.height <= at.y || agree.x >= at.x + at.width);
+            verify(refuse.x + refuse.width <= at.x || refuse.y >= at.y + at.height);
+            verify(board.height >= agree.y + agree.height && board.height >= refuse.y + refuse.height);
+            click(board, "yes");
+            tryVerify(() => yes === 1 && no === 0);
+            click(board, "no");
+            tryVerify(() => yes === 1 && no === 1);
+        }
+        function test_inside_the_board_comes_with_a_button() {
+            const s = makeStage();
+            let left = 0;
+            s.leaveAsked.connect(() => ++left);
+            s._tracking = true;
+            s.page = "inside";
+            verify(!s.joinBoard.visible && !s.pointing, "the scene is free of it");
+            s._aPressed();
+            verify(s.joinBoard.visible && s.pointing);
+            click(s.joinPage.board, "close");
+            tryVerify(() => !s.joinBoard.visible);
+            s._aPressed();
+            click(s.joinPage.board, "no");
+            tryVerify(() => left === 1);
+        }
+        // The longest question fits above its answers
+        function test_the_question_fits() {
+            const s = makeStage();
+            s._tracking = true;
+            s.page = "ask";
+            s.pageTitle = "Join " + "W".repeat(30) + "?";
+            s.pageText = ("This is another session than before, %1's: %2, 500 files, 50.0 MB.\n\nIt is a program from %1's computer. "
+                + "On this device it runs with your rights: it could read your files. So could every change "
+                + "%1 saves while you are in the session. Join only somebody you trust.")
+                .arg("Anna Lena Beispielname").arg("examples/xr-hall/Sandbox.qml");
+            const board = s.joinPage.board;
+            const text = findChild(board, "text");
+            verify(text.mapToItem(board, 0, text.height).y <= findChild(board, "yes").y,
+                   "ends at " + text.mapToItem(board, 0, text.height).y);
+        }
+
+        function test_the_board_waits_for_a_head_and_then_shows() {
+            const s = makeStage();
+            s.message = "Sandbox.qml:3 wrong";
+            const board = s.board;
+            verify(!board.visible, "nobody is there yet");
+            s._tracking = true;
+            verify(board.visible, "it shows once there is a head");
+            verify(board.scenePosition.minus(s.locomotion.headScenePosition()).length() > 50,
+                   "in front of the person, not in their face");
+            s.message = "";
+            verify(!board.visible, "and goes with the reason");
+        }
+    }
+}

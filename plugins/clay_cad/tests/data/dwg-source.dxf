@@ -1,0 +1,466 @@
+  0
+SECTION
+  2
+HEADER
+  9
+$ACADVER
+  1
+AC1027
+  9
+$HANDSEED
+  5
+FFFF
+  9
+$INSUNITS
+ 70
+4
+  0
+ENDSEC
+  0
+SECTION
+  2
+CLASSES
+  0
+CLASS
+  1
+MESH
+  2
+AcDbSubDMesh
+  3
+ObjectDBX Classes
+ 90
+4095
+ 91
+0
+280
+0
+281
+1
+  0
+ENDSEC
+  0
+SECTION
+  2
+TABLES
+  0
+TABLE
+  2
+LTYPE
+  5
+5
+330
+0
+100
+AcDbSymbolTable
+ 70
+1
+  0
+LTYPE
+  5
+14
+330
+5
+100
+AcDbSymbolTableRecord
+100
+AcDbLinetypeTableRecord
+  2
+Continuous
+ 70
+0
+  3
+Solid line
+ 72
+65
+ 73
+0
+ 40
+0.0
+  0
+ENDTAB
+  0
+TABLE
+  2
+LAYER
+  5
+2
+330
+0
+100
+AcDbSymbolTable
+ 70
+3
+  0
+LAYER
+  5
+10
+330
+2
+100
+AcDbSymbolTableRecord
+100
+AcDbLayerTableRecord
+  2
+0
+ 70
+0
+ 62
+7
+  6
+Continuous
+  0
+LAYER
+  5
+11
+330
+2
+100
+AcDbSymbolTableRecord
+100
+AcDbLayerTableRecord
+  2
+Body
+ 70
+0
+ 62
+1
+  6
+Continuous
+  0
+LAYER
+  5
+12
+330
+2
+100
+AcDbSymbolTableRecord
+100
+AcDbLayerTableRecord
+  2
+Glass
+ 70
+0
+ 62
+5
+  6
+Continuous
+  0
+ENDTAB
+  0
+TABLE
+  2
+BLOCK_RECORD
+  5
+1
+330
+0
+100
+AcDbSymbolTable
+ 70
+2
+  0
+BLOCK_RECORD
+  5
+1F
+330
+1
+100
+AcDbSymbolTableRecord
+100
+AcDbBlockTableRecord
+  2
+*Model_Space
+  0
+BLOCK_RECORD
+  5
+1E
+330
+1
+100
+AcDbSymbolTableRecord
+100
+AcDbBlockTableRecord
+  2
+*Paper_Space
+  0
+ENDTAB
+  0
+ENDSEC
+  0
+SECTION
+  2
+BLOCKS
+  0
+BLOCK
+  5
+21
+330
+1F
+100
+AcDbEntity
+  8
+0
+100
+AcDbBlockBegin
+  2
+*Model_Space
+ 70
+0
+ 10
+0.0
+ 20
+0.0
+ 30
+0.0
+  3
+*Model_Space
+  1
+
+  0
+ENDBLK
+  5
+22
+330
+1F
+100
+AcDbEntity
+  8
+0
+100
+AcDbBlockEnd
+  0
+BLOCK
+  5
+23
+330
+1E
+100
+AcDbEntity
+  8
+0
+100
+AcDbBlockBegin
+  2
+*Paper_Space
+ 70
+0
+ 10
+0.0
+ 20
+0.0
+ 30
+0.0
+  3
+*Paper_Space
+  1
+
+  0
+ENDBLK
+  5
+24
+330
+1E
+100
+AcDbEntity
+  8
+0
+100
+AcDbBlockEnd
+  0
+ENDSEC
+  0
+SECTION
+  2
+ENTITIES
+  0
+MESH
+  5
+25
+330
+1F
+100
+AcDbEntity
+  8
+Body
+100
+AcDbSubDMesh
+ 71
+2
+ 72
+0
+ 91
+0
+ 92
+8
+ 10
+0.0
+ 20
+0.0
+ 30
+0.0
+ 10
+100.0
+ 20
+0.0
+ 30
+0.0
+ 10
+0.0
+ 20
+100.0
+ 30
+0.0
+ 10
+100.0
+ 20
+100.0
+ 30
+0.0
+ 10
+0.0
+ 20
+0.0
+ 30
+100.0
+ 10
+100.0
+ 20
+0.0
+ 30
+100.0
+ 10
+0.0
+ 20
+100.0
+ 30
+100.0
+ 10
+100.0
+ 20
+100.0
+ 30
+100.0
+ 93
+30
+ 90
+4
+ 90
+0
+ 90
+2
+ 90
+3
+ 90
+1
+ 90
+4
+ 90
+4
+ 90
+5
+ 90
+7
+ 90
+6
+ 90
+4
+ 90
+0
+ 90
+1
+ 90
+5
+ 90
+4
+ 90
+4
+ 90
+2
+ 90
+6
+ 90
+7
+ 90
+3
+ 90
+4
+ 90
+0
+ 90
+4
+ 90
+6
+ 90
+2
+ 90
+4
+ 90
+1
+ 90
+3
+ 90
+7
+ 90
+5
+ 94
+0
+ 95
+0
+ 90
+0
+  0
+3DFACE
+  5
+26
+330
+1F
+100
+AcDbEntity
+  8
+Glass
+100
+AcDbFace
+ 10
+150.0
+ 20
+0.0
+ 30
+0.0
+ 11
+250.0
+ 21
+0.0
+ 31
+0.0
+ 12
+250.0
+ 22
+0.0
+ 32
+100.0
+ 13
+150.0
+ 23
+0.0
+ 33
+100.0
+  0
+ENDSEC
+  0
+SECTION
+  2
+OBJECTS
+  0
+DICTIONARY
+  5
+C
+330
+0
+100
+AcDbDictionary
+281
+1
+  0
+ENDSEC
+  0
+EOF

@@ -3,7 +3,7 @@
 
 project = Clayground
 description = Clayground Game Development Framework
-version = 2026.15
+version = 2026.16
 url = https://clayground.mistergc.dev
 
 # The module declarations, named as one file rather than by putting docs/ on
@@ -21,6 +21,9 @@ sourcedirs = ../plugins/clay_ai \
              ../plugins/clay_common \
              ../plugins/clay_storage \
              ../plugins/clay_svg \
+             ../plugins/clay_cad \
+             ../plugins/clay_cad3d \
+             ../plugins/clay_xr \
              ../plugins/clay_text \
              ../plugins/clay_behavior \
              ../plugins/clay_network \
@@ -39,6 +42,9 @@ sourcedirs = ../plugins/clay_ai \
              ../plugins/clay_sound
 
 headerdirs = ../plugins/clay_ai/src \
+             ../plugins/clay_cad \
+             ../plugins/clay_cad3d \
+             ../plugins/clay_xr \
              ../plugins/clay_common \
              ../plugins/clay_canvas3d \
              ../plugins/clay_character3d/src \
@@ -80,6 +86,9 @@ naturallanguage = en
 
 # Exclude private/internal items
 excludedirs = ../plugins/clay_common/tests \
+              ../plugins/clay_cad/tests \
+              ../plugins/clay_cad3d/tests \
+              ../plugins/clay_xr/tests \
               ../plugins/clay_lab/tests \
               ../plugins/clay_lab/demo
 excludefiles = ../plugins/clay_common/*_p.h \

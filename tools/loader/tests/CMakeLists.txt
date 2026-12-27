@@ -50,6 +50,16 @@ add_executable(tst_annotations
     ../mainwindow.h
     ../retroeffect.cpp
     ../retroeffect.h
+    ../notecard.cpp
+        ../notecard.h
+        ../sessionmode.cpp
+    ../sessionmode.h
+    ../sessionpage.cpp
+    ../sessionpage.h
+    ../viewplace.cpp
+    ../viewplace.h
+    ../xrmode.cpp
+    ../xrmode.h
     ../qmlres.qrc
 )
 
@@ -68,6 +78,7 @@ target_include_directories(tst_annotations PRIVATE
 target_link_libraries(tst_annotations PRIVATE
     claytoolscommon
     clayscene
+    claysession
     Qt6::Core
     Qt6::Test
     Qt6::Quick
@@ -86,6 +97,112 @@ set_tests_properties(annotations PROPERTIES
     LABELS "annotations;gui"
     ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software"
     TIMEOUT 120
+)
+
+# --- A session (#743): a real loader with --share, and the window of somebody
+# who joins it, driven here. In bin/, where the QML modules are: it needs the
+# built ones, which the tests on Windows cannot load yet (#192). ---
+if(NOT WIN32)
+    add_executable(tst_loader_session
+        tst_session.cpp
+        ../clayannotationstore.cpp
+        ../clayannotationstore.h
+        ../clayinspector.cpp
+        ../clayinspector.h
+        ../claycontrols.cpp
+        ../claycontrols.h
+        ../clayliveloader.cpp
+        ../clayliveloader.h
+        ../hotreloadcontainer.cpp
+        ../hotreloadcontainer.h
+        ../mainwindow.cpp
+        ../mainwindow.h
+        ../retroeffect.cpp
+        ../retroeffect.h
+        ../notecard.cpp
+        ../notecard.h
+        ../sessionmode.cpp
+        ../sessionmode.h
+        ../sessionpage.cpp
+        ../sessionpage.h
+        ../viewplace.cpp
+        ../viewplace.h
+        ../xrmode.cpp
+        ../xrmode.h
+        ../qmlres.qrc
+    )
+    set_target_properties(tst_loader_session PROPERTIES AUTOMOC ON AUTORCC ON)
+    target_compile_definitions(tst_loader_session PRIVATE
+        LOADER_BIN="$<TARGET_FILE:clayliveloader>"
+        HALL_DIR="${CMAKE_SOURCE_DIR}/examples/xr-hall"
+        CLAY_LOADER_VERSION="${CLAYGROUND_PROJECT_VERSION}"
+    )
+    target_include_directories(tst_loader_session PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/..)
+    target_link_libraries(tst_loader_session PRIVATE
+        claytoolscommon
+        clayscene
+        claysession
+        Qt6::Core
+        Qt6::Test
+        Qt6::Quick
+        Qt6::Qml
+        Qt6::QuickControls2
+        Qt6::QuickWidgets
+        Qt6::Sql
+        Qt6::Widgets
+    )
+    add_dependencies(tst_loader_session clayliveloader clay_qml_modules)
+    add_test(NAME loader_session COMMAND tst_loader_session)
+    # Real connections, held against the clock, as the other network tests
+    set_tests_properties(loader_session PROPERTIES
+        LABELS "network;integration;plugins/clay_network"
+        ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software;CLAY_SOUND_MUTE=1;QT_DISABLE_SHADER_DISK_CACHE=1"
+        PROCESSORS 3
+        TIMEOUT 360
+    )
+    # The others are in the picture, with the platform's own graphics
+    add_test(NAME loader_session_drawn COMMAND tst_loader_session theOtherIsDrawn aWholeBuilding
+        aBeamFromAHeadset aBeamFromAWindow aNoteByMouseAndKeyboard)
+    set_tests_properties(loader_session_drawn PROPERTIES
+        LABELS "network;integration;render;plugins/clay_network;examples/xr-hall"
+        ENVIRONMENT "CLAY_SOUND_MUTE=1;QT_DISABLE_SHADER_DISK_CACHE=1"
+        PROCESSORS 3
+        TIMEOUT 180
+    )
+endif()
+
+# --- The headset mode (#700), with a stand-in for the headset: it lies beside
+# the binary, where the loader looks for Clayground.Xr ---
+add_executable(tst_xrmode
+    tst_xrmode.cpp
+    ../hotreloadcontainer.cpp
+    ../hotreloadcontainer.h
+    ../xrmode.cpp
+    ../xrmode.h
+)
+set_target_properties(tst_xrmode PROPERTIES
+    AUTOMOC ON
+    RUNTIME_OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/xrmode
+)
+target_include_directories(tst_xrmode PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/..)
+target_link_libraries(tst_xrmode PRIVATE
+    clayscene
+    Qt6::Core
+    Qt6::Test
+    Qt6::Quick
+    Qt6::Qml
+    Qt6::QuickWidgets
+    Qt6::Widgets
+)
+add_custom_command(TARGET tst_xrmode POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy_directory
+            ${CMAKE_CURRENT_SOURCE_DIR}/xr/Clayground $<TARGET_FILE_DIR:tst_xrmode>/qml/Clayground
+)
+add_test(NAME loader_xr_mode COMMAND tst_xrmode)
+set_tests_properties(loader_xr_mode PROPERTIES
+    LABELS "inspector;unit"
+    ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software"
+    TIMEOUT 60
 )
 
 # --- Integration tests (launches clayliveloader, exercises file protocol) ---
@@ -125,6 +242,19 @@ if(Python3_FOUND)
         LABELS "inspector;integration;gym"
         ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
         TIMEOUT 180
+    )
+
+    # --xr without a VR runtime shows the sandbox in its window and reloads it,
+    # with one line of reason; without --xr nothing of it is there (#700).
+    add_test(NAME loader_xr_window
+        COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/xr/run_xr_window_test.py
+                --loader $<TARGET_FILE:clayliveloader>
+    )
+    set_tests_properties(loader_xr_window PROPERTIES
+        LABELS "inspector;integration;plugins/clay_xr"
+        ENVIRONMENT "QT_QPA_PLATFORM=offscreen;CLAY_SOUND_MUTE=1;QT_DISABLE_SHADER_DISK_CACHE=1"
+        TIMEOUT 120
+        PROCESSORS 3
     )
 
     # 50 reloads of one lab, each sent as soon as the last is the root: the
@@ -224,6 +354,21 @@ if(Python3_FOUND)
         TIMEOUT 180
     )
 
+    # A lab scene keeps the SceneState parts it declares across a reload and
+    # an edit of its file: a lab's root carries its own view state, and
+    # Lab.viewState() carries the parts in it; a root whose viewState()
+    # leaves a part out gets it named in the loader's log once (#656). The
+    # Lab is Clayground.Lab, the parts Clayground.Common.
+    add_test(NAME loader_lab_scene_state
+        COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/reload/run_lab_scene_state_test.py
+                --loader $<TARGET_FILE:clayliveloader>
+    )
+    set_tests_properties(loader_lab_scene_state PROPERTIES
+        LABELS "inspector;integration;plugins/clay_lab;plugins/clay_common"
+        ENVIRONMENT "QT_QPA_PLATFORM=offscreen;CLAY_SOUND_MUTE=1;QT_DISABLE_SHADER_DISK_CACHE=1"
+        TIMEOUT 120
+    )
+
     # A ClayWorld2d keeps its named moving entities across a reload and an
     # edit of the sandbox file - within 1 px, at their velocity - for a scene
     # declared in QML and one loaded from an SVG map, with no viewState() in
@@ -240,5 +385,116 @@ if(Python3_FOUND)
         LABELS "inspector;integration;plugins/clay_world;plugins/clay_physics;plugins/clay_common"
         ENVIRONMENT "QT_QPA_PLATFORM=offscreen;CLAY_SOUND_MUTE=1;QT_DISABLE_SHADER_DISK_CACHE=1"
         TIMEOUT 180
+    )
+
+    # A ClayWorld2d told to keep its entities by another property than
+    # objectName (entityKey) puts back enemies that share one objectName, by
+    # that key; an entity with keepState: false starts where its code puts
+    # it; a saved state no entity takes is dropped after stateWaitMs, the
+    # world then watches no entity, and one spawned later under the old key
+    # starts at its own place without raising Clayground.restoring (#657).
+    add_test(NAME loader_world2d_keys
+        COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/reload/run_world2d_keys_test.py
+                --loader $<TARGET_FILE:clayliveloader>
+    )
+    set_tests_properties(loader_world2d_keys PROPERTIES
+        LABELS "inspector;integration;plugins/clay_world;plugins/clay_physics;plugins/clay_common"
+        ENVIRONMENT "QT_QPA_PLATFORM=offscreen;CLAY_SOUND_MUTE=1;QT_DISABLE_SHADER_DISK_CACHE=1"
+        TIMEOUT 180
+    )
+
+    # A ClayWorld3d keeps its named dynamic and kinematic bodies and its
+    # character controller across a reload and an edit of the sandbox file -
+    # within 1 cm and 1 degree, a dynamic body within 5 % of its speed - for
+    # a scene declared in QML and one loaded from an SVG map, a ball the game
+    # creates a turn after the restore too; a static body stands where the
+    # code puts it (#661). The world part is Clayground.World, restoring is
+    # Clayground.Common: a change to either runs it.
+    add_test(NAME loader_world3d_reload
+        COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/reload/run_world3d_reload_test.py
+                --loader $<TARGET_FILE:clayliveloader>
+    )
+    set_tests_properties(loader_world3d_reload PROPERTIES
+        LABELS "inspector;integration;plugins/clay_world;plugins/clay_common"
+        ENVIRONMENT "QT_QPA_PLATFORM=offscreen;CLAY_SOUND_MUTE=1;QT_DISABLE_SHADER_DISK_CACHE=1"
+        TIMEOUT 180
+    )
+
+    # The cameras of a 3D scene look where they looked after a reload, an
+    # edit of the file and a restart: a ClayWorld3d's free camera, an
+    # OrbitCamera3D with a stateName and a PerspectiveCamera kept by the
+    # manual's part; one without starts fresh (#662). The camera part is
+    # Clayground.World and Clayground.Canvas3D, restoring is Clayground.Common.
+    add_test(NAME loader_camera3d_reload
+        COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/reload/run_camera3d_reload_test.py
+                --loader $<TARGET_FILE:clayliveloader>
+    )
+    set_tests_properties(loader_camera3d_reload PROPERTIES
+        LABELS "inspector;integration;plugins/clay_world;plugins/clay_canvas3d;plugins/clay_common"
+        ENVIRONMENT "QT_QPA_PLATFORM=offscreen;CLAY_SOUND_MUTE=1;QT_DISABLE_SHADER_DISK_CACHE=1"
+        TIMEOUT 120
+    )
+
+    # The neoncity example keeps its camera and its toggles through two
+    # SceneState parts, no viewState() (#662). It reads examples/neoncity
+    # outside its command, so it carries that label by hand.
+    add_test(NAME loader_neoncity_reload
+        COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/reload/run_neoncity_reload_test.py
+                --loader $<TARGET_FILE:clayliveloader>
+                --example ${CMAKE_SOURCE_DIR}/examples/neoncity
+    )
+    set_tests_properties(loader_neoncity_reload PROPERTIES
+        LABELS "inspector;integration;examples/neoncity;plugins/clay_canvas3d;plugins/clay_common"
+        ENVIRONMENT "QT_QPA_PLATFORM=offscreen;CLAY_SOUND_MUTE=1;QT_DISABLE_SHADER_DISK_CACHE=1"
+        TIMEOUT 180
+    )
+
+    # A folder outside the sandbox's own, given to --watch, reloads the
+    # sandbox in the same process when a file is written into it or changed
+    # there; a .DS_Store in it, a file in a folder not watched and a file
+    # added in a sandbox's own folder, with one --sbx or two, do not (#461).
+    add_test(NAME loader_watch_reload
+        COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/reload/run_watch_reload_test.py
+                --loader $<TARGET_FILE:clayliveloader>
+    )
+    set_tests_properties(loader_watch_reload PROPERTIES
+        LABELS "inspector;integration"
+        ENVIRONMENT "QT_QPA_PLATFORM=offscreen;CLAY_SOUND_MUTE=1;QT_DISABLE_SHADER_DISK_CACHE=1"
+        TIMEOUT 120
+    )
+
+    # A CadFile whose source is a .dwg outside the sandbox's folder shows it,
+    # converted by the program CLAY_DWG_CONVERTER names - a stand-in script
+    # here - into the sandbox's .clay/cad/; saving the .dwg again, in place or
+    # by moving a new file over it, converts and reloads it in the same
+    # process; a reload without a change converts nothing; a failing
+    # converter, a missing setting and a program the sandbox brings are
+    # reported where QML errors show (#665). It reads the drawings of
+    # Clayground.Cad's tests.
+    add_test(NAME loader_dwg_reload
+        COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/reload/run_dwg_reload_test.py
+                --loader $<TARGET_FILE:clayliveloader>
+                --data ${CMAKE_SOURCE_DIR}/plugins/clay_cad/tests/data
+    )
+    set_tests_properties(loader_dwg_reload PROPERTIES
+        LABELS "inspector;integration;plugins/clay_cad"
+        ENVIRONMENT "QT_QPA_PLATFORM=offscreen;CLAY_SOUND_MUTE=1;QT_DISABLE_SHADER_DISK_CACHE=1"
+        TIMEOUT 180
+    )
+
+    # The same with LibreDWG: a .dwg that dxf2dwg makes of dwg-source.dxf is
+    # converted by dwg2dxf and shows the DXF's meshes in a CadView3D (#665).
+    # Skipped where either program is not on the PATH - CI installs neither.
+    add_test(NAME loader_dwg_real
+        COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/reload/run_dwg_reload_test.py
+                --loader $<TARGET_FILE:clayliveloader>
+                --data ${CMAKE_SOURCE_DIR}/plugins/clay_cad/tests/data
+                --real
+    )
+    set_tests_properties(loader_dwg_real PROPERTIES
+        LABELS "inspector;integration;plugins/clay_cad;plugins/clay_cad3d"
+        ENVIRONMENT "QT_QPA_PLATFORM=offscreen;CLAY_SOUND_MUTE=1;QT_DISABLE_SHADER_DISK_CACHE=1"
+        SKIP_RETURN_CODE 77
+        TIMEOUT 120
     )
 endif()

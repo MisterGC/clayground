@@ -11,6 +11,7 @@
 #include <QStringList>
 #include <QQuickItem>
 #include <QRectF>
+#include <QSet>
 #include <QVariantMap>
 #include <QElapsedTimer>
 #include <functional>
@@ -70,6 +71,8 @@ public:
     };
 
     void setSandboxDir(const QString& dir);
+    // The folder is going away: nothing more is written into it or read (#743)
+    void leaveSandbox();
     void setControls(ClayTimeControl* timeCtrl, ClayInputControl* inputCtrl);
     // Must be called before setSandboxDir. A non-empty name scopes the
     // inspect dir to .clay/inspect/i/<name>/ so several instances of the
@@ -80,6 +83,8 @@ public:
     // .clay/inspect/view-state.json (#569). The dojo turns it on for every
     // child after its first - a rebuild or a crash then keeps the place.
     void setRestoreViewOnStart(bool on);
+    // With --xr (#700): where the 3D scene shows, "headset" or "window".
+    void setXrState(const QString& state);
     // Safe to call from any thread: a call from another thread is carried out
     // on the inspector's own thread, later.
     void addLogMessage(const QString& msg, const QString& category = QString());
@@ -259,11 +264,15 @@ private:
     // Set for the length of a reload request that asked for a fresh root:
     // markReloading() then captures nothing.
     bool m_freshReload = false;
+    // SceneState parts a root with its own viewState() left out, each named
+    // in the log once per loader run, not on every reload (#656).
+    QSet<QString> m_warnedLostParts;
     // Where the view of the current root stands: "" (none to restore),
     // "restoring" (ready, the view not back yet), "restored" or "failed".
     // state.json and the status envelope carry it - "ready" alone came long
     // before a lab that replays its run was back (#569).
     QString m_viewRestore;
+    QString m_xrState;
     int m_viewRestoredGeneration = 0;
     // What m_capturedViewState came from: "reload" (the outgoing root) or
     // "restart" (the file the last process saved).

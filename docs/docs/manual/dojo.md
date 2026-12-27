@@ -27,7 +27,12 @@ Dojo is the primary development tool for Clayground projects. It monitors your s
 | `--sbxindex <n>` | Which sandbox to load initially (0-based) |
 | `--dynplugin <src,bin>` | Watch plugin source and binary directories |
 | `--import <dir>` | Add QML import directory |
+| `--watch <dir>` | Watch a folder the sandbox reads files from, also outside its own; see [Files Outside the Sandbox's Folder](#files-outside-the-sandboxs-folder) |
 | `--guistyle <style>` | Set Qt Quick GUI style |
+| `--xr` | Show the sandbox's 3D scene in a VR headset and keep hot reload; see [Editing a Scene While You Stand in It]({{ site.baseurl }}/docs/manual/vr/#editing-a-scene-while-you-stand-in-it) |
+| `--share` | Let friends on the same Wi-Fi see the sandbox and every save; see [Working on a Scene Together]({{ site.baseurl }}/docs/manual/session/) |
+| `--join` | See a friend's sandbox: asks for their code. Without `--sbx` |
+| `--as <name>` | Your name in such a session, instead of your login name |
 
 ## Keyboard Shortcuts
 
@@ -37,6 +42,8 @@ Dojo is the primary development tool for Clayground projects. It monitors your s
 | `Ctrl+L` | Toggle logging overlay |
 | `Ctrl+F` | [Flag a moment]({{ site.baseurl }}/docs/manual/inspector/#ctrlf--flag-a-moment) — screenshot + annotation |
 | `Ctrl+T` | [Toggle trace]({{ site.baseurl }}/docs/manual/inspector/#ctrlt--toggle-trace) recording |
+| `Ctrl+P` | In a session, switch your [pointer]({{ site.baseurl }}/docs/manual/session/#showing-what-you-mean) on and off |
+| `Ctrl+N` | In a session, switch [leaving notes]({{ site.baseurl }}/docs/manual/session/#leaving-notes-for-each-other) on and off |
 | `Ctrl+1` to `Ctrl+5` | Switch between loaded sandboxes |
 
 ## How Live-Reloading Works
@@ -91,6 +98,27 @@ qt_add_shaders(my_game "my_game_shaders" PREFIX "/"
 
 Keep `*.qsb` out of version control — they are build output. Set `CLAY_QSB`
 to use a `qsb` other than the one shipped with your Qt.
+
+## Files Outside the Sandbox's Folder
+
+The Dojo watches the sandbox's own folder. A game whose sandbox is
+`src/Game.qml` and whose sounds land in `sound/` beside `src/` gives that
+folder to `--watch`, as often as it has such folders:
+
+```bash
+./build/bin/claydojo --sbx src/Game.qml --watch sound
+```
+
+A file written into a watched folder, or changed there, reloads the sandbox
+in the same loader process. The folder is watched and nothing else: it does
+not go on the QML import path. The built-in noise rules below apply to it,
+so a Finder writing `.DS_Store` into it reloads nothing; a sandbox's
+`.dojoignore` covers its own folder only.
+
+A CAD drawing saved as `.dwg` is watched without `--watch`, wherever it
+lies: the Dojo converts it to DXF and reloads when it is saved again. It
+needs a converter program you name in `CLAY_DWG_CONVERTER`; see [A DWG file
+in the Dojo]({{ site.baseurl }}/docs/manual/cad-files/#a-dwg-file-in-the-dojo).
 
 ## Ignoring Files — `.dojoignore`
 

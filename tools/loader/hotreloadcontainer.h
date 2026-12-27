@@ -37,6 +37,11 @@ public:
     QQuickItem* rootObject() const;
 
     void hotReload();
+    // Between hotReload() and loadingFinished(); another one meanwhile is not
+    // taken
+    bool isReloading() const { return m_isReloading; }
+    // Ends the sandbox: nothing of it runs or shows any more (#743)
+    void unload();
 
     // A directory outside the sandbox's whose files a reload must read again,
     // like the sandbox's own - the lab kernel's sources under --lab-src (#570).
@@ -58,6 +63,10 @@ signals:
     void engineAboutToBeDestroyed();
     // A new engine has become the current one.
     void engineCreated();
+    // The new scene is the current one and has not been drawn yet: showing its
+    // widget draws it at once, and what the headset takes over must not have
+    // been drawn in the window (#700). Comes before loadSucceeded.
+    void rootAboutToShow();
     void loadingStarted();
     void loadingFinished();
     void loadSucceeded();
@@ -75,6 +84,7 @@ private:
     void showLoadingScreen();
     void hideLoadingScreen();
     void startFadeIn();
+    void makeEngine();
     void createCandidate();
     void promoteCandidate();
     void discardCandidate();

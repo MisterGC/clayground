@@ -163,6 +163,9 @@ SvgReader {
         entities.push(obj);
         let compStr = cfg[componentPropKey];
         world.mapEntityCreated(obj, groupId, cfg);
+        // Named and set up only now: the world hands it the state a reload
+        // kept under its name (#661).
+        if (typeof world._mapEntityReady === "function") world._mapEntityReady(obj);
     }
 
     onBeginGroup: (id, description) => {

@@ -93,3 +93,53 @@ add_test(NAME canvas3d_poly3dwireframe COMMAND tst_poly3dwireframe)
 # only when there is no display, so it still renders for real on a desktop and
 # only skips where it genuinely cannot run.
 set_tests_properties(canvas3d_poly3dwireframe PROPERTIES LABELS "canvas3d;render")
+
+# The picture check of ComfortVignette3D (#669): the hole's size measured in a
+# rendered frame at rest, at walking speed and during a smooth turn, and the
+# grid look. The scene imports the plugin's QML sources by directory, so it
+# needs no compiled plugin. Like the wireframe test it needs a GPU and a window
+# and QSKIPs under offscreen; the platform is not pinned, for the same reason.
+add_executable(tst_comfortvignette_render
+    tst_comfortvignette_render.cpp
+)
+
+set_target_properties(tst_comfortvignette_render PROPERTIES AUTOMOC ON)
+
+target_compile_definitions(tst_comfortvignette_render PRIVATE
+    CANVAS3D_QML_DIR="${CMAKE_CURRENT_SOURCE_DIR}/.."
+)
+
+target_link_libraries(tst_comfortvignette_render PRIVATE
+    Qt6::Core
+    Qt6::Gui
+    Qt6::Qml
+    Qt6::Quick
+    Qt6::Quick3D
+    Qt6::Test
+)
+
+add_test(NAME canvas3d_comfortvignette_render COMMAND tst_comfortvignette_render)
+set_tests_properties(canvas3d_comfortvignette_render PROPERTIES
+    LABELS "canvas3d;render"
+    ENVIRONMENT "QT_DISABLE_SHADER_DISK_CACHE=1")
+
+# LabelBatch3D's text in front of its plate (#736), with the platform's own
+# graphics API and with OpenGL, which a Quest uses. It imports the built module,
+# as the labels' tables are made in C++, which the tests on Windows cannot yet
+# (#192).
+if(NOT WIN32)
+    add_executable(tst_labelbatch_render tst_labelbatch_render.cpp)
+    set_target_properties(tst_labelbatch_render PROPERTIES AUTOMOC ON)
+    target_compile_definitions(tst_labelbatch_render PRIVATE
+        QML_IMPORT_DIR="${CMAKE_BINARY_DIR}/bin/qml")
+    target_link_libraries(tst_labelbatch_render PRIVATE
+        Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick Qt6::Test)
+    add_dependencies(tst_labelbatch_render clay_qml_modules)
+    foreach(_api native opengl)
+        add_test(NAME canvas3d_labelbatch_render_${_api} COMMAND tst_labelbatch_render)
+        set_tests_properties(canvas3d_labelbatch_render_${_api} PROPERTIES
+            LABELS "canvas3d;render"
+            ENVIRONMENT "QT_DISABLE_SHADER_DISK_CACHE=1")
+    endforeach()
+    set_property(TEST canvas3d_labelbatch_render_opengl APPEND PROPERTY ENVIRONMENT "QSG_RHI_BACKEND=opengl")
+endif()

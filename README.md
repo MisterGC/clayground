@@ -86,11 +86,14 @@ Each plugin comes with comprehensive documentation. Click the links to learn mor
 - **[Storage](plugins/clay_storage/README.md)**: Persistent key-value storage for game data and settings
 - **[Text](plugins/clay_text/README.md)**: CSV parsing, JSON transformations, and text highlighting
 - **[SVG](plugins/clay_svg/README.md)**: Read/write SVG files and use them as image sources for game assets
+- **[CAD](plugins/clay_cad/README.md)**: Read CAD files (DXF) into a model a scene can draw: meshes, lines, arcs and circles
 
 **Rendering Plugins:**
 
 - **[Canvas](plugins/clay_canvas/README.md)**: 2D world coordinate system with camera and viewport management
 - **[Canvas3D](plugins/clay_canvas3d/README.md)**: 3D primitives including boxes, lines, and voxel maps with toon shading
+- **[CAD 3D](plugins/clay_cad3d/README.md)**: Show a CAD file in a 3D scene: meshes as lit shapes, line work as lines
+- **[XR](plugins/clay_xr/README.md)**: Show a 3D scene in a VR headset and move through it with the controllers
 
 **Game System Plugins:**
 
@@ -112,6 +115,10 @@ A bunch of example application allow you to try it out easily:
 - Platformer: Starting point for a platformer game.
 - TopDown: Starting point for a topdown game (for example a classical RPG), comes with network support
 - PluginLive: Demonstrates how to use the Clayground LiveLoader to develop a C++ plugin
+- CAD: A CAD file (DXF) in a 3D scene, with a list to switch its layers and a control for its scale
+- Locomotion: Walk, turn and teleport through a small 3D room in a window, the way a VR viewer moves
+- XR Room, XR Hall, XR CAD: A room, an exhibition hall and a CAD file to walk through in a VR headset or in a window
+- XR Meet: Two people meet in one VR scene and see each other's head and hands
 
 ### How to build?
 
@@ -119,7 +126,7 @@ A bunch of example application allow you to try it out easily:
 git submodule update --init --recursive
 
 # Tell CMake where Qt is - the one thing the presets cannot know
-export CMAKE_PREFIX_PATH=~/Qt/6.11.1/macos   # or .../gcc_64, .../msvc2022_64
+export CMAKE_PREFIX_PATH=~/Qt/6.11.3/macos   # or .../gcc_64, .../msvc2022_64
 
 cmake --preset default
 cmake --build --preset default
@@ -177,7 +184,7 @@ Without presets (CMake < 3.21, or a one-off configuration) the explicit form
 still works:
 
 ```bash
-cmake -B build -DCMAKE_PREFIX_PATH=~/Qt/6.11.1/macos -DBUILD_TESTING=ON
+cmake -B build -DCMAKE_PREFIX_PATH=~/Qt/6.11.3/macos -DBUILD_TESTING=ON
 cmake --build build
 ```
 
@@ -284,11 +291,11 @@ The documentation website includes live WASM demos and API reference. To build a
 source ~/dev/emsdk/emsdk_env.sh
 
 # 2. Build WASM demos (multithread required for Qt Quick 3D)
-~/Qt/6.10.1/wasm_multithread/bin/qt-cmake -B build-wasm -DCLAY_BUILD_WEBSITE=ON .
+~/Qt/6.11.3/wasm_multithread/bin/qt-cmake -B build-wasm -DCLAY_BUILD_WEBSITE=ON .
 cmake --build build-wasm --target website-dev
 
 # 3. Build API documentation (requires desktop Qt)
-cmake -B build -DCMAKE_PREFIX_PATH=~/Qt/6.10.1/macos
+cmake -B build -DCMAKE_PREFIX_PATH=~/Qt/6.11.3/macos
 cmake --build build --target docs
 
 # 4. Start Jekyll server

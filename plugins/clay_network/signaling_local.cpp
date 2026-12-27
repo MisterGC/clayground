@@ -32,6 +32,12 @@ bool LocalSignalingServer::start(uint16_t port)
         rtc::WebSocketServer::Configuration config;
         config.port = port;
         config.enableTls = false;
+        // IPv4 only, as a LAN code is. Listening on IPv6 and IPv4 at once,
+        // libdatachannel's default, macOS hands out a "free" port that
+        // another program has on 127.0.0.1: 26 of 4000 with 85 such programs
+        // running, none this way. The host then reached that program instead
+        // of itself, and opening the network failed.
+        config.bindAddress = "0.0.0.0";
 
         server_ = std::make_shared<rtc::WebSocketServer>(config);
 
@@ -39,8 +45,16 @@ bool LocalSignalingServer::start(uint16_t port)
         // queues its work here, so sockets_ and clients_ have one owner
         server_->onClient([this](std::shared_ptr<rtc::WebSocket> ws) {
             rtc::WebSocket *key = ws.get();
-            QMetaObject::invokeMethod(this, [this, ws]() {
-                sockets_.insert(ws.get(), Socket{ws});
+            {
+                std::lock_guard lock(acceptedMutex_);
+                accepted_.insert(key, ws);
+            }
+            QMetaObject::invokeMethod(this, [this, key]() {
+                std::lock_guard lock(acceptedMutex_);
+                // Gone if the server was stopped in between
+                if (auto accepted = accepted_.take(key)) {
+                    sockets_.insert(key, Socket{accepted});
+                }
             }, Qt::QueuedConnection);
 
             ws->onMessage([this, key](auto message) {
@@ -85,8 +99,16 @@ void LocalSignalingServer::setSecret(const QString &secret)
 void LocalSignalingServer::stop()
 {
     if (server_) {
+        // Waits for its thread, so no socket is accepted after this
         server_->stop();
         server_.reset();
+    }
+    {
+        std::lock_guard lock(acceptedMutex_);
+        for (auto it = accepted_.cbegin(); it != accepted_.cend(); ++it) {
+            sockets_.insert(it.key(), Socket{it.value()});
+        }
+        accepted_.clear();
     }
     // Their callbacks hold a raw this; nothing may arrive after we are gone
     for (const Socket &socket : std::as_const(sockets_)) {

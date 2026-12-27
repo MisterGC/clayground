@@ -166,6 +166,14 @@ public slots:
     // Test hook: puts json on the wire to nodeId as it is, bypassing the
     // message envelope - the net gym forges a sender id with it (#298)
     void sendRaw(const QString &nodeId, const QString &json);
+    // Host, for the Dojo's sessions (#743). A node held while playerJoined is
+    // emitted takes no part: what is broadcast or relayed passes it by, what
+    // it sends reaches this host's messageReceived and nobody else, and it
+    // hears of no other node. releaseNode() makes it a node like any other,
+    // removeNode() ends its connection.
+    void holdNode(const QString &nodeId);
+    void releaseNode(const QString &nodeId);
+    void removeNode(const QString &nodeId);
     // Sends a ping to every peer. A peer that leaves one unanswered, and
     // sends nothing else either, for gracePeriod ms is dropped (#299)
     void ping();
@@ -174,6 +182,10 @@ public slots:
     // How long the fastest state from nodeId in the last 3 s took, in
     // session ms; NaN before one arrived (#304)
     double transitMs(const QString &nodeId) const;
+    // The certificate fingerprints of both ends of the encrypted connection
+    // to nodeId, the same text on either side; empty for a node this one has
+    // no connection to (#743)
+    QString connectionFingerprints(const QString &nodeId) const;
 
     // Replicated objects (#306), see replica.h. A spawn returns the new
     // object's id, empty when refused; owner empty means this node, and
@@ -283,6 +295,9 @@ private:
         bool admitted = false;
         // The host refused it and closes the connection in a moment
         bool refused = false;
+        // Admitted, but kept apart from the others for now (#743)
+        bool held = false;
+        bool takesPart() const { return admitted && !held; }
         bool stateReady = false;
         // Per-peer stats (always on - the counters are cheap)
         int latency = -1;
@@ -330,6 +345,8 @@ private:
     // A message from a peer that has not passed the handshake yet (#323)
     void handshakeMessage(const QString &fromId, const QJsonObject &obj);
     void admitJoiner(const QString &peerId, const QString &clientToken);
+    // Tells the node about the others and the others about it (Star)
+    void introduceNode(const QString &peerId);
     void refuseJoiner(const QString &peerId, const QString &reason, const QString &message);
     void joinedHost();
     void refusedByHost(const QString &reason, const QString &message);
@@ -376,7 +393,6 @@ private:
     static QString encodeLanCode(const QString &host, uint16_t port, const QString &secret);
     static bool isLanCode(const QString &code);
     static bool decodeLanCode(const QString &code, QString &host, uint16_t &port, QString &secret);
-    static QString getLocalIpAddress();
 
     std::shared_ptr<CallbackGuard> guard_;
     std::unique_ptr<PeerJSSignaling> signaling_;

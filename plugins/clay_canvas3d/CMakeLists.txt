@@ -16,6 +16,10 @@ clay_compose_shader(box3d.frag
         box3d_toon.glsl         # shared - half-lambert lighting
 )
 
+# The two kinds of label, without and with a plate, write their text alike.
+clay_compose_shader(label_batch.frag PARTS label_text.glsl label_batch_main.glsl)
+clay_compose_shader(label_pill.frag PARTS label_text.glsl label_pill_main.glsl)
+
 # Where the shared parts live, for the plugins that compose their own shaders
 # out of them. A cache variable rather than a relative path in the consumer, so
 # a plugin does not have to know how many directories up canvas3d sits.
@@ -62,9 +66,9 @@ clay_plugin( Canvas3D
         line_batch.frag
         line_batch.vert
         line_batch_shadow.frag
-        label_batch.frag
+        ${label_batch_SHADER}
         label_batch.vert
-        label_pill.frag
+        ${label_pill_SHADER}
         label_pill.vert
         path_word.frag
         path_word.vert
@@ -74,13 +78,17 @@ clay_plugin( Canvas3D
         box3d.vert
         poly3d.frag
         poly3d.vert
+        comfort_vignette.frag
+        comfort_vignette.vert
 
     QML_FILES
         Box3D.qml
         BoxLine3D.qml
+        ComfortVignette3D.qml
         Connector3D.qml
         ConnectorLayer3D.qml
         Label3D.qml
+        Locomotion3D.qml
         OrbitCamera3D.qml
         OrbitInput3D.qml
         Label3DRegistry.qml
@@ -115,5 +123,9 @@ target_include_directories(ClayCanvas3D PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
 include(claytest)
 clay_add_qml_test(canvas3d_qml DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/tests)
 
-# C++ unit tests for the types the QML suite cannot reach.
-add_subdirectory(tests)
+# C++ unit tests for the types the QML suite cannot reach. Not for the web:
+# ctest cannot start them there, and plain executables do not link against
+# Qt's WebAssembly kit (undefined _emval_*), which ended every full web build.
+if(NOT EMSCRIPTEN)
+    add_subdirectory(tests)
+endif()

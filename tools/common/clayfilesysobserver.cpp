@@ -28,6 +28,11 @@ void ClayFileSysObserver::observeDir(const QString &path)
         return;
     }
     syncWithDir(path, true);
+    // The directory itself too, not only what is under it: a file created at
+    // its top level was never seen, and the check above never matched, so the
+    // directory was scanned again on every call (#461).
+    if (!fileObserver_.addPath(path))
+        qCWarning(logCat_) << "Directory" << path << "couldn't be added for observation";
 }
 
 void ClayFileSysObserver::observeFile(const QString &path)

@@ -14,7 +14,7 @@ The inspector lives inside the Dojo process. It watches a request file, and when
 <sandbox-dir>/.clay/inspect/
 ├── request.json      ← you (or your tool) write this
 ├── response.json     ← the inspector writes this (atomically)
-├── state.json        ← lifecycle: phase, pid, protocolVersion, generation, reloadCount, viewRestore, openAnnotations
+├── state.json        ← lifecycle: phase, pid, protocolVersion, generation, reloadCount, viewRestore, xr, openAnnotations
 ├── view-state.json   ← the root's view state, saved for a restart (see View State Preservation)
 ├── events.jsonl      ← append-only event stream (5 MB one-level rotation)
 ├── log.jsonl         ← every console/Qt message: ts, level, category, text
@@ -54,6 +54,7 @@ Every response carries a `status` object, whatever the action was (protocol v3):
 | `generation` | Successful loads. Does not advance on a reload that failed, which is exactly what makes "am I measuring the scene I edited?" answerable. `reloadCount` counts attempts. |
 | `phase`, `runId`, `sandbox`, `instanceId` | The same facts as `state.json`, so one response answers them. |
 | `viewRestore`, `viewRestoredGeneration` | Present once a load had a view state to restore: `restoring`, then `restored` or `failed`, for the generation named. See [View State Preservation](#view-state-preservation). |
+| `xr` | Present only when the Dojo runs with `--xr`: `headset` while the sandbox's 3D scene shows in the VR headset, `window` when it does not: without a VR runtime or a `View3D`, or after switching to a sandbox that did not load. Also in `state.json`. In the headset the window has no 3D scene, so captures, `pick` and `project` do not see it; run without `--xr` for those. |
 | `renderedAt` | Present **only** when this response carries a capture, and set to the moment the image was grabbed. A `snapshot` with `"screenshot": true` that returns no `renderedAt` produced no image (see `screenshotError`); any PNG on disk is then from an earlier request. |
 | `supervised`, `restarts` | Read from the dojo's `dojo.json`. `restarts` counts respawns, i.e. every child after the first. |
 | `lastError`, `lastErrorAt` | The newer of the most recent QML error and how the supervisor's last child died — so a crash loop is visible even from a loader that logged nothing. |
@@ -363,6 +364,14 @@ count is 0 with a clean error when no world consumed the request (plain QML
 app). Non-world apps can opt in by binding their own timers/animations to the
 two Clayground properties.
 
+A `ClayWorld3d` follows the pause and nothing else: pausing stops its physics
+world, and lifting the pause starts it again with the `running` value the
+sandbox gave it. It cannot be stepped by frames or slowed down, because the
+physics world of Qt Quick 3D, which it runs on, has neither a step function nor
+a time scale - it simulates the wall-clock time that passed since its last
+frame. A `step` on a scene with only a 3D world answers `stepped: 0`, and
+`scale` leaves its bodies at full speed.
+
 Start the loader (or the dojo, which passes it on) with `--paused` to have the
 clock paused before the sandbox root exists: no frame runs before your first
 request, so a stepped run starts from sim time 0 without pausing and reloading
@@ -462,7 +471,10 @@ still carry state: the loader then takes the parts its scene declares with `Scen
 (`Clayground.captureState()`) and hands them back through
 `Clayground.applyState()`; [Keeping State Across
 Reloads]({{ site.baseurl }}/docs/manual/scene-state/) says how to declare
-them. What follows holds for both, and "view state" means either.
+them. A root with both functions decides alone: a declared part its
+`viewState()` leaves out starts fresh, and the loader names that part in
+its log once. `Lab.viewState()` carries the parts of a lab scene. What
+follows holds for both, and "view state" means either.
 
 ```qml
 function viewState() { return { camX: cam.x, camY: cam.y, zoom: cam.zoom } }
@@ -512,8 +524,8 @@ flow's step, the names its steps bound and its checkpoints
 step without running that step's demo again. A lab with a board puts the
 selected part in it too.
 
-**Physics bodies.** A `ClayWorld2d` carries its named moving bodies by
-itself, as a declared part (see [Keeping State Across
+**Physics bodies.** A `ClayWorld2d` and a `ClayWorld3d` carry their named
+moving bodies by themselves, as a declared part (see [Keeping State Across
 Reloads]({{ site.baseurl }}/docs/manual/scene-state/#a-2d-world-keeps-its-entities)),
 and `Clayground.restoring` tells a contact handler that a restore is under
 way until the first step after it. A root with its own `viewState()`

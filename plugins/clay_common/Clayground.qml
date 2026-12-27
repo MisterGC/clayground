@@ -290,7 +290,10 @@ Item
         \qmlproperty bool Clayground::paused
         \brief Global simulation pause flag.
 
-        ClayWorld2d halts its physics world while this is true. Non-world
+        ClayWorld2d and ClayWorld3d halt their physics world while this is
+        true and give it back its own \c running value when it turns false.
+        Only ClayWorld2d also follows timeScale and physicsStep: the physics
+        world of Qt Quick 3D can neither be slowed down nor stepped. Non-world
         components can opt in via bindings like \c{running: !Clayground.paused}.
     */
     property bool paused: _hasTimeCtrl ? ClayTimeCtrl.paused : false
@@ -357,10 +360,12 @@ Item
 
         It is true while applyState() runs and while a part that registers
         late takes its state. A ClayWorld2d that put an entity back keeps it
-        true until its physics world has stepped once after that - so as
-        long as the clock is paused, it stays true. A world that put nothing
-        back does not hold it. A world that puts back an entity the game
-        created only after the restore raises it again until the next step.
+        true until its physics world has stepped once after that, a
+        ClayWorld3d until its physics world has simulated the frame after
+        the restore - so as long as the clock is paused, it stays true. A
+        world that put nothing back does not hold it. A world that puts back
+        an entity the game created only after the restore raises it again
+        until its next step.
 
         \sa applyState(), SceneState
     */
@@ -412,7 +417,7 @@ Item
         Returns an object with one key per named part, holding what that
         part saves, as plain data. The loader calls it before a reload when
         the sandbox root has no \c viewState(); a root that has one can call
-        it to carry the parts as well.
+        it to carry the parts as well, as \c {Lab.viewState()} does.
 
         \sa applyState(), SceneState
     */

@@ -1,0 +1,490 @@
+  0
+SECTION
+  2
+HEADER
+  9
+$ACADVER
+  1
+AC1027
+  9
+$INSUNITS
+ 70
+6
+  0
+ENDSEC
+  0
+SECTION
+  2
+TABLES
+  0
+TABLE
+  2
+LAYER
+  5
+137
+ 70
+3
+  0
+LAYER
+  5
+138
+100
+AcDbSymbolTableRecord
+100
+AcDbLayerTableRecord
+  2
+0
+ 70
+0
+ 62
+7
+  6
+Continuous
+  0
+LAYER
+  5
+139
+100
+AcDbSymbolTableRecord
+100
+AcDbLayerTableRecord
+  2
+Tube
+ 70
+0
+ 62
+3
+  6
+Continuous
+  0
+LAYER
+  5
+13A
+100
+AcDbSymbolTableRecord
+100
+AcDbLayerTableRecord
+  2
+Ring
+ 70
+0
+ 62
+4
+  6
+Continuous
+  0
+ENDTAB
+  0
+ENDSEC
+  0
+SECTION
+  2
+ENTITIES
+  0
+POLYLINE
+  5
+13B
+100
+AcDbEntity
+  8
+Tube
+100
+AcDbPolygonMesh
+ 66
+1
+ 10
+0.0
+ 20
+0.0
+ 30
+0.0
+ 70
+48
+ 71
+2
+ 72
+4
+  0
+VERTEX
+  5
+13C
+100
+AcDbEntity
+  8
+Tube
+100
+AcDbVertex
+100
+AcDbPolygonMeshVertex
+ 10
+0.0
+ 20
+0.0
+ 30
+0.0
+ 70
+64
+  0
+VERTEX
+  5
+13D
+100
+AcDbEntity
+  8
+Tube
+100
+AcDbVertex
+100
+AcDbPolygonMeshVertex
+ 10
+2.0
+ 20
+0.0
+ 30
+0.0
+ 70
+64
+  0
+VERTEX
+  5
+13E
+100
+AcDbEntity
+  8
+Tube
+100
+AcDbVertex
+100
+AcDbPolygonMeshVertex
+ 10
+2.0
+ 20
+2.0
+ 30
+0.0
+ 70
+64
+  0
+VERTEX
+  5
+13F
+100
+AcDbEntity
+  8
+Tube
+100
+AcDbVertex
+100
+AcDbPolygonMeshVertex
+ 10
+0.0
+ 20
+2.0
+ 30
+0.0
+ 70
+64
+  0
+VERTEX
+  5
+140
+100
+AcDbEntity
+  8
+Tube
+100
+AcDbVertex
+100
+AcDbPolygonMeshVertex
+ 10
+0.0
+ 20
+0.0
+ 30
+3.0
+ 70
+64
+  0
+VERTEX
+  5
+141
+100
+AcDbEntity
+  8
+Tube
+100
+AcDbVertex
+100
+AcDbPolygonMeshVertex
+ 10
+2.0
+ 20
+0.0
+ 30
+3.0
+ 70
+64
+  0
+VERTEX
+  5
+142
+100
+AcDbEntity
+  8
+Tube
+100
+AcDbVertex
+100
+AcDbPolygonMeshVertex
+ 10
+2.0
+ 20
+2.0
+ 30
+3.0
+ 70
+64
+  0
+VERTEX
+  5
+143
+100
+AcDbEntity
+  8
+Tube
+100
+AcDbVertex
+100
+AcDbPolygonMeshVertex
+ 10
+0.0
+ 20
+2.0
+ 30
+3.0
+ 70
+64
+  0
+SEQEND
+  5
+144
+100
+AcDbEntity
+  8
+Tube
+  0
+POLYLINE
+  5
+145
+100
+AcDbEntity
+  8
+Ring
+100
+AcDbPolygonMesh
+ 66
+1
+ 10
+0.0
+ 20
+0.0
+ 30
+0.0
+ 70
+49
+ 71
+3
+ 72
+3
+  0
+VERTEX
+  5
+146
+100
+AcDbEntity
+  8
+Ring
+100
+AcDbVertex
+100
+AcDbPolygonMeshVertex
+ 10
+13.0
+ 20
+0.0
+ 30
+0.0
+ 70
+64
+  0
+VERTEX
+  5
+147
+100
+AcDbEntity
+  8
+Ring
+100
+AcDbVertex
+100
+AcDbPolygonMeshVertex
+ 10
+8.5
+ 20
+0.0
+ 30
+2.598076
+ 70
+64
+  0
+VERTEX
+  5
+148
+100
+AcDbEntity
+  8
+Ring
+100
+AcDbVertex
+100
+AcDbPolygonMeshVertex
+ 10
+8.5
+ 20
+0.0
+ 30
+-2.598076
+ 70
+64
+  0
+VERTEX
+  5
+149
+100
+AcDbEntity
+  8
+Ring
+100
+AcDbVertex
+100
+AcDbPolygonMeshVertex
+ 10
+-6.5
+ 20
+11.25833
+ 30
+0.0
+ 70
+64
+  0
+VERTEX
+  5
+14A
+100
+AcDbEntity
+  8
+Ring
+100
+AcDbVertex
+100
+AcDbPolygonMeshVertex
+ 10
+-4.25
+ 20
+7.361216
+ 30
+2.598076
+ 70
+64
+  0
+VERTEX
+  5
+14B
+100
+AcDbEntity
+  8
+Ring
+100
+AcDbVertex
+100
+AcDbPolygonMeshVertex
+ 10
+-4.25
+ 20
+7.361216
+ 30
+-2.598076
+ 70
+64
+  0
+VERTEX
+  5
+14C
+100
+AcDbEntity
+  8
+Ring
+100
+AcDbVertex
+100
+AcDbPolygonMeshVertex
+ 10
+-6.5
+ 20
+-11.25833
+ 30
+0.0
+ 70
+64
+  0
+VERTEX
+  5
+14D
+100
+AcDbEntity
+  8
+Ring
+100
+AcDbVertex
+100
+AcDbPolygonMeshVertex
+ 10
+-4.25
+ 20
+-7.361216
+ 30
+2.598076
+ 70
+64
+  0
+VERTEX
+  5
+14E
+100
+AcDbEntity
+  8
+Ring
+100
+AcDbVertex
+100
+AcDbPolygonMeshVertex
+ 10
+-4.25
+ 20
+-7.361216
+ 30
+-2.598076
+ 70
+64
+  0
+SEQEND
+  5
+14F
+100
+AcDbEntity
+  8
+Ring
+  0
+ENDSEC
+  0
+EOF

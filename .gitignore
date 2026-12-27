@@ -113,6 +113,11 @@ docs/webdojo-examples/index.json
 # Clay Crew inspect/crew session data
 .clay/
 
+# Signing keys never belong in the repository
+*.keystore
+*.jks
+*.p12
+
 # Temp/personal files
 aqtinstall.log
 test_simple.qml

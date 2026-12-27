@@ -12,6 +12,7 @@
 
 #include <QSignalSpy>
 #include <QTcpServer>
+#include <QTcpSocket>
 #include <QTest>
 
 namespace {
@@ -80,6 +81,61 @@ private slots:
         QTRY_COMPARE_WITH_TIMEOUT(host.offersFrom, QStringList{late.ws.peerId()}, 5000);
         QVERIFY(asHost.offersFrom.isEmpty());
         QTRY_COMPARE_WITH_TIMEOUT(server.openSocketCount(), 3, 5000);
+    }
+
+    // Listening on IPv6 as well, the server could get a port another program
+    // has on 127.0.0.1, and the host reached that one instead of itself
+    // (#702). That it happened depended on what else ran, so what is checked
+    // is the cause.
+    void listensOnIPv4Only()
+    {
+        LocalSignalingServer server;
+        QVERIFY(server.start(0));
+        QTcpSocket v4;
+        v4.connectToHost(QHostAddress(QHostAddress::LocalHost), server.port());
+        QVERIFY(v4.waitForConnected(5000));
+        QTcpSocket v6;
+        v6.connectToHost(QHostAddress(QHostAddress::LocalHostIPv6), server.port());
+        QVERIFY(!v6.waitForConnected(1000));
+    }
+
+    // A socket is accepted on libdatachannel's thread and reaches the server
+    // through its event queue. Stopping has to close those that still wait
+    // there: they turned up in the stopped server, and one that was destroyed
+    // meanwhile was called by them.
+    void stopReachesSocketsStillInTheQueue()
+    {
+        LocalSignalingServer server;
+        QVERIFY(server.start(0));
+        QTcpSocket client;
+        client.connectToHost(QHostAddress(QHostAddress::LocalHost), server.port());
+        QVERIFY(client.waitForConnected(5000));
+        // Long enough to be accepted; the events are not handled meanwhile
+        QTest::qSleep(200);
+        QCOMPARE(server.openSocketCount(), 0);
+
+        server.stop();
+        QCoreApplication::processEvents();
+        QCOMPARE(server.openSocketCount(), 0);
+        QVERIFY(client.state() == QAbstractSocket::UnconnectedState
+                || client.waitForDisconnected(5000));
+    }
+
+    void destroyedWithASocketInTheQueue()
+    {
+        for (int i = 0; i < 5; ++i) {
+            QTcpSocket client;
+            {
+                LocalSignalingServer server;
+                QVERIFY(server.start(0));
+                client.connectToHost(QHostAddress(QHostAddress::LocalHost), server.port());
+                QVERIFY(client.waitForConnected(5000));
+                QTest::qSleep(100);
+            }
+            QCoreApplication::processEvents();
+            QVERIFY(client.state() == QAbstractSocket::UnconnectedState
+                    || client.waitForDisconnected(5000));
+        }
     }
 
     void idIsFreeAfterItsOwnerCloses()

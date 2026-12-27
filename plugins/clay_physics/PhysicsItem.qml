@@ -63,6 +63,19 @@ Item {
     */
     property real yWu: 0
 
+    /*!
+        \qmlproperty bool PhysicsItem::keepState
+        \brief Preview: whether a world keeps this entity's state across a
+        reload.
+
+        Set it to \c false for an entity that should start where its code
+        puts it after every reload, although it has a name and a moving
+        body. Default \c true.
+
+        \sa ClayWorldBase::entityKey
+    */
+    property bool keepState: true
+
     // Bidirectional updates as phyics item's x-y coords may be controlled by
     // physics or by canvas world units -> no unidirection binding possible.
     // World units are authoritative whenever the pixel frame shifts: the

@@ -26,6 +26,24 @@
 */
 
 /*!
+    \qmlmodule Clayground.Cad
+    \title Clayground CAD Module
+    \brief Reads CAD files into a model a scene can draw.
+*/
+
+/*!
+    \qmlmodule Clayground.Cad3d
+    \title Clayground CAD 3D Module
+    \brief Shows a CAD file in a 3D scene.
+*/
+
+/*!
+    \qmlmodule Clayground.Xr
+    \title Clayground XR Module
+    \brief Shows a 3D scene in a VR headset and moves the viewer through it.
+*/
+
+/*!
     \qmlmodule Clayground.Canvas
     \title Clayground Canvas Module
     \brief 2D world coordinate system with camera and viewport management.

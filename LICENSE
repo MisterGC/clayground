@@ -48,3 +48,12 @@ Users are responsible for ensuring compliance with the appropriate Qt license.
 
 This project itself does not include Qt or any Qt source code and does not impose any Qt license obligations beyond 
 those already applicable to users by their choice of Qt installation.
+
+Note on DWG converters:
+
+Clayground reads CAD files in the DXF format with its own code. A DWG file is
+converted to DXF by a separate program that the user installs and names (for
+example `dwg2dxf` from LibreDWG, which is under the GPL 3 or later). Clayground
+only starts that program and reads the file it writes; it does not include,
+link, bundle or download any converter. The converter comes under its own
+license.

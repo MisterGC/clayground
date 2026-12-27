@@ -127,6 +127,80 @@ Greedy meshing optimizes voxel rendering automatically. Toon shading and edge li
 
 ---
 
+## CAD Files in 3D
+
+Read a CAD file - a building, a machine part, a site plan - and show it in a 3D scene. Clayground reads DXF, which every CAD program writes; in the Dojo a DWG comes in through a converter program you install.
+
+<div class="feature-section" markdown="1">
+<div class="feature-text" markdown="1">
+
+```qml
+CadView3D {
+    id: plan
+    file: CadFile { source: "pavilion.dxf" }
+    viewportSize: Qt.vector2d(view.width, view.height)
+    onReady: frame(orbit)
+}
+
+Button {
+    text: "Hide the grid"
+    onClicked: plan.setLayerVisible("Grid", false)
+}
+```
+
+- **Meshes and line work** — meshes as lit shapes, lines, arcs and circles as lines, in the file's colours
+- **Layers** — listed and switched on and off from QML
+- **Real size** — one world unit is a metre, whatever unit the file is in; or any scale you set
+- **Nothing left out silently** — texts, blocks and whatever else is not read are counted by name
+- **Large files** — at most two draw calls per layer, however many shapes it holds
+
+</div>
+<div class="feature-visual" markdown="1">
+
+![A CAD file in a 3D scene]({{ site.baseurl }}/assets/images/cad_file.png)
+
+</div>
+</div>
+
+[CAD Files manual →]({{ site.baseurl }}/docs/manual/cad-files/) · [CAD]({{ site.baseurl }}/docs/plugins/cad/) · [CAD 3D]({{ site.baseurl }}/docs/plugins/cad3d/)
+
+---
+
+## VR on the Quest 3
+
+Put a 3D scene into `XrScene` and walk through it in a Meta Quest 3. The same scene file also shows in a window, so you can build it without the headset on.
+
+<div class="feature-section" markdown="1">
+<div class="feature-text" markdown="1">
+
+```qml
+XrScene {
+    startPosition: Qt.vector3d(0, 0, 250)
+    Room {}     // any 3D scene
+}
+```
+
+- **Moving included** — walk for real, walk by stick, turn in steps or teleport with the controllers
+- **Made to be gentle** — the edge of the view is covered while the stick moves you, and each person picks in the headset how they are moved
+- **One command to the headset** — `quest-run` builds the app, installs it, starts it and shows its log
+- **Checked without a headset** — in tests, in a window and in Meta's simulator on a Mac
+
+Two people on the same Wi-Fi can meet in one scene and see each other's head and hands; the example `xr-meet` shows how.
+
+VR is a preview: it was tried on one Quest 3, and nobody has met in two headsets yet.
+
+</div>
+<div class="feature-visual" markdown="1">
+
+![A room to walk through in VR]({{ site.baseurl }}/assets/images/vr_room.png)
+
+</div>
+</div>
+
+[VR manual →]({{ site.baseurl }}/docs/manual/vr/) · [XR]({{ site.baseurl }}/docs/plugins/xr/) · [CAD Files in the headset]({{ site.baseurl }}/docs/manual/cad-files/#a-cad-file-in-the-headset)
+
+---
+
 ## SVG-Based Level Design
 
 Design your levels in Inkscape (or any SVG editor), then load them directly as game worlds. Named rectangles in the SVG become game entities with properties.
