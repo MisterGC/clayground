@@ -61,7 +61,6 @@ void MAIN()
     float k = size / max(baseSize, 1.0);
 
     vec4 clipPos;
-    vec3 place = anchor;
     if (sizeMode < 0.5) {
         // Screen: constant on-screen px, always camera-facing (billboard).
         vec4 clipA = VIEWPROJECTION_MATRIX * vec4(anchor, 1.0);
@@ -83,24 +82,11 @@ void MAIN()
             wpos = anchor + right * (lx * k) + up * (ly * k);
         }
         clipPos = VIEWPROJECTION_MATRIX * vec4(wpos, 1.0);
-        place = wpos;
     }
 
     // Small built-in bias toward the camera so labels sit above coplanar
     // geometry; depthBias (0 by default) adds a caller-tunable shift so a ground
     // decal can out-bias a line it lies on. depthBias == 0 keeps the old value.
-    // In pill mode the glyphs get the depth of a place nearer to the camera than
-    // the pill, by 2 % of the way, so the two coincident Models get a
-    // deterministic depth split: whichever draws first, inked text ends up nearer
-    // than the pill and survives. Only the depth is moved, not the text. It was a
-    // fixed step of the depth range, 0.00006, once: near a label and from the
-    // side that is less than one pixel of it is worth (#736). A share of the way
-    // is worth as many pixels at any distance. Non-pill depth stays as it was,
-    // bit for bit.
-    if (pillMode > 0.5) {
-        vec4 nearer = VIEWPROJECTION_MATRIX * vec4(mix(place, CAMERA_POSITION, 0.02), 1.0);
-        clipPos.z = nearer.z / nearer.w * clipPos.w;
-    }
     clipPos.z -= (0.00005 + depthBias) * clipPos.w;
     POSITION = clipPos;
 }

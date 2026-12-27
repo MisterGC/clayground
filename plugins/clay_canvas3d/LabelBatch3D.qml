@@ -12,8 +12,7 @@ import Clayground.Canvas3D
     LabelBatch3D draws very large sets of short text labels - tens of thousands -
     as instanced signed-distance-field glyphs, following deck.gl's TextLayer
     model: one GPU instance per glyph over a shared glyph atlas, so N labels cost
-    one draw call for the glyphs (plus one for the optional pill backgrounds)
-    rather than N items. Each label is a world-anchored point with its own text,
+    one draw call, with pill backgrounds or without, rather than N items. Each label is a world-anchored point with its own text,
     color and size; glyphs stay crisp at any zoom because they are rendered from
     an SDF atlas, not a rasterized texture.
 
@@ -147,9 +146,10 @@ Node {
         \brief Whether a rounded background pill is drawn behind each label.
         Default false.
 
-        The text is then drawn as if it were nearer to the camera than its pill,
-        by 2 % of the distance: what is closer in front of a label than that
-        hides the pill, but not the text.
+        Labels with a pill are sorted by their distance, so a near one covers one
+        behind it. They write no depth unless \l writesDepth is on: what is
+        half-transparent itself, such as a \l LineBatch3D, and is drawn later,
+        shows over a pill it lies behind.
     */
     property bool pill: false
 
@@ -194,7 +194,9 @@ Node {
         \li \c true: each glyph fragment that survives the alpha cutoff writes
             depth (transparent gaps still discard, so no holes), making the label
             occlude coplanar blended geometry - notably a \l LineBatch3D the label
-            sits on - deterministically from any camera. This is the ground-decal
+            sits on - deterministically from any camera. With \l pill the pill
+            writes depth as well, and its text is drawn as if it were 2 % of the
+            distance nearer to the camera. This is the ground-decal
             layering contract used by \l PathLabel3D's glyph mode: lines first,
             labels above.
         \endlist
@@ -350,18 +352,17 @@ Node {
         baseSize: root.font.baseSize
     }
 
-    // Pill backgrounds (drawn first, behind the glyphs). deck.gl two-draw model.
+    // Labels with a pill, one instance each: the pill and then its glyphs, in one
+    // draw call and without writing depth. As two draws that both wrote depth, a
+    // Quest 3 left out triangles of the second one, tile by tile (#748).
     Model {
-        id: _pillModel
-        visible: root.pill
+        visible: root.pill && !_inst.curved
         castsShadows: false
         receivesShadows: false
-        geometry: LineBatchGeometry {
-            boundsMin: _inst.boundsMin
-            boundsMax: _inst.boundsMax
-        }
+        geometry: LabelPillGeometry { source: _inst }
         instancing: LabelPillInstancing {
             source: _inst
+            depthSortingEnabled: true
         }
         materials: [
             CustomMaterial {
@@ -369,29 +370,46 @@ Node {
                 cullMode: Material.NoCulling
                 sourceBlend: CustomMaterial.SrcAlpha
                 destinationBlend: CustomMaterial.OneMinusSrcAlpha
-                // The pill writes depth (it only ever draws when pill is on): it
-                // fills the whole rounded rect with depth a little farther
-                // from the camera than the glyphs, so wherever it draws after the
-                // glyphs it depth-fails on inked text and never covers it. Both
-                // Models writing depth is what makes the transparent-pass draw
-                // order between these two coincident Models stop mattering.
-                depthDrawMode: Material.AlwaysDepthDraw
+                depthDrawMode: root.writesDepth ? Material.AlwaysDepthDraw : Material.NeverDepthDraw
                 property vector2d viewportSize: root.viewportSize
                 property real baseSize: _atlas.baseSize
                 property real sizeMode: root.sizeMode
                 property real orientationMode: root.orientation
+                property real depthBias: root.depthBias
+                property real writesDepth: root.writesDepth ? 1.0 : 0.0
                 property color pillColor: root.pillColor
                 property real pillRadius: root.pillRadius
+                property color haloColor: root.halo ? root.haloColor : Qt.rgba(0, 0, 0, 0)
+                property real haloWidth: root.halo ? root.haloWidth : 0.0
                 property real labelOpacity: root.batchOpacity
+                property TextureInput atlasTex: TextureInput { texture: _atlasTexture }
+                property TextureInput glyphBoxes: TextureInput {
+                    texture: Texture {
+                        minFilter: Texture.Nearest
+                        magFilter: Texture.Nearest
+                        tilingModeHorizontal: Texture.ClampToEdge
+                        tilingModeVertical: Texture.ClampToEdge
+                        textureData: LabelGlyphBoxes { source: _inst }
+                    }
+                }
                 vertexShader: "label_pill.vert"
                 fragmentShader: "label_pill.frag"
             }
         ]
     }
 
-    // Glyphs.
+    Texture {
+        id: _atlasTexture
+        minFilter: Texture.Linear
+        magFilter: Texture.Linear
+        tilingModeHorizontal: Texture.ClampToEdge
+        tilingModeVertical: Texture.ClampToEdge
+        textureData: _atlas
+    }
+
+    // Labels without a pill, one instance per glyph.
     Model {
-        id: _glyphModel
+        visible: !root.pill || _inst.curved
         castsShadows: false
         receivesShadows: false
         geometry: LineBatchGeometry {
@@ -413,32 +431,16 @@ Node {
                 // sit on). writesDepth enables AlwaysDepthDraw for ground decals:
                 // inked fragments write depth (gaps discard), so the label draws
                 // above a coplanar line deterministically. See writesDepth.
-                // pill also forces depth writes: the glyph must write depth on
-                // inked pixels so the coincident pill Model depth-fails there
-                // and can never blend over the text, whatever the draw order.
-                depthDrawMode: (root.writesDepth || root.pill) ? Material.AlwaysDepthDraw : Material.NeverDepthDraw
+                depthDrawMode: root.writesDepth ? Material.AlwaysDepthDraw : Material.NeverDepthDraw
                 property vector2d viewportSize: root.viewportSize
                 property real baseSize: _atlas.baseSize
                 property real sizeMode: root.sizeMode
                 property real orientationMode: root.orientation
                 property real depthBias: root.depthBias
-                // 1.0 when a pill is drawn behind these glyphs: the vert takes
-                // the glyph depth from 2 % closer than the pill and the frag
-                // raises its alpha cutoff so only firmly-inked texels write
-                // depth. 0.0 (no pill) leaves both shaders bit-identical.
-                property real pillMode: root.pill ? 1.0 : 0.0
                 property color haloColor: root.halo ? root.haloColor : Qt.rgba(0, 0, 0, 0)
                 property real haloWidth: root.halo ? root.haloWidth : 0.0
                 property real labelOpacity: root.batchOpacity
-                property TextureInput atlasTex: TextureInput {
-                    texture: Texture {
-                        minFilter: Texture.Linear
-                        magFilter: Texture.Linear
-                        tilingModeHorizontal: Texture.ClampToEdge
-                        tilingModeVertical: Texture.ClampToEdge
-                        textureData: _atlas
-                    }
-                }
+                property TextureInput atlasTex: TextureInput { texture: _atlasTexture }
                 vertexShader: "label_batch.vert"
                 fragmentShader: "label_batch.frag"
             }

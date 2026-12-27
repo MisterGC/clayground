@@ -2,11 +2,12 @@
 //
 // LabelBatch3D with a plate behind its text, measured in a rendered frame.
 //
-// Text and plate lie in one plane, and only the depth they are drawn with keeps
-// the letters in front (#736). A fixed step of the depth range is, for a near
-// label seen from the side, less than one pixel's worth. So the test measures how
-// far the text is ahead: a wall in front of the plate by 1 % of the way to the
-// eye has to be behind the text.
+// Text and plate lie in one plane. They were two draw calls once, kept apart by
+// depth. A fixed step of the depth range was less than one pixel's worth near a
+// label (#736), and with a larger one a Quest 3 still left out triangles of
+// whichever came second (#748). That cannot be seen on a Mac, so what is held
+// here is that there is one draw call and that it writes no depth, and that
+// labels, walls and panes of glass hide each other as before.
 //
 // Run with the platform's own graphics API and with OpenGL, which a Quest uses.
 
@@ -22,41 +23,80 @@
 
 namespace {
 
-// The label is `away` ahead of the eye, which looks `aside` degrees past it. The
-// wall is turned to the eye like the label, `before` times the way in front.
 const char *kScene = R"(
 import QtQuick
 import QtQuick3D
 import Clayground.Canvas3D
-
 Item {
     id: root
     property real away: 150
     property real aside: 0
-    property real before: 0
+    property real before: 0     // a wall that much nearer than the label, 0 for none
     property bool second: false
+    property int behind: 0      // so many labels hidden by the first
+    property bool fromBehind: false
+    property bool writesDepth: false
+    property color ink: "#ffffff"
+    property color plate: "#00ff00"
+    property real letter: 12    // how large, at 1.5 m
+    property real glass: 0      // how far a red pane is, 0 for none
+    property real glassBias: 0
+    readonly property int drawCalls: view.renderStats.drawCallCount
+    // Out of the scene and in again before the first picture, as XrStage takes a
+    // scene over: Qt goes through what lies in it the other way round then
+    property bool turned: false
+    Component.onCompleted: {
+        view.renderStats.extendedDataCollectionEnabled = true;
+        if (!turned) return;
+        const p = batch.parent;
+        batch.parent = null;
+        batch.parent = p;
+    }
     function show() {
         const s = away / 150;
-        const all = [{ position: Qt.vector3d(0, 0, -away), text: "HHHHHHHH", color: "#ffffff", size: 12 * s }];
+        const all = [{ position: Qt.vector3d(0, 0, -away), text: "HHHHHHHH", color: ink, size: letter * s }];
         if (second) all.push({ position: Qt.vector3d(0, 0, -away * 1.1), text: "HHHHHHHH", color: "#ff0000", size: 13 * s });
+        // Near and far mixed, more than fit into one row of the table of glyphs
+        for (let i = 0; i < behind; ++i) {
+            const n = (i * 7) % behind;
+            all.push({ position: Qt.vector3d(0, 0, -away * (1.1 + n / behind)), text: "HHHHHHHH".slice(n % 8),
+                       color: "#ff0000", size: 9 * s });
+        }
         batch.setLabels(all);
     }
     View3D {
+        id: view
         anchors.fill: parent
+        // Into the window itself: from a picture of its own a half-transparent
+        // label would let the window's colour through
+        renderMode: View3D.Underlay
         // No multisampling: Qt crashes on it with the OpenGL 4.1 of a Mac
         environment: SceneEnvironment { clearColor: "#0000ff"; backgroundMode: SceneEnvironment.Color }
-        PerspectiveCamera { fieldOfView: 90; clipNear: 5; clipFar: 10000; eulerRotation.y: root.aside }
+        PerspectiveCamera {
+            fieldOfView: 90; clipNear: 5; clipFar: 10000
+            z: root.fromBehind ? -root.away * 3.1 : 0
+            eulerRotation.y: root.aside + (root.fromBehind ? 180 : 0)
+        }
         LabelBatch3D {
             id: batch
             sizeMode: LabelBatch3D.World
-            pill: true; pillColor: "#00ff00"; halo: false; pillPadding: 14
+            writesDepth: root.writesDepth
+            pill: true; pillColor: root.plate; halo: false; pillPadding: 14
+        }
+        Model {
+            visible: root.glass > 0
+            source: "#Rectangle"
+            z: -root.glass
+            depthBias: root.glassBias
+            scale: Qt.vector3d(root.glass / 25, root.glass / 25, 1)
+            materials: PrincipledMaterial { lighting: PrincipledMaterial.NoLighting; baseColor: "#80ff0000"; alphaMode: PrincipledMaterial.Blend }
         }
         Model {
             visible: root.before > 0
             source: "#Rectangle"
-            z: -root.away * (1 - root.before)
-            scale: Qt.vector3d(root.away / 50, root.away / 50, 1)
-            materials: PrincipledMaterial { lighting: PrincipledMaterial.NoLighting; baseColor: "#808080" }
+            z: -root.away + root.before
+            scale: Qt.vector3d(root.away / 25, root.away / 25, 1)
+            materials: PrincipledMaterial { lighting: PrincipledMaterial.NoLighting; baseColor: "#0000ff" }
         }
     }
 }
@@ -64,6 +104,15 @@ Item {
 
 bool isText(QRgb c) { return qRed(c) > 200 && qGreen(c) > 200 && qBlue(c) > 200; }
 bool isPlate(QRgb c) { return qGreen(c) > 200 && qRed(c) < 60; }
+bool isNear(QRgb c, int r, int g, int b)
+{
+    return std::abs(qRed(c) - r) < 14 && std::abs(qGreen(c) - g) < 14 && std::abs(qBlue(c) - b) < 14;
+}
+// Letters that let half of the light through, over a plate that does, before blue
+bool isTextOverPlate(QRgb c) { return isNear(c, 128, 191, 191); }
+bool isPlateOverPlate(QRgb c) { return isNear(c, 0, 192, 64); }
+bool isTextBehindGlass(QRgb c) { return isNear(c, 255, 128, 128); }
+bool isPlateBehindGlass(QRgb c) { return isNear(c, 128, 128, 0); }
 bool isSecondText(QRgb c) { return qRed(c) > 150 && qGreen(c) < 90; }
 
 } // namespace
@@ -74,21 +123,29 @@ class TestLabelBatch : public QObject
 
 private slots:
     void initTestCase();
-    void cleanupTestCase() { delete m_view; }
-
-    void textIsAheadOfItsPlate_data();
-    void textIsAheadOfItsPlate();
-    void aWallInFrontHidesBoth();
-    void aNearLabelHidesOneBehindIt();
+    void init();
+    void cleanupTestCase();
+    void textIsOverItsPlate_data();
+    void textIsOverItsPlate();
     void allLettersShowFromTheSide();
+    void aWallInFrontHidesBoth_data();
+    void aWallInFrontHidesBoth();
+    void labelsAreOneDrawThatWritesNoDepth();
+    void aNearLabelHidesOneBehindIt();
+    void aNearLabelHidesAllBehindIt();
+    void glassInFrontTintsBothAndBehindNeither();
+    void aPlateOneSeesThroughShowsTheLabelBehindIt();
+    void withWritesDepthThePlateHidesWhatIsDrawnLater();
 
 private:
+    void show(bool turned);
     QImage look(double away, double aside, double before, bool second = false);
     static int count(const QImage &image, bool (*kind)(QRgb));
 
     QTemporaryDir m_dir;
     QQmlEngine m_engine;
     QQuickView *m_view = nullptr;
+    int m_looks = 0;
 };
 
 void TestLabelBatch::initTestCase()
@@ -102,9 +159,20 @@ void TestLabelBatch::initTestCase()
     QVERIFY(file.open(QIODevice::WriteOnly));
     file.write(kScene);
     file.close();
+}
+
+void TestLabelBatch::init() { show(false); }
+
+void TestLabelBatch::cleanupTestCase() { delete m_view; }
+
+void TestLabelBatch::show(bool turned)
+{
+    delete m_view;
     m_view = new QQuickView(&m_engine, nullptr);
+    m_view->setInitialProperties({{"turned", turned}});
     m_view->setResizeMode(QQuickView::SizeRootObjectToView);
     m_view->resize(600, 600);
+    m_view->setColor(QColor(0, 0, 255));
     m_view->setSource(QUrl::fromLocalFile(m_dir.filePath("scene.qml")));
     QStringList messages;
     for (const QQmlError &error : m_view->errors())
@@ -127,7 +195,14 @@ QImage TestLabelBatch::look(double away, double aside, double before, bool secon
         QTest::qWait(20);
         image = m_view->grabWindow();
     }
-    return image.convertToFormat(QImage::Format_RGB32);
+    // The colours as they are in the window, whatever alpha was left there
+    image = image.convertToFormat(QImage::Format_ARGB32_Premultiplied);
+    image.reinterpretAsFormat(QImage::Format_RGB32);
+    // For a look at what a failed check has seen
+    const QByteArray dumpDir = qgetenv("CLAY_TEST_IMAGE_DIR");
+    if (!dumpDir.isEmpty())
+        image.save(QString::fromLocal8Bit(dumpDir) + QStringLiteral("/labels_%1.png").arg(m_looks++));
+    return image;
 }
 
 int TestLabelBatch::count(const QImage &image, bool (*kind)(QRgb))
@@ -139,9 +214,46 @@ int TestLabelBatch::count(const QImage &image, bool (*kind)(QRgb))
     return found;
 }
 
+// Letters and a plate that let half of the light through tell which came first.
+// A scene taken over is gone through the other way round (XrStage).
+void TestLabelBatch::textIsOverItsPlate_data()
+{
+    QTest::addColumn<bool>("turned");
+    QTest::newRow("as it was made") << false;
+    QTest::newRow("taken over") << true;
+}
+
+void TestLabelBatch::textIsOverItsPlate()
+{
+    QFETCH(bool, turned);
+    show(turned);
+    QObject *root = m_view->rootObject();
+    root->setProperty("ink", QColor(255, 255, 255, 128));
+    root->setProperty("plate", QColor(0, 255, 0, 128));
+    root->setProperty("letter", 26);
+    for (const double aside : {-31.0, 0.0, 24.0}) {
+        const int seen = count(look(150, aside, 0), isTextOverPlate);
+        QVERIFY2(seen > 1000, qPrintable(QStringLiteral("%1 aside: %2").arg(aside).arg(seen)));
+    }
+}
+
 // From as near as one stands to a label to as far as one reads it. The label is
 // as large in the picture each time.
-void TestLabelBatch::textIsAheadOfItsPlate_data()
+void TestLabelBatch::allLettersShowFromTheSide()
+{
+    const int letters = count(look(150, 0, 0), isText);
+    QVERIFY2(letters > 500, qPrintable(QString::number(letters)));
+    for (const double away : {60.0, 150.0, 900.0}) {
+        for (const double aside : {-30.0, -17.0, 0.0, 9.0, 24.0, 31.0}) {
+            // Towards the edge of the picture everything gets larger
+            const int seen = count(look(away, aside, 0), isText);
+            QVERIFY2(seen > letters * 0.95, qPrintable(QStringLiteral("%1 away, %2 aside: %3 of %4")
+                                                           .arg(away).arg(aside).arg(seen).arg(letters)));
+        }
+    }
+}
+
+void TestLabelBatch::aWallInFrontHidesBoth_data()
 {
     QTest::addColumn<double>("away");
     QTest::newRow("60 cm") << 60.0;
@@ -149,23 +261,31 @@ void TestLabelBatch::textIsAheadOfItsPlate_data()
     QTest::newRow("9 m") << 900.0;
 }
 
-void TestLabelBatch::textIsAheadOfItsPlate()
-{
-    QFETCH(double, away);
-    const QImage free = look(away, 0, 0);
-    const int letters = count(free, isText);
-    QVERIFY2(letters > 500 && count(free, isPlate) > 500, qPrintable(QString::number(letters)));
-    const QImage between = look(away, 0, 0.01);
-    QCOMPARE(count(between, isPlate), 0);
-    const int left = count(between, isText);
-    QVERIFY2(left > letters * 0.9, qPrintable(QStringLiteral("%1 of %2").arg(left).arg(letters)));
-}
-
+// No depth is written, but it is tested: 1 % of the way is enough of a step
 void TestLabelBatch::aWallInFrontHidesBoth()
 {
-    const QImage image = look(150, 0, 0.05);
+    QFETCH(double, away);
+    const QImage image = look(away, 0, away * 0.01);
     QCOMPARE(count(image, isText), 0);
     QCOMPARE(count(image, isPlate), 0);
+}
+
+void TestLabelBatch::labelsAreOneDrawThatWritesNoDepth()
+{
+    QObject *root = m_view->rootObject();
+    root->setProperty("behind", 153);
+    look(150, 0, 0);
+    QTRY_COMPARE(root->property("drawCalls").toInt(), 1);
+
+    root->setProperty("behind", 0);
+    const QImage free = look(150, 0, 0);
+    // A pane behind the label that is drawn after it: with depth written it would
+    // be hidden
+    root->setProperty("glass", 200);
+    root->setProperty("glassBias", -1e6);
+    const QImage image = look(150, 0, 0);
+    QVERIFY(count(image, isTextBehindGlass) > count(free, isText) * 0.95);
+    QVERIFY(count(image, isPlateBehindGlass) > count(free, isPlate) * 0.95);
 }
 
 void TestLabelBatch::aNearLabelHidesOneBehindIt()
@@ -176,16 +296,59 @@ void TestLabelBatch::aNearLabelHidesOneBehindIt()
     QCOMPARE(count(image, isSecondText), 0);
 }
 
-void TestLabelBatch::allLettersShowFromTheSide()
+// Given in any order, seen from either end of the row
+void TestLabelBatch::aNearLabelHidesAllBehindIt()
 {
-    for (const double away : {60.0, 150.0, 900.0}) {
-        const int letters = count(look(away, 0, 0), isText);
-        for (const double aside : {-30.0, -17.0, 9.0, 24.0, 31.0}) {
-            // Towards the edge of the picture everything gets larger
-            const int seen = count(look(away, aside, 0), isText);
-            QVERIFY2(seen > letters * 0.95, qPrintable(QStringLiteral("%1 away, %2 aside: %3 of %4")
-                                                           .arg(away).arg(aside).arg(seen).arg(letters)));
-        }
+    const QImage free = look(150, 0, 0);
+    QObject *root = m_view->rootObject();
+    root->setProperty("behind", 153);
+    const QImage image = look(150, 0, 0);
+    QCOMPARE(count(image, isSecondText), 0);
+    QCOMPARE(count(image, isText), count(free, isText));
+    QCOMPARE(count(image, isPlate), count(free, isPlate));
+    root->setProperty("fromBehind", true);
+    const QImage other = look(150, 0, 0);
+    QCOMPARE(count(other, isText), 0);
+    QVERIFY(count(other, isSecondText) > 200);
+}
+
+void TestLabelBatch::glassInFrontTintsBothAndBehindNeither()
+{
+    const QImage free = look(150, 0, 0);
+    const int letters = count(free, isText), plate = count(free, isPlate);
+    m_view->rootObject()->setProperty("glass", 100);
+    const QImage before = look(150, 0, 0);
+    QCOMPARE(count(before, isText), 0);
+    QVERIFY(count(before, isTextBehindGlass) > letters * 0.95);
+    QVERIFY(count(before, isPlateBehindGlass) > plate * 0.95);
+    m_view->rootObject()->setProperty("glass", 200);
+    const QImage behind = look(150, 0, 0);
+    QVERIFY(count(behind, isText) > letters * 0.95);
+    QVERIFY(count(behind, isPlate) > plate * 0.95);
+}
+
+void TestLabelBatch::aPlateOneSeesThroughShowsTheLabelBehindIt()
+{
+    m_view->rootObject()->setProperty("plate", QColor(0, 255, 0, 128));
+    const int letters = count(look(150, 0, 0), isText);
+    const QImage image = look(150, 0, 0, true);
+    QVERIFY(count(image, isPlateOverPlate) > 1000);
+    QVERIFY(count(image, isText) > letters * 0.95);
+    QCOMPARE(count(image, isSecondText), 0);
+}
+
+void TestLabelBatch::withWritesDepthThePlateHidesWhatIsDrawnLater()
+{
+    QObject *root = m_view->rootObject();
+    const QImage free = look(150, 0, 0);
+    root->setProperty("writesDepth", true);
+    root->setProperty("glass", 200);
+    root->setProperty("glassBias", -1e6);
+    for (const double away : {60.0, 150.0, 180.0}) {
+        const QImage image = look(away, 0, 0);
+        const int text = count(image, isText), plate = count(image, isPlate);
+        QVERIFY2(text > count(free, isText) * 0.9 && plate > count(free, isPlate) * 0.9,
+                 qPrintable(QStringLiteral("%1 away: %2 and %3").arg(away).arg(text).arg(plate)));
     }
 }
 
