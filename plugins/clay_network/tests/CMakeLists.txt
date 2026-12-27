@@ -360,3 +360,39 @@ set_tests_properties(network_replicated_objects PROPERTIES
     LABELS "network;integration"
     TIMEOUT 180
 )
+
+# libdatachannel's poll thread after one of its sockets was closed (#421).
+# The library does not export its internals on Windows, so the patched
+# sources are compiled in.
+add_executable(tst_poll_service
+    tst_poll_service.cpp
+    ${libdatachannel_SOURCE_DIR}/src/impl/pollservice.cpp
+    ${libdatachannel_SOURCE_DIR}/src/impl/pollinterrupter.cpp
+    ${libdatachannel_SOURCE_DIR}/src/impl/utils.cpp
+)
+
+set_target_properties(tst_poll_service PROPERTIES AUTOMOC ON)
+
+target_include_directories(tst_poll_service PRIVATE
+    ${libdatachannel_SOURCE_DIR}/include
+    ${libdatachannel_SOURCE_DIR}/include/rtc
+    ${libdatachannel_SOURCE_DIR}/src
+)
+
+target_compile_definitions(tst_poll_service PRIVATE RTC_STATIC)
+if(WIN32)
+    target_compile_definitions(tst_poll_service PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
+    target_link_libraries(tst_poll_service PRIVATE ws2_32)
+endif()
+
+target_link_libraries(tst_poll_service PRIVATE
+    Qt6::Core
+    Qt6::Test
+    plog::plog
+)
+
+add_test(NAME network_poll_service COMMAND tst_poll_service)
+set_tests_properties(network_poll_service PROPERTIES
+    LABELS "network;unit"
+    TIMEOUT 60
+)

@@ -88,6 +88,12 @@ else()
         PATCH_COMMAND ${CMAKE_COMMAND}
             -DPATCH=${CMAKE_CURRENT_SOURCE_DIR}/patches/libdatachannel-pollservice-fd-reuse.patch
             -P ${CMAKE_CURRENT_SOURCE_DIR}/patches/apply_patch.cmake
+        # On Windows a socket closed at the wrong moment ended the thread that
+        # serves all connections (#421). Fixed in libdatachannel 0.22, taken
+        # over from there.
+        COMMAND ${CMAKE_COMMAND}
+            -DPATCH=${CMAKE_CURRENT_SOURCE_DIR}/patches/libdatachannel-pollservice-wsaenotsock.patch
+            -P ${CMAKE_CURRENT_SOURCE_DIR}/patches/apply_patch.cmake
         # The bundled plog and usrsctp ask for CMake 3.0, which CMake 4
         # refuses; a game that adds Clayground as a subdirectory had to pass
         # -DCMAKE_POLICY_VERSION_MINIMUM=3.5 itself (#334). 3.5 is what that
@@ -96,6 +102,7 @@ else()
             -DPATCH=${CMAKE_CURRENT_SOURCE_DIR}/patches/libdatachannel-cmake-minimum.patch
             -P ${CMAKE_CURRENT_SOURCE_DIR}/patches/apply_patch.cmake
         CACHE_KEY_FILES ${CMAKE_CURRENT_SOURCE_DIR}/patches/libdatachannel-pollservice-fd-reuse.patch
+                        ${CMAKE_CURRENT_SOURCE_DIR}/patches/libdatachannel-pollservice-wsaenotsock.patch
                         ${CMAKE_CURRENT_SOURCE_DIR}/patches/libdatachannel-cmake-minimum.patch
                         ${CMAKE_CURRENT_SOURCE_DIR}/patches/apply_patch.cmake
     )

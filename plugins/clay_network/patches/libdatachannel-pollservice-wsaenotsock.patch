@@ -1,0 +1,31 @@
+libdatachannel v0.21.2: a closed socket ends the poll thread on Windows (#421)
+
+Taken over from libdatachannel 0.22: "Prevent poll service failure with
+WSAENOTSOCK on Windows", pull request 1254, commit 5778aa97d8. WSAPoll()
+returns SOCKET_ERROR and leaves the code to WSAGetLastError(), but its
+return value was compared with WSAENOTSOCK. A socket closed at the wrong
+moment ended the thread that serves all connections, and no network could
+be opened until a restart. Now the thread prepares its sockets again.
+Applies on top of libdatachannel-pollservice-fd-reuse.patch.
+
+diff --git a/src/impl/pollservice.cpp b/src/impl/pollservice.cpp
+index e168e87..66ea109 100644
+--- a/src/impl/pollservice.cpp
++++ b/src/impl/pollservice.cpp
+@@ -194,12 +194,13 @@ void PollService::runLoop() {
+
+ 			} while (ret < 0 && (sockerrno == SEINTR || sockerrno == SEAGAIN));
+
++			if (ret < 0) {
+ #ifdef _WIN32
+-			if (ret == WSAENOTSOCK)
+-				continue; // prepare again as the fd has been removed
++				if (sockerrno == WSAENOTSOCK)
++					continue; // prepare again as the fd has been removed
+ #endif
+-			if (ret < 0)
+ 				throw std::runtime_error("poll failed, errno=" + std::to_string(sockerrno));
++			}
+
+ 			process(pfds);
+ 		}
