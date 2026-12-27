@@ -7,11 +7,11 @@ permalink: /docs/manual/session/
 You share a sandbox from your Dojo, and a friend on the same Wi-Fi sees it on
 their own computer or in their Quest 3. Every save of yours that loads shows
 there too, whether you made it or an agent did. Each of you moves freely, and
-you see where the other one is.
+you see where the other one is, what they point at, and the notes they leave.
 
-> **Status.** Tried with two processes on one Mac, and in Meta's simulator with
-> either side in the headset. Nobody has used it between two computers or on a
-> Quest 3 yet.
+> **Status.** A Quest 3 has joined a session of a Mac over the Wi-Fi, and the
+> shared pointer worked. Two computers have not been tried yet, nor have the notes in a
+> headset: those have run between two processes on one Mac.
 
 ## Start
 
@@ -60,9 +60,9 @@ without a computer. Type the code on its board with a controller. A on the right
 controller brings the board back, to leave.
 
 It has to be the same version of Clayground as the other one's Dojo, so install it
-again after an update. That includes the change that made pointers visible to
-everybody: an app or a Dojo from before it says when joining that the two do not
-fit together.
+again after an update. That includes the change that gave everybody the notes, and the
+one before it for the pointers: an app or a Dojo from before says when joining that
+the two do not fit together.
 
 ### With you in the headset
 
@@ -112,6 +112,52 @@ somebody else's, so say "the box on the left" and not "where the blue one points
 - **While you take notes** in a headset, the beam you do it with is only yours. If you
   pointed before, the others see your beam again when you are done.
 
+## Leaving notes for each other
+
+Everybody in the session sees the same notes, each at its place in the scene, with its
+text and the name of who left it. A new one, a change and a deletion show for all of you
+within a second. Everybody may change and delete every note, also one of somebody else.
+
+- **In a headset** it goes as [without a session](../vr/#leaving-notes-in-a-scene): *Take
+  notes* on the comfort settings, then the trigger.
+- **At a window** press *Notes* in the line under the scene, or `Ctrl+N` (`Cmd+N` on a
+  Mac). An amber beam goes to the place under the mouse; click there, then pick a phrase
+  or type a text, and press Return to leave it. A click on a note opens it, to read, change
+  or delete it; Escape gives up what you typed. While *Notes* is on, a click for a note
+  presses nothing in the scene. You can still drag to look around, and a click where there is
+  nothing to leave a note on is the scene's.
+- **The notes show all the time**, also while you take none. Their texts show when you are
+  near: 2.5 m in a headset, 6 m at a window.
+- **A note can only be left on what is `pickable`**, as with the pointer.
+
+What two of you do at once comes out the same for both:
+
+- When you change the same note, the later change stays. If somebody changes or deletes a
+  note while you have it open, the page says so, and what you typed is still there.
+- A save leaves the notes where they are, and the page you are writing in stays open.
+- When the connection is lost, you still see the notes. A page that is open keeps your text,
+  and you leave it when the session is back.
+
+A note has up to 200 letters on one line, and a scene up to 500 notes in a session. Text
+from somebody else is always shown as plain text.
+
+### Who keeps the notes
+
+You do, whose sandbox it is. They are in one file on your computer, the same one the Dojo
+uses for this sandbox [when you are in the headset](../vr/#reading-them-on-the-computer), so
+they are there after the session and in the next one. The Dojo's log says where:
+*the notes of this scene are kept in ...*. The file has the names, too.
+
+- **Notes from before go along.** Those you left in this scene without a session are in that
+  file, and whoever joins sees them. The line under the scene says how many there are before
+  anybody has joined. Notes of your other scenes stay with you.
+- **Your friend keeps nothing.** On their side the notes are gone when they leave. Notes of
+  their own are never sent, also not those of a scene of the same name.
+- **"Delete all" is for everybody**, says so, and also empties your file, whoever pressed it.
+  Before that the file is copied beside itself, as the same name with `.before-delete-all` at
+  the end. To have the notes back, end the Dojo and give the copy the name of the file. There is
+  one such copy, of the last time.
+
 ## Who can join, and what runs where
 
 What your friend sees is a program from your computer. It runs on theirs with
@@ -131,12 +177,11 @@ somebody you trust, and share a code only with whom you mean.
 
 ## What is sent
 
-The files in the sandbox's folder and below, and nothing else:
+The files in the sandbox's folder and below, and the
+[notes left in this scene](#who-keeps-the-notes). Of the files:
 
 - no hidden file or folder, and nothing git ignores there;
-- no built library, and no link that leads out of the folder;
-- not the notes you [left in the scene](../vr/#leaving-notes-in-a-scene), which are
-  kept elsewhere.
+- no built library, and no link that leads out of the folder.
 
 A file you add later goes with the next save, and the line names it as new. The
 folder has to be in a git checkout (`git init` in it is enough), with up to 500
@@ -153,7 +198,7 @@ not load at your friend's. The line names such an import.
 - **Editing.** The files are yours; your friend looks on and moves.
 - **Plugins that have to be built.** A sandbox that uses one works only for
   somebody who has it.
-- **Notes.** Each sees their own.
+- **Notes for an agent**, the ones you make in the Dojo with `Ctrl+F`.
 - **The internet.** Both have to be on the same Wi-Fi.
 
 ## Leaving
@@ -175,4 +220,5 @@ comes back in without another question. When you start it anew there is a new co
 | *has another code* | A session is there, and a digit is wrong |
 | *Both have to be the same version* | Update one of the two. For a Quest, install *Clayground Live* again. When it says *older* or *newer* with the same number on both sides, build the two from the same state of the code |
 | *could not prove the code* | Something answered in place of the session. Nothing was taken from it. Try another Wi-Fi |
+| *That was too much at once* | More than twenty changes to notes in a moment. Wait a second |
 | *The last change did not load here* | It loaded at the other one's and not at yours, for instance for a plugin you do not have. You keep the scene before it |

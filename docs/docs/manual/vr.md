@@ -179,7 +179,8 @@ This copies the notes from the headset and says where they are. Nothing is built
 started, and the headset keeps its own. Each scene has one file, plain JSON with the
 text, the place, the name of the thing and the time of each note. For a sandbox it is
 `quest-run --sbx path/Sandbox.qml --notes`; notes left through the Dojo are on the Mac
-already, and its log says where.
+already, and its log says where. In a [session](../session/#leaving-notes-for-each-other)
+everybody sees and changes them, and they stay with whoever shares the scene.
 
 Notes belong to one scene. An app gives its scenes names; a sandbox is known by where
 its file lies on your computer, so it keeps its notes while you change it, and the same

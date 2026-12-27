@@ -259,15 +259,20 @@ fails or is cut off leaves the last one whole.
 }
 ```
 
+A note left in a [session](/docs/manual/session/#leaving-notes-for-each-other) of the
+Dojo also has the name of who left it in `by`, and in `changedBy` who changed it last.
+
 On a Quest it is in `Android/data/<app id>/files/notes` on the shared storage,
 from where `quest-run <app> --notes` fetches it, from a release build too. Removing
 the app removes it. Elsewhere it is in the folder `notes` of the app's data, and
 `notes.folder` names another one.
 
-**What it costs.** All marks are one draw call. With 200 notes, on a Mac with an M5
-Max, finding the note on the beam took 0.06 ms a frame, and drawing the marks with 12
-texts 0.05 ms of the processor and 0.04 ms of the GPU, in a window of 3024 x 1680
-pixels. It has not been measured on a Quest yet.
+**What it costs.** The marks are drawn in groups of 25, a draw call each. With 200
+notes, on a Mac with an M5 Max, finding the note on the beam took 0.06 ms a frame, and
+drawing the marks with 12 texts 0.05 ms of the processor and 0.04 ms of the GPU, in a
+window of 3024 x 1680 pixels, when all of them were still one call. With 500 notes, one
+more took 4 to 5 ms, once, and opening and closing the page for a new one 0.2 ms. It has
+not been measured on a Quest yet.
 
 ### A panel of your own
 
