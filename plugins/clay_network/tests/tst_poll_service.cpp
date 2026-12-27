@@ -9,10 +9,12 @@
 #include <QTest>
 
 #include <atomic>
+#include <chrono>
 #include <cstring>
 #include <stdexcept>
 
 using rtc::impl::PollService;
+using Clock = std::chrono::steady_clock;
 
 namespace {
 
@@ -33,21 +35,14 @@ public:
             || ::getsockname(sock_, sa, &len) != 0 || ::connect(sock_, sa, len) != 0)
             throw std::runtime_error("no loopback socket");
     }
-    ~SelfSocket() { close(); }
+    ~SelfSocket() { ::closesocket(sock_); }
 
     socket_t get() const { return sock_; }
     void send() { ::send(sock_, "x", 1, 0); }
     void receive() { char c; ::recv(sock_, &c, 1, 0); }
-    void close()
-    {
-        if (open_)
-            ::closesocket(sock_);
-        open_ = false;
-    }
 
 private:
     socket_t sock_;
-    bool open_ = true;
 };
 
 }
@@ -68,33 +63,21 @@ private slots:
     void init() { PollService::Instance().start(); }
     void cleanup() { PollService::Instance().join(); }
 
-    void servesTheOthersAfterOneWasClosedWhileItWaits()
+    // On Windows the thread ended when a close fell into its call that waits
+    // for the sockets. That moment cannot be timed, so many closes follow
+    // each other, with pauses of 0 to 99 microseconds before them.
+    void servesTheOthersAfterManyWereClosed()
     {
-        SelfSocket closed;
-        SelfSocket other;
-        watch(closed);
-        QVERIFY(isServed(other));
-
-        closed.close();
-        QTest::qWait(100);
-        PollService::Instance().remove(closed.get());
-
-        QVERIFY(isServed(other));
-    }
-
-    // Closed after the thread listed its sockets and before it waits on
-    // them. That moment is too short to hit on purpose; a socket that is
-    // closed already when it is listed looks the same to the thread.
-    void servesTheOthersAfterOneWasClosedBeforeItWaits()
-    {
-        SelfSocket closed;
         SelfSocket other;
         QVERIFY(isServed(other));
 
-        closed.close();
-        watch(closed);
-        QTest::qWait(100);
-        PollService::Instance().remove(closed.get());
+        for (int i = 0; i < 40000; ++i) {
+            SelfSocket closed;
+            watch(closed);
+            const auto until = Clock::now() + std::chrono::microseconds(i % 100);
+            while (Clock::now() < until) {}
+            PollService::Instance().remove(closed.get());
+        }
 
         QVERIFY(isServed(other));
     }

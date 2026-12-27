@@ -361,7 +361,7 @@ set_tests_properties(network_replicated_objects PROPERTIES
     TIMEOUT 180
 )
 
-# libdatachannel's poll thread after one of its sockets was closed (#421).
+# libdatachannel's poll thread goes on when its sockets are closed (#421).
 # The library does not export its internals on Windows, so the patched
 # sources are compiled in.
 add_executable(tst_poll_service
