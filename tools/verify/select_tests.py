@@ -20,8 +20,8 @@ The answer is built from the build, not from a list kept by hand:
 A change to a shared build file (the top-level CMakeLists.txt, cmake/, the
 presets, VERSION, .gitmodules, the CMakeLists.txt that lists the plugins or
 tools), to anything this cannot map, or a test without a component label
-means: run everything. Top-level Markdown, LICENSE and .github/ affect no
-test - CI runs the whole suite on every pull request anyway.
+means: run everything. Top-level Markdown, LICENSE and .github/, but for the
+script SELF names, affect no test - CI runs the whole suite on every pull request anyway.
 
 Prints the selected test names, one per line, or the single line ALL; what it
 decided and why goes to stderr.
@@ -50,8 +50,9 @@ NO_TEST_DIRS = (".github/",)
 WHOLE_DIRS = {"labs", "docs", "skills"}
 SPLIT_DIRS = ("plugins", "tools", "examples", "thirdparty")
 
-# verify.sh and its selector are tested by tools/verify's own test.
-SELF = {"verify.sh": "tools/verify"}
+# verify.sh and its selector are tested by tools/verify's own test, the Qt
+# check of the release and the security watch by tools/ci's.
+SELF = {"verify.sh": "tools/verify", ".github/scripts/qt_cve_check.py": "tools/ci"}
 
 # Where QML is scanned for imports.
 QML_DIRS = ("plugins", "tools", "examples", "labs")
