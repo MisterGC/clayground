@@ -13,7 +13,8 @@ Deploy your Clayground app to the web using WebAssembly (Emscripten).
 
 ## Prerequisites
 
-- **Qt 6.10.1+** with the WebAssembly component (single-threaded recommended)
+- **Qt 6.10+** with the WebAssembly component (single-threaded recommended);
+  the prebuilt Web Runtime is built with 6.11.3
 - **Emscripten 4.0.7** (must match your Qt version's requirements)
 
 ## Install Emscripten
@@ -31,7 +32,7 @@ source ./emsdk_env.sh
 Use Qt's WASM-specific cmake wrapper:
 
 ```bash
-~/Qt/6.10.1/wasm_singlethread/bin/qt-cmake -B build-wasm
+~/Qt/6.11.3/wasm_singlethread/bin/qt-cmake -B build-wasm
 cmake --build build-wasm
 ```
 

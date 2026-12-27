@@ -131,7 +131,7 @@ if args[0] != "--build":     # a configure: -S <source> -B <build> ..., or <buil
     build = args[3] if args[0] == "-S" else args[0]
     os.makedirs(build + "/quest-apps", exist_ok=True)
     open(build + "/build.ninja", "w").close()
-    open(build + "/CMakeCache.txt", "w").write("Qt6_DIR:PATH=" + ROOT + "/Qt/6.11.1/android_arm64_v8a/lib/cmake/Qt6\n")
+    open(build + "/CMakeCache.txt", "w").write("Qt6_DIR:PATH=" + ROOT + "/Qt/6.11.3/android_arm64_v8a/lib/cmake/Qt6\n")
     for app in open(ROOT + "/project/CMakeLists.txt").read().split():
         app, _, mark = app.partition(":")
         json.dump({"name": app, "development": mark == "development", "id": "org.clayground." + app, "version": "1.2",
@@ -184,11 +184,11 @@ class Desk:
             json.dump(scene, f)
         self.tool("sdk/platform-tools/adb", FAKE_ADB)
         self.tool("bin/cmake", FAKE_CMAKE)
-        self.tool("Qt/6.11.1/android_arm64_v8a/bin/qt-cmake", FAKE_CMAKE)
+        self.tool("Qt/6.11.3/android_arm64_v8a/bin/qt-cmake", FAKE_CMAKE)
         self.tool("sdk/build-tools/36.0.0/apksigner", FAKE_SIGNER)
         self.tool("jdk/bin/keytool", FAKE_KEYTOOL)
         self.file("jdk/release", 'JAVA_VERSION="21.0.2"\n')
-        self.file("Qt/6.11.1/macos/lib/cmake/Qt6/x")
+        self.file("Qt/6.11.3/macos/lib/cmake/Qt6/x")
         self.file(f"sdk/ndk/{Q.NDK_VERSION}/build/cmake/android.toolchain.cmake")
         self.file("project/CMakeLists.txt", "my_room\n")     # the names of its apps
         self.env = {"HOME": self.root, "PATH": self.path("bin") + ":/usr/bin:/bin",

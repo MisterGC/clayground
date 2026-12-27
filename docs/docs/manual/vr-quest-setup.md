@@ -12,16 +12,18 @@ comes after it. [VR](../vr/) is the page to start from; movement in a scene is
 on [VR Movement](../vr-movement/), and
 [Quest Apps for Testers](../vr-quest-testers/) brings an app to other people.
 
-> **Status.** Steps marked *checked* were run on a Mac with Qt 6.11.1 and
-> macOS 27.2. The others are prepared from Qt's and Meta's documentation and
-> have not been run yet; they are corrected here once they have.
+> **Status.** Steps marked *checked* were run on a Mac with macOS 27.2: the
+> builds of the example with Qt 6.11.3, what is said about the simulator and
+> the headset with Qt 6.11.1. The others are prepared from Qt's and Meta's
+> documentation and have not been run yet; they are corrected here once they
+> have.
 
 ## What you need
 
 | Tool | Version | Why |
 |---|---|---|
-| Qt for macOS with Qt Quick 3D | 6.11.1 | the desktop build, and the host tools for Android |
-| Qt for Android | 6.11.1, the same as the macOS kit | the Quest build |
+| Qt for macOS with Qt Quick 3D | 6.11.3 | the desktop build, and the host tools for Android |
+| Qt for Android | 6.11.3, the same as the macOS kit | the Quest build |
 | Java | 21 | Qt 6.11's Android build needs JDK 21 or newer |
 | Android command line tools, SDK and NDK | API 36, NDK 27.2.12479018 | what Qt 6.11 builds against |
 | Meta XR Simulator for Mac | 207.1 | a headset on the desktop |
@@ -35,17 +37,18 @@ an OpenXR runtime to show it in, and the simulator is one.
 ## The example on the Mac (checked)
 
 ```bash
-cmake -S ~/Qt/Examples/Qt-6.11.1/quick3d/xr_simple -B xr_simple-macos -G Ninja \
-      -DCMAKE_PREFIX_PATH=$HOME/Qt/6.11.1/macos -DCMAKE_BUILD_TYPE=Release
+cmake -S ~/Qt/Examples/Qt-6.11.3/quick3d/xr_simple -B xr_simple-macos -G Ninja \
+      -DCMAKE_PREFIX_PATH=$HOME/Qt/6.11.3/macos -DCMAKE_BUILD_TYPE=Release
 cmake --build xr_simple-macos
 ./xr_simple-macos/xr_simple.app/Contents/MacOS/xr_simple
 ```
 
 Without a runtime the app starts and reports
 `xrCreateInstance failed: no OpenXR runtime found`. This is the expected
-result: the build is fine and only the runtime is missing. The line
-`XrErrorDialog.qml:25: TypeError: Cannot read property 'Ok' of undefined`
-after it comes from Qt's own error dialog and can be ignored.
+result: the build is fine and only the runtime is missing. What follows it, a
+warning about a control's `background` and `xrPollEvent: No active XrInstance
+handle` over and over, comes from Qt's own error dialog and from its OpenXR
+loader and can be ignored.
 
 ## Meta XR Simulator
 
@@ -100,14 +103,14 @@ The build below found the SDK, the NDK and Java 21 at these paths.
 
 The Android kit has to be the same version as the macOS kit, which provides
 the host tools for it. Install it with Qt's maintenance tool, or in its window
-under Qt 6.11.1 > Android:
+under Qt 6.11.3 > Android:
 
 ```bash
-~/Qt/MaintenanceTool.app/Contents/MacOS/MaintenanceTool install qt.qt6.6111.android
+~/Qt/MaintenanceTool.app/Contents/MacOS/MaintenanceTool install qt.qt6.6113.android
 ```
 
 It installs all four Android kits; the Quest needs only
-`~/Qt/6.11.1/android_arm64_v8a`. Qt's VR module and its OpenXR loader are
+`~/Qt/6.11.3/android_arm64_v8a`. Qt's VR module and its OpenXR loader are
 in that kit, so the app needs no loader from Meta.
 
 ## The Quest 3 in developer mode (checked)
@@ -127,9 +130,9 @@ Building the apk is checked: with `JAVA_HOME` and `ANDROID_SDK_ROOT` set as
 above, the first build takes about a minute.
 
 ```bash
-~/Qt/6.11.1/android_arm64_v8a/bin/qt-cmake \
-    -S ~/Qt/Examples/Qt-6.11.1/quick3d/xr_simple -B xr_simple-quest -G Ninja \
-    -DQT_HOST_PATH=$HOME/Qt/6.11.1/macos \
+~/Qt/6.11.3/android_arm64_v8a/bin/qt-cmake \
+    -S ~/Qt/Examples/Qt-6.11.3/quick3d/xr_simple -B xr_simple-quest -G Ninja \
+    -DQT_HOST_PATH=$HOME/Qt/6.11.3/macos \
     -DANDROID_SDK_ROOT=$ANDROID_SDK_ROOT \
     -DANDROID_NDK_ROOT=$ANDROID_SDK_ROOT/ndk/27.2.12479018 \
     -DCMAKE_BUILD_TYPE=Release
@@ -337,7 +340,7 @@ takes more than a name, hand tracking for example, needs an
 `cmake/clay_app/quest/AndroidManifest.xml` is the one to start from.
 `Clayground.Ai` is not part of Android builds.
 
-## Qt 6.11.1 or Qt 6.12
+## Qt 6.11.3 or Qt 6.12
 
-Everything on this page is for Qt 6.11.1. Nothing found so far needs
+Everything on this page is for Qt 6.11.3. Nothing found so far needs
 Qt 6.12; a step that turns out to need it is noted here with its reason.

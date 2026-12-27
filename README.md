@@ -123,7 +123,7 @@ A bunch of example application allow you to try it out easily:
 git submodule update --init --recursive
 
 # Tell CMake where Qt is - the one thing the presets cannot know
-export CMAKE_PREFIX_PATH=~/Qt/6.11.1/macos   # or .../gcc_64, .../msvc2022_64
+export CMAKE_PREFIX_PATH=~/Qt/6.11.3/macos   # or .../gcc_64, .../msvc2022_64
 
 cmake --preset default
 cmake --build --preset default
@@ -181,7 +181,7 @@ Without presets (CMake < 3.21, or a one-off configuration) the explicit form
 still works:
 
 ```bash
-cmake -B build -DCMAKE_PREFIX_PATH=~/Qt/6.11.1/macos -DBUILD_TESTING=ON
+cmake -B build -DCMAKE_PREFIX_PATH=~/Qt/6.11.3/macos -DBUILD_TESTING=ON
 cmake --build build
 ```
 
@@ -288,11 +288,11 @@ The documentation website includes live WASM demos and API reference. To build a
 source ~/dev/emsdk/emsdk_env.sh
 
 # 2. Build WASM demos (multithread required for Qt Quick 3D)
-~/Qt/6.10.1/wasm_multithread/bin/qt-cmake -B build-wasm -DCLAY_BUILD_WEBSITE=ON .
+~/Qt/6.11.3/wasm_multithread/bin/qt-cmake -B build-wasm -DCLAY_BUILD_WEBSITE=ON .
 cmake --build build-wasm --target website-dev
 
 # 3. Build API documentation (requires desktop Qt)
-cmake -B build -DCMAKE_PREFIX_PATH=~/Qt/6.10.1/macos
+cmake -B build -DCMAKE_PREFIX_PATH=~/Qt/6.11.3/macos
 cmake --build build --target docs
 
 # 4. Start Jekyll server

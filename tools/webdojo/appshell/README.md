@@ -48,7 +48,7 @@ referenced from `Main.qml` keep working by relative URL as before.
 ## Check the runtime version
 
 Open the browser console - the runtime prints a banner like
-`Clayground Web Runtime v2026.3 (Qt 6.10.1)` on startup.
+`Clayground Web Runtime v2026.16 (Qt 6.11.3)` on startup.
 `RUNTIME-MANIFEST.json` carries the same information.
 
 ## Licensing in 20 seconds

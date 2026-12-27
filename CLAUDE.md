@@ -9,7 +9,7 @@ the environment:
 
 ```bash
 git submodule update --init --recursive
-export CMAKE_PREFIX_PATH=~/Qt/6.11.1/gcc_64      # or .../macos, .../msvc2022_64
+export CMAKE_PREFIX_PATH=~/Qt/6.11.3/gcc_64      # or .../macos, .../msvc2022_64
 
 cmake --preset default            # Release + tests -> ./build
 cmake --build --preset default

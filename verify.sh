@@ -78,7 +78,7 @@ EOF_VERSION
         export CMAKE_PREFIX_PATH="$qt"
     else
         echo "verify.sh: CMAKE_PREFIX_PATH is not set and no Qt >= 6.10 is under ~/Qt -" \
-             "if configure fails, set it to your Qt, e.g. ~/Qt/6.11.1/macos" >&2
+             "if configure fails, set it to your Qt, e.g. ~/Qt/6.11.3/macos" >&2
     fi
 fi
 
