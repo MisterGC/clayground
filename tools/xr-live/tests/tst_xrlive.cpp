@@ -249,6 +249,7 @@ private slots:
     void nothingListensBeforeACode();
     void somebodyJoinsADojo();
     void oneInAHeadsetAndOneAtAWindow();
+    void whoComesInAHeadsetPointsAtNothing();
 
 private:
     QString write(const QString& version, const QString& qml, const QString& name = "Sandbox.qml");
@@ -894,6 +895,53 @@ void TestXrLive::oneInAHeadsetAndOneAtAWindow()
     guest.leave();
     QTRY_COMPARE(host.peopleShown(), 0);
     host.close();
+}
+
+// A laser pointer that was on before is off for a guest once they are in, and
+// after the host was lost (#746): others see it only once it was switched on in
+// the session
+void TestXrLive::whoComesInAHeadsetPointsAtNothing()
+{
+    qputenv("CLAY_SESSION_PORT", QByteArray::number(20000 + QRandomGenerator::global()->bounded(20000)));
+    QCOMPARE(QProcess::execute("git", {"init", "-q", m_dir->path()}), 0);
+    const QString folder = write("room", QString::fromLatin1(kSandbox).arg("first"));
+    QQmlComponent stageComponent(m_engine.get());
+    stageComponent.setData("import Clayground.Xr\nXrStage { comfort.storeName: \"\"; askAtFirstStart: false; "
+                           "locomotion.castRay: () => ({ hit: false }) }", QUrl());
+    std::unique_ptr<QObject> stage(stageComponent.create());
+    QVERIFY2(stage, qPrintable(stageComponent.errorString()));
+    auto* laser = stage->property("laser").value<QObject*>();
+    QVERIFY(laser);
+
+    HostSession host("482913706155");
+    host.share(folder + "/Sandbox.qml");
+    QVERIFY(host.open(m_engine.get()));
+    GuestSession guest(copy());
+    connect(&guest.source(), &LiveSource::ready, &guest, [&](const QString& version) { guest.shown(version); });
+    laser->setProperty("on", true);
+    QVERIFY(guest.enter(m_engine.get(), "482913706155"));
+    guest.enterStage(stage.get());
+    QTRY_COMPARE_WITH_TIMEOUT(guest.phase(), GuestSession::Asking, 20000);
+    // Nobody sees it yet, and it is still theirs to use
+    QVERIFY(laser->property("on").toBool());
+    guest.agree();
+    QTRY_COMPARE_WITH_TIMEOUT(guest.phase(), GuestSession::Inside, 20000);
+    QVERIFY(!laser->property("on").toBool());
+
+    // Switched on there it stays on, also over a save
+    laser->setProperty("on", true);
+    write("room", QString::fromLatin1(kSandbox).arg("second"));
+    const QString before = guest.source().state().value("version").toString();
+    host.share(folder + "/Sandbox.qml");
+    QTRY_VERIFY_WITH_TIMEOUT(guest.source().state().value("version").toString() != before
+                                 && guest.phase() == GuestSession::Inside, 10000);
+    QTest::qWait(200);
+    QVERIFY(laser->property("on").toBool());
+
+    host.close();
+    QTRY_COMPARE_WITH_TIMEOUT(guest.phase(), GuestSession::Searching, 10000);
+    QVERIFY(!laser->property("on").toBool());
+    guest.leave();
 }
 
 QTEST_MAIN(TestXrLive)
