@@ -11,6 +11,7 @@
 #include "mainwindow.h"
 #include "sessionmode.h"
 
+#include <claysandboxname.h>
 #include <clayscenequery.h>
 #include <session.h>
 #include <sessioncode.h>
@@ -25,6 +26,7 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QLockFile>
+#include <QPlainTextEdit>
 #include <QMouseEvent>
 #include <QProcess>
 #include <QPushButton>
@@ -41,6 +43,7 @@
 #include <QTimer>
 #include <QVector3D>
 #include <cstdio>
+#include <functional>
 #include <memory>
 #include <unistd.h>
 
@@ -86,6 +89,7 @@ import QtQuick3D
 Item {
     property int version: %1
     property int drags: 0
+    property int clicks: 0
     readonly property alias camera: eye
     View3D {
         anchors.fill: parent
@@ -95,7 +99,7 @@ Item {
         DirectionalLight {}
         Model { source: "#Cube"; pickable: true; materials: PrincipledMaterial { baseColor: "gray" } }
     }
-    MouseArea { anchors.fill: parent; onPositionChanged: ++parent.drags }
+    MouseArea { anchors.fill: parent; onPositionChanged: ++parent.drags; onPressed: ++parent.clicks }
 }
 )";
 
@@ -177,6 +181,98 @@ bool near(const QVector3D& a, const QVector3D& b, float most = 0.5f)
     return (a - b).length() < most;
 }
 
+// What somebody sees of the notes, as one line
+QByteArray notesOf(QObject* notes)
+{
+    QJsonArray out;
+    QVariant list = notes->property("_list");
+    if (list.metaType() == QMetaType::fromType<QJSValue>())
+        list = list.value<QJSValue>().toVariant();
+    const auto all = list.toList();
+    for (const QVariant& one : all) {
+        const auto map = one.toMap();
+        const auto at = map["position"].value<QVector3D>();
+        out << QJsonObject{{"id", map["id"].toInt()}, {"text", map["text"].toString()},
+                           {"by", map["by"].toString()}, {"changedBy", map["changedBy"].toString()},
+                           {"at", QJsonArray{at.x(), at.y(), at.z()}}};
+    }
+    return QJsonDocument(out).toJson(QJsonDocument::Compact);
+}
+
+// What comes in line by line
+class Lines
+{
+public:
+    template <typename Do> explicit Lines(Do act) : m_input(STDIN_FILENO, QSocketNotifier::Read)
+    {
+        QObject::connect(&m_input, &QSocketNotifier::activated, qApp, [this, act] {
+            char some[4096];
+            const auto size = ::read(STDIN_FILENO, some, sizeof some);
+            if (size <= 0) {
+                m_input.setEnabled(false);
+                qApp->quit();
+                return;
+            }
+            m_read.append(some, size);
+            for (qsizetype end; (end = m_read.indexOf('\n')) >= 0;) {
+                const QString line = QString::fromUtf8(m_read.left(end));
+                m_read.remove(0, end + 1);
+                act(line);
+            }
+        });
+    }
+
+private:
+    QByteArray m_read;
+    QSocketNotifier m_input;
+};
+
+void evaluate(QObject* object, const QString& line)
+{
+    QQmlExpression expression(QQmlEngine::contextForObject(object), object, line);
+    expression.evaluate();
+    if (expression.hasError())
+        qWarning().noquote() << "cannot do" << line << "-" << expression.error().toString();
+}
+
+// Writes down what somebody sees of the notes whenever it is something else
+void writeNotes(QTimer& often, const std::function<QObject*()>& notes)
+{
+    QObject::connect(&often, &QTimer::timeout, qApp, [notes, last = QByteArray()]() mutable {
+        const QByteArray now = notes() ? notesOf(notes()) : QByteArray();
+        if (now == last || now.isEmpty())
+            return;
+        last = now;
+        std::printf("notes %s\n", now.constData());
+        std::fflush(stdout);
+    });
+}
+
+// The other process of a test about notes: the host's window of a real loader.
+// It does what it reads with the notes of that window.
+int window(int argc, char** argv)
+{
+    QApplication app(argc, argv);
+    ClayLiveLoader loader;
+    loader.addSandboxes({QString::fromLocal8Bit(argv[2])});
+    loader.setSbxIndex(0);
+    loader.setShares(true);
+    loader.setSessionName("Anna");
+    MainWindow window(&loader);
+    window.show();
+    const auto notes = [&] { return window.session()->session()->notes(); };
+    Lines lines([&](const QString& line) {
+        if (line == "line")
+            qInfo().noquote() << "line:" << window.findChild<QLabel*>("sessionLine")->text().replace(u'\n', u'|');
+        else
+            evaluate(notes(), line);
+    });
+    QTimer often;
+    writeNotes(often, notes);
+    often.start(5);
+    return app.exec();
+}
+
 // The other process of a test about pointing: the host of a sandbox, in that
 // headset. It does what it reads and writes down whom it sees point.
 int headset(int argc, char** argv)
@@ -199,30 +295,14 @@ int headset(int argc, char** argv)
         return 1;
     host.enterStage(stage.get());
 
-    QByteArray read;
-    QSocketNotifier input(STDIN_FILENO, QSocketNotifier::Read);
-    QObject::connect(&input, &QSocketNotifier::activated, &app, [&] {
-        char some[4096];
-        const auto size = ::read(STDIN_FILENO, some, sizeof some);
-        if (size <= 0) {
-            input.setEnabled(false);
-            app.quit();
-            return;
-        }
-        read.append(some, size);
-        for (qsizetype end; (end = read.indexOf('\n')) >= 0; read.remove(0, end + 1)) {
-            const QString line = QString::fromUtf8(read.left(end));
-            if (line == "share") {
-                host.share(file);
-                continue;
-            }
-            QQmlExpression expression(QQmlEngine::contextForObject(stage.get()), stage.get(), line);
-            expression.evaluate();
-            if (expression.hasError())
-                qWarning().noquote() << "cannot do" << line << "-" << expression.error().toString();
-        }
+    Lines lines([&](const QString& line) {
+        if (line == "share")
+            host.share(file);
+        else
+            evaluate(stage.get(), line);
     });
     QTimer often;
+    writeNotes(often, [&] { return stage->property("notes").value<QObject*>(); });
     QObject::connect(&often, &QTimer::timeout, &app, [&] {
         QJsonArray all;
         for (const Beam& beam : beamsOf(host))
@@ -265,12 +345,50 @@ private slots:
     void aBeamFromAWindow();
     void aBeamIsGoneWithTheConnection();
     void twoWhoPointAreToldApart();
+    void notesGoBothWays_data();
+    void notesGoBothWays();
+    void theLaterOfTwoChangesWins();
+    void whoComesLaterGetsTheNotes();
+    void aNoteThatIsWrittenOutlivesTheConnection();
+    void whoProvesNothingHasNoNotes();
+    void aNoteByMouseAndKeyboard();
     void withoutTheSwitchNobodyIsFound();
 
 private:
     void write(const QString& name, const QString& text);
     void host(const QStringList& more = {"--share", "--as", "Anna"});
     void hostInHeadset();
+    void hostAtWindow();
+    // The host's file of notes, and what is in it
+    QString notesFile() const
+    {
+        return m_dir->filePath(".store/notes/" + ClayScene::sandboxName(m_dir->filePath("Sandbox.qml")) + ".json");
+    }
+    QJsonArray notesInFile(const QString& more = {}) const
+    {
+        QFile file(notesFile() + more);
+        return file.open(QIODevice::ReadOnly) ? QJsonDocument::fromJson(file.readAll()).object()["notes"].toArray()
+                                              : QJsonArray();
+    }
+    void writeNotesFile(int count);
+    // What is seen of them here and in the other process
+    QByteArray notesHere() const { return guest()->notes() ? notesOf(guest()->notes()) : QByteArray(); }
+    QByteArray notesThere()
+    {
+        hostLog();
+        const qsizetype end = m_hostLog.lastIndexOf('\n');
+        const qsizetype begin = m_hostLog.lastIndexOf("notes [", end);
+        return begin < 0 ? QByteArray() : m_hostLog.mid(begin + 6, m_hostLog.indexOf('\n', begin) - begin - 6);
+    }
+    static QString said(const QByteArray& notes)
+    {
+        QStringList out;
+        const auto all = QJsonDocument::fromJson(notes).array();
+        for (const auto& one : all)
+            out << one[u"text"].toString() + '/' + one[u"by"].toString() + '/' + one[u"changedBy"].toString();
+        return out.join(u'|');
+    }
+    void here(const char* line) { evaluate(guest()->notes(), QString::fromUtf8(line)); }
     void tell(const char* line) { m_host->write(QByteArray(line) + '\n'); }
     // What the other process saw last of the only one who is there
     Beam headsetSees();
@@ -307,6 +425,8 @@ void TestSession::init()
 {
     m_dir = std::make_unique<QTemporaryDir>();
     // Tests run beside each other, and beside a session somebody has open
+    // Nothing of a guest's is to be in there after a test
+    qputenv("CLAY_STORAGE_DIR", m_dir->filePath(".guest").toUtf8());
     qputenv("CLAY_SESSION_PORT", QByteArray::number(20000 + QRandomGenerator::global()->bounded(20000)));
     QCOMPARE(QProcess::execute("git", {"init", "-q", m_dir->path()}), 0);
     write("Part.qml", QString::fromLatin1(kPart).arg("one"));
@@ -321,6 +441,7 @@ void TestSession::cleanup()
     m_window.reset();
     m_loader.reset();
     stopHost();
+    QVERIFY2(!QFileInfo::exists(m_dir->filePath(".guest/notes")), "notes were kept at the guest");
     // A test that told the other process something it does not know has tested
     // something else
     QVERIFY2(!hostLog().contains("cannot do"), qPrintable(hostLog().right(4000)));
@@ -362,6 +483,35 @@ void TestSession::hostInHeadset()
     m_host->setProcessEnvironment(environment);
     m_host->start(QCoreApplication::applicationFilePath(), {"--headset", m_dir->filePath("Sandbox.qml")});
     QVERIFY(m_host->waitForStarted());
+}
+
+void TestSession::hostAtWindow()
+{
+    write("Sandbox.qml", QString::fromLatin1(kRoom).arg(1));
+    m_host = std::make_unique<QProcess>();
+    m_host->setProcessChannelMode(QProcess::MergedChannels);
+    auto environment = QProcessEnvironment::systemEnvironment();
+    environment.insert("QT_QPA_PLATFORM", "offscreen");
+    environment.insert("QT_QUICK_BACKEND", "software");
+    environment.insert("CLAY_SESSION_CODE", kCode);
+    environment.insert("CLAY_SESSION_SECRET", kSecret);
+    environment.insert("CLAY_STORAGE_DIR", m_dir->filePath(".store"));
+    m_host->setProcessEnvironment(environment);
+    m_host->start(QCoreApplication::applicationFilePath(), {"--window", m_dir->filePath("Sandbox.qml")});
+    QVERIFY(m_host->waitForStarted());
+}
+
+void TestSession::writeNotesFile(int count)
+{
+    QJsonArray notes;
+    for (int i = 1; i <= count; ++i)
+        notes << QJsonObject{{"id", i}, {"text", QStringLiteral("note %1 ").arg(i) + QString(180, u'x')},
+                             {"position", QJsonArray{i, 50, -100}}, {"normal", QJsonArray{0, 1, 0}},
+                             {"object", "wall"}, {"written", "2026-12-27T10:00:00.000Z"}};
+    QVERIFY(QDir().mkpath(QFileInfo(notesFile()).absolutePath()));
+    QFile file(notesFile());
+    QVERIFY(file.open(QIODevice::WriteOnly));
+    file.write(QJsonDocument(QJsonObject{{"format", 1}, {"scene", "x"}, {"notes", notes}}).toJson());
 }
 
 Beam TestSession::headsetSees()
@@ -1202,8 +1352,387 @@ void TestSession::twoWhoPointAreToldApart()
     dave->leave();
 }
 
+// ---------------------------------------------------------------- notes (#747)
+
+void TestSession::notesGoBothWays_data()
+{
+    QTest::addColumn<bool>("headset");
+    QTest::newRow("the host at a window") << false;
+    QTest::newRow("the host in a headset") << true;
+}
+
+void TestSession::notesGoBothWays()
+{
+    QFETCH(bool, headset);
+    writeNotesFile(1);
+    if (headset)
+        hostInHeadset();
+    else
+        hostAtWindow();
+    enterAndAgree();
+    QVERIFY(shows(1));
+    QTRY_VERIFY_WITH_TIMEOUT(said(notesHere()).startsWith("note 1 "), 5000);
+    const QByteArray there = headset ? "notes." : "";
+    const auto host = [&](const char* line) { tell((there + line).constData()); };
+    // Both see the same, and how long that took
+    const auto both = [&](const QString& expected) {
+        QElapsedTimer since;
+        since.start();
+        const bool same = QTest::qWaitFor([&] {
+            return said(notesHere()) == expected && notesHere() == notesThere();
+        }, 5000);
+        if (!same)
+            qWarning().noquote() << "here" << notesHere() << "\nthere" << notesThere() << "\nand not" << expected;
+        else if (since.elapsed() >= 1000)
+            qWarning() << "it took" << since.elapsed() << "ms";
+        else
+            return true;
+        return false;
+    };
+    // As the dojo and the app on the Quest do with the sandbox's name
+    if (headset)
+        tell("notes.scene = 'room'");
+    host("remove(1)");
+    QVERIFY(both({}));
+    host("add(Qt.vector3d(10, 20.5, -30), 'too low', Qt.vector3d(0, 0, 1), 'crane')");
+    QVERIFY(both("too low/Anna/"));
+    QCOMPARE(QJsonDocument::fromJson(notesHere())[0][u"at"].toArray(), (QJsonArray{10, 20.5, -30}));
+    here("add(Qt.vector3d(1, 2, 3), 'why?', Qt.vector3d(0, 1, 0), '')");
+    QVERIFY(both("too low/Anna/|why?/Ben/"));
+    here("change(ids()[0], 'fine now')");
+    QVERIFY(both("fine now/Anna/Ben|why?/Ben/"));
+    host("change(3, 'because')");
+    QVERIFY(both("fine now/Anna/Ben|because/Ben/Anna"));
+
+    // A save leaves them where they are
+    write("Sandbox.qml", QString::fromLatin1(kRoom).arg(2));
+    if (headset)
+        tell("share");
+    QVERIFY(shows(2));
+    QVERIFY(both("fine now/Anna/Ben|because/Ben/Anna"));
+
+    // What a text could do to a picture or a line
+    here("add(Qt.vector3d(0, 0, 0), '<b>bold</b>\\n<img src=\"http://127.0.0.1:1/x\">\\u202egnp', Qt.vector3d(0, 1, 0), '')");
+    QVERIFY(both("fine now/Anna/Ben|because/Ben/Anna|<b>bold</b> <img src=\"http://127.0.0.1:1/x\">gnp/Ben/"));
+    host("remove(4)");
+    QVERIFY(both("fine now/Anna/Ben|because/Ben/Anna"));
+
+    // They are the host's: in its file, and nowhere here (cleanup() looks)
+    QCOMPARE(notesInFile().size(), 2);
+    QCOMPARE(notesInFile()[0][u"by"].toString(), QString("Anna"));
+    here("removeAll()");
+    QVERIFY(both({}));
+    QCOMPARE(notesInFile().size(), 0);
+    QCOMPARE(notesInFile(".before-delete-all").size(), 2);
+    if (!headset) {
+        host("add(Qt.vector3d(0, 0, 0), 'one', Qt.vector3d(0, 1, 0), '')");
+        QVERIFY(both("one/Anna/"));
+        tell("line");
+        QVERIFY(hostSays("and the note left in this scene"));
+        QVERIFY(hostSays("kept in " + notesFile()));
+    }
+    // A guest who leaves has none
+    press("sessionLeave");
+    QVERIFY(!guest()->notes());
+}
+
+void TestSession::theLaterOfTwoChangesWins()
+{
+    writeNotesFile(3);
+    hostAtWindow();
+    enterAndAgree();
+    QVERIFY(shows(1));
+    QTRY_COMPARE_WITH_TIMEOUT(QJsonDocument::fromJson(notesHere()).array().size(), 3, 5000);
+    for (int round = 0; round < 8; ++round) {
+        tell(qPrintable(QStringLiteral("change(2, 'Anna %1')").arg(round)));
+        here(qPrintable(QStringLiteral("change(2, 'Ben %1')").arg(round)));
+        // One of the two everywhere, and in the file
+        const QString either = QString::number(round);
+        QTRY_VERIFY_WITH_TIMEOUT(notesHere() == notesThere() && said(notesHere()).contains(" " + either + "/"), 5000);
+        QTest::qWait(50);
+        QCOMPARE(notesHere(), notesThere());
+        QCOMPARE(notesInFile()[1][u"text"].toString(), QJsonDocument::fromJson(notesHere())[1][u"text"].toString());
+    }
+    // One deletes what the other changes at the same time: it is gone, and the
+    // text is still in the page
+    here("on = Qt.binding(() => true); _open(2); _draftText = 'mine'");
+    tell("remove(2)");
+    here("_keep()");
+    QTRY_VERIFY_WITH_TIMEOUT(!guest()->notes()->property("_waits").toBool() && notesHere() == notesThere()
+                                 && QJsonDocument::fromJson(notesHere()).array().size() == 2, 5000);
+}
+
+void TestSession::whoComesLaterGetsTheNotes()
+{
+    writeNotesFile(NoteTalk::kMostNotes);
+    hostAtWindow();
+    enterAndAgree();
+    QVERIFY(shows(1));
+    // The longest this window was busy with one thing, as a picture that waits
+    QElapsedTimer busy;
+    qint64 longest = 0;
+    QTimer often;
+    connect(&often, &QTimer::timeout, this, [&] { longest = qMax(longest, busy.restart()); });
+    const auto measured = [&](const char* what) {
+        qInfo() << what << "with" << NoteTalk::kMostNotes << "notes held this window up for" << longest << "ms";
+        const bool good = longest < 100;
+        longest = 0;
+        busy.restart();
+        return good;
+    };
+    busy.start();
+    often.start(0);
+    const auto count = [](const QByteArray& notes) { return notes.count("\"id\""); };
+    const auto counted = [&] { return guest()->notes()->property("count").toInt(); };
+    QTRY_COMPARE_WITH_TIMEOUT(counted(), NoteTalk::kMostNotes, 5000);
+    QTest::qWait(500);
+    QVERIFY(measured("joining"));
+    // One too many is said, and one less makes room
+    here("add(Qt.vector3d(0, 0, 0), 'one more', Qt.vector3d(0, 1, 0), '')");
+    QTRY_VERIFY(guest()->notes()->property("_refused").toString().contains("500"));
+    here("remove(1)");
+    QTRY_COMPARE(counted(), NoteTalk::kMostNotes - 1);
+    here("add(Qt.vector3d(0, 0, 0), 'one more', Qt.vector3d(0, 1, 0), '')");
+    QTRY_COMPARE(counted(), NoteTalk::kMostNotes);
+    QTest::qWait(200);
+    QVERIFY(measured("one more"));
+    often.stop();
+    write("Sandbox.qml", QString::fromLatin1(kRoom).arg(2));
+    QVERIFY(shows(2));
+    QCOMPARE(counted(), NoteTalk::kMostNotes);
+    QTRY_COMPARE(count(notesThere()), NoteTalk::kMostNotes);
+    QCOMPARE(notesHere(), notesThere());
+
+    // The host's dojo starts again, and they are what they were
+    const QByteArray before = notesHere();
+    stopHost();
+    QTRY_VERIFY_WITH_TIMEOUT(guest()->phase() == GuestSession::Searching, 15000);
+    QCOMPARE(notesHere(), before);
+    m_hostLog.clear();
+    hostAtWindow();
+    QTRY_VERIFY_WITH_TIMEOUT(guest()->notesReady(), 25000);
+    QCOMPARE(notesHere(), before);
+}
+
+void TestSession::aNoteThatIsWrittenOutlivesTheConnection()
+{
+    writeNotesFile(1);
+    hostAtWindow();
+    enterAndAgree();
+    QVERIFY(shows(1));
+    QTRY_VERIFY_WITH_TIMEOUT(guest()->notesReady(), 5000);
+    auto* button = part<QPushButton>("sessionNotes");
+    QTRY_VERIFY(button->isVisible());
+    QTest::mouseClick(button, Qt::LeftButton);
+    QVERIFY(guest()->noting());
+    here("_begin(Qt.vector3d(5, 6, 7), Qt.vector3d(0, 1, 0), 'crane')");
+    auto* text = part<QPlainTextEdit>("noteText");
+    QTRY_VERIFY(text->isVisible());
+    QCOMPARE(part<QLabel>("noteAbout")->text(), QString("about crane"));
+    QTest::keyClicks(text, "half a");
+
+    // A save in between, also with the keyboard still in the field
+    write("Sandbox.qml", QString::fromLatin1(kRoom).arg(2));
+    QVERIFY(shows(2));
+    QVERIFY(text->isVisible());
+    QTest::keyClicks(text, " text");
+    stopHost();
+    QTRY_VERIFY_WITH_TIMEOUT(guest()->phase() == GuestSession::Searching, 15000);
+    QVERIFY(text->isVisible());
+    QCOMPARE(text->toPlainText(), QString("half a text"));
+    QVERIFY(!part<QPushButton>("noteKeep")->isEnabled());
+    QVERIFY2(part<QLabel>("noteState")->text().contains("lost"), qPrintable(part<QLabel>("noteState")->text()));
+    QTest::keyClick(text, Qt::Key_Return);
+    QVERIFY(text->isVisible());
+
+    m_hostLog.clear();
+    hostAtWindow();
+    QTRY_VERIFY_WITH_TIMEOUT(part<QPushButton>("noteKeep")->isEnabled(), 25000);
+    QTest::keyClick(text, Qt::Key_Return);
+    QTRY_VERIFY(!text->isVisible());
+    QTRY_VERIFY(said(notesThere()).endsWith("half a text/Ben/"));
+    QCOMPARE(QJsonDocument::fromJson(notesThere())[1][u"at"].toArray(), (QJsonArray{5, 6, 7}));
+}
+
+// A node that got into the network and proves nothing, and one that has proven
+// it and whose person has not agreed yet
+void TestSession::whoProvesNothingHasNoNotes()
+{
+    QQmlEngine engine;
+    engine.addImportPath(QCoreApplication::applicationDirPath() + "/qml");
+    HostSession host(QString::fromLatin1(kCode));
+    qputenv("CLAY_STORAGE_DIR", m_dir->filePath(".store").toUtf8());
+    writeNotesFile(2);
+    host.share(m_dir->filePath("Sandbox.qml"));
+    QVERIFY(host.open(&engine));
+    QCOMPARE(QJsonDocument::fromJson(notesOf(host.notes())).array().size(), 2);
+    auto* net = host.room()->property("net").value<QObject*>();
+    QTRY_VERIFY(!net->property("networkId").toString().isEmpty() && net->property("connected").toBool());
+    int said = 0;
+    connect(&host, &Session::say, this, [&](const QString&, const QVariantMap& message) { said += message.contains("note"); });
+
+    QQmlComponent component(&engine);
+    component.setData(R"(import QtQuick
+import Clayground.Network
+Network {
+    property int heard: 0
+    signalingMode: Network.SignalingMode.Local
+    appId: "org.clayground.session"
+    iceServers: [{ urls: "" }]
+    onMessageReceived: ++heard
+    function speak(scene) {
+        sendTo(hostId, { note: "all" });
+        sendTo(hostId, { note: "add", ref: 1, scene: scene, text: "from outside", position: [0, 0, 0],
+                         normal: [0, 1, 0], object: "" });
+        sendTo(hostId, { note: "none", ref: 2, scene: scene });
+    }
+})", QUrl());
+    std::unique_ptr<QObject> node(component.create());
+    QVERIFY2(node, qPrintable(component.errorString()));
+    node->setProperty("password", host.door());
+    QMetaObject::invokeMethod(node.get(), "join", Q_ARG(QVariant, net->property("networkId")));
+    QTRY_VERIFY_WITH_TIMEOUT(node->property("connected").toBool(), 15000);
+    QMetaObject::invokeMethod(node.get(), "speak", Q_ARG(QVariant, host.scene()));
+    QTest::qWait(700);
+    QCOMPARE(QJsonDocument::fromJson(notesOf(host.notes())).array().size(), 2);
+
+    // Its notes change meanwhile, and that is told to nobody
+    evaluate(host.notes(), "add(Qt.vector3d(0, 0, 0), 'inside', Qt.vector3d(0, 1, 0), '')");
+    join();
+    QTRY_COMPARE_WITH_TIMEOUT(guest()->phase(), GuestSession::Asking, 15000);
+    auto* net2 = guest()->room()->property("net").value<QObject*>();
+    evaluate(net2, "sendTo(hostId, { note: 'all' })");
+    evaluate(net2, "sendTo(hostId, { note: 'none', ref: 1, scene: '" + host.scene() + "' })");
+    QTest::qWait(700);
+    QCOMPARE(QJsonDocument::fromJson(notesOf(host.notes())).array().size(), 3);
+    QCOMPARE(QJsonDocument::fromJson(notesHere()).array().size(), 0);
+    QCOMPARE(node->property("heard").toInt(), 0);
+    QCOMPARE(said, 0);
+    press("sessionYes");
+    QTRY_COMPARE_WITH_TIMEOUT(QJsonDocument::fromJson(notesHere()).array().size(), 3, 15000);
+    QCOMPARE(node->property("heard").toInt(), 0);
+    host.close();
+    qputenv("CLAY_STORAGE_DIR", m_dir->filePath(".guest").toUtf8());
+}
+
+void TestSession::aNoteByMouseAndKeyboard()
+{
+    if (!draws())
+        QSKIP("needs a GPU: without one a window does not know what the mouse is over");
+    hostInHeadset();
+    enterAndAgree();
+    QVERIFY(shows(1));
+    QTRY_VERIFY_WITH_TIMEOUT(guest()->notesReady(), 5000);
+    const auto picture = [this](const char* name) {
+        QTest::qWait(150);
+        if (qEnvironmentVariableIsSet("CLAY_SESSION_PICTURES"))
+            m_window->grab().save(qEnvironmentVariable("CLAY_SESSION_PICTURES") + '/' + QLatin1String(name) + ".png");
+    };
+    const auto send = [this](QEvent::Type type, QPointF at, Qt::MouseButton button, Qt::MouseButtons held) {
+        QMouseEvent event(type, at, scene()->mapToGlobal(at), button, held, {});
+        QApplication::sendEvent(scene(), &event);
+    };
+    const auto click = [&](QPointF at) {
+        send(QEvent::MouseButtonPress, at, Qt::LeftButton, Qt::LeftButton);
+        send(QEvent::MouseMove, at + QPointF(1, 1), Qt::NoButton, Qt::LeftButton);
+        send(QEvent::MouseButtonRelease, at + QPointF(1, 1), Qt::LeftButton, {});
+    };
+    const auto clicks = [this] { return root()->property("clicks").toInt(); };
+    const auto over = [this](double x, double y) { return QPointF(scene()->width() * x, scene()->height() * y); };
+    auto* text = part<QPlainTextEdit>("noteText");
+
+    // Without the mode a click is the sandbox's
+    click(over(0.5, 0.5));
+    QCOMPARE(clicks(), 1);
+    QVERIFY(!text->isVisible());
+
+    QTest::mouseClick(part<QPushButton>("sessionNotes"), Qt::LeftButton);
+    QTRY_VERIFY((click(over(0.5, 0.5)), text->isVisible()));
+    const int before = clicks();
+    QTest::keyClicks(text, "Too low");
+    picture("note-new");
+    QTest::keyClick(text, Qt::Key_Return);
+    QTRY_COMPARE_WITH_TIMEOUT(said(notesThere()), QString("Too low/Ben/"), 1000);
+    QVERIFY(!text->isVisible());
+    const auto at = QJsonDocument::fromJson(notesThere())[0][u"at"].toArray();
+    QVERIFY2(near({float(at[0].toDouble()), float(at[1].toDouble()), float(at[2].toDouble())}, {0, 0, 50}, 2),
+             qPrintable(notesThere()));
+
+    tell("notes.scene = 'room'");
+    // Somebody else's, seen here: the mark and its text are in the picture, also
+    // in the window of the next save
+    tell("notes.add(Qt.vector3d(-90, 40, 0), 'here', Qt.vector3d(0, 1, 0), '')");
+    QTRY_COMPARE_WITH_TIMEOUT(said(notesHere()), QString("Too low/Ben/|here/Anna/"), 1000);
+    const auto amber = [this] {
+        const QImage image = scene()->grabFramebuffer().convertToFormat(QImage::Format_RGB32);
+        int count = 0;
+        for (int y = 0; y < image.height(); ++y)
+            for (int x = 0; x < image.width() * 2 / 5; ++x) {
+                const QColor c = image.pixelColor(x, y);
+                count += c.red() > 90 && c.blue() < 30 && c.red() > c.green() * 1.3;
+            }
+        return count;
+    };
+    QTRY_VERIFY(amber() > 30);
+    picture("note-two");
+    write("Sandbox.qml", QString::fromLatin1(kRoom).arg(2));
+    tell("share");
+    QVERIFY(shows(2));
+    QTRY_VERIFY2(amber() > 30, qPrintable(QString::number(amber())));
+    picture("note-after-save");
+
+    // A drag, and a click beside everything, are the sandbox's with their press
+    QCOMPARE(clicks(), 0);
+    send(QEvent::MouseButtonPress, over(0.5, 0.5), Qt::LeftButton, Qt::LeftButton);
+    QCOMPARE(clicks(), 0);
+    send(QEvent::MouseMove, over(0.6, 0.5), Qt::NoButton, Qt::LeftButton);
+    QCOMPARE(clicks(), 1);
+    QVERIFY(root()->property("drags").toInt() > 0);
+    send(QEvent::MouseButtonRelease, over(0.6, 0.5), Qt::LeftButton, {});
+    QVERIFY(!text->isVisible());
+    click(over(0.95, 0.05));
+    QCOMPARE(clicks(), 2);
+    QVERIFY(!text->isVisible());
+
+    // The mark of the first one, which stands off the front of the cube
+    const auto open = [&] { return QTest::qWaitFor([&] { click(over(0.5, 0.5)); return text->isVisible(); }, 3000); };
+    QVERIFY(open());
+    QCOMPARE(text->toPlainText(), QString("Too low"));
+    QCOMPARE(part<QLabel>("noteAbout")->text(), QString("Ben"));
+    QTest::keyClicks(text, ", by a hand");
+    picture("note-change");
+    QTest::mouseClick(part<QPushButton>("noteKeep"), Qt::LeftButton);
+    QTRY_COMPARE_WITH_TIMEOUT(said(notesThere()), QString("Too low, by a hand/Ben/Ben|here/Anna/"), 1000);
+    // What was typed and given up is nowhere
+    QVERIFY(open());
+    QTest::keyClicks(text, "x");
+    QTest::keyClick(text, Qt::Key_Escape);
+    QVERIFY(!text->isVisible());
+    QVERIFY(open());
+    QCOMPARE(text->toPlainText(), QString("Too low, by a hand"));
+    QTest::mouseClick(part<QPushButton>("noteRemove"), Qt::LeftButton);
+    QTRY_COMPARE_WITH_TIMEOUT(said(notesThere()), QString("here/Anna/"), 1000);
+
+    // All of them, after a question
+    QVERIFY(open());
+    QTest::mouseClick(part<QPushButton>("noteAskAll"), Qt::LeftButton);
+    QVERIFY(part<QLabel>("noteQuestion")->isVisible() && part<QLabel>("noteQuestion")->text().contains("for everybody"));
+    QVERIFY(!text->isVisible());
+    picture("note-all");
+    QTest::mouseClick(part<QPushButton>("noteKeepAll"), Qt::LeftButton);
+    QVERIFY(text->isVisible());
+    QTest::mouseClick(part<QPushButton>("noteAskAll"), Qt::LeftButton);
+    QTest::mouseClick(part<QPushButton>("noteRemoveAll"), Qt::LeftButton);
+    QTRY_COMPARE_WITH_TIMEOUT(notesThere(), QByteArray("[]"), 1000);
+    QVERIFY(!text->isVisible());
+    QCOMPARE(clicks(), 2);
+    Q_UNUSED(before)
+}
+
 int main(int argc, char** argv)
 {
+    if (argc == 3 && qstrcmp(argv[1], "--window") == 0)
+        return window(argc, argv);
     if (argc == 3 && qstrcmp(argv[1], "--headset") == 0)
         return headset(argc, argv);
     QApplication app(argc, argv);

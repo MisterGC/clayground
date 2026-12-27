@@ -129,7 +129,8 @@ void SessionPage::show(const GuestSession& guest)
 SessionBar::SessionBar(const QString& leave, QWidget* parent)
     : QWidget(parent)
     , m_line(plainLabel("sessionLine", this))
-    , m_pointer(new QPushButton(this))
+    , m_pointer(makeSwitch("sessionPointer", QStringLiteral("Pointer"), "Ctrl+P"))
+    , m_notes(makeSwitch("sessionNotes", QStringLiteral("Notes"), "Ctrl+N"))
     , m_leave(new QPushButton(leave, this))
 {
     setObjectName("sessionBar");
@@ -138,31 +139,39 @@ SessionBar::SessionBar(const QString& leave, QWidget* parent)
                   "QLabel { color: #eaeaea; font-size: 13px; background: transparent; }"
                   "QPushButton { color: white; background-color: #2a3f6f; padding: 4px 12px;"
                   " border: 1px solid #53617e; border-radius: 4px; }"
-                  "QPushButton:checked { background-color: #ff3020; border-color: white; }");
+                  "QPushButton:checked { background-color: #ff3020; border-color: white; }"
+                  "#sessionNotes:checked { background-color: #ffb020; color: #101420; }");
     m_line->setTextInteractionFlags(Qt::TextSelectableByMouse);
     m_leave->setObjectName("sessionLeave");
     // The keyboard belongs to the sandbox
     m_leave->setFocusPolicy(Qt::NoFocus);
     m_line->setFocusPolicy(Qt::NoFocus);
-    m_pointer->setObjectName("sessionPointer");
-    m_pointer->setFocusPolicy(Qt::NoFocus);
-    m_pointer->setCheckable(true);
-    m_pointer->hide();
-    const QKeySequence keys(QStringLiteral("Ctrl+P"));
-    m_pointer->setText(QStringLiteral("Pointer (%1)").arg(keys.toString(QKeySequence::NativeText)));
-    // On the window and not the button, whose own would be taken off with its
-    // text
-    connect(new QShortcut(keys, this), &QShortcut::activated, this, [this] {
-        if (m_pointer->isVisible())
-            m_pointer->toggle();
-    });
     connect(m_pointer, &QPushButton::toggled, this, &SessionBar::pointerAsked);
+    connect(m_notes, &QPushButton::toggled, this, &SessionBar::notesAsked);
     auto* row = new QHBoxLayout(this);
     row->setContentsMargins(10, 6, 10, 6);
     row->addWidget(m_line, 1);
+    row->addWidget(m_notes, 0, Qt::AlignTop);
     row->addWidget(m_pointer, 0, Qt::AlignTop);
     row->addWidget(m_leave, 0, Qt::AlignTop);
     connect(m_leave, &QPushButton::clicked, this, &SessionBar::left);
+}
+
+QPushButton* SessionBar::makeSwitch(const char* name, const QString& text, const char* keys)
+{
+    const QKeySequence sequence(QLatin1String{keys});
+    auto* made = new QPushButton(QStringLiteral("%1 (%2)").arg(text, sequence.toString(QKeySequence::NativeText)), this);
+    made->setObjectName(QLatin1String(name));
+    made->setFocusPolicy(Qt::NoFocus);
+    made->setCheckable(true);
+    made->hide();
+    // On the window and not the button, whose own would be taken off with its
+    // text
+    connect(new QShortcut(sequence, this), &QShortcut::activated, made, [made] {
+        if (made->isVisible())
+            made->toggle();
+    });
+    return made;
 }
 
 void SessionBar::say(const QString& text)
@@ -180,8 +189,19 @@ void SessionBar::showPointer(bool on)
     m_pointer->setChecked(on);
 }
 
+void SessionBar::offerNotes(bool offered)
+{
+    m_notes->setVisible(offered);
+}
+
+void SessionBar::showNotes(bool on)
+{
+    m_notes->setChecked(on);
+}
+
 void SessionBar::end()
 {
     m_pointer->hide();
+    m_notes->hide();
     m_leave->hide();
 }

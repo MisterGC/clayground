@@ -50,7 +50,9 @@ add_executable(tst_annotations
     ../mainwindow.h
     ../retroeffect.cpp
     ../retroeffect.h
-    ../sessionmode.cpp
+    ../notecard.cpp
+        ../notecard.h
+        ../sessionmode.cpp
     ../sessionmode.h
     ../sessionpage.cpp
     ../sessionpage.h
@@ -117,6 +119,8 @@ if(NOT WIN32)
         ../mainwindow.h
         ../retroeffect.cpp
         ../retroeffect.h
+        ../notecard.cpp
+        ../notecard.h
         ../sessionmode.cpp
         ../sessionmode.h
         ../sessionpage.cpp
@@ -158,7 +162,7 @@ if(NOT WIN32)
     )
     # The others are in the picture, with the platform's own graphics
     add_test(NAME loader_session_drawn COMMAND tst_loader_session theOtherIsDrawn aWholeBuilding
-        aBeamFromAHeadset aBeamFromAWindow)
+        aBeamFromAHeadset aBeamFromAWindow aNoteByMouseAndKeyboard)
     set_tests_properties(loader_session_drawn PROPERTIES
         LABELS "network;integration;render;plugins/clay_network;examples/xr-hall"
         ENVIRONMENT "CLAY_SOUND_MUTE=1;QT_DISABLE_SHADER_DISK_CACHE=1"

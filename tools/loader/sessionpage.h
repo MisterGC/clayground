@@ -49,15 +49,22 @@ public:
     // The button that switches the pointer, for whoever can point (#746)
     void offerPointer(bool offered);
     void showPointer(bool on);
+    // And the one for the notes (#747)
+    void offerNotes(bool offered);
+    void showNotes(bool on);
     // Nothing is left to end
     void end();
 
 signals:
     void left();
     void pointerAsked(bool on);
+    void notesAsked(bool on);
 
 private:
+    QPushButton* makeSwitch(const char* name, const QString& text, const char* keys);
+
     QLabel* m_line;
     QPushButton* m_pointer;
+    QPushButton* m_notes;
     QPushButton* m_leave;
 };

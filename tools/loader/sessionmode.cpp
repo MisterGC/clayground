@@ -3,6 +3,7 @@
 #include "sessionmode.h"
 #include "clayliveloader.h"
 #include "hotreloadcontainer.h"
+#include "notecard.h"
 #include "sessionpage.h"
 #include "xrmode.h"
 
@@ -10,6 +11,7 @@
 #include <session.h>
 #include <sessioncode.h>
 
+#include <QApplication>
 #include <QCoreApplication>
 #include <QDebug>
 #include <QDir>
@@ -121,6 +123,10 @@ SessionMode::SessionMode(Side side, ClayLiveLoader* loader, HotReloadContainer* 
     connect(m_bar, &SessionBar::pointerAsked, session(), &Session::setPointing);
     connect(session(), &Session::pointingChanged, m_bar, [this] { m_bar->showPointer(session()->pointing()); });
 
+    connect(m_bar, &SessionBar::notesAsked, session(), &Session::setNoting);
+    connect(session(), &Session::notingChanged, m_bar, [this] { m_bar->showNotes(session()->noting()); });
+    m_card = new NoteCard(session(), container);
+
     // After XrMode, which was made before: it says whether the scene that
     // comes up is in the headset
     connect(m_container, &HotReloadContainer::rootAboutToShow, this, &SessionMode::enterScene);
@@ -184,6 +190,8 @@ void SessionMode::enterScene()
     m_place.begin(root);
     session()->enterView(root ? ClayScene::findView3D(root) : nullptr);
     watchMouse(true);
+    // Over the widget of the new scene, too
+    m_card->raise();
 }
 
 void SessionMode::leaveScene()
@@ -200,6 +208,7 @@ void SessionMode::watchMouse(bool on)
     if (m_watched)
         m_watched->removeEventFilter(this);
     m_watched = nullptr;
+    m_press.reset();
     if (!on)
         return;
     const auto widgets = m_container->findChildren<QQuickWidget*>();
@@ -215,14 +224,18 @@ void SessionMode::watchMouse(bool on)
 
 bool SessionMode::eventFilter(QObject* watched, QEvent* event)
 {
-    if (watched == m_watched) {
+    if (watched == m_watched && !m_givesBack) {
         switch (event->type()) {
         case QEvent::Enter:
             session()->mouseAt(static_cast<QEnterEvent*>(event)->position());
             break;
         case QEvent::MouseButtonPress:
+        case QEvent::MouseButtonDblClick:
         case QEvent::MouseMove:
+        case QEvent::MouseButtonRelease:
             session()->mouseAt(static_cast<QMouseEvent*>(event)->position());
+            if (takeForNote(static_cast<QMouseEvent*>(event)))
+                return true;
             break;
         case QEvent::Leave:
             session()->mouseGone();
@@ -232,6 +245,68 @@ bool SessionMode::eventFilter(QObject* watched, QEvent* event)
         }
     }
     return QObject::eventFilter(watched, event);
+}
+
+// A press is held back while notes are taken: let go at the same place it is a
+// click, and one on a note or on something to leave one on is not for the
+// sandbox. Anything else is, with the press before it.
+bool SessionMode::takeForNote(QMouseEvent* event)
+{
+    const auto* notes = session()->notes();
+    if (!session()->noting() || !notes || notes->property("writing").toBool()) {
+        giveBack();
+        return false;
+    }
+    switch (event->type()) {
+    case QEvent::MouseButtonPress:
+    case QEvent::MouseButtonDblClick:
+        giveBack();
+        if (event->button() != Qt::LeftButton || event->buttons() != Qt::LeftButton)
+            return false;
+        m_press.reset(event->clone());
+        return true;
+    case QEvent::MouseMove:
+        if (!m_press)
+            return false;
+        if ((event->position() - m_press->position()).manhattanLength() < QApplication::startDragDistance())
+            return true;
+        giveBack();
+        return false;
+    case QEvent::MouseButtonRelease:
+        if (!m_press)
+            return false;
+        m_card->keepClearOf(event->position().toPoint());
+        if (event->button() == Qt::LeftButton && session()->noteAt(event->position())) {
+            m_press.reset();
+            return true;
+        }
+        giveBack();
+        return false;
+    default:
+        return false;
+    }
+}
+
+void SessionMode::giveBack()
+{
+    const auto press = std::move(m_press);
+    if (!press || !m_watched)
+        return;
+    m_givesBack = true;
+    QCoreApplication::sendEvent(m_watched, press.get());
+    m_givesBack = false;
+}
+
+// Also after a lost connection, to read them and to end what was begun
+bool SessionMode::canNote() const
+{
+    if (m_xr && m_xr->inHeadset())
+        return false;
+    if (m_guest ? m_guest->phase() == GuestSession::Entering || m_guest->phase() == GuestSession::Asking
+                : !m_host->isOpen())
+        return false;
+    auto* root = m_container->rootObject();
+    return root && ClayScene::findView3D(root);
 }
 
 // In a headset the grip is the switch
@@ -333,6 +408,7 @@ void SessionMode::unload()
 void SessionMode::tell()
 {
     m_bar->offerPointer(canPoint());
+    m_bar->offerNotes(canNote());
     if (m_host) {
         m_bar->say(m_host->line());
         return;

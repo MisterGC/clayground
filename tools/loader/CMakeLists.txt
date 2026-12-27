@@ -24,6 +24,8 @@ add_executable(${PROJECT_NAME}
     mainwindow.h
     retroeffect.cpp
     retroeffect.h
+    notecard.cpp
+    notecard.h
     sessionmode.cpp
     sessionmode.h
     sessionpage.cpp

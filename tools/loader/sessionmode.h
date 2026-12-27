@@ -15,6 +15,8 @@ class ClayLiveLoader;
 class GuestSession;
 class HostSession;
 class HotReloadContainer;
+class NoteCard;
+class QMouseEvent;
 class QQmlEngine;
 class QWidget;
 class Session;
@@ -49,7 +51,8 @@ public:
     GuestSession* guest() const { return m_guest.get(); }
 
     // Where the mouse is over the sandbox. Only looked on: the sandbox gets
-    // every event as without a session.
+    // every event as without a session. But a click that is for a note while
+    // this person takes some presses nothing in the sandbox.
     bool eventFilter(QObject* watched, QEvent* event) override;
 
 signals:
@@ -68,6 +71,9 @@ private:
     void unload();
     void watchMouse(bool on);
     bool canPoint() const;
+    bool canNote() const;
+    bool takeForNote(QMouseEvent* event);
+    void giveBack();
 
     ClayLiveLoader* m_loader = nullptr;
     HotReloadContainer* m_container = nullptr;
@@ -80,6 +86,9 @@ private:
     std::unique_ptr<GuestSession> m_guest;
     SessionPage* m_page = nullptr;
     SessionBar* m_bar = nullptr;
+    NoteCard* m_card = nullptr;
+    std::unique_ptr<QMouseEvent> m_press;   // held back until it is known whose it is
+    bool m_givesBack = false;
     ViewPlace m_place;
     QPointer<QQuickWidget> m_watched;
     QString m_version;          // the folder last copied from
