@@ -31,5 +31,6 @@ public:
     Q_INVOKABLE static bool write(const QString &path, const QString &text);
     // Copies a file to a free name beside it, before it is written over. The
     // name, empty when it could not be copied. The same content is kept once.
-    Q_INVOKABLE static QString setAside(const QString &path);
+    // The names are the file's and `as`, and a number from the second one on.
+    Q_INVOKABLE static QString setAside(const QString &path, const QString &as = QStringLiteral(".unreadable"));
 };

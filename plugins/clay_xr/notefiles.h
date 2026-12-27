@@ -66,7 +66,7 @@ inline bool write(const QString &path, const QString &text)
     return file.open(QIODevice::WriteOnly) && file.write(text.toUtf8()) >= 0 && file.commit();
 }
 
-inline QString setAside(const QString &path)
+inline QString setAside(const QString &path, const QString &as)
 {
     QFile file(path);
     if (!file.open(QIODevice::ReadOnly))
@@ -74,7 +74,7 @@ inline QString setAside(const QString &path)
     const QByteArray content = file.readAll();
     file.close();
     for (int n = 1; n < 1000; ++n) {
-        const QString name = path + QStringLiteral(".unreadable")
+        const QString name = path + as
                            + (n > 1 ? QString::number(n) : QString());
         QFile kept(name);
         if (!kept.exists())

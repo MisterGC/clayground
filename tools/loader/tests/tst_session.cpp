@@ -1425,6 +1425,13 @@ void TestSession::notesGoBothWays()
     QVERIFY(both({}));
     QCOMPARE(notesInFile().size(), 0);
     QCOMPARE(notesInFile(".before-delete-all").size(), 2);
+    // Another time leaves another copy, and the first one is what it was
+    here("add(Qt.vector3d(0, 0, 0), 'a third', Qt.vector3d(0, 1, 0), '')");
+    QVERIFY(both("a third/Ben/"));
+    host("removeAll()");
+    QVERIFY(both({}));
+    QCOMPARE(notesInFile(".before-delete-all").size(), 2);
+    QCOMPARE(notesInFile(".before-delete-all2").size(), 1);
     if (!headset) {
         host("add(Qt.vector3d(0, 0, 0), 'one', Qt.vector3d(0, 1, 0), '')");
         QVERIFY(both("one/Anna/"));
@@ -1717,8 +1724,8 @@ void TestSession::aNoteByMouseAndKeyboard()
     QVERIFY(!text->isVisible());
 
     QTest::mouseClick(part<QPushButton>("sessionNotes"), Qt::LeftButton);
-    QTRY_VERIFY((click(over(0.5, 0.5)), text->isVisible()));
-    const int before = clicks();
+    // Not QTRY_VERIFY, which clicks once more when it has worked
+    QVERIFY(QTest::qWaitFor([&] { click(over(0.5, 0.5)); return text->isVisible(); }, 5000));
     QTest::keyClicks(text, "Too low");
     picture("note-new");
     QTest::keyClick(text, Qt::Key_Return);
@@ -1796,7 +1803,6 @@ void TestSession::aNoteByMouseAndKeyboard()
     QTRY_COMPARE_WITH_TIMEOUT(notesThere(), QByteArray("[]"), 1000);
     QVERIFY(!text->isVisible());
     QCOMPARE(clicks(), 2);
-    Q_UNUSED(before)
 }
 
 int main(int argc, char** argv)

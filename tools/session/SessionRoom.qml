@@ -213,11 +213,9 @@ QtObject {
             news = { note: "gone", id: request.id, by: by };
         } else {
             // Somebody else may have asked for it, and it is the host's file: a
-            // copy of it is the way back
-            if (_book.count > 0 && _book.error === "") {
-                const now = _book._files.read(_book.file);
-                if (!now.ok || !_book._files.write(_book.file + ".before-delete-all", now.text)) return "nocopy";
-            }
+            // copy of it is the way back, each time one of its own
+            if (_book.count > 0 && _book.error === ""
+                && _book._files.setAside(_book.file, ".before-delete-all") === "") return "nocopy";
             _book.removeAll();
             news = { note: "none", by: by };
         }

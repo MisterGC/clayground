@@ -118,6 +118,12 @@ void TestNoteFile::setsAFileAsideOnce()
     QVERIFY(!second.isEmpty() && second != first);
     QCOMPARE(NoteFile::read(first).value("text").toString(), "one");
     QCOMPARE(NoteFile::read(second).value("text").toString(), "two");
+    // Under another word, for another reason
+    const QString other = NoteFile::setAside(path, ".before");
+    QCOMPARE(other, path + ".before");
+    QVERIFY(NoteFile::write(path, "yet another"));
+    QCOMPARE(NoteFile::setAside(path, ".before"), path + ".before2");
+    QCOMPARE(NoteFile::read(other).value("text"), NoteFile::read(second).value("text"));
 }
 
 void TestNoteFile::theFolderFollowsTheStorage()

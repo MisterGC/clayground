@@ -19,5 +19,8 @@ public:
     Q_INVOKABLE static QString path(const QString& folder, const QString& scene) { return NoteFiles::path(folder, scene); }
     Q_INVOKABLE static QVariantMap read(const QString& path) { return NoteFiles::read(path); }
     Q_INVOKABLE static bool write(const QString& path, const QString& text) { return NoteFiles::write(path, text); }
-    Q_INVOKABLE static QString setAside(const QString& path) { return NoteFiles::setAside(path); }
+    Q_INVOKABLE static QString setAside(const QString& path, const QString& as = QStringLiteral(".unreadable"))
+    {
+        return NoteFiles::setAside(path, as);
+    }
 };

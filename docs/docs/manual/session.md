@@ -154,8 +154,9 @@ they are there after the session and in the next one. The Dojo's log says where:
   their own are never sent, also not those of a scene of the same name.
 - **"Delete all" is for everybody**, says so, and also empties your file, whoever pressed it.
   Before that the file is copied beside itself, as the same name with `.before-delete-all` at
-  the end. To have the notes back, end the Dojo and give the copy the name of the file. There is
-  one such copy, of the last time.
+  the end. To have the notes back, end the Dojo and give the copy the name of the file. Every
+  "Delete all" leaves a copy of its own: the later ones end in `2`, `3` and so on. They stay
+  until you delete them.
 
 ## Who can join, and what runs where
 

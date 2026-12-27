@@ -11,4 +11,4 @@ QVariantMap NoteFile::read(const QString &path) { return NoteFiles::read(path); 
 
 bool NoteFile::write(const QString &path, const QString &text) { return NoteFiles::write(path, text); }
 
-QString NoteFile::setAside(const QString &path) { return NoteFiles::setAside(path); }
+QString NoteFile::setAside(const QString &path, const QString &as) { return NoteFiles::setAside(path, as); }
