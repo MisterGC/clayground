@@ -158,7 +158,8 @@ notes is drawn then, and the controllers do what they did before.
 - **Delete all of them**: the small button *Delete all …* at the bottom of any open
   note asks first and says how many there are.
 - **The keyboard** has umlauts on every headset, and *y* and *z* the German way when the
-  headset is set to German. A text has up to 200 letters.
+  app sets `Qt.uiLanguage` to German, or sets none and the headset is in German. A text
+  has up to 200 letters.
 - **A note stays at its place**, also when the thing it is about moves or is taken
   out. Opened, it says what it was about, if the app gave that thing a name.
 - **The other hand**: its first pull only brings the beam over, so that you see where

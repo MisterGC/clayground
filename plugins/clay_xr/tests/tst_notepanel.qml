@@ -13,6 +13,7 @@ Item {
     NoteFile { id: files }
     Component { id: notesComponent; SceneNotes { scene: "page"; on: true } }
     Component { id: page; NotePanel { german: false } }
+    Component { id: ownPage; NotePanel {} }
 
     TestCase {
         name: "NotePanel"
@@ -85,6 +86,21 @@ Item {
             compare(notes._draftText, "\u00e4\u00f6\u00fc\u00df\u00c4\u00d6\u00dc\u00df");
             const z = button(p, "key:z").mapToItem(p, 0, 0).y, y = button(p, "key:y").mapToItem(p, 0, 0).y;
             verify(d.german ? z < y : y < z, "y and z where the hand expects them");
+        }
+
+        function test_the_keyboard_follows_the_apps_language() {
+            const system = Qt.uiLanguage;
+            Qt.uiLanguage = "de_AT";
+            const p = createTemporaryObject(ownPage, top, { notes: notes });
+            const german = p.german;
+            Qt.uiLanguage = "en_US";
+            const english = p.german;
+            Qt.uiLanguage = "";
+            const unset = p.german;
+            Qt.uiLanguage = system;
+            verify(german, "German, and at once");
+            verify(!english, "and back");
+            compare(unset, Qt.locale().name.startsWith("de"));
         }
 
         // One pull on the place, one here

@@ -79,9 +79,9 @@ Rectangle {
         else _tells = true;
     }
 
-    // Where the words of the locale have y and z the German way, the keyboard
-    // has. The umlauts are on both.
-    property bool german: Qt.locale().name.startsWith("de")
+    // In German the keyboard has y and z the German way: in the language the app
+    // was given, else in the system's. The umlauts are on both.
+    property bool german: (Qt.uiLanguage || Qt.locale().name).startsWith("de")
     readonly property var _rows: _signs
         ? ["1234567890\u00b0", "-+/:;()&%=\u20ac", ".,?!'\"@#"]
         : german ? ["qwertzuiop\u00fc", "asdfghjkl\u00f6\u00e4", "yxcvbnm\u00df"]
