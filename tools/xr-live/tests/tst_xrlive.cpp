@@ -26,6 +26,7 @@
 #include <QQmlListReference>
 #include <QQuickItem>
 #include <QRandomGenerator>
+#include <QScopeGuard>
 #include <QSignalSpy>
 #include <QTcpServer>
 #include <QTcpSocket>
@@ -250,6 +251,7 @@ private slots:
     void somebodyJoinsADojo();
     void oneInAHeadsetAndOneAtAWindow();
     void whoComesInAHeadsetPointsAtNothing();
+    void theHostsNotesAndNotTheirOwn();
 
 private:
     QString write(const QString& version, const QString& qml, const QString& name = "Sandbox.qml");
@@ -942,6 +944,106 @@ void TestXrLive::whoComesInAHeadsetPointsAtNothing()
     QTRY_COMPARE_WITH_TIMEOUT(guest.phase(), GuestSession::Searching, 10000);
     QVERIFY(!laser->property("on").toBool());
     guest.leave();
+}
+
+// A guest in a headset who has notes of their own, even for a scene of that name:
+// they see the host's, and theirs are neither sent nor touched (#747)
+void TestXrLive::theHostsNotesAndNotTheirOwn()
+{
+    const QByteArray store = qgetenv("CLAY_STORAGE_DIR");
+    qputenv("CLAY_STORAGE_DIR", m_dir->filePath(".store").toUtf8());
+    const auto restore = qScopeGuard([&] {
+        if (store.isNull())
+            qunsetenv("CLAY_STORAGE_DIR");
+        else
+            qputenv("CLAY_STORAGE_DIR", store);
+    });
+    qputenv("CLAY_SESSION_PORT", QByteArray::number(20000 + QRandomGenerator::global()->bounded(20000)));
+    QCOMPARE(QProcess::execute("git", {"init", "-q", m_dir->path()}), 0);
+    const QString folder = write("room", QString::fromLatin1(kSandbox).arg("first"));
+    QQmlComponent stageComponent(m_engine.get());
+    // With what the app's own stage has for joining
+    stageComponent.setData("import Clayground.Xr\nXrStage { comfort.storeName: \"\"; askAtFirstStart: false; "
+                           "locomotion.castRay: () => ({ hit: false })\n"
+                           "property string page; property string pageTitle; property string pageText\n"
+                           "property string pageNotice; property string message\n"
+                           "signal codeEntered(string code); signal agreed(); signal leaveAsked() }", QUrl());
+    std::unique_ptr<QObject> stage(stageComponent.create());
+    QVERIFY2(stage, qPrintable(stageComponent.errorString()));
+    auto* notes = stage->property("notes").value<QObject*>();
+    const auto texts = [](QObject* of) {
+        QVariant list = of->property("_list");
+        if (list.metaType() == QMetaType::fromType<QJSValue>())
+            list = list.value<QJSValue>().toVariant();
+        QStringList out;
+        const auto all = list.toList();
+        for (const QVariant& one : all)
+            out << one.toMap()["text"].toString();
+        return out;
+    };
+    const auto leave = [](QObject* in, const char* text) {
+        QVariant id;
+        QMetaObject::invokeMethod(in, "add", Q_RETURN_ARG(QVariant, id), Q_ARG(QVariant, QVector3D(1, 2, 3)),
+                                  Q_ARG(QVariant, QString::fromLatin1(text)), Q_ARG(QVariant, QVector3D(0, 1, 0)),
+                                  Q_ARG(QVariant, QString()));
+    };
+
+    HostSession host("482913706155");
+    host.setName("Anna");
+    host.share(folder + "/Sandbox.qml");
+    QVERIFY(host.open(m_engine.get()));
+    // Their own, and what the host hears of anybody
+    qputenv("CLAY_STORAGE_DIR", m_dir->filePath(".guest").toUtf8());
+    notes->setProperty("scene", host.scene());
+    leave(notes, "private");
+    const QString file = notes->property("file").toString();
+    QVERIFY(file.startsWith(m_dir->filePath(".guest")));
+    const auto content = [&] {
+        QFile in(file);
+        return in.open(QIODevice::ReadOnly) ? in.readAll() : QByteArray();
+    };
+    const QByteArray before = content();
+    QVERIFY(before.contains("private"));
+    notes->setProperty("scene", QString());
+    qputenv("CLAY_STORAGE_DIR", m_dir->filePath(".store").toUtf8());
+    leave(host.notes(), "of the host");
+    qputenv("CLAY_STORAGE_DIR", m_dir->filePath(".guest").toUtf8());
+
+    LiveScene scene(stage.get());
+    Joining joining(stage.get(), m_engine.get(), &scene, copy());
+    QMetaObject::invokeMethod(stage.get(), "codeEntered", Q_ARG(QString, "482913706155"));
+    QTRY_COMPARE_WITH_TIMEOUT(joining.guest().phase(), GuestSession::Asking, 20000);
+    QCOMPARE(texts(notes), QStringList());
+    QMetaObject::invokeMethod(stage.get(), "agreed");
+    QTRY_COMPARE_WITH_TIMEOUT(texts(notes), QStringList{"of the host"}, 20000);
+    QCOMPARE(notes->property("scene").toString(), host.scene());
+    QCOMPARE(notes->property("file").toString(), QString());
+    QVERIFY2(!notes->property("active").toBool() && notes->property("_drawn").toBool(), "seen without the mode");
+
+    notes->setProperty("on", true);
+    leave(notes, "of the guest");
+    QTRY_COMPARE(texts(host.notes()), (QStringList{"of the host", "of the guest"}));
+    QTRY_COMPARE(texts(notes), texts(host.notes()));
+    // A save, for somebody with a page open
+    QMetaObject::invokeMethod(notes, "_begin", Q_ARG(QVariant, QVector3D(4, 5, 6)), Q_ARG(QVariant, QVector3D(0, 1, 0)),
+                              Q_ARG(QVariant, QString()));
+    notes->setProperty("_draftText", "half a");
+    write("room", QString::fromLatin1(kSandbox).arg("second"));
+    const QString version = joining.guest().source().state().value("version").toString();
+    host.share(folder + "/Sandbox.qml");
+    QTRY_VERIFY_WITH_TIMEOUT(joining.guest().source().state().value("version").toString() != version, 10000);
+    QTest::qWait(500);
+    QVERIFY(notes->property("writing").toBool());
+    QCOMPARE(notes->property("_draftText").toString(), QString("half a"));
+    QCOMPARE(texts(notes).size(), 2);
+
+    QMetaObject::invokeMethod(stage.get(), "leaveAsked");
+    QCOMPARE(texts(notes), QStringList());
+    QVERIFY(!notes->property("on").toBool() && !notes->property("writing").toBool());
+    QCOMPARE(content(), before);
+    QCOMPARE(QDir(QFileInfo(file).path()).entryList(QDir::Files).size(), 1);
+    QCOMPARE(texts(host.notes()), (QStringList{"of the host", "of the guest"}));
+    host.close();
 }
 
 QTEST_MAIN(TestXrLive)
