@@ -40,6 +40,8 @@ env:
   QT_VERSION: '6.11.3'
   QT_MODULES: 'qtmultimedia qtquick3d qtquick3dphysics qtquicktimeline qtshadertools qt5compat qtimageformats'
   AQT_VERSION: '>=3.2.0'
+  # Why Windows takes aqtinstall from this commit, and until when: main.yml
+  AQT_SOURCE_WINDOWS: 'git+https://github.com/miurahr/aqtinstall.git@8c3695d4a4e1ceabf6a74dc6c79681656dc6b74b'
   # The example that is packaged: topdown imports Network (libdatachannel,
   # OpenSSL), Canvas3D, Physics, World and GameController
   APP: sbx_world3d
@@ -85,6 +87,7 @@ jobs:
         arch: ${{ matrix.qt-arch }}
         modules: ${{ env.QT_MODULES }}
         aqtversion: ${{ env.AQT_VERSION }}
+        aqtsource: ${{ runner.os == 'Windows' && env.AQT_SOURCE_WINDOWS || '' }}
         cache: true
 
     - name: Install macOS Dependencies
