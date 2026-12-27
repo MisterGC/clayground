@@ -45,6 +45,7 @@ described on their [GitHub release pages](https://github.com/MisterGC/clayground
 ### Changed
 
 - **A saved entity state waits one second for its entity, no longer for the rest of the session.** An entity the game spawned minutes after a reload under a name from before it used to jump to the old place and raise `Clayground.restoring` in the middle of play, and the world kept listening to every entity that entered it. Now a state no entity took is dropped `stateWaitMs` (1000 ms by default) after the state came back or the map finished loading, whichever is later; an entity created afterwards starts at its own place, and the world stops listening. ([#657](https://github.com/MisterGC/clayground/issues/657))
+- **The web runtime is built with Qt 6.11.3.** This is the runtime in the starter bundle and the one the Web Dojo and the demos on the website run on. Up to 2026.15 it was built with Qt 6.10.1.
 
 ### Fixed
 
