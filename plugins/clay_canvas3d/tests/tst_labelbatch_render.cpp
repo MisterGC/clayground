@@ -35,6 +35,7 @@ Item {
     property bool second: false
     property int behind: 0      // so many labels hidden by the first
     property bool fromBehind: false
+    property bool twoBatches: false // the one behind in a batch of its own
     property bool writesDepth: false
     property color ink: "#ffffff"
     property color plate: "#00ff00"
@@ -62,7 +63,11 @@ Item {
             all.push({ position: Qt.vector3d(0, 0, -away * (1.1 + n / behind)), text: "HHHHHHHH".slice(n % 8),
                        color: "#ff0000", size: 9 * s });
         }
+        // Far off to the side: Qt takes the middle of a batch for its distance, and
+        // this puts it behind that of the other one
+        if (twoBatches) all.push({ position: Qt.vector3d(0, away * 20, -away * 20), text: "H", color: ink, size: letter });
         batch.setLabels(all);
+        other.setLabels(twoBatches ? [{ position: Qt.vector3d(0, 0, -away * 2), text: "HHHHHHHH", color: "#ff0000", size: 26 * s }] : []);
     }
     View3D {
         id: view
@@ -79,6 +84,13 @@ Item {
         }
         LabelBatch3D {
             id: batch
+            sizeMode: LabelBatch3D.World
+            writesDepth: root.writesDepth
+            pill: true; pillColor: root.plate; halo: false; pillPadding: 14
+        }
+        LabelBatch3D {
+            id: other
+            visible: root.twoBatches
             sizeMode: LabelBatch3D.World
             writesDepth: root.writesDepth
             pill: true; pillColor: root.plate; halo: false; pillPadding: 14
@@ -136,6 +148,7 @@ private slots:
     void glassInFrontTintsBothAndBehindNeither();
     void aPlateOneSeesThroughShowsTheLabelBehindIt();
     void withWritesDepthThePlateHidesWhatIsDrawnLater();
+    void withWritesDepthANearLabelHidesOneOfAnotherBatch();
 
 private:
     void show(bool turned);
@@ -350,6 +363,18 @@ void TestLabelBatch::withWritesDepthThePlateHidesWhatIsDrawnLater()
         QVERIFY2(text > count(free, isText) * 0.9 && plate > count(free, isPlate) * 0.9,
                  qPrintable(QStringLiteral("%1 away: %2 and %3").arg(away).arg(text).arg(plate)));
     }
+}
+
+// Qt sorts batches as a whole, so without depth the one behind would be on top here
+void TestLabelBatch::withWritesDepthANearLabelHidesOneOfAnotherBatch()
+{
+    QObject *root = m_view->rootObject();
+    root->setProperty("writesDepth", true);
+    const int letters = count(look(150, 0, 0), isText);
+    root->setProperty("twoBatches", true);
+    const QImage image = look(150, 0, 0);
+    QVERIFY2(count(image, isText) > letters * 0.95, qPrintable(QString::number(count(image, isText))));
+    QCOMPARE(count(image, isSecondText), 0);
 }
 
 int main(int argc, char *argv[])

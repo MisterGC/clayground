@@ -368,10 +368,15 @@ without re-shaping via `updatePositionsBulk`. It is the mass-scale sibling of
 `Label3D`'s job.
 
 Labels with a pill are sorted by their distance, so a near one covers one behind
-it; that is done again whenever the camera turns. They write no depth: what is
-half-transparent itself and drawn later, such as a line behind a label, shows over
-the pill. `writesDepth: true` makes the pill hide it. Leave it off in an app for the
-Quest: there, labels that wrote depth lost pieces of their text while the head moved.
+it; that is done again whenever the camera turns. It holds within one
+`LabelBatch3D`: two of them are drawn one after the other, each as a whole, and a
+label of the second can cover a nearer one of the first. So put labels that may
+overlap into one batch, or set `writesDepth: true` on all of them.
+
+They write no depth by themselves: what is half-transparent itself and drawn later,
+such as a line behind a label, shows over the pill. `writesDepth: true` makes the
+pill hide it. Leave it off in an app for the Quest: there, labels that wrote depth
+lost pieces of their text while the head moved.
 
 ```qml
 LabelBatch3D {

@@ -147,9 +147,14 @@ Node {
         Default false.
 
         Labels with a pill are sorted by their distance, so a near one covers one
-        behind it. They write no depth unless \l writesDepth is on: what is
-        half-transparent itself, such as a \l LineBatch3D, and is drawn later,
-        shows over a pill it lies behind.
+        behind it, as long as both are in the same LabelBatch3D. They write no
+        depth unless \l writesDepth is on: what is half-transparent itself, such
+        as a \l LineBatch3D, and is drawn later, shows over a pill it lies behind.
+
+        Two LabelBatch3D are drawn one after the other, each as a whole, so a
+        label of the second can cover a nearer one of the first. Put labels that
+        may overlap into one batch, or set \l writesDepth on all the batches
+        where the scene is not for a Quest.
     */
     property bool pill: false
 
