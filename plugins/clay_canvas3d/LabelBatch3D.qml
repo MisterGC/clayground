@@ -105,7 +105,8 @@ Node {
         A label that would look smaller for its distance is drawn larger, with
         its pill, so that a far one can still be read. Its place stays where it
         is, and nearer ones keep their size. For World sized labels that face
-        the camera. On a Quest 3 a degree is some 14 pixels.
+        the camera, and for a \c PerspectiveCamera: without perspective nothing
+        looks smaller for its distance. On a Quest 3 a degree is some 14 pixels.
     */
     property real minViewAngle: 0
 
