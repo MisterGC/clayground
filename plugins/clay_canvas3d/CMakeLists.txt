@@ -123,5 +123,9 @@ target_include_directories(ClayCanvas3D PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
 include(claytest)
 clay_add_qml_test(canvas3d_qml DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/tests)
 
-# C++ unit tests for the types the QML suite cannot reach.
-add_subdirectory(tests)
+# C++ unit tests for the types the QML suite cannot reach. Not for the web:
+# ctest cannot start them there, and plain executables do not link against
+# Qt's WebAssembly kit (undefined _emval_*), which ended every full web build.
+if(NOT EMSCRIPTEN)
+    add_subdirectory(tests)
+endif()
