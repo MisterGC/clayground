@@ -165,9 +165,9 @@ Item {
         Block { x: -400; width: 20; height: 250; depth: 800; color: "#b8a68b" }
         Block { x:  400; width: 20; height: 250; depth: 800; color: "#b8a68b" }
 
-        // a platform you can teleport onto
+        // a platform you can teleport onto; at 40 cm too high to walk onto
         Block { x: 220; z: -220; width: 150; height: 40; depth: 150; color: "#5fb38a" }
-        // a ramp too steep to land on (30 degrees, the limit is 25)
+        // a ramp too steep to land or walk on (30 degrees, the limit is 25)
         Block {
             x: -220; y: 30; z: -180
             width: 220; height: 10; depth: 160

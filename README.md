@@ -93,6 +93,7 @@ Each plugin comes with comprehensive documentation. Click the links to learn mor
 - **[Canvas](plugins/clay_canvas/README.md)**: 2D world coordinate system with camera and viewport management
 - **[Canvas3D](plugins/clay_canvas3d/README.md)**: 3D primitives including boxes, lines, and voxel maps with toon shading
 - **[CAD 3D](plugins/clay_cad3d/README.md)**: Show a CAD file in a 3D scene: meshes as lit shapes, line work as lines
+- **[XR](plugins/clay_xr/README.md)**: Show a 3D scene in a VR headset and move through it with the controllers
 
 **Game System Plugins:**
 

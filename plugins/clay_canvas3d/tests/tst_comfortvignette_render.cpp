@@ -127,6 +127,8 @@ private slots:
     void opensAgainAtRest();
     void gridLookShowsFaintLines();
     void nearWallStaysBehindTheCover();
+    void fadeCoversTheWholeView_data();
+    void fadeCoversTheWholeView();
 
 private:
     QObject *walker() const;
@@ -428,6 +430,45 @@ void TestComfortVignetteRender::nearWallStaysBehindTheCover()
 
 // Hand-rolled instead of QTEST_MAIN so the no-display case degrades to a skip
 // rather than an abort, as in tst_poly3dwireframe.
+// The teleport's fade in a headset: the whole view, the hole included, at any
+// strength, with no grid left in it (#672).
+void TestComfortVignetteRender::fadeCoversTheWholeView_data()
+{
+    QTest::addColumn<QString>("strength");
+    QTest::addColumn<bool>("walking");
+    QTest::newRow("at rest") << "high" << false;
+    QTest::newRow("narrowing off") << "off" << false;
+    QTest::newRow("while walking") << "high" << true;
+}
+
+void TestComfortVignetteRender::fadeCoversTheWholeView()
+{
+    QFETCH(QString, strength);
+    QFETCH(bool, walking);
+    vignette()->setProperty("strength", strength);
+    vignette()->setProperty("look", QStringLiteral("grid"));
+    if (walking)
+        walker()->setProperty("moveStick", QVariant::fromValue(QVector2D(0, 1)));
+    run(0.5);
+
+    vignette()->setProperty("fade", 0.5);
+    QImage image = grab(QStringLiteral("fade_half"));
+    const double centre = luminance(image.pixel(image.width() / 2, image.height() / 2));
+    QVERIFY2(std::abs(centre - 0.5) < 0.03,
+             qPrintable(QStringLiteral("half faded, the centre has luminance %1, expected 0.5")
+                            .arg(centre)));
+
+    vignette()->setProperty("fade", 1.0);
+    image = grab(QStringLiteral("fade_full"));
+    double brightest = 0.0;
+    for (int y = 0; y < image.height(); ++y)
+        for (int x = 0; x < image.width(); ++x)
+            brightest = qMax(brightest, luminance(image.pixel(x, y)));
+    QVERIFY2(brightest < 0.01,
+             qPrintable(QStringLiteral("fully faded, something still shows: brightest pixel %1")
+                            .arg(brightest)));
+}
+
 int main(int argc, char *argv[])
 {
 #if defined(Q_OS_UNIX) && !defined(Q_OS_MACOS)

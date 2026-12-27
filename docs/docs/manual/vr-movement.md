@@ -77,7 +77,8 @@ Item {
 In a headset the origin is Qt's `XrOrigin`, `headPosition` and `headRotation`
 are bound to the tracked camera's `position` and `rotation`, `handPosition`
 and `handRotation` to the aiming controller's, and the sticks to the
-controllers' thumbsticks.
+controllers' thumbsticks. `XrScene` from [`Clayground.Xr`](../../plugins/xr/)
+is that wiring, ready made: put the scene inside it.
 
 The origin's parent and the `Locomotion3D` itself must not be rotated or
 scaled against the scene: put both under the scene root. One unit is one
@@ -106,9 +107,26 @@ whose length is at most `deadZone` (0.15) counts as released.
 
 Walls stop the walk softly: the head stops `bodyRadius` (0.25 m) before a
 wall, and a walk at a wall at an angle carries on along it rather than
-sticking to it. The wall is found with one ray at head height in the walking
-direction and two to the sides, so an obstacle lower than the head does not
-stop the walk.
+sticking to it. Walls are looked for at head height and just above
+`stepHeight`, so a table or a platform lower than the eyes stops the walk too.
+
+## Up and down
+
+The room stands on the ground under the head, so the eyes keep their height
+above it on a ramp and on a platform. That holds for the stick and for real
+walking: when you really walk onto the ramp, the scene lifts you.
+
+- The stick walks up and down slopes of up to `maxSlope` (25 degrees) and
+  steps of up to `stepHeight` (0.3 m).
+- Anything steeper or higher stops it, as a wall does.
+- An edge deeper than `stepHeight` stops it too, and the walk carries on
+  beside it: the stick never lets you fall. To get down, teleport or take the
+  ramp.
+- Real walking is never stopped. Over a deep edge the room keeps its height
+  until you come back or teleport.
+
+A scene without pickable ground is walked at a constant height, and
+`followGround: false` switches all of this off.
 
 ## Turning
 
@@ -196,6 +214,10 @@ example - so the shell's `radius` only says where the sphere sits. The shell
 may save some drawing work behind it, but nothing should rely on that.
 Whether it looks right with two eyes in a headset is not checked yet.
 
+`fade` covers the whole view, for the teleport: a window can lay a black
+rectangle over the scene, a headset cannot. Bind it to the `Locomotion3D`'s
+`fade` there and leave the rectangle out.
+
 To test it, set `running: false` on both types and step them together:
 
 ```qml
@@ -244,6 +266,10 @@ walker.placeRoom(saved)
 
 A room that stops being the `origin` is put back on its ground.
 
+`placeHead(point, yaw)` puts the head over a point, looking in a direction,
+wherever the person stands in the real room. A headset app starts with it:
+the person rarely stands in the middle of the room, looking ahead.
+
 ## Walls and ground
 
 Every question about walls and ground is one ray. With `view` set, the rays
@@ -288,5 +314,11 @@ W A S D (left stick) walk, Q and E (right stick sideways) turn, Space (A, or
 the right stick pushed forward) aims, and letting go teleports. T switches
 between step and smooth turning, G changes the step, C sits down and V
 switches seated use on and off. N changes how much the view is narrowed
-while moving, and L switches between black and the grid. The room has a platform you can teleport
-onto and a ramp too steep to land on.
+while moving, and L switches between black and the grid. The room has a
+platform too high to walk onto that you can teleport to, and a ramp too steep
+to walk or land on.
+
+`examples/xr-room` is the room to walk in a headset, with a ramp the stick
+gets up and a few loose boxes. It opens in a window as well, and with `--xr`
+in Meta's simulator; [VR Setup on a Mac](../vr-quest-setup/) says how to build
+it for the Quest.

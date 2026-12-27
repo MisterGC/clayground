@@ -60,6 +60,13 @@ import QtQuick3D
     stick do not move it and the edge of the view shows something that agrees
     with what the body feels.
 
+    \section2 The teleport's fade
+
+    A window can lay a black rectangle over the view while a teleport jumps; a
+    headset has no such layer. \l fade covers the whole view with the same
+    shell: bind it to \l Locomotion3D's \c fade there. It works whatever the
+    \l strength.
+
     \section2 What it does not do
 
     It draws on top of the scene; it may save some drawing work behind the
@@ -157,6 +164,14 @@ Node {
         \brief The colour of the cover. Default black.
     */
     property color color: "black"
+
+    /*!
+        \qmlproperty real ComfortVignette3D::fade
+        \brief How far the whole view is covered in \l color, from 0 (the
+        default) to 1, on top of the narrowing. Meant for the teleport's fade
+        in a headset.
+    */
+    property real fade: 0
 
     /*!
         \qmlproperty color ComfortVignette3D::gridColor
@@ -263,7 +278,7 @@ Node {
         readonly property real _s: vignette.radius / 50
         scale: Qt.vector3d(_s, _s, _s)
         source: "#Sphere"
-        visible: vignette._narrowing > 0
+        visible: vignette._narrowing > 0 || vignette.fade > 0
         castsShadows: false
         receivesShadows: false
         pickable: false
@@ -285,6 +300,7 @@ Node {
             property real holeAngle: vignette.holeAngle
             property real feather: vignette.feather
             property color coverColor: vignette.color
+            property real fade: Math.max(0, Math.min(1, vignette.fade))
             property real gridLook: vignette.look === "grid" ? 1 : 0
             property color gridColor: vignette.gridColor
             property real gridCells: 8
