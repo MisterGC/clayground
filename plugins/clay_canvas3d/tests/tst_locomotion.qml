@@ -82,11 +82,12 @@ Item {
     QtObject {
         id: fakeView
         property int picks: 0
+        property real normalLength: 1       // View3D's depends on the model's scale
         function rayPick(origin, direction) {
             ++picks;
             const r = top.castRay(origin, direction, Infinity);
             return r.hit ? { objectHit: fakeView, distance: r.distance,
-                             scenePosition: r.position, sceneNormal: r.normal }
+                             scenePosition: r.position, sceneNormal: r.normal.times(normalLength) }
                          : { objectHit: null, distance: 0 };
         }
     }
@@ -116,7 +117,7 @@ Item {
     TestCase {
         name: "Locomotion3D"
 
-        function cleanup() { top.extra = []; }
+        function cleanup() { top.extra = []; fakeView.normalLength = 1; }
 
         function makeRig(props) {
             const rig = createTemporaryObject(rigComponent, holder);
@@ -779,6 +780,27 @@ Item {
             byView.walker.handRotation = rot(0, 0);
             byView.walker.step(0);
             verify(!byView.walker.targetValid, "a wall is refused through rayPick too");
+        }
+
+        // A cube scaled to three metres gives a normal a third as long, one
+        // scaled to twenty centimetres a normal five times as long
+        function test_view_raypick_slope_is_not_the_models_size_data() {
+            return [ { tag: "large model", normalLength: 1 / 3 },
+                     { tag: "small model", normalLength: 5 } ];
+        }
+        function test_view_raypick_slope_is_not_the_models_size(d) {
+            fakeView.normalLength = d.normalLength;
+            const props = { castRay: null, view: fakeView, moveStick: Qt.vector2d(0, 1) };
+            top.extra = top.block(-300, 300, 20);
+            const step = makeRig(props);
+            step.walker.placeHead(Qt.vector3d(0, 0, 200), 0);
+            run(step.walker, 1.5);
+            near(step.walker.groundPosition().y, 20, 1e-3, "a low step is walked up");
+            top.extra = [];
+            const ramp = makeRig(props);
+            ramp.walker.placeHead(Qt.vector3d(0, 0, 200), -90);
+            run(ramp.walker, 3);
+            near(ramp.walker.groundPosition().y, 0, 1e-3, "a ramp of 40 degrees is not");
         }
 
         function test_no_rays_no_teleport() {

@@ -738,9 +738,10 @@ Node {
         if (castRay) return castRay(from, dir, length);
         if (view) {
             const r = view.rayPick(from, dir);
+            // Qt's normal is as long as the model's scale makes it (#736)
             if (r && r.objectHit && r.distance <= length)
                 return { hit: true, distance: r.distance,
-                         position: r.scenePosition, normal: r.sceneNormal };
+                         position: r.scenePosition, normal: r.sceneNormal.normalized() };
         }
         return { hit: false };
     }
