@@ -109,7 +109,8 @@ somebody else's, so say "the box on the left" and not "where the blue one points
   10 m.
 - **Your pointer is off** when you have just joined, and after the connection was lost.
   When somebody else's connection is lost, their beam goes after a second.
-- **While you take notes** in a headset, the beam you do it with is only yours.
+- **While you take notes** in a headset, the beam you do it with is only yours. If you
+  pointed before, the others see your beam again when you are done.
 
 ## Who can join, and what runs where
 

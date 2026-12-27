@@ -219,7 +219,7 @@ int headset(int argc, char** argv)
             QQmlExpression expression(QQmlEngine::contextForObject(stage.get()), stage.get(), line);
             expression.evaluate();
             if (expression.hasError())
-                qWarning().noquote() << expression.error().toString();
+                qWarning().noquote() << "cannot do" << line << "-" << expression.error().toString();
         }
     });
     QTimer often;
@@ -321,6 +321,9 @@ void TestSession::cleanup()
     m_window.reset();
     m_loader.reset();
     stopHost();
+    // A test that told the other process something it does not know has tested
+    // something else
+    QVERIFY2(!hostLog().contains("cannot do"), qPrintable(hostLog().right(4000)));
 }
 
 void TestSession::write(const QString& name, const QString& text)
@@ -354,6 +357,8 @@ void TestSession::hostInHeadset()
     // No headset and no simulator is asked
     environment.insert("XR_RUNTIME_JSON", m_dir->filePath("no-runtime.json"));
     environment.insert("XR_LOADER_DEBUG", "none");
+    // Where notes are kept
+    environment.insert("CLAY_STORAGE_DIR", m_dir->filePath(".store"));
     m_host->setProcessEnvironment(environment);
     m_host->start(QCoreApplication::applicationFilePath(), {"--headset", m_dir->filePath("Sandbox.qml")});
     QVERIFY(m_host->waitForStarted());
@@ -1000,12 +1005,27 @@ void TestSession::aBeamFromAHeadset()
         QTRY_VERIFY(seen().on);
     }
 
-    // The one that notes are taken with is their own
+    // The one that notes are taken with is their own, whether they pointed
+    // before or not
     tell("laser.on = false");
     QTRY_VERIFY(!seen().on);
-    tell("notes.scene = 'test'; notes.active = true");
+    tell("notes.scene = 'test'; notes.on = true");
+    tell("console.log('first notes:', notes.active, laser.shown)");
+    QVERIFY(hostSays("first notes: true true"));
     QTest::qWait(500);
     QVERIFY(!seen().on);
+
+    tell("notes.on = false; laser.on = true");
+    QTRY_VERIFY(seen().on);
+    tell("notes.on = true");
+    tell("console.log('second notes:', notes.active, laser.on, laser.shown)");
+    QVERIFY(hostSays("second notes: true true true"));
+    QTRY_VERIFY(!seen().on);
+    QTest::qWait(500);
+    QVERIFY(!seen().on);
+    // They point again once the notes are done
+    tell("notes.on = false");
+    QTRY_VERIFY(seen().on);
 }
 
 // Somebody at a window here, seen in the other process

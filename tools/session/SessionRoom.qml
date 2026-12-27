@@ -171,8 +171,9 @@ QtObject {
                        left: at(stage.leftHand), right: at(stage.rightHand),
                        leftSeen: stage.leftHand.visible, rightSeen: stage.rightHand.visible };
         const laser = stage.laser;
-        // The beam that notes are taken with is not for the others
-        if (laser.on && laser.shown) {
+        // The beam that notes are taken with is not for the others, also while
+        // the pointer was on before: it is on underneath then
+        if (laser.on && laser.shown && !stage.notes.active) {
             const hand = body[laser.hand];
             // Where it meets nothing it ends after 10 m, as the stage's own does
             body.pointer = { from: laser.hand, meets: laser.hit, end: laser.hit ? laser.position
