@@ -43,6 +43,8 @@ env:
   # docs-check.yml and release-dev-server.yml pin the same. Pinned, because a
   # wildcard fails while a new version is still being copied to the mirrors.
   # A release needs a version without a published high CVE (qt_cve_check.py).
+  # On the web the browser sound gates below pass on 6.11.3 (measured
+  # 2026-12-27); clayground.wasm is 43,270,070 bytes, 6.10.1 made 40,445,736 (#264).
   QT_VERSION: '6.11.3'
   QT_VERSION_WASM: '6.11.3'
   QT_MODULES: 'qtmultimedia qtquick3d qtquick3dphysics qtquicktimeline qtshadertools qt5compat qtimageformats'
