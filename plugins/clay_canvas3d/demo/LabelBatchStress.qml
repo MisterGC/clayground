@@ -221,6 +221,7 @@ Item {
             halo: true
             pill: root.pill
             pillColor: "#cc16213e"
+            writesDepth: root.pill      // the line below lies behind some of them
         }
 
         // ===== moving subset (bulk position updates) =====
