@@ -17,6 +17,7 @@
 //                      label-local base px to the target)
 //   sizeMode         = 0 -> Screen (constant on-screen px), 1 -> World units
 //   orientationMode  = 0 -> Billboard (face camera), 1 -> Flat (ground XZ plane)
+//   minViewAngle     = degrees a World billboard's size takes up at least
 
 VARYING vec2 vUV;
 VARYING vec4 vCell; // the glyph in the atlas
@@ -76,6 +77,8 @@ void MAIN()
             wpos = anchor + vec3(lx * k, 0.0, -ly * k);
         } else {
             // World billboard: face the camera with world-sized text.
+            // Not smaller to the eye than this
+            k = max(k, tan(radians(minViewAngle)) * distance(CAMERA_POSITION, anchor) / max(baseSize, 1.0));
             vec3 toCam = normalize(CAMERA_POSITION - anchor);
             vec3 right = cross(vec3(0.0, 1.0, 0.0), toCam);
             float rl = length(right);

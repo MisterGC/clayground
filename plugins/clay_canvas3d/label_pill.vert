@@ -13,7 +13,7 @@
 // glyphBoxes holds two texels a glyph, 1024 in a row:
 //   (offX, offY, glyphW, glyphH) in base px and (u0, v0, u1, v1), v0 = top
 // Uniforms mirror label_batch.vert (viewportSize, baseSize, sizeMode,
-// orientationMode, depthBias).
+// orientationMode, minViewAngle, depthBias).
 //   writesDepth = 1 when the label writes depth, see LabelBatch3D
 
 VARYING vec2 vUV;
@@ -64,6 +64,8 @@ void MAIN()
         if (orientationMode >= 0.5) {
             place = anchor + vec3(l.x * k, 0.0, -l.y * k);
         } else {
+            // Not smaller to the eye than this
+            k = max(k, tan(radians(minViewAngle)) * distance(CAMERA_POSITION, anchor) / max(baseSize, 1.0));
             vec3 toCam = normalize(CAMERA_POSITION - anchor);
             vec3 right = cross(vec3(0.0, 1.0, 0.0), toCam);
             float rl = length(right);

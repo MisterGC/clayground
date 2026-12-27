@@ -51,6 +51,7 @@ Item {
     property string words: "HHHHHHHH"
     property real opening: 90   // of the camera, in degrees
     property bool pill: true
+    property real minViewAngle: 0
     Component.onCompleted: {
         view.renderStats.extendedDataCollectionEnabled = true;
         if (!turned) return;
@@ -90,6 +91,7 @@ Item {
         LabelBatch3D {
             id: batch
             sizeMode: LabelBatch3D.World
+            minViewAngle: root.minViewAngle
             writesDepth: root.writesDepth
             pill: root.pill; pillColor: root.plate; halo: false; pillPadding: 14
         }
@@ -154,6 +156,8 @@ private slots:
     void aPlateOneSeesThroughShowsTheLabelBehindIt();
     void withWritesDepthThePlateHidesWhatIsDrawnLater();
     void withWritesDepthANearLabelHidesOneOfAnotherBatch();
+    void aFarLabelStaysAsLargeAsAsked_data();
+    void aFarLabelStaysAsLargeAsAsked();
     void farTextIsSteady_data();
     void farTextIsSteady();
 
@@ -382,6 +386,31 @@ void TestLabelBatch::withWritesDepthANearLabelHidesOneOfAnotherBatch()
     const QImage image = look(150, 0, 0);
     QVERIFY2(count(image, isText) > letters * 0.95, qPrintable(QString::number(count(image, isText))));
     QCOMPARE(count(image, isSecondText), 0);
+}
+
+void TestLabelBatch::aFarLabelStaysAsLargeAsAsked_data()
+{
+    QTest::addColumn<bool>("pill");
+    QTest::newRow("with a plate") << true;
+    QTest::newRow("without") << false;
+}
+
+void TestLabelBatch::aFarLabelStaysAsLargeAsAsked()
+{
+    QFETCH(bool, pill);
+    QObject *root = m_view->rootObject();
+    root->setProperty("pill", pill);
+    // The size of a label is the same to the eye at any distance in this scene
+    const int plain = count(look(150, 0, 0), isText);
+    const double angle = qRadiansToDegrees(std::atan(12.0 / 150));
+    root->setProperty("minViewAngle", angle * 0.9);
+    QCOMPARE(count(look(150, 0, 0), isText), plain);
+    // Twice as high is four times as many
+    root->setProperty("minViewAngle", qRadiansToDegrees(std::atan(24.0 / 150)));
+    for (const double away : {150.0, 900.0}) {
+        const double grown = double(count(look(away, 0, 0), isText)) / plain;
+        QVERIFY2(grown > 3.6 && grown < 4.8, qPrintable(QStringLiteral("%1 away: %2 times").arg(away).arg(grown)));
+    }
 }
 
 // The camera turns by an eighth of a pixel at a time, at the 792 pixels a radian of

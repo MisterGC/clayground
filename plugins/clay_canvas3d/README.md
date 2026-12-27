@@ -373,6 +373,10 @@ such as a line behind a label, shows over the pill. `writesDepth: true` makes th
 pill hide it. Leave it off in an app for the Quest: there, labels that wrote depth
 lost pieces of their text while the head moved.
 
+In World size a far label gets small in the eye. `minViewAngle: 0.8` keeps it at
+least that many degrees large, so that it can still be read from the other end of a
+hall; nearer labels keep their size.
+
 ```qml
 LabelBatch3D {
     viewportSize: Qt.vector2d(view.width, view.height)
