@@ -2,7 +2,9 @@
 #ifndef LABELBATCHINSTANCING_H
 #define LABELBATCHINSTANCING_H
 
+#include <QQuick3DGeometry>
 #include <QQuick3DInstancing>
+#include <QQuick3DTextureData>
 #include <QVector3D>
 #include <QVector4D>
 #include <QVariantList>
@@ -30,9 +32,14 @@
 // Only the curved-label mode (setCurvedLabels, used by PathLabel3D glyph
 // placement) ever writes a non-zero angle; the straight setLabels path keeps it
 // 0, so its output is byte-identical to before the field was claimed.
-// The pill table (one instance per label, for LabelPillInstancing) reuses the
-// same slots: col0 = (pillCenterX, pillCenterY, size), col2.yz = (pillW, pillH),
-// INSTANCE_COLOR = (1, 1, 1, opacity).
+//
+// With a pill a label is one instance, its pill and its glyphs together
+// (LabelPillInstancing, read in label_pill.vert):
+//   col0 = (pillCenterX, pillCenterY, size), col2.yz = (pillW, pillH)
+//   INSTANCE_COLOR = text color
+//   INSTANCE_DATA  = (first glyph, opacity, number of glyphs, 0)
+// Its glyphs are looked up in LabelGlyphBoxes, two RGBA32F texels each:
+//   (offX, offY, glyphW, glyphH) and (u0, v0, u1, v1)
 class LabelBatchInstancing : public QQuick3DInstancing
 {
     Q_OBJECT
@@ -42,6 +49,10 @@ class LabelBatchInstancing : public QQuick3DInstancing
     Q_PROPERTY(QVariantList labels READ labels WRITE setLabels NOTIFY labelsChanged)
     Q_PROPERTY(int count READ count NOTIFY labelsChanged)
     Q_PROPERTY(int glyphCount READ glyphCount NOTIFY labelsChanged)
+    // Whether the labels are the curved ones, which have no pill
+    Q_PROPERTY(bool curved READ curved NOTIFY labelsChanged)
+    // Glyphs of the longest label
+    Q_PROPERTY(int longest READ longest NOTIFY pillDataChanged)
     Q_PROPERTY(qreal pillPadding READ pillPadding WRITE setPillPadding NOTIFY pillPaddingChanged)
     Q_PROPERTY(QVector3D boundsMin READ boundsMin NOTIFY boundsChanged)
     Q_PROPERTY(QVector3D boundsMax READ boundsMax NOTIFY boundsChanged)
@@ -59,6 +70,8 @@ public:
 
     int count() const { return static_cast<int>(m_labels.size()); }
     int glyphCount() const { return m_glyphCount; }
+    bool curved() const { return m_curvedMode; }
+    int longest() const { return m_longest; }
     qreal pillPadding() const { return m_pillPadding; }
     void setPillPadding(qreal p);
     QVector3D boundsMin() const { return m_boundsMin; }
@@ -98,9 +111,11 @@ public:
     // and never maintains anything for the inspector's sake.
     Q_INVOKABLE QVariantMap clayInspect() const;
 
-    // Pill instance buffer accessors (consumed by LabelPillInstancing).
+    // The labels with a pill, one entry each (consumed by LabelPillInstancing),
+    // and the boxes of their glyphs (LabelGlyphBoxes)
     const QByteArray &pillData() const { return m_pillData; }
     int pillCount() const { return static_cast<int>(m_labels.size()); }
+    const QByteArray &glyphBoxes() const { return m_glyphBoxes; }
 
 signals:
     void atlasChanged();
@@ -108,6 +123,7 @@ signals:
     void pillPaddingChanged();
     void boundsChanged();
     void pillDataChanged();
+    void glyphBoxesChanged();
 
 protected:
     QByteArray getInstanceBuffer(int *instanceCount) override;
@@ -143,7 +159,9 @@ private:
     bool m_curvedMode = false;
     QByteArray m_glyphData; // glyphCount * 80 bytes
     QByteArray m_pillData;  // labelCount * 80 bytes
+    QByteArray m_glyphBoxes; // glyphCount * 8 floats
     int m_glyphCount = 0;
+    int m_longest = 0;
     qreal m_pillPadding = 8.0;
     QVector3D m_boundsMin;
     QVector3D m_boundsMax;
@@ -151,10 +169,8 @@ private:
     bool m_dirty = false;
 };
 
-// Companion instancing that renders the per-label pill backgrounds from the
-// LabelBatchInstancing's pill buffer (deck.gl's two-draw model). Holds no data
-// of its own; it just forwards the source's pill table and re-uploads whenever
-// the source reshapes.
+// The labels with a pill as instances, forwarded from the LabelBatchInstancing
+// that shaped them and uploaded again whenever it reshapes.
 class LabelPillInstancing : public QQuick3DInstancing
 {
     Q_OBJECT
@@ -175,6 +191,56 @@ protected:
     QByteArray getInstanceBuffer(int *instanceCount) override;
 
 private:
+    QPointer<LabelBatchInstancing> m_source;
+};
+
+// The boxes of all glyphs as a texture, for a vertex shader to look them up:
+// kColumns texels wide, two texels a glyph.
+class LabelGlyphBoxes : public QQuick3DTextureData
+{
+    Q_OBJECT
+    QML_NAMED_ELEMENT(LabelGlyphBoxes)
+
+    Q_PROPERTY(LabelBatchInstancing *source READ source WRITE setSource NOTIFY sourceChanged)
+
+public:
+    static constexpr int kColumns = 1024; // as in label_pill.vert
+
+    explicit LabelGlyphBoxes(QQuick3DObject *parent = nullptr);
+
+    LabelBatchInstancing *source() const { return m_source; }
+    void setSource(LabelBatchInstancing *source);
+
+signals:
+    void sourceChanged();
+
+private:
+    void rebuild();
+    QPointer<LabelBatchInstancing> m_source;
+};
+
+// The mesh of a label with a pill: a quad for the pill and then one for each
+// glyph of the longest label. x runs from 0 to 1, y from -1 to 1, and z is the
+// number of the quad. The triangles of an instance are drawn in this order, so
+// the text is over its pill whatever the graphics hardware does with depth.
+class LabelPillGeometry : public QQuick3DGeometry
+{
+    Q_OBJECT
+    QML_NAMED_ELEMENT(LabelPillGeometry)
+
+    Q_PROPERTY(LabelBatchInstancing *source READ source WRITE setSource NOTIFY sourceChanged)
+
+public:
+    explicit LabelPillGeometry(QQuick3DObject *parent = nullptr);
+
+    LabelBatchInstancing *source() const { return m_source; }
+    void setSource(LabelBatchInstancing *source);
+
+signals:
+    void sourceChanged();
+
+private:
+    void rebuild();
     QPointer<LabelBatchInstancing> m_source;
 };
 

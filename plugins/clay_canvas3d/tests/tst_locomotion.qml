@@ -82,11 +82,12 @@ Item {
     QtObject {
         id: fakeView
         property int picks: 0
+        property real normalLength: 1       // View3D's depends on the model's scale
         function rayPick(origin, direction) {
             ++picks;
             const r = top.castRay(origin, direction, Infinity);
             return r.hit ? { objectHit: fakeView, distance: r.distance,
-                             scenePosition: r.position, sceneNormal: r.normal }
+                             scenePosition: r.position, sceneNormal: r.normal.times(normalLength) }
                          : { objectHit: null, distance: 0 };
         }
     }
@@ -116,7 +117,7 @@ Item {
     TestCase {
         name: "Locomotion3D"
 
-        function cleanup() { top.extra = []; }
+        function cleanup() { top.extra = []; fakeView.normalLength = 1; }
 
         function makeRig(props) {
             const rig = createTemporaryObject(rigComponent, holder);
@@ -284,6 +285,52 @@ Item {
             run(r.walker, 1.5);
             near(r.room.position.x, 0, 1e-3, "back where it began");
             near(r.room.position.y, 0, 1e-3, "and down again");
+        }
+
+        // Real steps of 10 cm, one a frame
+        function stepFor(walker, x, z, steps) {
+            for (let i = 0; i < steps; ++i) {
+                const h = walker.headPosition;
+                walker.headPosition = Qt.vector3d(h.x + x, h.y, h.z + z);
+                walker.step(1 / 60);
+            }
+        }
+
+        function test_a_wall_never_stops_the_person_by_default() {
+            const r = makeRig();
+            stepFor(r.walker, 0, -10, 35);
+            near(r.walker.headScenePosition().z, -350, 1e-3, "through the wall at -300");
+        }
+
+        function test_walls_can_hold_real_steps() {
+            const r = makeRig({ wallsHoldSteps: true });
+            stepFor(r.walker, 0, -10, 20);
+            near(r.walker.headScenePosition().z, -200, 1e-3, "one to one in the open");
+            nearVec(r.room.position, Qt.vector3d(0, 0, 0), 1e-6, "the room stayed");
+            stepFor(r.walker, 0, -10, 15);
+            near(r.walker.headScenePosition().z, -275, 1e-2, "25 cm before the wall");
+            stepFor(r.walker, 0, 10, 5);
+            near(r.walker.headScenePosition().z, -225, 1e-2, "and back one to one");
+            stepFor(r.walker, 10, -10, 10);
+            near(r.walker.headScenePosition().z, -275, 1e-2, "at an angle it is held as well");
+            near(r.walker.headScenePosition().x, 100, 1e-2, "and keeps the part along the wall");
+        }
+
+        function test_held_steps_leave_turns_and_teleports_alone() {
+            const r = makeRig({ wallsHoldSteps: true, fadeMs: 0 });
+            stepFor(r.walker, 0, -10, 5);
+            r.walker.turnBy(90);
+            nearVec(r.walker.headScenePosition(), Qt.vector3d(0, 160, -50), 1e-2, "turned on the spot");
+            r.walker.teleportTo(Qt.vector3d(200, 0, 0));
+            r.walker.step(1 / 60);
+            near(r.walker.headScenePosition().x, 200, 1e-2, "jumped");
+            stepFor(r.walker, 0, -10, 1);
+            near(r.walker.headScenePosition().x, 190, 1e-2, "ahead is where the turn left it");
+            r.walker.wallsHoldSteps = false;
+            r.walker.headPosition = Qt.vector3d(0, 160, -500);
+            r.walker.wallsHoldSteps = true;
+            r.walker.step(1 / 60);
+            near(r.walker.headScenePosition().x, -250, 1e-2, "steps from before do not count");
         }
 
         function test_real_walking_goes_up_the_ramp() {
@@ -606,6 +653,36 @@ Item {
             verify(!r.walker.teleporting);
         }
 
+        function test_a_given_up_aim_does_not_jump() {
+            const r = makeRig({ fadeMs: 0 });
+            aimDown(r);
+            r.walker.teleportAiming = true;
+            verify(r.walker.targetValid);
+            r.walker.cancelTeleport();
+            compare(r.walker.arcPoints.length, 0, "the arc goes at once");
+            r.walker.step(1 / 60);
+            verify(!r.walker.targetValid, "and stays away while the stick is held");
+            r.walker.teleportAiming = false;
+            nearVec(r.room.position, Qt.vector3d(0, 0, 0), 1e-6, "letting go does not jump");
+            r.walker.teleportAiming = true;
+            verify(r.walker.targetValid, "the next aim is a new one");
+            r.walker.teleportAiming = false;
+            verify(r.room.position.z < -100, "and jumps, z " + r.room.position.z);
+        }
+
+        function test_stopping_the_frames_gives_up_the_aim() {
+            const r = makeRig({ fadeMs: 0 });
+            r.walker.running = true;
+            aimDown(r);
+            r.walker.teleportAiming = true;
+            // What feeds the sticks stops with the frames, so the aim is let
+            // go only once they run again.
+            r.walker.running = false;
+            r.walker.running = true;
+            r.walker.teleportAiming = false;
+            nearVec(r.room.position, Qt.vector3d(0, 0, 0), 1e-6, "no jump");
+        }
+
         function test_teleport_puts_head_not_room_centre_on_marker() {
             const r = makeRig({ fadeMs: 0, headPosition: Qt.vector3d(60, 170, -40) });
             r.room.rotation = rot(0, 90);
@@ -703,6 +780,27 @@ Item {
             byView.walker.handRotation = rot(0, 0);
             byView.walker.step(0);
             verify(!byView.walker.targetValid, "a wall is refused through rayPick too");
+        }
+
+        // A cube scaled to three metres gives a normal a third as long, one
+        // scaled to twenty centimetres a normal five times as long
+        function test_view_raypick_slope_is_not_the_models_size_data() {
+            return [ { tag: "large model", normalLength: 1 / 3 },
+                     { tag: "small model", normalLength: 5 } ];
+        }
+        function test_view_raypick_slope_is_not_the_models_size(d) {
+            fakeView.normalLength = d.normalLength;
+            const props = { castRay: null, view: fakeView, moveStick: Qt.vector2d(0, 1) };
+            top.extra = top.block(-300, 300, 20);
+            const step = makeRig(props);
+            step.walker.placeHead(Qt.vector3d(0, 0, 200), 0);
+            run(step.walker, 1.5);
+            near(step.walker.groundPosition().y, 20, 1e-3, "a low step is walked up");
+            top.extra = [];
+            const ramp = makeRig(props);
+            ramp.walker.placeHead(Qt.vector3d(0, 0, 200), -90);
+            run(ramp.walker, 3);
+            near(ramp.walker.groundPosition().y, 0, 1e-3, "a ramp of 40 degrees is not");
         }
 
         function test_no_rays_no_teleport() {

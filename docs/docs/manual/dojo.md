@@ -29,6 +29,10 @@ Dojo is the primary development tool for Clayground projects. It monitors your s
 | `--import <dir>` | Add QML import directory |
 | `--watch <dir>` | Watch a folder the sandbox reads files from, also outside its own; see [Files Outside the Sandbox's Folder](#files-outside-the-sandboxs-folder) |
 | `--guistyle <style>` | Set Qt Quick GUI style |
+| `--xr` | Show the sandbox's 3D scene in a VR headset and keep hot reload; see [Editing a Scene While You Stand in It]({{ site.baseurl }}/docs/manual/vr/#editing-a-scene-while-you-stand-in-it) |
+| `--share` | Let friends on the same Wi-Fi see the sandbox and every save; see [Working on a Scene Together]({{ site.baseurl }}/docs/manual/session/) |
+| `--join` | See a friend's sandbox: asks for their code. Without `--sbx` |
+| `--as <name>` | Your name in such a session, instead of your login name |
 
 ## Keyboard Shortcuts
 
@@ -38,6 +42,8 @@ Dojo is the primary development tool for Clayground projects. It monitors your s
 | `Ctrl+L` | Toggle logging overlay |
 | `Ctrl+F` | [Flag a moment]({{ site.baseurl }}/docs/manual/inspector/#ctrlf--flag-a-moment) — screenshot + annotation |
 | `Ctrl+T` | [Toggle trace]({{ site.baseurl }}/docs/manual/inspector/#ctrlt--toggle-trace) recording |
+| `Ctrl+P` | In a session, switch your [pointer]({{ site.baseurl }}/docs/manual/session/#showing-what-you-mean) on and off |
+| `Ctrl+N` | In a session, switch [leaving notes]({{ site.baseurl }}/docs/manual/session/#leaving-notes-for-each-other) on and off |
 | `Ctrl+1` to `Ctrl+5` | Switch between loaded sandboxes |
 
 ## How Live-Reloading Works

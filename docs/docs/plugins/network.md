@@ -233,7 +233,7 @@ bearerToken: "file:///path/to/token.txt"
 |----------|-----------------|-------------|--------|
 | WebAssembly (Browser) | ClayMultiplayer (WebRTC) | ClayHttpClient | **Supported** |
 | Desktop (Linux, macOS, Windows) | ClayNetworkUser (TCP/UDP) | ClayHttpClient | **Supported** |
-| Android | - | - | Not in Android builds yet (#702) |
+| Android | WebRTC | Yes | Built for the Quest; a Quest 3 joined a room on a Mac over Wi-Fi |
 | iOS | - | - | Not in iOS builds yet (#476) |
 
 ## Best Practices

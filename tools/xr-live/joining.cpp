@@ -1,0 +1,94 @@
+// (c) Clayground Contributors - MIT License, see "LICENSE" file
+
+#include "joining.h"
+#include "livescene.h"
+
+#include <QQuickItem>
+#include <QVariant>
+
+Joining::Joining(QObject* stage, QQmlEngine* engine, LiveScene* scene, const QString& folder, QObject* parent)
+    : QObject(parent)
+    , m_stage(stage)
+    , m_engine(engine)
+    , m_scene(scene)
+    , m_guest(folder)
+{
+    connect(m_stage, SIGNAL(codeEntered(QString)), this, SLOT(enter(QString)));
+    connect(m_stage, SIGNAL(agreed()), &m_guest, SLOT(agree()));
+    connect(m_stage, SIGNAL(leaveAsked()), this, SLOT(leave()));
+    connect(&m_guest, &Session::changed, this, &Joining::tell);
+
+    connect(&m_guest.source(), &LiveSource::ready, this, [this](const QString& folder, const QString& entry) {
+        m_scene->setName(m_guest.source().scene());
+        m_scene->load(folder, entry);
+    });
+    connect(m_scene, &LiveScene::shown, this, [this](const QString& folder) {
+        m_shown = folder;
+        m_guest.shown(folder);
+    });
+    connect(m_scene, &LiveScene::failed, this, [this](const QString& why) {
+        m_guest.source().keepOnly(m_shown);
+        m_guest.setNotice(why + (m_scene->root() ? QStringLiteral("\n\nThis is the last scene that worked.")
+                                                 : QString()));
+    });
+    tell();
+}
+
+Joining::~Joining()
+{
+    disconnect(&m_guest, nullptr, this, nullptr);
+    m_guest.leave();
+}
+
+void Joining::enter(const QString& code)
+{
+    // The others stand on the stage, which stays through every save
+    if (m_guest.enter(m_engine, code))
+        m_guest.enterStage(m_stage);
+}
+
+void Joining::leave()
+{
+    m_guest.leave();
+    m_shown.clear();
+    m_scene->clear();
+    if (auto* notes = m_stage->property("notes").value<QObject*>())
+        notes->setProperty("scene", QString());
+    tell();
+}
+
+void Joining::tell()
+{
+    const auto phase = m_guest.phase();
+    const bool scene = m_scene->root() != nullptr;
+    QString page = QStringLiteral("busy"), title, text;
+    switch (phase) {
+    case GuestSession::Entering:
+        page = QStringLiteral("code");
+        title = QStringLiteral("Join a session");
+        text = QStringLiteral("Whoever has the scene starts the Dojo with --share and reads you the code. Both "
+                              "of you have to be on the same Wi-Fi.");
+        break;
+    case GuestSession::Asking:
+        page = QStringLiteral("ask");
+        title = QStringLiteral("Join %1?").arg(m_guest.hostName());
+        text = m_guest.question();
+        break;
+    default:
+        title = phase == GuestSession::Searching ? QStringLiteral("Looking for the session")
+                                                 : QStringLiteral("Fetching the scene");
+        text = QStringLiteral("A moment ...");
+    }
+    // A lost connection leaves the person in the scene
+    if (scene && page == QLatin1String("busy")) {
+        page = QStringLiteral("inside");
+        title = QStringLiteral("%1's session").arg(m_guest.hostName());
+        text = m_guest.what() + QStringLiteral("\n\nA on the right controller brings this board back.");
+    }
+    m_stage->setProperty("pageTitle", title);
+    m_stage->setProperty("pageText", text);
+    m_stage->setProperty("pageNotice", m_guest.notice());
+    m_stage->setProperty("page", page);
+    // In the scene the board is away, so what there is to say has its own
+    m_stage->setProperty("message", page == QLatin1String("inside") ? m_guest.notice() : QString());
+}

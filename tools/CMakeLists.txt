@@ -3,6 +3,7 @@ project (clayground_tools)
 
 add_subdirectory (common)
 add_subdirectory (scene)
+add_subdirectory (session)
 add_subdirectory (dojo)
 add_subdirectory (loader)
 add_subdirectory (render)
@@ -12,3 +13,10 @@ add_subdirectory (lab-check)
 add_subdirectory (webdojo)
 add_subdirectory (verify)
 add_subdirectory (ci)
+add_subdirectory (quest-run)
+
+# The app that shows a sandbox in the headset; as Clayground.Xr, only with Qt's
+# VR module (#676)
+if (TARGET ClayXr)
+    add_subdirectory (xr-live)
+endif()

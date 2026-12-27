@@ -9,7 +9,8 @@ controllers are, but it has no code that moves the person through the scene.
 `Locomotion3D` (from `Clayground.Canvas3D`) is that code: teleport, turning
 and walking by stick. It knows nothing about VR. It moves one node from plain
 stick and head values, so the same code runs in a headset, on the desktop
-with a keyboard or a gamepad, and in a test that feeds made-up values.
+with a keyboard or a gamepad, and in a test that feeds made-up values. [VR](../vr/)
+is the page to start from if you are new to it.
 
 ## The viewer is a room that moves
 
@@ -214,6 +215,10 @@ example - so the shell's `radius` only says where the sphere sits. The shell
 may save some drawing work behind it, but nothing should rely on that.
 Whether it looks right with two eyes in a headset is not checked yet.
 
+`XrScene` offers a third way beside black and the grid: the person stands
+still and watches the walk on a flat screen; see
+["Walking on a still screen"](../../plugins/xr/#walking-on-a-still-screen).
+
 `fade` covers the whole view, for the teleport: a window can lay a black
 rectangle over the scene, a headset cannot. Bind it to the `Locomotion3D`'s
 `fade` there and leave the rectangle out.
@@ -301,6 +306,40 @@ compare(room.position.z, -140)       // one second at 1.4 m/s
 
 The type's own tests are `plugins/clay_canvas3d/tests/tst_locomotion.qml`;
 `ctest --preset default -R canvas3d_qml` runs them.
+
+A menu that opens while a teleport is aimed calls `cancelTeleport()`: the arc
+goes and letting go does not jump. Setting `running` to false does the same.
+
+## Letting the person choose
+
+What makes one person sick another does not notice. `ComfortSettings` from
+[`Clayground.Xr`](../../plugins/xr/) stores how a person wants to be moved and
+has three presets for it; `ComfortPanel` shows and changes them. `XrScene`
+has both and needs nothing more. A viewer of your own binds the settings:
+
+```qml
+ComfortSettings { id: comfort }
+
+Locomotion3D {
+    // ...
+    moveStick: comfort.movement === "teleport" ? Qt.vector2d(0, 0) : leftStick
+    teleportAiming: comfort.movement !== "stick" && aimButton.pressed
+    steering: comfort.steering
+    turnMode: comfort.turning
+    turnStep: comfort.turnAngle
+    speedByStick: comfort.speedByStick
+    seated: comfort.raised
+    seatedLift: comfort.raisedBy
+}
+ComfortVignette3D {
+    // ...
+    strength: comfort.narrowing
+    // "monitor", the still screen, is XrScene's alone
+    look: comfort.narrowingLook === "black" ? "black" : "grid"
+}
+```
+
+`examples/xr-room/Sandbox.qml` does this in a window, with the panel on M.
 
 ## Trying it on the desktop
 

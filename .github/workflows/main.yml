@@ -53,6 +53,13 @@ env:
   CMAKE_BUILD_TYPE: Release
   AQT_VERSION: '>=3.2.0'
   EMSDK_VERSION: '4.0.7'
+  # The Quest build's own pins, the versions tools/quest-run and the manual's
+  # page "VR Setup on a Mac" use (#675). Qt is newer here than above: Qt 6.11
+  # is what the Quest apps are built with, and Clayground.Xr's still screen
+  # needs it.
+  QT_VERSION_ANDROID: '6.11.1'
+  ANDROID_PACKAGES: 'platform-tools platforms;android-36 build-tools;36.0.0 ndk;27.2.12479018'
+  ANDROID_NDK_VERSION: '27.2.12479018'
 
 jobs:
   desktop:
@@ -213,6 +220,9 @@ jobs:
         "$PY" ../tools/ci/ctest_retry.py --label network --retries 2 -- --output-on-failure ${{ matrix.shard.ctest }}
       env:
         QT_QPA_PLATFORM: ${{ runner.os == 'Linux' && 'offscreen' || '' }}
+        # On Windows a Qt test without a console writes its log to the
+        # debugger: a red one said nothing about why
+        QT_FORCE_STDERR_LOGGING: 1
 
     # A passing test prints nothing above, so whether a lab's records were
     # regenerated or NOT RUN was nowhere in the log; ctest keeps every test's
@@ -318,6 +328,125 @@ jobs:
         name: clayground-starter
         path: build/clayground-starter.zip
         retention-days: 7
+
+  # Builds the VR examples and the app behind quest-run --sbx (#676) for the
+  # Quest, so that build cannot break unnoticed (#675): the libraries, Mbed TLS
+  # for the network among them (#702), and the package with Meta's manifest that
+  # Gradle makes of them. It starts nothing. The packages are unsigned and are
+  # thrown away with the runner: no key, no secret and no upload in this job.
+  quest:
+    name: quest (compile only)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+
+    steps:
+    - name: Checkout
+      uses: actions/checkout@v7
+      with:
+        submodules: 'recursive'
+
+    # Brings the desktop kit of the same version along, whose tools run in
+    # the build
+    - name: Install Qt
+      uses: jurplel/install-qt-action@v4
+      with:
+        version: ${{ env.QT_VERSION_ANDROID }}
+        host: all_os
+        target: android
+        arch: android_arm64_v8a
+        modules: ${{ env.QT_MODULES }}
+        aqtversion: ${{ env.AQT_VERSION }}
+        cache: true
+
+    # An SDK of its own rather than the runner's: Qt takes the newest platform
+    # it finds, and the runner's image has previews and changes every week
+    - name: Install the Android SDK and NDK
+      run: |
+        sdk="$RUNNER_TEMP/android-sdk"
+        mkdir -p "$sdk"
+        read -ra packages <<< "$ANDROID_PACKAGES"
+        # yes ends with an error once sdkmanager stops reading
+        (yes || true) | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$sdk" "${packages[@]}" > sdkmanager.log || { cat sdkmanager.log; exit 1; }
+        {
+          echo "ANDROID_SDK_ROOT=$sdk"
+          echo "ANDROID_HOME=$sdk"
+          echo "ANDROID_NDK_ROOT=$sdk/ndk/$ANDROID_NDK_VERSION"
+          echo "JAVA_HOME=$JAVA_HOME_21_X64"
+        } >> "$GITHUB_ENV"
+
+    - name: Setup compiler cache
+      uses: hendrikmuhs/ccache-action@v1.2
+      with:
+        key: ubuntu-latest-quest
+        max-size: 1G
+        save: false
+
+    # What Gradle downloads follows from the Qt version, whose template names
+    # it. Kept, because the server refuses a run now and then ("429 Too Many
+    # Requests"), and all packages with it (#702).
+    - name: Restore Gradle's Downloads
+      id: gradle
+      uses: actions/cache/restore@v6
+      with:
+        path: |
+          ~/.gradle/caches/modules-2
+          ~/.gradle/wrapper
+        key: gradle-quest-qt${{ env.QT_VERSION_ANDROID }}
+
+    # As tools/quest-run configures it; the runner's image has Ninja
+    - name: Configure CMake
+      run: |
+        "$QT_ROOT_DIR/bin/qt-cmake" -B build -GNinja -DCMAKE_BUILD_TYPE=${{ env.CMAKE_BUILD_TYPE }} -DQT_HOST_PATH="$(dirname "$QT_ROOT_DIR")/gcc_64" -DANDROID_SDK_ROOT="$ANDROID_SDK_ROOT" -DANDROID_NDK_ROOT="$ANDROID_NDK_ROOT" -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache .
+
+    - name: Build
+      # The NDK is unpacked anew every run: ccache tells the compiler by its
+      # content, not by its time, as in the WASM job
+      env:
+        CCACHE_COMPILERCHECK: content
+        CCACHE_BASEDIR: ${{ github.workspace }}
+      run: cmake --build build --target xr_room xr_cad xr_meet xr_hall xr_live
+
+    # A refused download is tried again after a while; any other failure is one
+    - name: Package
+      shell: bash
+      env:
+        CCACHE_COMPILERCHECK: content
+        CCACHE_BASEDIR: ${{ github.workspace }}
+      run: |
+        for wait in 60 180 0; do
+          if cmake --build build --target xr_room_make_apk xr_cad_make_apk xr_meet_make_apk xr_hall_make_apk xr_live_make_apk 2>&1 | tee package.log; then
+            break
+          fi
+          grep -Eq "Could not (GET|HEAD|download|resolve)|status code (429|5[0-9][0-9])|Connection reset|timed out" package.log || exit 1
+          [ "$wait" != 0 ] || { echo "The download was refused three times"; exit 1; }
+          echo "A download was refused, again in $wait seconds"
+          sleep "$wait"
+        done
+
+    # An app for testers has to carry the terms of what is linked into it
+    - name: Check the Licence Texts in the Package
+      run: |
+        unzip -l build/examples/xr-meet/android-build/xr_meet.apk > content.txt
+        for name in mbedtls libdatachannel libjuice usrsctp plog; do
+          grep -q "assets/licenses/$name.txt" content.txt || { echo "no licence text of $name"; exit 1; }
+        done
+
+    - name: Save Gradle's Downloads
+      if: github.event_name != 'pull_request' && steps.gradle.outputs.cache-hit != 'true'
+      uses: actions/cache/save@v6
+      with:
+        path: |
+          ~/.gradle/caches/modules-2
+          ~/.gradle/wrapper
+        key: ${{ steps.gradle.outputs.cache-primary-key }}
+
+    - name: Save Compiler Cache
+      if: github.event_name != 'pull_request'
+      uses: actions/cache/save@v6
+      with:
+        path: ${{ github.workspace }}/.ccache
+        key: ccache-ubuntu-latest-quest-${{ github.run_id }}-${{ github.run_attempt }}
 
   # The browser checks of the starter bundle, on four runners of about a
   # minute each: they follow the WASM build, so they are the second half of

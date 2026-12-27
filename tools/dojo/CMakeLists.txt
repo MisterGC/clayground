@@ -24,6 +24,7 @@ target_link_libraries(${PROJECT_NAME}
 PRIVATE
   claytoolscommon
   clayscene
+  claysession
   Qt::Core
   Qt::Quick
   Qt::QuickWidgets

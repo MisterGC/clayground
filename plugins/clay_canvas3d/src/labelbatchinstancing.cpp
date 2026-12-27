@@ -15,8 +15,9 @@
 
     LabelBatchInstancing shapes each label into a run of glyph quads (single
     line, QFontMetricsF advances) against a shared \l LabelGlyphAtlas and packs
-    them into one GPU instance table, one instance per inking glyph. It also
-    builds a per-label pill-background table (consumed by LabelPillInstancing).
+    them into one GPU instance table, one instance per inking glyph. For labels
+    with a pill it also builds a table with one instance per label
+    (LabelPillInstancing) and the boxes of the glyphs (LabelGlyphBoxes).
 
     The 80-byte instance layout is frozen; see the header for the field map.
 
@@ -224,9 +225,12 @@ void LabelBatchInstancing::reshape()
     if (!m_atlas) {
         m_glyphData.clear();
         m_pillData.clear();
+        m_glyphBoxes.clear();
         m_glyphCount = 0;
+        m_longest = 0;
         m_dirty = true;
         markDirty();
+        emit glyphBoxesChanged();
         emit pillDataChanged();
         return;
     }
@@ -259,6 +263,8 @@ void LabelBatchInstancing::reshape()
     m_glyphCount = total;
     m_glyphData.resize(static_cast<qsizetype>(total) * kEntrySize);
     m_pillData.resize(static_cast<qsizetype>(m_labels.size()) * kEntrySize);
+    m_glyphBoxes.resize(static_cast<qsizetype>(total) * 8 * sizeof(float));
+    m_longest = 0;
 
     float maxF = std::numeric_limits<float>::max();
     QVector3D bmin(maxF, maxF, maxF), bmax(-maxF, -maxF, -maxF);
@@ -266,6 +272,7 @@ void LabelBatchInstancing::reshape()
 
     char *gdst = m_glyphData.data();
     char *pdst = m_pillData.data();
+    auto *box = reinterpret_cast<float *>(m_glyphBoxes.data());
     int gi = 0;
     for (int li = 0; li < m_labels.size(); ++li) {
         Label &l = m_labels[li];
@@ -294,6 +301,8 @@ void LabelBatchInstancing::reshape()
                 e.instanceData = QVector4D(0.0f, l.opacity, 0.0f, 0.0f);
                 std::memcpy(gdst + static_cast<qsizetype>(gi) * kEntrySize, &e, kEntrySize);
                 ++gi;
+                for (float v : {offX, offY, info.w, info.h, info.u0, info.v0, info.u1, info.v1})
+                    *box++ = v;
 
                 lminX = qMin(lminX, offX);
                 lmaxX = qMax(lmaxX, offX + info.w);
@@ -303,6 +312,7 @@ void LabelBatchInstancing::reshape()
             penX += info.advance;
         }
         l.glyphCount = gi - l.glyphStart;
+        m_longest = qMax(m_longest, l.glyphCount);
 
         // Pill box: union of glyph quads plus padding (fallback to a metrics
         // box for a label whose glyphs were all blank).
@@ -320,8 +330,8 @@ void LabelBatchInstancing::reshape()
         pe.row0 = QVector4D(pcx, 0.0f, 0.0f, l.position.x());
         pe.row1 = QVector4D(pcy, 0.0f, pw, l.position.y());
         pe.row2 = QVector4D(l.size, 0.0f, ph, l.position.z());
-        pe.color = QVector4D(1.0f, 1.0f, 1.0f, l.opacity);
-        pe.instanceData = QVector4D(pw, ph, 0.0f, 0.0f);
+        pe.color = l.color;
+        pe.instanceData = QVector4D(float(l.glyphStart), l.opacity, float(l.glyphCount), 0.0f);
         std::memcpy(pdst + static_cast<qsizetype>(li) * kEntrySize, &pe, kEntrySize);
 
         // Bounds: anchor AABB; margin below accounts for the quad spread.
@@ -350,6 +360,7 @@ void LabelBatchInstancing::reshape()
     m_dirty = true;
     markDirty();
     emit boundsChanged();
+    emit glyphBoxesChanged();
     emit pillDataChanged();
 }
 
@@ -379,6 +390,8 @@ void LabelBatchInstancing::reshapeCurved()
     m_glyphCount = total;
     m_glyphData.resize(static_cast<qsizetype>(total) * kEntrySize);
     m_pillData.clear();
+    m_glyphBoxes.clear();
+    m_longest = 0;
 
     float maxF = std::numeric_limits<float>::max();
     QVector3D bmin(maxF, maxF, maxF), bmax(-maxF, -maxF, -maxF);
@@ -435,6 +448,7 @@ void LabelBatchInstancing::reshapeCurved()
     m_dirty = true;
     markDirty();
     emit boundsChanged();
+    emit glyphBoxesChanged();
     emit pillDataChanged();
 }
 
@@ -494,11 +508,11 @@ QByteArray LabelBatchInstancing::getInstanceBuffer(int *instanceCount)
     \qmltype LabelPillInstancing
     \nativetype LabelPillInstancing
     \inqmlmodule Clayground.Canvas3D
-    \brief Per-label pill-background instance table for LabelBatch3D.
+    \brief Instance table for the labels of a LabelBatch3D that have a pill.
 
-    LabelPillInstancing forwards the pill table built by a \l source
-    LabelBatchInstancing, one instance per label, re-uploading whenever the
-    source reshapes. Used internally by LabelBatch3D for the pill draw.
+    LabelPillInstancing forwards the table a \l source LabelBatchInstancing
+    built, one instance per label, pill and text together, re-uploading whenever
+    the source reshapes. Used internally by LabelBatch3D.
 
     \sa LabelBatch3D, LabelBatchInstancing
 */
@@ -532,4 +546,107 @@ QByteArray LabelPillInstancing::getInstanceBuffer(int *instanceCount)
     if (instanceCount)
         *instanceCount = m_source->pillCount();
     return m_source->pillData();
+}
+
+// ---------------------------------------------------------------------------
+
+/*!
+    \qmltype LabelGlyphBoxes
+    \nativetype LabelGlyphBoxes
+    \inqmlmodule Clayground.Canvas3D
+    \brief Where each glyph of a LabelBatch3D is, as a texture.
+
+    Used internally by LabelBatch3D for labels with a pill: a label is one
+    instance there, and the vertex shader looks its glyphs up.
+
+    \sa LabelBatch3D, LabelPillInstancing
+*/
+LabelGlyphBoxes::LabelGlyphBoxes(QQuick3DObject *parent)
+    : QQuick3DTextureData(parent)
+{
+    setFormat(QQuick3DTextureData::RGBA32F);
+    rebuild();
+}
+
+void LabelGlyphBoxes::setSource(LabelBatchInstancing *source)
+{
+    if (m_source == source)
+        return;
+    if (m_source)
+        disconnect(m_source, nullptr, this, nullptr);
+    m_source = source;
+    if (m_source)
+        connect(m_source, &LabelBatchInstancing::glyphBoxesChanged, this, &LabelGlyphBoxes::rebuild);
+    emit sourceChanged();
+    rebuild();
+}
+
+void LabelGlyphBoxes::rebuild()
+{
+    constexpr qsizetype rowSize = kColumns * 4 * sizeof(float);
+    QByteArray texels = m_source ? m_source->glyphBoxes() : QByteArray();
+    const qsizetype rows = qMax<qsizetype>(1, (texels.size() + rowSize - 1) / rowSize);
+    texels.resize(rows * rowSize, '\0');
+    setSize(QSize(kColumns, int(rows)));
+    setTextureData(texels);
+    update();
+}
+
+// ---------------------------------------------------------------------------
+
+/*!
+    \qmltype LabelPillGeometry
+    \nativetype LabelPillGeometry
+    \inqmlmodule Clayground.Canvas3D
+    \brief Mesh of a label with a pill, for the instanced LabelBatch3D renderer.
+
+    One quad for the pill and one for each glyph of the longest label in the
+    \l source, drawn in that order. A shorter label leaves the rest unused.
+
+    \sa LabelBatch3D, LabelPillInstancing
+*/
+LabelPillGeometry::LabelPillGeometry(QQuick3DObject *parent)
+    : QQuick3DGeometry(parent)
+{
+    setStride(3 * sizeof(float));
+    addAttribute(Attribute::PositionSemantic, 0, Attribute::F32Type);
+    addAttribute(Attribute::IndexSemantic, 0, Attribute::U32Type);
+    setPrimitiveType(PrimitiveType::Triangles);
+    rebuild();
+}
+
+void LabelPillGeometry::setSource(LabelBatchInstancing *source)
+{
+    if (m_source == source)
+        return;
+    if (m_source)
+        disconnect(m_source, nullptr, this, nullptr);
+    m_source = source;
+    if (m_source)
+        connect(m_source, &LabelBatchInstancing::glyphBoxesChanged, this, &LabelPillGeometry::rebuild);
+    emit sourceChanged();
+    rebuild();
+}
+
+void LabelPillGeometry::rebuild()
+{
+    const int quads = 1 + (m_source ? m_source->longest() : 0);
+    QList<float> corners;
+    QList<quint32> triangles;
+    corners.reserve(quads * 12);
+    triangles.reserve(quads * 6);
+    for (int q = 0; q < quads; ++q) {
+        for (float x : {0.0f, 1.0f})
+            for (float y : {-1.0f, 1.0f})
+                corners << x << y << float(q);
+        for (quint32 corner : {0, 2, 1, 1, 2, 3})
+            triangles << quint32(q) * 4 + corner;
+    }
+    setVertexData(QByteArray(reinterpret_cast<const char *>(corners.constData()), corners.size() * sizeof(float)));
+    setIndexData(QByteArray(reinterpret_cast<const char *>(triangles.constData()), triangles.size() * sizeof(quint32)));
+    // Set together with new vertices: the renderer takes new bounds with those
+    // only, and sorts by them
+    if (m_source)
+        setBounds(m_source->boundsMin(), m_source->boundsMax());
+    update();
 }

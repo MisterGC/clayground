@@ -16,8 +16,14 @@ void applyCliArgsToLoader(QCommandLineParser& parser, ClayLiveLoader& loader)
 {
 
     auto const isMessageMode = parser.isSet(MESSAGE_ARG);
+    auto const sessionError = sessionArgsError(parser);
+    if (!sessionError.isEmpty()) {
+        fprintf(stderr, "%s\n", qPrintable(sessionError));
+        ::exit(1);
+    }
     auto const isSbxMode = parser.isSet(DYN_IMPORT_DIR_ARG) ||
                      parser.isSet(SBX_ARG) ||
+                     parser.isSet(JOIN_ARG) ||
                      parser.isSet(DYN_PLUGIN_ARG);
     if (isMessageMode) {
         auto const msg = parser.value(MESSAGE_ARG);
@@ -45,13 +51,18 @@ void applyCliArgsToLoader(QCommandLineParser& parser, ClayLiveLoader& loader)
         }
 
         auto const idx = parser.value(SBX_INDEX_ARG).toInt();
-        loader.setSbxIndex(idx == USE_FIRST_SBX_IDX ? 0 : idx);
+        if (!parser.isSet(JOIN_ARG))
+            loader.setSbxIndex(idx == USE_FIRST_SBX_IDX ? 0 : idx);
 
         if (parser.isSet(INSTANCE_ARG))
             loader.setInstanceName(parser.value(INSTANCE_ARG));
 
         loader.setRestoreView(parser.isSet(RESTORE_VIEW_ARG));
         loader.setStartPaused(parser.isSet(PAUSED_ARG));
+        loader.setXr(parser.isSet(XR_ARG));
+        loader.setShares(parser.isSet(SHARE_ARG));
+        loader.setJoins(parser.isSet(JOIN_ARG));
+        loader.setSessionName(parser.value(AS_ARG));
 
         if (parser.isSet(LAB_SRC_ARG)) {
             QString error;

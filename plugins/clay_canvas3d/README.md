@@ -354,13 +354,28 @@ PathLabel3D {
 
 Draws very large sets of short labels - tens of thousands - as instanced
 signed-distance-field glyphs over a shared atlas (deck.gl's TextLayer model): N
-labels cost one draw call for the glyphs plus one for the optional pills. Each
+labels cost one draw call, with background pills (`pill: true`) or without. Each
 label is a world-anchored point with its own text, color and size; glyphs stay
 crisp at any zoom. `sizeMode` picks screen-constant (billboard) or world units,
 `orientation` picks billboard or flat-on-ground, and moving labels can be repositioned
 without re-shaping via `updatePositionsBulk`. It is the mass-scale sibling of
 `Label3D`, not a replacement - rich per-label content, icons and leaders stay
 `Label3D`'s job.
+
+Labels with a pill are sorted by their distance, so a near one covers one behind
+it; that is done again whenever the camera turns. It holds within one
+`LabelBatch3D`: two of them are drawn one after the other, each as a whole, and a
+label of the second can cover a nearer one of the first. So put labels that may
+overlap into one batch, or set `writesDepth: true` on all of them.
+
+They write no depth by themselves: what is half-transparent itself and drawn later,
+such as a line behind a label, shows over the pill. `writesDepth: true` makes the
+pill hide it. Leave it off in an app for the Quest: there, labels that wrote depth
+lost pieces of their text while the head moved.
+
+In World size a far label gets small in the eye. `minViewAngle: 0.8` keeps it at
+least that many degrees large, so that it can still be read from the other end of a
+hall; nearer labels keep their size.
 
 ```qml
 LabelBatch3D {

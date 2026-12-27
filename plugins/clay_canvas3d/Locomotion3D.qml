@@ -239,6 +239,17 @@ Node {
     property real bodyRadius: 0.25
 
     /*!
+        \qmlproperty bool Locomotion3D::wallsHoldSteps
+        \brief Whether a real step into a wall is held as a stick walk is.
+        Default false: a wall stops the stick, never the person.
+
+        For a viewer who cannot see the wall, such as one who watches the walk
+        on a screen: a step into it moves the room back by as much, so the
+        head stays \l bodyRadius away from the wall.
+    */
+    property bool wallsHoldSteps: false
+
+    /*!
         \qmlproperty int Locomotion3D::fadeMs
         \brief Milliseconds of the teleport fade, each way: the view fades
         out over this time, jumps, and fades back in. Default 150; 0 jumps
@@ -336,7 +347,8 @@ Node {
 
         Turning it off, like taking the \l origin away, stops the viewer:
         \l walking, \l turning, \l speed and \l turnRate go to false and 0
-        until the next \l step().
+        until the next \l step(). A teleport being aimed is given up, as with
+        \l cancelTeleport().
     */
     property bool running: true
 
@@ -457,10 +469,11 @@ Node {
     function step(seconds) {
         if (!origin) { _halt(); return; }
         const dt = Math.max(0, Math.min(seconds, 0.1));
+        _holdSteps();
         _stepTurn(dt);
         _stepWalk(dt);
         _stepGround();
-        if (teleportAiming) _updateArc();
+        if (teleportAiming && !_aimGivenUp) _updateArc();
         _stepFade(dt);
     }
 
@@ -492,6 +505,19 @@ Node {
             return;
         }
         _fadePhase = 1;
+    }
+
+    /*!
+        \qmlmethod void Locomotion3D::cancelTeleport()
+        \brief Gives up the teleport being aimed: the arc goes, and letting go
+        does not jump. The next aim starts when \l teleportAiming goes true
+        again. For whatever takes the viewer's hands off the movement, such as
+        a menu that opens. A jump whose fade has begun is not called back.
+    */
+    function cancelTeleport() {
+        _aimGivenUp = teleportAiming;
+        _arc = [];
+        _targetValid = false;
     }
 
     /*!
@@ -573,6 +599,8 @@ Node {
     // 0 none, 1 fading out, 2 fading in
     property int _fadePhase: 0
     property vector3d _pending: Qt.vector3d(0, 0, 0)
+    // True from cancelTeleport() until the aim that was given up is let go
+    property bool _aimGivenUp: false
     // A step turn fires once per push; the stick has to come back first.
     property bool _turnArmed: true
     // The lift that is in origin.position.y right now, in scene units, and
@@ -600,6 +628,7 @@ Node {
     }
 
     onTeleportAimingChanged: {
+        _aimGivenUp = false;
         if (teleportAiming) {
             _updateArc();
             return;
@@ -615,7 +644,13 @@ Node {
         _groundedAt = null;
         _syncLift();
     }
-    onRunningChanged: if (!running) _halt()
+    onRunningChanged: {
+        if (running) return;
+        _halt();
+        // Whoever feeds the inputs may stop with the frames: an aim left
+        // standing would jump at the first value read afterwards.
+        cancelTeleport();
+    }
     Component.onCompleted: _syncLift()
 
     // Once frames stop stepping it - running off, the origin gone - nothing
@@ -703,11 +738,30 @@ Node {
         if (castRay) return castRay(from, dir, length);
         if (view) {
             const r = view.rayPick(from, dir);
+            // Qt's normal is as long as the model's scale makes it (#736)
             if (r && r.objectHit && r.distance <= length)
                 return { hit: true, distance: r.distance,
-                         position: r.scenePosition, normal: r.sceneNormal };
+                         position: r.scenePosition, normal: r.sceneNormal.normalized() };
         }
         return { hit: false };
+    }
+
+    // Where the head was in the room when its steps were last looked at. In
+    // the room and not in the scene: a teleport or a turn is no step.
+    property var _steppedFrom: null
+    onWallsHoldStepsChanged: _steppedFrom = wallsHoldSteps ? _headInRoom() : null
+    function _headInRoom() { return Qt.vector3d(headPosition.x, headPosition.y, headPosition.z); }
+
+    function _holdSteps() {
+        if (!wallsHoldSteps) return;
+        const was = _steppedFrom;
+        _steppedFrom = _headInRoom();
+        if (!was) return;
+        const moved = origin.rotation.times(_steppedFrom.minus(was));
+        const step = Qt.vector3d(moved.x, 0, moved.z);
+        if (step.length() < 1e-4) return;
+        const held = _slide(headScenePosition().minus(step), step).minus(step);
+        if (held.length() > 1e-6) _place(origin.position.plus(held));
     }
 
     // The ground a person at \a pos (the head, scene space) can stand on

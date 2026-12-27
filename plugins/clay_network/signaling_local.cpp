@@ -32,6 +32,12 @@ bool LocalSignalingServer::start(uint16_t port)
         rtc::WebSocketServer::Configuration config;
         config.port = port;
         config.enableTls = false;
+        // IPv4 only, as a LAN code is. Listening on IPv6 and IPv4 at once,
+        // libdatachannel's default, macOS hands out a "free" port that
+        // another program has on 127.0.0.1: 26 of 4000 with 85 such programs
+        // running, none this way. The host then reached that program instead
+        // of itself, and opening the network failed.
+        config.bindAddress = "0.0.0.0";
 
         server_ = std::make_shared<rtc::WebSocketServer>(config);
 

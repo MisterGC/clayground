@@ -1,0 +1,3 @@
+#!/bin/sh
+# (c) Clayground Contributors - MIT License, see "LICENSE" file
+exec python3 "$(dirname "$0")/quest_upload.py" "$@"

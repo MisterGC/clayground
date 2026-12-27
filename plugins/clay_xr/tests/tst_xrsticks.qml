@@ -69,4 +69,44 @@ TestCase {
         s.read(0, 0, 0, 0.95);
         verify(s.teleportAiming, "the next push aims");
     }
+
+    function test_left_main_hand_swaps_the_sticks() {
+        const s = make();
+        s.mainHand = "left";
+        s.read(0.9, 0.1, 0.25, -0.5);
+        compare(s.moveStick, Qt.vector2d(0.25, -0.5), "the right one walks");
+        compare(s.turnStick, 0.9, "the left one turns");
+        s.read(0, 0, 0, 0);
+        s.read(0, 1, 0, 0);
+        verify(s.teleportAiming, "and aims");
+    }
+
+    function test_teleport_only() {
+        const s = make();
+        s.movement = "teleport";
+        s.read(0, 1, 0.1, 0.9);
+        compare(s.moveStick, Qt.vector2d(0, 0), "no stick walk");
+        verify(s.teleportAiming);
+    }
+
+    function test_stick_only() {
+        const s = make();
+        s.movement = "stick";
+        s.read(0, 1, 0.1, 0.9);
+        compare(s.moveStick, Qt.vector2d(0, 1));
+        verify(!s.teleportAiming, "a push forward aims nothing");
+        s.read(0, 1, 0.9, 0.3);
+        compare(s.turnStick, 0, "and does not become a turn");
+        s.read(0, 0, 0, 0);
+        s.read(0, 0, 0.9, 0);
+        compare(s.turnStick, 0.9);
+    }
+
+    function test_release() {
+        const s = make();
+        s.read(0, 1, 0, 1);
+        s.release();
+        compare(s.moveStick, Qt.vector2d(0, 0));
+        verify(!s.teleportAiming);
+    }
 }

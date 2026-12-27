@@ -492,6 +492,8 @@ void ClayInspector::writeState()
         state["viewRestore"] = m_viewRestore;
         state["viewRestoredGeneration"] = m_viewRestoredGeneration;
     }
+    if (!m_xrState.isEmpty())
+        state["xr"] = m_xrState;
     // How many remarks are still waiting. Here rather than only behind an
     // action so the dojo's badge - a different process - and an agent glancing
     // at state.json both see them without asking.
@@ -548,6 +550,15 @@ void ClayInspector::setSandboxDir(const QString& dir)
     m_savedViewPending = m_restoreViewOnStart;
 }
 
+void ClayInspector::leaveSandbox()
+{
+    stopWatching();
+    m_capturedViewState = QJsonValue::Null;
+    m_sandboxDir.clear();
+    m_inspectDir.clear();
+    m_crewDir.clear();
+}
+
 // The place the last process saved, for the first load to come back to. Read
 // at that load's ready, not before: until the container has its source the
 // sandbox file is not known, and only a file saved for this sandbox counts -
@@ -574,6 +585,14 @@ void ClayInspector::loadSavedViewState()
 void ClayInspector::setInstanceName(const QString& name)
 {
     m_instanceName = name;
+}
+
+void ClayInspector::setXrState(const QString& state)
+{
+    if (m_xrState == state)
+        return;
+    m_xrState = state;
+    writeState();
 }
 
 void ClayInspector::setRestoreViewOnStart(bool on)
@@ -1039,6 +1058,8 @@ QJsonObject ClayInspector::buildStatus() const
         st["viewRestore"] = m_viewRestore;
         st["viewRestoredGeneration"] = m_viewRestoredGeneration;
     }
+    if (!m_xrState.isEmpty())
+        st["xr"] = m_xrState;
     st["runId"] = m_runId;
     st["sandbox"] = sandboxPath();
     if (!m_instanceName.isEmpty())

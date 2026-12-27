@@ -1,0 +1,81 @@
+cmake_minimum_required(VERSION 3.16)
+project (claysession)
+
+# A sandbox of somebody else's computer on this one: fetched, checked and kept
+# whole. What fetches it is the same for the cable (quest-run --sbx, #676) and
+# for a session (#743), whose two sides are here as well.
+#
+# It runs what somebody else sends. So it is no plugin an app could import, and
+# clay_app() refuses to build it into an app that is not marked DEVELOPMENT.
+find_package(Qt6 REQUIRED COMPONENTS Core Gui Network Qml)
+
+set(CMAKE_INCLUDE_CURRENT_DIR ON)
+set(CMAKE_AUTOMOC ON)
+
+add_library (${PROJECT_NAME} STATIC
+    carrier.cpp
+    carrier.h
+    livesource.cpp
+    livesource.h
+    notetalk.cpp
+    notetalk.h
+    sandboxshare.cpp
+    sandboxshare.h
+    session.cpp
+    session.h
+    sessioncarrier.cpp
+    sessioncarrier.h
+    sessioncode.cpp
+    sessioncode.h
+    sessionnotefile.h
+)
+
+# How a person looks to the others is the example's (#702): one body, one way to
+# send it
+set(_meet ${CMAKE_CURRENT_SOURCE_DIR}/../../examples/xr-meet)
+set_source_files_properties(${_meet}/Person.qml PROPERTIES QT_RESOURCE_ALIAS Person.qml)
+set_source_files_properties(${_meet}/poses.js PROPERTIES QT_RESOURCE_ALIAS poses.js)
+# And a beam looks as it does in a headset (#734). The files that draw it know
+# nothing of VR, so a build without Qt's VR module has them, too.
+set(_xr ${CMAKE_CURRENT_SOURCE_DIR}/../../plugins/clay_xr)
+# So do the notes in a scene (#735) and what is drawn of them (#747).
+set(_from_xr HandRay.qml hand_ray.vert hand_ray.frag
+             SceneNotes.qml NoteMarks.qml note_mark.vert note_mark.frag)
+foreach(_file ${_from_xr})
+    set_source_files_properties(${_xr}/${_file} PROPERTIES QT_RESOURCE_ALIAS ${_file})
+endforeach()
+list(TRANSFORM _from_xr PREPEND ${_xr}/)
+qt_add_resources(${PROJECT_NAME} claysession_qml
+    PREFIX "/claysession"
+    FILES SessionRoom.qml Beam.qml NoteFile.qml ${_meet}/Person.qml ${_meet}/poses.js
+          ${_from_xr}
+)
+
+target_include_directories(${PROJECT_NAME} PUBLIC .)
+# Clayground's own, also where a game pulls it in with a version of its own
+file(STRINGS ${CMAKE_CURRENT_SOURCE_DIR}/../../VERSION _clayground_version LIMIT_COUNT 1)
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/../../VERSION)
+target_compile_definitions(${PROJECT_NAME} PRIVATE
+    CLAY_SESSION_VERSION="${_clayground_version}")
+target_compile_features(${PROJECT_NAME} PUBLIC cxx_std_17)
+target_link_libraries(${PROJECT_NAME}
+PUBLIC
+  clayscene
+  Qt::Core
+  Qt::Gui
+  Qt::Network
+  Qt::Qml
+)
+
+if(BUILD_TESTING AND NOT (ANDROID OR IOS OR EMSCRIPTEN))
+    find_package(Qt6 REQUIRED COMPONENTS Test)
+    # Both sides in one process, with nothing but function calls in between:
+    # what goes, what is refused, and who gets an answer
+    add_executable(tst_session tests/tst_session.cpp)
+    target_link_libraries(tst_session PRIVATE claysession Qt6::Test)
+    add_test(NAME session COMMAND tst_session)
+    set_tests_properties(session PROPERTIES
+        LABELS "tools"
+        ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
+        TIMEOUT 120)
+endif()

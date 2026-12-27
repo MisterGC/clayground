@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  (c) Clayground Contributors - MIT License, see "LICENSE" file
+
+  Meta wants a network security configuration in every uploaded app
+  (VRC.Quest.Packaging.4). This one says what Android does without it: no
+  unencrypted traffic through Android's own network classes. Qt's sockets do
+  not go through them and are not affected.
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false"/>
+</network-security-config>

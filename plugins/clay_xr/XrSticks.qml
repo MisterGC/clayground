@@ -8,9 +8,9 @@ import QtQuick
     \brief Turns the two sticks of a headset's controllers into what
     Locomotion3D takes: walk, turn, aim a teleport.
 
-    The left stick walks. The right one does two things - pushed sideways it
-    turns, pushed forward it aims a teleport - and a thumb never pushes quite
-    straight. So the direction it is pushed further decides, and holds until
+    The left stick walks. The right one, or the left one with \l mainHand
+    \c "left", does two things - pushed sideways it turns, pushed forward it
+    aims a teleport - and a thumb never pushes quite straight. So the direction it is pushed further decides, and holds until
     the stick is let go: aiming never turns the viewer, and a turn never ends
     in a jump.
 
@@ -21,6 +21,20 @@ import QtQuick
 */
 QtObject {
     id: sticks
+
+    /*!
+        \qmlproperty string XrSticks::mainHand
+        \brief The hand whose stick turns and aims, \c "right" (the default)
+        or \c "left"; the other stick walks.
+    */
+    property string mainHand: "right"
+
+    /*!
+        \qmlproperty string XrSticks::movement
+        \brief What the sticks may do besides turning: \c "both" (the
+        default), only \c "teleport" or only walk (\c "stick").
+    */
+    property string movement: "both"
 
     /*!
         \qmlproperty vector2d XrSticks::moveStick
@@ -40,7 +54,8 @@ QtObject {
     /*!
         \qmlproperty bool XrSticks::teleportAiming
         \readonly
-        \brief True from the push forward until the right stick is let go.
+        \brief True from the push forward until the main hand's stick is let
+        go.
     */
     readonly property bool teleportAiming: _held === "teleport"
 
@@ -54,16 +69,26 @@ QtObject {
         be taken for the axis that came first.
     */
     function read(leftX, leftY, rightX, rightY) {
-        _move = Qt.vector2d(leftX, leftY);
-        const across = Math.abs(rightX);
-        if (Math.hypot(rightX, rightY) < _released)
+        const swapped = mainHand === "left";
+        const x = swapped ? leftX : rightX;
+        const y = swapped ? leftY : rightY;
+        _move = movement === "teleport" ? Qt.vector2d(0, 0)
+              : swapped ? Qt.vector2d(rightX, rightY) : Qt.vector2d(leftX, leftY);
+        const across = Math.abs(x);
+        if (Math.hypot(x, y) < _released)
             _held = "";
-        else if (_held === "" && rightY > _aimAt && rightY > across)
-            _held = "teleport";
-        else if (_held === "" && across >= _turnAt && across >= Math.abs(rightY))
+        else if (_held === "" && y > _aimAt && y > across)
+            _held = movement === "stick" ? "nothing" : "teleport";
+        else if (_held === "" && across >= _turnAt && across >= Math.abs(y))
             _held = "turn";
-        _turn = _held === "turn" || (_held === "" && across > Math.abs(rightY)) ? rightX : 0;
+        _turn = _held === "turn" || (_held === "" && across > Math.abs(y)) ? x : 0;
     }
+
+    /*!
+        \qmlmethod void XrSticks::release()
+        \brief Both sticks count as let go until the next \l read().
+    */
+    function release() { read(0, 0, 0, 0); }
 
     // ---------------------------------------------------------------- private
 
@@ -73,6 +98,7 @@ QtObject {
     readonly property real _released: 0.3
     property vector2d _move: Qt.vector2d(0, 0)
     property real _turn: 0
-    // what the right stick does until it is let go: "", "turn", "teleport"
+    // what the main hand's stick does until it is let go: "", "turn",
+    // "teleport", or "nothing" for a push forward with teleporting off
     property string _held: ""
 }

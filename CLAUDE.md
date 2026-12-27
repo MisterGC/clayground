@@ -161,6 +161,24 @@ runtime. `labs/CMakeLists.txt` exists only to register the kits' node suites.
   `--crop`. Exit 1 = never loaded, 2 = loaded with scene errors, 3 = `--wait-for`
   never satisfied. Prefer querying the scene over screenshotting for anything
   numeric.
+- `tools/quest-run/quest-run <app>` builds a `clay_app(... QUEST)`, installs it
+  on the connected Quest, starts it and prints its log; `--seconds N` ends the
+  run, `--json` gives the result as one document, `--build-only` needs no
+  headset. Exit 3 = no headset. Manual: `docs/docs/manual/vr-quest-setup.md`.
+- `tools/quest-run/quest-run --sbx path/Sandbox.qml` shows a sandbox on the
+  Quest itself and exchanges it on every save, through the app in
+  `tools/xr-live`. After a change in Clayground's own code, C++, JS or QML, that
+  app has to be built and installed again. Manual: `docs/docs/manual/vr.md`.
+- `claydojo --share --sbx path/Sandbox.qml` opens a session on the Wi-Fi and
+  `claydojo --join` shows it at another computer, with every save that loads;
+  `xr_live` joins one from the Quest (`tools/session`, `tools/loader/sessionmode`).
+  It runs one person's code on another's device: what goes, who gets an answer
+  and the question before it are held by `ctest -R session`. An app that links
+  `claysession` has to be `DEVELOPMENT`. Manual: `docs/docs/manual/session.md`.
+- `tools/quest-run/quest-upload <app> --dry-run` signs a Quest app with the
+  owner's release key and checks it against Meta's packaging rules; exit 6 =
+  Meta would refuse it. Without `--dry-run` it uploads to Meta: only when the
+  owner asked for that upload. Manual: `docs/docs/manual/vr-quest-testers.md`.
 - The dojo/loader inspector speaks a file protocol under `.clay/` in the
   sandbox's directory (`request.json` → `response.json`, one request in flight
   at a time). Normative contract: `docs/docs/manual/inspector.md`. The

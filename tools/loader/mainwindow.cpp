@@ -6,6 +6,8 @@
 #include "clayinspector.h"
 #include "clayannotationstore.h"
 #include "claycontrols.h"
+#include "sessionmode.h"
+#include "xrmode.h"
 #include <QQuickWidget>
 #include <QQmlContext>
 #include <QKeyEvent>
@@ -181,6 +183,11 @@ MainWindow::MainWindow(ClayLiveLoader* loader, QWidget *parent)
     // Restore window geometry
     restoreWindowGeometry();
     
+    if (m_liveLoader->xr())
+        startXr();
+    if (m_liveLoader->shares() || m_liveLoader->joins())
+        startSession();
+
     // Set initial sandbox or show alt message
     if (!m_liveLoader->altMessage().isEmpty() && m_liveLoader->altMessage() != "N/A") {
         // Show alternative message mode
@@ -193,6 +200,10 @@ MainWindow::MainWindow(ClayLiveLoader* loader, QWidget *parent)
 
 MainWindow::~MainWindow()
 {
+    // Before the headset mode, whose engine and stage it uses
+    if (m_liveLoader->joins())
+        m_inspector->leaveSandbox();
+    delete m_session;
     saveWindowGeometry();
     // Same reason as in closeEvent - a quit that never delivers a close event
     // must not be the one path that eats a half-typed note.
@@ -286,6 +297,44 @@ void MainWindow::configureEngine(QQmlEngine* engine)
     putLabSrcFirst(engine);
 }
 
+void MainWindow::startXr()
+{
+    const QString file = m_liveLoader->sandboxUrl().toLocalFile();
+    if (XrMode::isHeadsetFile(file)) {
+        qWarning().noquote() << "--xr:" << QFileInfo(file).fileName()
+                             << "is a headset view itself and cannot go into another one - give --sbx"
+                             << "the file that shows the scene in a window, such as Sandbox.qml beside it";
+        return;
+    }
+    // What the person at the desk reads: the window shows only the 2D parts
+    // of a sandbox that is in the headset, and must not look broken (#700).
+    auto* line = new QLabel(this);
+    line->setObjectName("xrLine");
+    line->setAlignment(Qt::AlignCenter);
+    line->setWordWrap(true);
+    line->setStyleSheet("QLabel { background-color: #16213e; color: #eaeaea;"
+                        " font-size: 13px; padding: 6px; }");
+    centralWidget()->layout()->addWidget(line);
+
+    m_xr = new XrMode(m_container, this);
+    connect(m_xr, &XrMode::changed, this, [this, line]() {
+        line->setText(m_xr->line());
+        m_inspector->setXrState(m_xr->inHeadset() ? QStringLiteral("headset")
+                                                  : QStringLiteral("window"));
+    });
+    // Later: the headset says it from inside one of its own calls
+    connect(m_xr, &XrMode::reloadNeeded, this, &MainWindow::onRestarted, Qt::QueuedConnection);
+    m_xr->start();
+}
+
+void MainWindow::startSession()
+{
+    m_session = new SessionMode(m_liveLoader->shares() ? SessionMode::Host : SessionMode::Guest,
+                                m_liveLoader, m_container, m_xr, centralWidget(), this);
+    // Later: it is said from inside the network's own call
+    connect(m_session, &SessionMode::reloadNeeded, this, &MainWindow::onRestarted, Qt::QueuedConnection);
+}
+
 void MainWindow::putLabSrcFirst(QQmlEngine* engine)
 {
     // After every other addImportPath on the engine, because the last path
@@ -301,6 +350,11 @@ void MainWindow::onSandboxUrlChanged()
     QUrl url = m_liveLoader->sandboxUrl();
     qDebug() << "MainWindow::onSandboxUrlChanged - URL:" << url;
     qDebug() << "Sandbox dir:" << m_liveLoader->sandboxDir();
+    // Somebody else's sandbox is not there yet, or has gone
+    if (url.isEmpty() && m_liveLoader->joins()) {
+        m_inspector->leaveSandbox();
+        return;
+    }
     
     // Add sandbox directory to import paths
     auto* engine = m_container->engine();

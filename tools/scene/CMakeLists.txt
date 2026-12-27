@@ -16,6 +16,8 @@ add_library (${PROJECT_NAME} STATIC
     clayannotations.h
     clayinspect.cpp
     clayinspect.h
+    claysandboxname.cpp
+    claysandboxname.h
     clayscenecapture.cpp
     clayscenecapture.h
     clayscenehost.cpp
@@ -40,6 +42,6 @@ PUBLIC
 
 # The top level calls enable_testing() but not include(CTest), so BUILD_TESTING
 # is undefined unless somebody sets it - default it to on, like the other tests.
-if(NOT EMSCRIPTEN AND (NOT DEFINED BUILD_TESTING OR BUILD_TESTING))
+if(NOT (EMSCRIPTEN OR ANDROID) AND (NOT DEFINED BUILD_TESTING OR BUILD_TESTING))
     add_subdirectory(tests)
 endif()

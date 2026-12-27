@@ -11,6 +11,7 @@
 #include "claynetwork_native.h"
 
 #include <QElapsedTimer>
+#include <QRegularExpression>
 #include <QSignalSpy>
 #include <QTest>
 #include <QTimer>
@@ -87,6 +88,27 @@ class TestPeerLiveness : public QObject
     Q_OBJECT
 
 private slots:
+    // For a session to bind its code to (#743): the same at both ends of one
+    // connection, another one for the next, nothing without a connection
+    void bothEndsNameTheSameFingerprints()
+    {
+        QString first;
+        for (int i = 0; i < 2; ++i) {
+            Pair p;
+            QVERIFY(p.connect());
+            const QString seen = p.host.connectionFingerprints(p.host.nodes().first());
+            QVERIFY2(QRegularExpression("^([0-9A-F]{2}:){31}[0-9A-F]{2} ([0-9A-F]{2}:){31}[0-9A-F]{2}$")
+                         .match(seen).hasMatch(), qPrintable(seen));
+            QCOMPARE(p.joiner.connectionFingerprints(p.joiner.hostId()), seen);
+            QVERIFY(seen.section(' ', 0, 0) != seen.section(' ', 1, 1));
+            QVERIFY(seen != first);
+            first = seen;
+            QCOMPARE(p.host.connectionFingerprints("nobody"), QString());
+            p.joiner.leave();
+            QCOMPARE(p.joiner.connectionFingerprints("HOST"), QString());
+        }
+    }
+
     void cleanHostLeaveReachesJoiner()
     {
         Pair p;

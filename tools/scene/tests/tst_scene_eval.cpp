@@ -12,6 +12,7 @@
 #include <QTemporaryDir>
 #include <memory>
 
+#include "claysandboxname.h"
 #include "clayscenequery.h"
 
 // A C++ object as a game would expose one: plain value properties.
@@ -48,6 +49,7 @@ private slots:
     void jsCycleIsCutWithAMarker();
     void objectCycleIsCutWithAMarker();
     void deepNestingIsCutWithAMarker();
+    void aSandboxHasANameOfItsOwn();
     void largeArrayIsCutWithAMarkerQuickly();
     void largeObjectIsCutWithAMarker();
     void functionsReadAsAMarker();
@@ -272,6 +274,20 @@ void TestSceneEval::errorsStayPerExpression()
         m_root.get(), QJsonArray{"noSuchThing.x", "inner.n"});
     QVERIFY(results.value("noSuchThing.x").toObject().contains("error"));
     QCOMPARE(results.value("inner.n"), QJsonValue(3));
+}
+
+// (#735) The literal is in run_live_server_tests.py, too: the app on the Quest
+// and the dojo name a sandbox alike
+void TestSceneEval::aSandboxHasANameOfItsOwn()
+{
+    const QString name = ClayScene::sandboxName(QStringLiteral("/no/such/r\u00f6om/Sandbox.v2.qml"));
+#ifdef Q_OS_WIN
+    // Such a path gets the letter of a drive there, and quest-run is not for it
+    QVERIFY2(name.startsWith(QStringLiteral("r\u00f6om-Sandbox.v2-")), qPrintable(name));
+#else
+    QCOMPARE(name, QStringLiteral("r\u00f6om-Sandbox.v2-1cffe38e"));
+#endif
+    QVERIFY(ClayScene::sandboxName("/a/room/Sandbox.qml") != ClayScene::sandboxName("/b/room/Sandbox.qml"));
 }
 
 QTEST_MAIN(TestSceneEval)

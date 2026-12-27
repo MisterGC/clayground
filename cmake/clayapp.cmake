@@ -24,8 +24,27 @@ include(CMakeParseArguments)
 #                 gives one brings its own manifest and icon.
 #   APP_ID      - The app's id on Android, org.clayground.<name> by default. A
 #                 store ties an app to its id for good.
+#   APP_NAME    - The name people see on Android, in the app library for
+#                 example; <name> by default.
+#   ANDROID_PERMISSIONS - What the app may do on Android beyond the network,
+#                 by the names without "android.permission.":
+#                 CHANGE_WIFI_MULTICAST_STATE for LanRooms, for example. Not
+#                 with ANDROID_DIR, whose manifest is the app's own.
 #   QUEST       - Builds the Android app for Meta's Quest headsets: their VR
 #                 manifest, target level 34. Does nothing on other platforms.
+#                 tools/quest-run/quest-run <name> then builds it, installs it
+#                 on the headset, starts it and shows its log;
+#                 tools/quest-run/quest-upload <name> brings it to testers.
+#   DEVELOPMENT - The app is a tool for whoever develops with it and must not
+#                 reach anyone else: quest-upload refuses it.
+#
+# On Android the package carries the licence texts of the libraries the
+# plugins build into it, in assets/licenses. A plugin that brings one adds
+# "<name>|<file>" to the global property CLAY_LICENSE_TEXTS. An app with an
+# ANDROID_DIR of its own packs them itself.
+#
+# CLAY_QUEST_VERSION_CODE, a cache variable, is the version code of the QUEST
+# apps; a release channel refuses one it has had. quest-upload sets it.
 #
 # Requirements:
 #   Qt6 with components Core, Qml, and Quick.
@@ -52,8 +71,8 @@ macro(clay_app CLAY_APP_NAME)
     cmake_minimum_required(VERSION ${CLAY_CMAKE_MIN_VERSION})
 
     # Argument Parsing
-    set (_clay_app_options QUEST)
-    set (oneValueArgs STYLE VERSION CUSTOM_MAIN APP_ID)
+    set (_clay_app_options QUEST DEVELOPMENT)
+    set (oneValueArgs STYLE VERSION CUSTOM_MAIN APP_ID APP_NAME)
     set (multiValueArgs
             SOURCES
             LINK_LIBS
@@ -61,12 +80,22 @@ macro(clay_app CLAY_APP_NAME)
             RES_FILES
             IOS_DIR
             ANDROID_DIR
+            ANDROID_PERMISSIONS
         )
     cmake_parse_arguments(CLAY_APP
                             "${_clay_app_options}"
                             "${oneValueArgs}"
                             "${multiValueArgs}"
                             ${ARGN})
+
+    # A session runs what somebody else's computer sends (#743). That is for
+    # people who develop together, never in an app that is handed out: quest-upload
+    # refuses whatever is marked DEVELOPMENT.
+    if("claysession" IN_LIST CLAY_APP_LINK_LIBS AND NOT CLAY_APP_DEVELOPMENT)
+        message(FATAL_ERROR "clay_app: ${CLAY_APP_NAME} links claysession, so it could join a "
+                            "session and run somebody else's code. Only an app marked "
+                            "DEVELOPMENT may.")
+    endif()
 
     project (${CLAY_APP_NAME} VERSION ${CLAY_APP_VERSION})
 
@@ -241,13 +270,40 @@ macro(clay_app CLAY_APP_NAME)
             file(COPY "${CLAY_APP_TEMPLATE_DIR}/android/res"
                  DESTINATION "${_clay_app_android_dir}")
             if(CLAY_APP_QUEST)
-                configure_file("${CLAY_APP_TEMPLATE_DIR}/quest/AndroidManifest.xml"
-                               "${_clay_app_android_dir}/AndroidManifest.xml" COPYONLY)
+                # The permissions go in here: the list is written by hand, as
+                # the template says why
+                set(_clay_app_permissions "")
+                foreach(_permission IN LISTS CLAY_APP_ANDROID_PERMISSIONS)
+                    string(APPEND _clay_app_permissions
+                           "\n    <uses-permission android:name=\"android.permission.${_permission}\"/>")
+                endforeach()
+                set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+                             "${CLAY_APP_TEMPLATE_DIR}/quest/AndroidManifest.xml")
+                file(READ "${CLAY_APP_TEMPLATE_DIR}/quest/AndroidManifest.xml" _clay_app_manifest)
+                string(REPLACE "<!-- APP PERMISSIONS -->" "${_clay_app_permissions}"
+                       _clay_app_manifest "${_clay_app_manifest}")
+                file(CONFIGURE OUTPUT "${_clay_app_android_dir}/AndroidManifest.xml"
+                     CONTENT "@_clay_app_manifest@" @ONLY)
+                configure_file("${CLAY_APP_TEMPLATE_DIR}/quest/res/xml/network_security_config.xml"
+                               "${_clay_app_android_dir}/res/xml/network_security_config.xml" COPYONLY)
             else()
                 file(REMOVE "${_clay_app_android_dir}/AndroidManifest.xml")
+                foreach(_permission IN LISTS CLAY_APP_ANDROID_PERMISSIONS)
+                    qt_add_android_permission(${PROJECT_NAME}
+                                              NAME "android.permission.${_permission}")
+                endforeach()
             endif()
             set_target_properties(${PROJECT_NAME} PROPERTIES
                 QT_ANDROID_APP_ICON "@drawable/icon")
+
+            # Whoever gets the package gets the terms of what is linked into
+            # it: Apache-2.0, for one, asks for that (#702)
+            get_property(_clay_app_texts GLOBAL PROPERTY CLAY_LICENSE_TEXTS)
+            foreach(_text IN LISTS _clay_app_texts)
+                string(REGEX MATCH "^([^|]+)[|](.+)$" _ "${_text}")
+                configure_file("${CMAKE_MATCH_2}"
+                               "${_clay_app_android_dir}/assets/licenses/${CMAKE_MATCH_1}.txt" COPYONLY)
+            endforeach()
         endif()
 
         if(CLAY_APP_APP_ID)
@@ -257,14 +313,27 @@ macro(clay_app CLAY_APP_NAME)
             string(REPLACE "-" "_" _clay_app_id "org.clayground.${PROJECT_NAME}")
         endif()
 
+        if(CLAY_APP_APP_NAME)
+            set(_clay_app_label "${CLAY_APP_APP_NAME}")
+        else()
+            set(_clay_app_label "${PROJECT_NAME}")
+        endif()
+
         set_target_properties(${PROJECT_NAME} PROPERTIES
             QT_ANDROID_PACKAGE_SOURCE_DIR "${_clay_app_android_dir}"
             QT_ANDROID_PACKAGE_NAME "${_clay_app_id}"
-            QT_ANDROID_APP_NAME "${PROJECT_NAME}")
+            QT_ANDROID_APP_NAME "${_clay_app_label}")
         if(CLAY_APP_VERSION)
             set_target_properties(${PROJECT_NAME} PROPERTIES
                 QT_ANDROID_VERSION_NAME "${CLAY_APP_VERSION}")
         endif()
+
+        # Clayground.Storage opens SQLite through a driver plugin of Qt Sql
+        # that is loaded by name at run time. A package carries only the
+        # plugins of the Qt modules the app itself links, so without this
+        # nothing could be stored on the device (#673).
+        find_package(Qt6 REQUIRED COMPONENTS Sql)
+        target_link_libraries(${PROJECT_NAME} PRIVATE Qt6::Sql)
 
         if(CLAY_APP_QUEST)
             # Meta's store asks for target level 34 and recommends 32 as the
@@ -272,10 +341,36 @@ macro(clay_app CLAY_APP_NAME)
             set_target_properties(${PROJECT_NAME} PROPERTIES
                 QT_ANDROID_TARGET_SDK_VERSION 34
                 QT_ANDROID_MIN_SDK_VERSION 32)
+            if(CLAY_QUEST_VERSION_CODE)
+                set_target_properties(${PROJECT_NAME} PROPERTIES
+                    QT_ANDROID_VERSION_CODE "${CLAY_QUEST_VERSION_CODE}")
+            endif()
             if(NOT ANDROID_ABI STREQUAL "arm64-v8a")
                 message(WARNING "clay_app: ${PROJECT_NAME} is a QUEST app, and a Quest runs "
                                 "arm64-v8a only, not ${ANDROID_ABI}")
             endif()
+
+            # What tools/quest-run needs to build, install and start the app
+            # (#699). The folder and the file name are androiddeployqt's.
+            if(QT_USE_TARGET_ANDROID_BUILD_DIR)
+                set(_clay_app_apk_dir "${CMAKE_CURRENT_BINARY_DIR}/android-build-${PROJECT_NAME}")
+            else()
+                set(_clay_app_apk_dir "${CMAKE_CURRENT_BINARY_DIR}/android-build")
+            endif()
+            set(_clay_app_development false)
+            if(CLAY_APP_DEVELOPMENT)
+                set(_clay_app_development true)
+            endif()
+            file(CONFIGURE OUTPUT "${CMAKE_BINARY_DIR}/quest-apps/${PROJECT_NAME}.json" CONTENT
+"{
+  \"name\": \"${PROJECT_NAME}\",
+  \"id\": \"${_clay_app_id}\",
+  \"version\": \"${CLAY_APP_VERSION}\",
+  \"development\": ${_clay_app_development},
+  \"target\": \"${PROJECT_NAME}_make_apk\",
+  \"apk\": \"${_clay_app_apk_dir}/${PROJECT_NAME}.apk\"
+}
+")
         endif()
 
     elseif(EMSCRIPTEN)
