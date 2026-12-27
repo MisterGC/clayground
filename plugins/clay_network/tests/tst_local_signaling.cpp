@@ -99,6 +99,45 @@ private slots:
         QVERIFY(!v6.waitForConnected(1000));
     }
 
+    // A socket is accepted on libdatachannel's thread and reaches the server
+    // through its event queue. Stopping has to close those that still wait
+    // there: they turned up in the stopped server, and one that was destroyed
+    // meanwhile was called by them.
+    void stopReachesSocketsStillInTheQueue()
+    {
+        LocalSignalingServer server;
+        QVERIFY(server.start(0));
+        QTcpSocket client;
+        client.connectToHost(QHostAddress(QHostAddress::LocalHost), server.port());
+        QVERIFY(client.waitForConnected(5000));
+        // Long enough to be accepted; the events are not handled meanwhile
+        QTest::qSleep(200);
+        QCOMPARE(server.openSocketCount(), 0);
+
+        server.stop();
+        QCoreApplication::processEvents();
+        QCOMPARE(server.openSocketCount(), 0);
+        QVERIFY(client.state() == QAbstractSocket::UnconnectedState
+                || client.waitForDisconnected(5000));
+    }
+
+    void destroyedWithASocketInTheQueue()
+    {
+        for (int i = 0; i < 5; ++i) {
+            QTcpSocket client;
+            {
+                LocalSignalingServer server;
+                QVERIFY(server.start(0));
+                client.connectToHost(QHostAddress(QHostAddress::LocalHost), server.port());
+                QVERIFY(client.waitForConnected(5000));
+                QTest::qSleep(100);
+            }
+            QCoreApplication::processEvents();
+            QVERIFY(client.state() == QAbstractSocket::UnconnectedState
+                    || client.waitForDisconnected(5000));
+        }
+    }
+
     void idIsFreeAfterItsOwnerCloses()
     {
         LocalSignalingServer server;

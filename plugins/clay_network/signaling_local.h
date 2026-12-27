@@ -6,6 +6,7 @@
 #include <QHash>
 #include <QStringList>
 #include <memory>
+#include <mutex>
 
 namespace rtc {
     class WebSocket;
@@ -55,10 +56,14 @@ private:
     void sendToClient(const QString &peerId, const QString &message);
 
     std::shared_ptr<rtc::WebSocketServer> server_;
-    // Both touched only on this object's thread; the libdatachannel
+    // These two touched only on this object's thread; the libdatachannel
     // callbacks queue their work here instead
     QHash<rtc::WebSocket *, Socket> sockets_;
     QHash<QString, rtc::WebSocket *> clients_;
+    // Accepted on libdatachannel's thread, on their way into sockets_. Held
+    // here and not by the queued call, so that stop() can close them too.
+    QHash<rtc::WebSocket *, std::shared_ptr<rtc::WebSocket>> accepted_;
+    std::mutex acceptedMutex_;
     QString secret_;
     uint16_t port_ = 0;
     bool running_ = false;
