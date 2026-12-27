@@ -351,11 +351,12 @@ void HostSession::share(const QString& entry)
     const QFileInfo file(entry);
     m_share.setAbout({{"protocol", kProtocol}, {"clayground", version()}, {"host", name()},
                       {"sandbox", QString(file.dir().dirName() + u'/' + file.fileName())}});
-    setScene(ClayScene::sandboxName(entry));
     const bool first = m_entry != entry;
     m_entry = entry;
     m_whyNot.clear();
-    if (!m_share.take(entry, &m_whyNot)) {
+    const bool shared = m_share.take(entry, &m_whyNot);
+    setScene(ClayScene::sandboxName(entry), shared);
+    if (!shared) {
         qWarning().noquote() << "Session: the sandbox is not shared:" << m_whyNot;
         emit changed();
         return;
@@ -377,7 +378,7 @@ void HostSession::shareNothing()
     m_entry.clear();
     m_whyNot.clear();
     m_share.clear();
-    setScene({});
+    setScene({}, false);
     emit changed();
 }
 
@@ -513,20 +514,24 @@ void HostSession::opened()
         emit sceneChanged();
 }
 
-void HostSession::setScene(const QString& scene)
+void HostSession::setScene(const QString& scene, bool shared)
 {
-    if (m_scene == scene)
+    if (m_scene == scene && m_sceneShared == shared)
         return;
-    m_scene = scene;
-    m_notes = 0;
-    // The room opens the notes of that one, and shows them to this person
-    emit sceneChanged();
+    m_sceneShared = shared;
+    if (m_scene != scene) {
+        m_scene = scene;
+        m_notes = 0;
+        // The room opens the notes of that one, and shows them to this person
+        emit sceneChanged();
+    }
+    if (!m_sceneShared)
+        return;
     QStringList readers;
     for (auto it = m_guests.cbegin(); it != m_guests.cend(); ++it)
         if (it->reads)
             readers << it.key();
-    if (!m_scene.isEmpty())
-        sendNotes(readers);
+    sendNotes(readers);
 }
 
 QString HostSession::notesAway() const
@@ -554,7 +559,8 @@ void HostSession::hearNote(const QString& node, Guest& guest, const QVariantMap&
         if (!guest.notes.take(5))
             return;
         guest.reads = true;
-        if (!m_scene.isEmpty())
+        // Else they come once there is something to go with
+        if (m_sceneShared)
             sendNotes({node});
         return;
     }
@@ -566,7 +572,7 @@ void HostSession::hearNote(const QString& node, Guest& guest, const QVariantMap&
         answer(QStringLiteral("fast"));
         return;
     }
-    if (m_scene.isEmpty() || message.value("scene").toString() != m_scene) {
+    if (!m_sceneShared || message.value("scene").toString() != m_scene) {
         answer(QStringLiteral("other"));
         return;
     }
@@ -595,6 +601,8 @@ QString HostSession::doNote(const QVariantMap& request, const QString& by)
 void HostSession::tellNote(const QVariantMap& news)
 {
     emit noteNews(news);
+    if (!m_sceneShared)
+        return;
     const auto guests = m_guests;
     for (auto it = guests.cbegin(); it != guests.cend(); ++it)
         if (it->reads && it->in)

@@ -263,7 +263,7 @@ private:
         bool reads = false;     // has asked for the notes, and hears the news
         NoteTalk::Budget notes;
     };
-    void setScene(const QString& scene);
+    void setScene(const QString& scene, bool shared);
     void hearNote(const QString& node, Guest& guest, const QVariantMap& message);
     QString doNote(const QVariantMap& request, const QString& by);
     void sendNotes(const QStringList& nodes);
@@ -280,6 +280,7 @@ private:
     QString m_news;
     QHash<QString, Guest> m_guests;
     QString m_scene;
+    bool m_sceneShared = false;     // its notes go with its files, or not at all
     int m_notes = 0;
     QString m_notesFile;
     int m_number = 0;

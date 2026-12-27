@@ -351,6 +351,7 @@ private slots:
     void whoComesLaterGetsTheNotes();
     void aNoteThatIsWrittenOutlivesTheConnection();
     void whoProvesNothingHasNoNotes();
+    void theNotesAreThoseOfTheSharedSandbox();
     void aNoteByMouseAndKeyboard();
     void withoutTheSwitchNobodyIsFound();
 
@@ -1611,6 +1612,75 @@ Network {
     press("sessionYes");
     QTRY_COMPARE_WITH_TIMEOUT(QJsonDocument::fromJson(notesHere()).array().size(), 3, 15000);
     QCOMPARE(node->property("heard").toInt(), 0);
+    host.close();
+    qputenv("CLAY_STORAGE_DIR", m_dir->filePath(".guest").toUtf8());
+}
+
+// The host goes from a sandbox that is shared to one that is not, and back
+void TestSession::theNotesAreThoseOfTheSharedSandbox()
+{
+    qputenv("CLAY_STORAGE_DIR", m_dir->filePath(".store").toUtf8());
+    writeNotesFile(1);
+    // In no git checkout, so it stays at the host
+    QTemporaryDir other;
+    const QString entry = other.filePath("Sandbox.qml");
+    QFile sandbox(entry);
+    QVERIFY(sandbox.open(QIODevice::WriteOnly));
+    sandbox.write(QString::fromLatin1(kSandbox).arg(9).toUtf8());
+    sandbox.close();
+    const QString path = m_dir->filePath(".store/notes/" + ClayScene::sandboxName(entry) + ".json");
+    const QByteArray stored = R"({"format": 1, "scene": "x", "notes": [{"id": 1, "text": "of the other", "position": [1, 2, 3]}]})";
+    QFile file(path);
+    QVERIFY(file.open(QIODevice::WriteOnly));
+    file.write(stored);
+    file.close();
+
+    QQmlEngine engine;
+    engine.addImportPath(QCoreApplication::applicationDirPath() + "/qml");
+    HostSession host(QString::fromLatin1(kCode));
+    host.setName("Anna");
+    host.share(m_dir->filePath("Sandbox.qml"));
+    QVERIFY(host.open(&engine));
+    const QString shared = host.scene();
+    enterAndAgree();
+    QVERIFY(shows(1));
+    QTRY_VERIFY_WITH_TIMEOUT(said(notesHere()).startsWith("note 1 "), 5000);
+    const QByteArray before = notesHere();
+    int told = 0;
+    connect(&host, &Session::say, this, [&](const QString&, const QVariantMap& message) {
+        told += message.contains("note") && message.value("note") != "done";
+    });
+
+    host.share(entry);
+    QVERIFY(host.line().contains("Not shared"));
+    // The host has them, and can still leave one
+    QCOMPARE(said(notesOf(host.notes())), QString("of the other//"));
+    auto* net = guest()->room()->property("net").value<QObject*>();
+    const auto speak = [&](const QString& message) { evaluate(net, "sendTo(hostId, " + message + ")"); };
+    speak("{ note: 'all' }");
+    for (const QString& scene : {host.scene(), shared}) {
+        speak("{ note: 'none', ref: 1, scene: '" + scene + "' }");
+        speak("{ note: 'change', ref: 2, id: 1, text: 'x', scene: '" + scene + "' }");
+        speak("{ note: 'add', ref: 3, text: 'x', position: [0, 0, 0], normal: [0, 1, 0], object: '', scene: '" + scene + "' }");
+    }
+    QTest::qWait(700);
+    QCOMPARE(told, 0);
+    QCOMPARE(notesHere(), before);
+    QVERIFY(file.open(QIODevice::ReadOnly));
+    QCOMPARE(file.readAll(), stored);
+    file.close();
+    evaluate(host.notes(), "add(Qt.vector3d(0, 0, 0), 'one more', Qt.vector3d(0, 1, 0), '')");
+    QCOMPARE(said(notesOf(host.notes())), QString("of the other//|one more/Anna/"));
+    QTest::qWait(300);
+    QCOMPARE(told, 0);
+    QCOMPARE(notesHere(), before);
+
+    // The same sandbox can be shared once it is in one
+    QCOMPARE(QProcess::execute("git", {"init", "-q", other.path()}), 0);
+    host.share(entry);
+    QTRY_COMPARE_WITH_TIMEOUT(said(notesHere()), QString("of the other//|one more/Anna/"), 5000);
+    host.share(m_dir->filePath("Sandbox.qml"));
+    QTRY_COMPARE_WITH_TIMEOUT(notesHere(), before, 5000);
     host.close();
     qputenv("CLAY_STORAGE_DIR", m_dir->filePath(".guest").toUtf8());
 }
