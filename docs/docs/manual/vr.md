@@ -130,7 +130,7 @@ near by. The pointer is off whenever the app starts.
 An app can read the place and the object, and can switch the pointer or give it
 another button: [XR Plugin](../../plugins/xr/#a-laser-pointer).
 
-> **Status.** Nobody has seen the beam in a headset yet.
+> **Status.** Used on a Quest 3, in a session with a Mac.
 
 ## Leaving notes in a scene
 
@@ -189,7 +189,7 @@ sandbox in another checkout has its own. Removing the app from the headset delet
 In an app of your own it is one line, `notes.scene: "hall"`:
 [XR Plugin](../../plugins/xr/#notes-in-the-scene).
 
-> **Status.** Nobody has left a note in a headset yet.
+> **Status.** Used on a Quest 3, in a session with a Mac.
 
 ## The comfort settings
 
