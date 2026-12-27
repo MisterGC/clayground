@@ -185,7 +185,7 @@ QtObject {
             "other": qsTr("Another scene is shown now."),
             "nocopy": qsTr("Nothing was deleted: no copy of the notes could be stored first.")
         }[why];
-        const unstored = qsTr("The notes cannot be stored where they are kept. What changes now is gone when the session ends.");
+        const unstored = qsTr("The host cannot store the notes. They are gone when the session ends.");
         view._answer(refused === undefined ? qsTr("That cannot be done.") : refused, why === "unstored" ? unstored : "");
     }
 
