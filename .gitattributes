@@ -19,6 +19,7 @@
 # CRLF line ends on purpose, which a checkout must not change (#663).
 plugins/clay_cad/tests/data/*.dxf -text
 
-# The CAD example's drawing is compared byte for byte with what
-# make_pavilion.py writes, with LF line ends (#666).
+# The CAD examples' drawings are compared byte for byte with what the script
+# beside each writes, with LF line ends (#666).
 examples/cad/pavilion.dxf -text
+examples/xr-cad/pulley.dxf -text

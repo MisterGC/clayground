@@ -32,6 +32,9 @@ holds that the reader leaves out: here two texts. `pavilion.dxf` is written by
 the drawing, or point `CadFile.source` in `Sandbox.qml` at a file of your
 own.
 
+To walk around a file in a VR headset, see
+[A CAD file in the headset](#a-cad-file-in-the-headset).
+
 ## What is shown, and what is not
 
 Shown:
@@ -334,3 +337,45 @@ the first time and after every new read.
 
 `CadMeshGeometry` is the mesh of one layer on its own, for a view of your
 own: it takes the buffers of `triangles()` with `setTriangles()`.
+
+## A CAD file in the headset
+
+`examples/xr-cad` puts a CAD file into a scene for the Quest 3, on a table
+while it is small and on the floor once it is larger, and you walk and
+teleport around it. The movement is that of
+[`XrScene`](../../plugins/xr/): walk for real, left stick walks, right stick
+turns and teleports. The buttons choose the scale:
+
+| Button | What it does |
+|---|---|
+| Y, X (left controller) | one step larger, one step smaller |
+| A (right controller) | real size, or the nearest scale offered |
+| B (right controller) | back to the start |
+
+The steps are the scales of drawings, 1 : 2, 1 : 5, 1 : 10 and so on up to
+1 : 1000, and the same the other way up to 1000 : 1. Offered are those that
+leave the file between 5 cm and 60 m. The scale and the size it gives are
+written above the left controller. A file starts at real size when that is
+between 20 cm and 10 m, and else at the largest scale that keeps it within
+2 m. Its front edge stays where it is, so it grows away from the start. The
+file itself is no obstacle: you can walk into it.
+
+The committed file is `pulley.dxf`, a pulley in its bracket, written for the
+example by `make_pulley.py`. `show.sh` shows one of your own, without copying
+it into the repository:
+
+```bash
+examples/xr-cad/show.sh window ~/drawings/housing.dxf         # in a window
+examples/xr-cad/show.sh sim ~/drawings/housing.dwg --y-up     # in Meta's simulator
+examples/xr-cad/show.sh quest ~/drawings/housing.dwg --y-up   # on the Quest 3
+examples/xr-cad/show.sh forget                                # takes it off the Quest
+```
+
+A headset has no DWG converter, so the script converts on the Mac: a file that
+is not a `.dxf` goes through LibreDWG's `dwg2dxf`, into a temporary folder.
+`--y-up` is for a file whose Y axis points up. For `quest` the app has to be
+installed; [VR Setup on a Mac](../vr-quest-setup/#a-cad-file-in-the-headset)
+says how. The way onto the Quest has not been run on a headset yet.
+
+In a window, Up and Down change the scale, R is real size, B goes back to the
+start, and W A S D, Q, E and Space move as in the locomotion example.
