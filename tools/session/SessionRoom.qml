@@ -168,7 +168,10 @@ QtObject {
     function _takeNotes(scene, list) { for (const view of _views()) view._take(scene, list); }
     function _hearNote(news) {
         for (const view of _views()) {
-            if (news.note === "set") view._put(news.one);
+            if (news.note === "set") {
+                // As many as in a whole list
+                if (view.count < session.mostNotes || view.note(news.one.id)) view._put(news.one);
+            }
             else if (news.note === "gone") view._lose(news.id, news.by);
             else if (news.note === "none") view._clear(news.by);
         }

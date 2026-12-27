@@ -352,6 +352,7 @@ private slots:
     void aNoteThatIsWrittenOutlivesTheConnection();
     void whoProvesNothingHasNoNotes();
     void theNotesAreThoseOfTheSharedSandbox();
+    void aSceneHasNoMoreNotesThanItMay();
     void aNoteByMouseAndKeyboard();
     void withoutTheSwitchNobodyIsFound();
 
@@ -1688,6 +1689,42 @@ void TestSession::theNotesAreThoseOfTheSharedSandbox()
     QTRY_COMPARE_WITH_TIMEOUT(said(notesHere()), QString("of the other//|one more/Anna/"), 5000);
     host.share(m_dir->filePath("Sandbox.qml"));
     QTRY_COMPARE_WITH_TIMEOUT(notesHere(), before, 5000);
+    host.close();
+    qputenv("CLAY_STORAGE_DIR", m_dir->filePath(".guest").toUtf8());
+}
+
+// One list or one at a time, a guest has as many as a host may keep
+void TestSession::aSceneHasNoMoreNotesThanItMay()
+{
+    qputenv("CLAY_STORAGE_DIR", m_dir->filePath(".store").toUtf8());
+    writeNotesFile(1);
+    QQmlEngine engine;
+    engine.addImportPath(QCoreApplication::applicationDirPath() + "/qml");
+    HostSession host(QString::fromLatin1(kCode));
+    host.share(m_dir->filePath("Sandbox.qml"));
+    QVERIFY(host.open(&engine));
+    QString node;
+    connect(&host, &Session::say, this, [&](const QString& to, const QVariantMap&) { node = to; });
+    enterAndAgree();
+    QVERIFY(shows(1));
+    QTRY_VERIFY_WITH_TIMEOUT(guest()->notesReady(), 5000);
+    const auto count = [&] { return guest()->notes()->property("count").toInt(); };
+    QCOMPARE(count(), 1);
+    const auto set = [&](int id, const QString& text) {
+        emit host.say(node, {{"note", "set"}, {"one", QVariantMap{{"id", id}, {"text", text},
+                                                                  {"position", QVariantList{id, 0, 0}}}}});
+    };
+    for (int id = 2; id <= NoteTalk::kMostNotes + 40; ++id)
+        set(id, "one more");
+    // One that is there can still be another
+    set(1, "the last word");
+    QTRY_VERIFY_WITH_TIMEOUT(said(notesHere()).startsWith("the last word/"), 10000);
+    QCOMPARE(count(), NoteTalk::kMostNotes);
+    // And one less makes room
+    emit host.say(node, {{"note", "gone"}, {"id", 2}, {"by", "Anna"}});
+    set(9999, "in its place");
+    QTRY_VERIFY(said(notesHere()).endsWith("in its place//"));
+    QCOMPARE(count(), NoteTalk::kMostNotes);
     host.close();
     qputenv("CLAY_STORAGE_DIR", m_dir->filePath(".guest").toUtf8());
 }
