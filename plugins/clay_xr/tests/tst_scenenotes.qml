@@ -100,6 +100,15 @@ Item {
             verify(!n.on, "the mode is not stored");
         }
 
+        // Somebody else may still mean the one that had it (#747)
+        function test_a_number_is_not_given_twice() {
+            let n = make();
+            const id = n.add(v(0, 0, 0), "one");
+            n = restarted(n);
+            n.remove(id);
+            verify(n.add(v(0, 0, 0), "two") > id);
+        }
+
         // It is read on the Mac by people and by tools
         function test_the_file_is_plain_json() {
             const n = make();

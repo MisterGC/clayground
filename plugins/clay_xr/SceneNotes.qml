@@ -440,6 +440,9 @@ QtObject {
             }
         }
         _list = list;
+        // A number is not given twice: in a session (#747) somebody may still
+        // mean the note that had it
+        _lastId = list.reduce((most, n) => Math.max(most, n.id), 0);
         changed();
     }
 
