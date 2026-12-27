@@ -279,8 +279,11 @@ not been measured on a Quest yet.
 Any Qt Quick item in the scene can be used with the controller's ray and
 trigger while `pointing` is true, and `placeInFront()` puts a node ahead of
 the viewer, where all of a panel of 90 x 90 units can be seen: in front of a
-wall or a table, or higher or to the side. While the comfort settings are open
-such a node waits, and only the settings can be used:
+wall or a table, or higher or to the side. An instanced model, such as a
+`DynamicVoxelMap`, keeps a panel away only when it is `pickable: true`; otherwise put
+a pickable model in its place, which is met without being drawn when it has no material. The
+same holds for the comfort settings and the notes. While the comfort settings are
+open such a node waits, and only the settings can be used:
 
 ```qml
 XrScene {
@@ -315,6 +318,14 @@ XrScene {
 }
 ```
 
+### Colours of a shader of your own
+
+An unshaded `CustomMaterial` writes its colour as it is shown on a Quest, as in a
+window: as sRGB. Meta's simulator on a Mac makes it lighter once more, as Qt draws
+into its picture in another way there. `scene.encodesColors` is true where that
+happens, and your shader should write linear colours then. Qt's own materials do
+not ask: they look right on a Quest and pale in the simulator.
+
 ## Good to know
 
 - **Ground and walls** answer the viewer's rays only with `pickable: true`.
@@ -336,6 +347,7 @@ XrScene {
 
 ## Building for the Quest
 
-An app that adds `QUEST` to its `clay_app()` call builds as a Quest app; the
-steps are on the manual page
-[VR Setup on a Mac](/docs/manual/vr-quest-setup/).
+An app that adds `QUEST` to its `clay_app()` call builds as a Quest app, and
+`tools/quest-run/quest-run <app>` builds it, installs it on the headset, starts
+it and shows its log. The manual page
+[VR Setup on a Mac](/docs/manual/vr-quest-setup/) has both.
