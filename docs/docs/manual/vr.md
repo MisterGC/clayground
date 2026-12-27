@@ -54,6 +54,13 @@ The second line builds the app, signs it, installs it, starts it and shows its
 log. `tools/quest-run/quest-run xr_cad` does the same for the second example, a
 [CAD file you walk around](../cad-files/#a-cad-file-in-the-headset).
 
+`examples/xr-hall` is an exhibition hall of 26 x 18 m with columns, a gallery you
+take the stairs up to, and six exhibits with their names on. A on the right
+controller goes to the next exhibit, B back to the entrance; in the window it is N.
+It shows two things for a scene of your own: columns and lamps drawn
+[instanced](https://doc.qt.io/qt-6/quick3d-instancing.html), and a shader whose
+colours are right on a Quest and in the simulator.
+
 ## A scene of your own
 
 Put the scene inside `XrScene` from [`Clayground.Xr`](../../plugins/xr/):
