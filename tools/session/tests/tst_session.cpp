@@ -5,6 +5,7 @@
 // change what they say, and send it again.
 
 #include "livesource.h"
+#include "notetalk.h"
 #include "sandboxshare.h"
 #include "sessioncarrier.h"
 #include "sessioncode.h"
@@ -72,6 +73,13 @@ private slots:
     void whatWasHeardOnceIsWorthNothingInAnotherSession();
     void whatWasHeardOnceIsWorthNothingAfterANewStart();
     void anAnswerIsNotTakenForAnotherOne();
+
+    void aNotesTextIsPlain_data();
+    void aNotesTextIsPlain();
+    void onlyWholeNotesAreTaken_data();
+    void onlyWholeNotesAreTaken();
+    void onlyWhatIsKnownIsAskedFor();
+    void nobodyAsksWithoutEnd();
     void namesOfAHostThatMeansHarm_data();
     void namesOfAHostThatMeansHarm();
 
@@ -595,6 +603,105 @@ void TestSession::namesOfAHostThatMeansHarm()
     QVERIFY(!ready.wait(700));
     QCOMPARE(files, 0);
     QCOMPARE(filesBelow(m_dir->path()), before);
+}
+
+// ---------------------------------------------------------------- notes (#747)
+
+void TestSession::aNotesTextIsPlain_data()
+{
+    QTest::addColumn<QString>("text");
+    QTest::addColumn<QString>("taken");
+    QTest::newRow("as it is") << QStringLiteral("Größe: 3 €, \U0001F642") << QStringLiteral("Größe: 3 €, \U0001F642");
+    QTest::newRow("markup is letters") << "<b>x</b> & <img src=\"a\">" << "<b>x</b> & <img src=\"a\">";
+    QTest::newRow("lines") << " one\r\n\n two\tthree \n" << "one two three";
+    QTest::newRow("control characters") << QString(QStringLiteral("a") + QChar(0) + QChar(27) + "[31mb") << "a [31mb";
+    QTest::newRow("a line turned around") << QStringLiteral("a\u202egnp.exe\u2066b\u200f") << "agnp.exeb";
+    QTest::newRow("half a letter") << QString(QStringLiteral("a") + QChar(0xd83d) + "b" + QChar(0xde42)) << "ab";
+    QTest::newRow("nothing to see") << " \n\t " << "";
+    QTest::newRow("too long") << QString(5000, u'x') << QString(200, u'x');
+    QTest::newRow("cut before a letter of two") << QString(199, u'x') + QStringLiteral("\U0001F642") << QString(199, u'x');
+}
+
+void TestSession::aNotesTextIsPlain()
+{
+    QFETCH(QString, text);
+    QFETCH(QString, taken);
+    QCOMPARE(NoteTalk::words(text, NoteTalk::kMostLetters), taken);
+}
+
+void TestSession::onlyWholeNotesAreTaken_data()
+{
+    QTest::addColumn<QString>("key");
+    QTest::addColumn<QVariant>("value");
+    QTest::addColumn<bool>("taken");
+    const double far = 1e9;
+    QTest::newRow("whole") << "object" << QVariant("wall") << true;
+    QTest::newRow("no id") << "id" << QVariant() << false;
+    QTest::newRow("an id of a half") << "id" << QVariant(1.5) << false;
+    QTest::newRow("a huge id") << "id" << QVariant(1e18) << false;
+    QTest::newRow("no text") << "text" << QVariant(" ") << false;
+    QTest::newRow("no place") << "position" << QVariant() << false;
+    QTest::newRow("two numbers") << "position" << QVariant(QVariantList{1, 2}) << false;
+    QTest::newRow("words for numbers") << "position" << QVariant(QVariantList{1, 2, "3"}) << false;
+    QTest::newRow("not a number") << "position" << QVariant(QVariantList{1, 2, qQNaN()}) << false;
+    QTest::newRow("too far") << "position" << QVariant(QVariantList{1, far, 2}) << false;
+    QTest::newRow("a way up is made") << "normal" << QVariant(QVariantList{0, 0, 0}) << true;
+}
+
+void TestSession::onlyWholeNotesAreTaken()
+{
+    QFETCH(QString, key);
+    QFETCH(QVariant, value);
+    QFETCH(bool, taken);
+    QVariantMap one{{"id", 3}, {"text", "too low"}, {"position", QVariantList{1, 2.5, 3}},
+                    {"normal", QVariantList{0, 0, 1}}, {"by", "Anna\n" + QString(100, u'x')}};
+    one[key] = value;
+    const auto note = NoteTalk::note(one);
+    QCOMPARE(note.has_value(), taken);
+    if (!taken)
+        return;
+    QCOMPARE(note->value("position").toList(), (QVariantList{1., 2.5, 3.}));
+    QCOMPARE(note->value("by").toString().size(), 40);
+    if (key == "normal")
+        QCOMPARE(note->value("normal").toList(), (QVariantList{0., 1., 0.}));
+}
+
+void TestSession::onlyWhatIsKnownIsAskedFor()
+{
+    const QVariantMap whole{{"id", 3}, {"text", "x"}, {"position", QVariantList{1, 2, 3}},
+                            {"normal", QVariantList{0, 1, 0}}, {"object", "wall"}, {"by", "somebody else"},
+                            {"file", "/etc/passwd"}};
+    const auto asked = [&](const char* what, const char* without = nullptr) {
+        QVariantMap message = whole;
+        message["note"] = what;
+        if (without)
+            message.remove(QLatin1String(without));
+        return NoteTalk::request(message);
+    };
+    // Nothing goes along that is not asked for, a name least of all
+    QCOMPARE(asked("add")->keys(), (QStringList{"normal", "note", "object", "position", "text"}));
+    QCOMPARE(asked("change")->keys(), (QStringList{"id", "note", "text"}));
+    QCOMPARE(asked("remove")->keys(), (QStringList{"id", "note"}));
+    QCOMPARE(asked("none")->keys(), (QStringList{"note"}));
+    QVERIFY(!asked("add", "position") && !asked("add", "text") && !asked("change", "id") && !asked("remove", "id"));
+    for (const char* other : {"", "all", "set", "gone", "done", "ADD", "write"})
+        QVERIFY2(!asked(other), other);
+    QVERIFY(!NoteTalk::request({{"note", QVariantMap()}}));
+}
+
+void TestSession::nobodyAsksWithoutEnd()
+{
+    NoteTalk::Budget budget;
+    int taken = 0;
+    for (int i = 0; i < 1000; ++i)
+        taken += budget.take();
+    QVERIFY2(taken >= 20 && taken <= 22, qPrintable(QString::number(taken)));
+    budget.pass(1);
+    QVERIFY(budget.take(5));
+    QVERIFY(!budget.take(5));
+    budget.pass(1000);
+    QVERIFY(budget.take(20));
+    QVERIFY(!budget.take());
 }
 
 QTEST_GUILESS_MAIN(TestSession)

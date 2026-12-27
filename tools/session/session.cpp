@@ -2,11 +2,15 @@
 
 #include "session.h"
 #include "sessioncode.h"
+#include "sessionnotefile.h"
+
+#include <claysandboxname.h>
 
 #include <QCoreApplication>
 #include <QDebug>
 #include <QDir>
 #include <QFileInfo>
+#include <QJSValue>
 #include <QJsonArray>
 #include <QMetaMethod>
 #include <QMetaProperty>
@@ -94,6 +98,8 @@ bool Session::open(QQmlEngine* engine)
 {
     if (m_room)
         return true;
+    static const int files = qmlRegisterType<SessionNoteFile>("Clayground.SessionParts", 1, 0, "Files");
+    Q_UNUSED(files)
     QQmlComponent component(engine, QUrl(QStringLiteral("qrc:/claysession/SessionRoom.qml")));
     m_room.reset(component.createWithInitialProperties(
         {{"session", QVariant::fromValue<QObject*>(this)}}));
@@ -104,6 +110,7 @@ bool Session::open(QQmlEngine* engine)
         return false;
     }
     QQmlEngine::setObjectOwnership(m_room.get(), QQmlEngine::CppOwnership);
+    opened();
     return true;
 }
 
@@ -111,8 +118,11 @@ void Session::close(bool now)
 {
     if (!m_room)
         return;
+    // While its engine and its own notes are there, the stage gets those back
+    m_room->setProperty("noteStage", QVariant::fromValue<QObject*>(nullptr));
     leaveScene();
     setPointing(false);
+    setNoting(false);
     // Says goodbye and stops listening now. The object goes later: this may
     // be called from one of its own functions.
     emit hangUp();
@@ -130,7 +140,11 @@ void Session::enterView(QObject* view)
     if (!m_room || !view)
         return;
     m_room->setProperty("stage", QVariant::fromValue<QObject*>(nullptr));
+    m_room->setProperty("noteStage", QVariant::fromValue<QObject*>(nullptr));
     standIn(view->property("scene"));
+    // Made anew in each window: what is drawn of the notes has a mesh of its
+    // own, and that stays behind in the one it was drawn in
+    m_room->setProperty("inWindow", true);
 }
 
 // Not through JS: a value of the sandbox's engine in this one outlives the
@@ -148,6 +162,8 @@ void Session::enterStage(QObject* stage)
     if (!m_room || !stage)
         return;
     m_room->setProperty("stage", QVariant::fromValue(stage));
+    // Through every save, with the page that is open in it
+    m_room->setProperty("noteStage", QVariant::fromValue(stage));
     standIn(QVariant::fromValue(stage));
 }
 
@@ -159,6 +175,7 @@ void Session::leaveScene()
     if (!m_room)
         return;
     m_room->setProperty("stage", QVariant::fromValue<QObject*>(nullptr));
+    m_room->setProperty("inWindow", false);
     standIn(QVariant::fromValue<QObject*>(nullptr));
 }
 
@@ -172,8 +189,50 @@ void Session::look()
         return;
     m_eyes = camera->property("scenePosition").value<QVector3D>();
     m_gaze = camera->property("sceneRotation").value<QQuaternion>();
-    if (m_pointing && m_mouse)
+    measure(*camera);
+    if ((m_pointing || m_noting) && m_mouse)
         aim();
+}
+
+// A headset has some 25 pixels a degree, and what is drawn of a note is made
+// for that. A window has fewer.
+void Session::measure(const QObject& camera)
+{
+    const auto* view = qobject_cast<QQuickItem*>(m_view.data());
+    const double angle = camera.property("fieldOfView").toDouble();
+    if (!view || view->height() < 1 || angle < 1)
+        return;
+    // In steps, as every other size builds the marks anew
+    const double size = qRound(qBound(1., 25 * angle / view->height(), 3.) * 5) / 5.;
+    if (qFuzzyCompare(size, m_enlarge))
+        return;
+    m_enlarge = size;
+    emit enlargeChanged();
+}
+
+void Session::setNoting(bool on)
+{
+    if (m_noting == on)
+        return;
+    m_noting = on;
+    m_points = false;
+    emit notingChanged();
+}
+
+QObject* Session::notes() const
+{
+    return m_room ? m_room->property("notes").value<QObject*>() : nullptr;
+}
+
+bool Session::noteAt(const QPointF& place)
+{
+    if (!m_room || !m_noting)
+        return false;
+    m_mouse = place;
+    look();
+    QVariant taken;
+    QMetaObject::invokeMethod(m_room.get(), "noteClicked", Q_RETURN_ARG(QVariant, taken));
+    return taken.toBool();
 }
 
 void Session::setPointing(bool on)
@@ -211,15 +270,37 @@ void Session::aim()
     const auto read = [&](const char* name) {
         return gadget->property(gadget->indexOfProperty(name)).readOnGadget(found.constData());
     };
+    const auto inScene = [&](qreal z) {
+        QVector3D out;
+        QMetaObject::invokeMethod(view, "mapTo3DScene", Q_RETURN_ARG(QVector3D, out),
+                                  Q_ARG(QVector3D, QVector3D(at.x(), at.y(), z)));
+        return out;
+    };
     m_meets = read("hitType").toInt() != 0;
     if (m_meets)
         m_end = read("scenePosition").value<QVector3D>();
     else
         // As far as the beam of a headset that meets nothing
-        QMetaObject::invokeMethod(view, "mapTo3DScene", Q_RETURN_ARG(QVector3D, m_end),
-                                  Q_ARG(QVector3D, QVector3D(at.x(), at.y(), 1000)));
+        m_end = inScene(1000);
     // Nothing was drawn yet, and nobody can say what is there
     m_points = m_meets || !m_end.isNull();
+    if (!m_noting || !m_points)
+        return;
+    m_lineFrom = inScene(0);
+    m_lineWay = (m_end - m_lineFrom).normalized();
+    // As long as the model's scale makes it
+    m_normal = m_meets ? read("sceneNormal").value<QVector3D>().normalized() : QVector3D();
+    // What an app calls the thing, or the nearest one it is a part of. The room
+    // gets the name and never the object, which is another engine's.
+    m_thing.clear();
+    QObject* hit = read("objectHit").value<QObject*>();
+    if (!hit)
+        hit = read("itemHit").value<QObject*>();
+    const QObject* scene = view->property("scene").value<QObject*>();
+    for (int i = 0; hit && hit != scene && i < 100 && m_thing.isEmpty(); ++i) {
+        m_thing = hit->objectName();
+        hit = hit->property("parent").value<QObject*>();
+    }
 }
 
 int Session::peopleShown() const
@@ -270,6 +351,7 @@ void HostSession::share(const QString& entry)
     const QFileInfo file(entry);
     m_share.setAbout({{"protocol", kProtocol}, {"clayground", version()}, {"host", name()},
                       {"sandbox", QString(file.dir().dirName() + u'/' + file.fileName())}});
+    setScene(ClayScene::sandboxName(entry));
     const bool first = m_entry != entry;
     m_entry = entry;
     m_whyNot.clear();
@@ -295,6 +377,7 @@ void HostSession::shareNothing()
     m_entry.clear();
     m_whyNot.clear();
     m_share.clear();
+    setScene({});
     emit changed();
 }
 
@@ -319,6 +402,9 @@ QString HostSession::line() const
         if (!added.isEmpty())
             what += QStringLiteral(" - new: %1").arg(added.mid(0, 3).join(QStringLiteral(", ")))
                 + (added.size() > 3 ? QStringLiteral(" and %1 more").arg(added.size() - 3) : QString());
+        if (m_notes > 0)
+            what += m_notes == 1 ? QStringLiteral(", and the note left in this scene")
+                                 : QStringLiteral(", and the %1 notes left in this scene").arg(m_notes);
         lines << what;
         if (!m_share.outside().isEmpty())
             lines << QStringLiteral("Not complete for the others: %1, from outside the folder.")
@@ -365,6 +451,14 @@ void HostSession::nodeWent(const QString& node)
 
 void HostSession::heard(const QString& node, const QVariantMap& message)
 {
+    if (message.contains("note")) {
+        const auto guest = m_guests.find(node);
+        // Without a word for anybody who has not proven the code, or has and is
+        // not in the scene
+        if (guest != m_guests.end() && guest->in && m_share.isProven(node))
+            hearNote(node, *guest, message);
+        return;
+    }
     m_share.hear(node, message);
 }
 
@@ -383,6 +477,7 @@ void HostSession::introduce(const QString& node, const QUrlQuery& query)
     if (guest->name.isEmpty())
         guest->name = QStringLiteral("Somebody");
     guest->in = in;
+    guest->reads = guest->reads && in;
     // The first version of a session's messages did not say which it is
     const QString why = misfit(QStringLiteral("%1's program").arg(guest->name),
                                plain(query.queryItemValue("v", QUrl::FullyDecoded)),
@@ -408,6 +503,121 @@ QJsonObject HostSession::aboutFor(const QString& node, const QUrlQuery& query)
     if (guest->id.isEmpty())
         guest->id = SessionCode::makeTag();
     return {{"guest", guest->id}, {"token", SessionCode::token(m_secret, guest->id)}};
+}
+
+// ---------------------------------------------------------------- notes
+
+void HostSession::opened()
+{
+    if (!m_scene.isEmpty())
+        emit sceneChanged();
+}
+
+void HostSession::setScene(const QString& scene)
+{
+    if (m_scene == scene)
+        return;
+    m_scene = scene;
+    m_notes = 0;
+    // The room opens the notes of that one, and shows them to this person
+    emit sceneChanged();
+    QStringList readers;
+    for (auto it = m_guests.cbegin(); it != m_guests.cend(); ++it)
+        if (it->reads)
+            readers << it.key();
+    if (!m_scene.isEmpty())
+        sendNotes(readers);
+}
+
+QString HostSession::notesAway() const
+{
+    return QStringLiteral("There is no scene now.");
+}
+
+void HostSession::keepsNotes(int count, const QString& file)
+{
+    if (count > 0 && file != m_notesFile) {
+        m_notesFile = file;
+        // What is in them stays out of the log
+        qInfo().noquote() << "Session: the notes of this scene are kept in" << file;
+    }
+    if (count == m_notes)
+        return;
+    m_notes = count;
+    emit changed();
+}
+
+void HostSession::hearNote(const QString& node, Guest& guest, const QVariantMap& message)
+{
+    if (message.value("note").toString() == QLatin1String("all")) {
+        // It costs more than one of the others
+        if (!guest.notes.take(5))
+            return;
+        guest.reads = true;
+        if (!m_scene.isEmpty())
+            sendNotes({node});
+        return;
+    }
+    const int ref = message.value("ref").toInt();
+    const auto answer = [&](const QString& why) {
+        emit say(node, {{"note", "done"}, {"ref", ref}, {"why", why}});
+    };
+    if (!guest.notes.take()) {
+        answer(QStringLiteral("fast"));
+        return;
+    }
+    if (m_scene.isEmpty() || message.value("scene").toString() != m_scene) {
+        answer(QStringLiteral("other"));
+        return;
+    }
+    const auto request = NoteTalk::request(message);
+    // A copy: what it brings about may change who is there
+    const QString by = guest.name;
+    answer(request ? doNote(*request, by) : QStringLiteral("bad"));
+}
+
+void HostSession::askNote(int ref, const QVariantMap& request)
+{
+    const auto clean = NoteTalk::request(request);
+    emit noteAnswered(ref, m_scene.isEmpty() ? QStringLiteral("other")
+                               : clean ? doNote(*clean, name()) : QStringLiteral("bad"));
+}
+
+QString HostSession::doNote(const QVariantMap& request, const QString& by)
+{
+    QVariant why = QStringLiteral("bad");
+    if (room())
+        QMetaObject::invokeMethod(room(), "doNote", Q_RETURN_ARG(QVariant, why),
+                                  Q_ARG(QVariant, request), Q_ARG(QVariant, by));
+    return why.toString();
+}
+
+void HostSession::tellNote(const QVariantMap& news)
+{
+    emit noteNews(news);
+    const auto guests = m_guests;
+    for (auto it = guests.cbegin(); it != guests.cend(); ++it)
+        if (it->reads && it->in)
+            emit say(it.key(), news);
+}
+
+void HostSession::sendNotes(const QStringList& nodes)
+{
+    QVariant found;
+    if (nodes.isEmpty() || !room()
+        || !QMetaObject::invokeMethod(room(), "allNotes", Q_RETURN_ARG(QVariant, found)))
+        return;
+    if (found.metaType() == QMetaType::fromType<QJSValue>())
+        found = found.value<QJSValue>().toVariant();
+    const QVariantList all = found.toList();
+    qsizetype from = 0;
+    do {
+        const QVariantMap piece{{"note", "all"}, {"scene", m_scene}, {"notes", all.mid(from, NoteTalk::kPiece)},
+                                {"first", from == 0}, {"last", from + NoteTalk::kPiece >= all.size()}};
+        for (const QString& node : nodes)
+            emit say(node, piece);
+        from += NoteTalk::kPiece;
+    } while (from < all.size());
 }
 
 void HostSession::ownNumberIs(int number)
@@ -499,11 +709,64 @@ bool GuestSession::enter(QQmlEngine* engine, const QString& typed)
 
 void GuestSession::go(Phase phase)
 {
+    const bool comes = phase == Inside && m_phase != Inside;
     m_phase = phase;
     // Not in the session yet, or not any more
     if (phase != Inside)
         setPointing(false);
+    if (phase != Inside)
+        m_notesReady = false;
     emit changed();
+    // In the scene they belong to. By then the host has heard that this person
+    // agreed, and has proven the code.
+    if (comes)
+        emit say(m_hostNode, {{"note", "all"}});
+}
+
+QString GuestSession::notesAway() const
+{
+    return m_phase == Inside ? QStringLiteral("The notes are still on their way.")
+                             : QStringLiteral("The connection is lost. This can be done when it is back.");
+}
+
+void GuestSession::askNote(int ref, const QVariantMap& request)
+{
+    QVariantMap message = request;
+    message.insert("ref", ref);
+    emit say(m_hostNode, message);
+}
+
+void GuestSession::hearNote(const QVariantMap& message)
+{
+    const QString what = message.value("note").toString();
+    if (what == QLatin1String("done")) {
+        emit noteAnswered(message.value("ref").toInt(), plain(message.value("why").toString()));
+        return;
+    }
+    if (what == QLatin1String("all")) {
+        if (message.value("first").toBool())
+            m_coming.clear();
+        const QVariantList piece = message.value("notes").toList().mid(0, NoteTalk::kPiece);
+        for (const QVariant& one : piece)
+            if (const auto note = NoteTalk::note(one); note && m_coming.size() < NoteTalk::kMostNotes)
+                m_coming << *note;
+        if (!message.value("last").toBool())
+            return;
+        emit notesTaken(message.value("scene").toString().left(300), std::exchange(m_coming, {}));
+        m_notesReady = true;
+        emit changed();
+        return;
+    }
+    // News are about a list that is there
+    if (!m_notesReady)
+        return;
+    if (what == QLatin1String("set")) {
+        if (const auto note = NoteTalk::note(message.value("one")))
+            emit noteNews({{"note", what}, {"one", *note}});
+    } else if (what == QLatin1String("gone") || what == QLatin1String("none")) {
+        emit noteNews({{"note", what}, {"id", message.value("id").toInt()},
+                       {"by", plain(message.value("by").toString())}});
+    }
 }
 
 void GuestSession::setNotice(const QString& notice)
@@ -696,8 +959,13 @@ void GuestSession::nodeWent(const QString&)
 
 void GuestSession::heard(const QString& node, const QVariantMap& message)
 {
-    if (node == m_hostNode)
+    if (node != m_hostNode)
+        return;
+    if (!message.contains("note"))
         m_carrier.hear(message);
+    // From a host that has proven the code, to somebody who has agreed
+    else if (m_known && m_phase == Inside)
+        hearNote(message);
 }
 
 void GuestSession::failed(const QString& reason, const QString& message)

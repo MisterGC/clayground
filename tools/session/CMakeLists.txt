@@ -17,6 +17,8 @@ add_library (${PROJECT_NAME} STATIC
     carrier.h
     livesource.cpp
     livesource.h
+    notetalk.cpp
+    notetalk.h
     sandboxshare.cpp
     sandboxshare.h
     session.cpp
@@ -25,6 +27,7 @@ add_library (${PROJECT_NAME} STATIC
     sessioncarrier.h
     sessioncode.cpp
     sessioncode.h
+    sessionnotefile.h
 )
 
 # How a person looks to the others is the example's (#702): one body, one way to
@@ -35,13 +38,17 @@ set_source_files_properties(${_meet}/poses.js PROPERTIES QT_RESOURCE_ALIAS poses
 # And a beam looks as it does in a headset (#734). The files that draw it know
 # nothing of VR, so a build without Qt's VR module has them, too.
 set(_xr ${CMAKE_CURRENT_SOURCE_DIR}/../../plugins/clay_xr)
-foreach(_file HandRay.qml hand_ray.vert hand_ray.frag)
+# So do the notes in a scene (#735) and what is drawn of them (#747).
+set(_from_xr HandRay.qml hand_ray.vert hand_ray.frag
+             SceneNotes.qml NoteMarks.qml note_mark.vert note_mark.frag)
+foreach(_file ${_from_xr})
     set_source_files_properties(${_xr}/${_file} PROPERTIES QT_RESOURCE_ALIAS ${_file})
 endforeach()
+list(TRANSFORM _from_xr PREPEND ${_xr}/)
 qt_add_resources(${PROJECT_NAME} claysession_qml
     PREFIX "/claysession"
-    FILES SessionRoom.qml Beam.qml ${_meet}/Person.qml ${_meet}/poses.js
-          ${_xr}/HandRay.qml ${_xr}/hand_ray.vert ${_xr}/hand_ray.frag
+    FILES SessionRoom.qml Beam.qml NoteFile.qml ${_meet}/Person.qml ${_meet}/poses.js
+          ${_from_xr}
 )
 
 target_include_directories(${PROJECT_NAME} PUBLIC .)
