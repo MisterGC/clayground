@@ -37,7 +37,7 @@ concurrency:
 
 env:
   # The Qt the CI workflow (main.yml) builds with
-  QT_VERSION: '6.10.1'
+  QT_VERSION: '6.11.3'
   QT_MODULES: 'qtmultimedia qtquick3d qtquick3dphysics qtquicktimeline qtshadertools qt5compat qtimageformats'
   AQT_VERSION: '>=3.2.0'
   # The example that is packaged: topdown imports Network (libdatachannel,

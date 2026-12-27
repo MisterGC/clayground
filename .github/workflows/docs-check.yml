@@ -42,8 +42,8 @@ concurrency:
 
 env:
   # WASM requires exact version (wildcards not supported by aqtinstall for wasm target)
-  QT_VERSION_WASM: '6.10.1'
-  QT_VERSION_HOST: '6.10.1'
+  QT_VERSION_WASM: '6.11.3'
+  QT_VERSION_HOST: '6.11.3'
   # Note: qtquick3dphysics excluded - crashes browser in WASM (not yet supported)
   QT_MODULES: 'qtmultimedia qtquick3d qtquicktimeline qtshadertools qt5compat qtimageformats'
   EMSDK_VERSION: '4.0.7'

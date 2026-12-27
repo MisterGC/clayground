@@ -39,16 +39,12 @@ concurrency:
 
 
 env:
-  # Pin to 6.10.1 - wildcard causes issues when new versions are released (checksum propagation delays)
-  # The WASM pin was re-measured against 6.11.1 on 2026-09-19 (#264) and stays:
-  # the four browser audio gates below pass on both, with the same markers and
-  # peak RMS within noise, and Music still reports position 0 through a whole
-  # track on 6.11.1. What 6.11.1 does cost is 2.6 MB of raw wasm (39,190,933
-  # -> 41,936,825 bytes), leaving 6 KB under the 40 MB the size report warns
-  # at. Measure again once 6.12 is out - it replaces the OpenAL backend behind
-  # QAudioSink/QAudioSource on wasm with WebAudio AudioWorklets.
-  QT_VERSION: '6.10.1'
-  QT_VERSION_WASM: '6.10.1'
+  # One Qt version for every platform, the Quest included; package.yml,
+  # docs-check.yml and release-dev-server.yml pin the same. Pinned, because a
+  # wildcard fails while a new version is still being copied to the mirrors.
+  # A release needs a version without a published high CVE (qt_cve_check.py).
+  QT_VERSION: '6.11.3'
+  QT_VERSION_WASM: '6.11.3'
   QT_MODULES: 'qtmultimedia qtquick3d qtquick3dphysics qtquicktimeline qtshadertools qt5compat qtimageformats'
   CMAKE_BUILD_TYPE: Release
   AQT_VERSION: '>=3.2.0'
@@ -57,7 +53,7 @@ env:
   # page "VR Setup on a Mac" use (#675). Qt is newer here than above: Qt 6.11
   # is what the Quest apps are built with, and Clayground.Xr's still screen
   # needs it.
-  QT_VERSION_ANDROID: '6.11.1'
+  QT_VERSION_ANDROID: '6.11.3'
   ANDROID_PACKAGES: 'platform-tools platforms;android-36 build-tools;36.0.0 ndk;27.2.12479018'
   ANDROID_NDK_VERSION: '27.2.12479018'
 
