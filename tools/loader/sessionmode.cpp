@@ -209,6 +209,7 @@ void SessionMode::watchMouse(bool on)
         m_watched->removeEventFilter(this);
     m_watched = nullptr;
     m_press.reset();
+    m_doubleClick = Nothing;
     if (!on)
         return;
     const auto widgets = m_container->findChildren<QQuickWidget*>();
@@ -252,12 +253,24 @@ bool SessionMode::eventFilter(QObject* watched, QEvent* event)
 // sandbox. Anything else is, with the press before it.
 bool SessionMode::takeForNote(QMouseEvent* event)
 {
+    // The page is open by the second press of a double click, which was for the
+    // note as the first one
+    const auto type = event->type();
+    if (type == QEvent::MouseButtonPress)
+        m_doubleClick = Nothing;
+    else if (type == QEvent::MouseButtonDblClick && m_doubleClick == Opened)
+        m_doubleClick = SecondPress;
+    if (m_doubleClick == SecondPress) {
+        if (type == QEvent::MouseButtonRelease)
+            m_doubleClick = Nothing;
+        return true;
+    }
     const auto* notes = session()->notes();
     if (!session()->noting() || !notes || notes->property("writing").toBool()) {
         giveBack();
         return false;
     }
-    switch (event->type()) {
+    switch (type) {
     case QEvent::MouseButtonPress:
     case QEvent::MouseButtonDblClick:
         giveBack();
@@ -278,6 +291,7 @@ bool SessionMode::takeForNote(QMouseEvent* event)
         m_card->keepClearOf(event->position().toPoint());
         if (event->button() == Qt::LeftButton && session()->noteAt(event->position())) {
             m_press.reset();
+            m_doubleClick = Opened;
             return true;
         }
         giveBack();

@@ -1763,6 +1763,15 @@ void TestSession::aNoteByMouseAndKeyboard()
     QTest::mouseClick(part<QPushButton>("sessionNotes"), Qt::LeftButton);
     // Not QTRY_VERIFY, which clicks once more when it has worked
     QVERIFY(QTest::qWaitFor([&] { click(over(0.5, 0.5)); return text->isVisible(); }, 5000));
+    // The second half of a double click is for the note as well
+    const int before = clicks();
+    send(QEvent::MouseButtonDblClick, over(0.5, 0.5), Qt::LeftButton, Qt::LeftButton);
+    send(QEvent::MouseButtonRelease, over(0.5, 0.5), Qt::LeftButton, {});
+    QCOMPARE(clicks(), before);
+    // And the next click is the sandbox's again while the page is open
+    click(over(0.2, 0.8));
+    QCOMPARE(clicks(), before + 1);
+    text->setFocus();
     QTest::keyClicks(text, "Too low");
     picture("note-new");
     QTest::keyClick(text, Qt::Key_Return);

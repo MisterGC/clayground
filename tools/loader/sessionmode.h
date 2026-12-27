@@ -89,6 +89,7 @@ private:
     NoteCard* m_card = nullptr;
     std::unique_ptr<QMouseEvent> m_press;   // held back until it is known whose it is
     bool m_givesBack = false;
+    enum { Nothing, Opened, SecondPress } m_doubleClick = Nothing;  // of the click that opened a page
     ViewPlace m_place;
     QPointer<QQuickWidget> m_watched;
     QString m_version;          // the folder last copied from
