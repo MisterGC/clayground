@@ -28,6 +28,8 @@ add_library (${PROJECT_NAME} STATIC
     claysettle.h
     claystorage.cpp
     claystorage.h
+    claythings.cpp
+    claythings.h
 )
 
 target_include_directories(${PROJECT_NAME} PUBLIC .)

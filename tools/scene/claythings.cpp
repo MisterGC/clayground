@@ -1,0 +1,144 @@
+// (c) Clayground Contributors - MIT License, see "LICENSE" file
+
+#include "claythings.h"
+
+#include <QMatrix4x4>
+#include <QMetaProperty>
+#include <QQmlEngine>
+#include <QQmlListReference>
+#include <QSet>
+#include <QVariant>
+#include <functional>
+
+namespace ClayScene {
+namespace {
+
+// A scene is not endless, and neither is a question about it
+constexpr int kMostNodes = 20000;
+
+bool isPart(const QObject* node, const QQmlEngine* engine)
+{
+    const auto* of = qmlEngine(node);
+    return (!of || of == engine) && node->property("visible").toBool();
+}
+
+// All below it, level by level. False from `visit` ends it.
+void walkNodes(QObject* scene, const std::function<bool(QObject*)>& descend,
+               const std::function<bool(QObject*)>& visit)
+{
+    QList<QObject*> nodes{scene};
+    for (qsizetype i = 0; i < nodes.size() && i < kMostNodes; ++i) {
+        const QQmlListReference children(nodes[i], "children");
+        for (qsizetype c = 0; c < children.size(); ++c) {
+            QObject* child = children.at(c);
+            if (!child || !descend(child))
+                continue;
+            if (!visit(child))
+                return;
+            nodes << child;
+        }
+    }
+}
+
+bool canBeTold(const QString& name)
+{
+    if (name.isEmpty() || name.size() > kMostNameLetters || name != name.trimmed())
+        return false;
+    for (const QChar c : name)
+        if (!c.isPrint() || c == u'[' || c == u']')
+            return false;
+    return true;
+}
+
+// The box around a model, as its corners in the scene
+struct Box
+{
+    QVector3D low, high;
+    bool any = false;
+
+    void take(const QVector3D& corner)
+    {
+        for (int i = 0; i < 3; ++i) {
+            low[i] = any ? qMin(low[i], corner[i]) : corner[i];
+            high[i] = any ? qMax(high[i], corner[i]) : corner[i];
+        }
+        any = true;
+    }
+};
+
+void addModel(Box& box, QObject* node)
+{
+    // One model that is drawn at many places says nothing about where
+    if (node->property("instancing").value<QObject*>())
+        return;
+    const QVariant bounds = node->property("bounds");
+    const QMetaObject* meta = bounds.metaType().metaObject();
+    if (!meta || meta->indexOfProperty("minimum") < 0)
+        return;
+    const auto read = [&](const char* name) {
+        return meta->property(meta->indexOfProperty(name)).readOnGadget(bounds.constData()).value<QVector3D>();
+    };
+    const QVector3D low = read("minimum"), high = read("maximum");
+    // It has no size before it was drawn once, but it is somewhere
+    if (!(high.x() >= low.x() && high.y() >= low.y() && high.z() >= low.z()) || high == low) {
+        box.take(node->property("scenePosition").value<QVector3D>());
+        return;
+    }
+    const auto transform = node->property("sceneTransform").value<QMatrix4x4>();
+    for (int i = 0; i < 8; ++i)
+        box.take(transform.map(QVector3D((i & 1) ? high.x() : low.x(), (i & 2) ? high.y() : low.y(),
+                                         (i & 4) ? high.z() : low.z())));
+}
+
+} // namespace
+
+QStringList thingNames(QObject* scene, const QQmlEngine* engine)
+{
+    QStringList out;
+    QSet<QString> seen;
+    qsizetype letters = 0;
+    if (!scene)
+        return out;
+    walkNodes(scene, [&](QObject* node) { return isPart(node, engine); }, [&](QObject* node) {
+        const QString name = node->objectName();
+        if (!canBeTold(name) || seen.contains(name))
+            return true;
+        letters += name.size();
+        if (out.size() >= kMostNames || letters > kMostLettersOfNames)
+            return false;
+        seen << name;
+        out << name;
+        return true;
+    });
+    return out;
+}
+
+QObject* thingNamed(QObject* scene, const QQmlEngine* engine, const QString& name)
+{
+    QObject* found = nullptr;
+    if (!scene || name.isEmpty())
+        return found;
+    walkNodes(scene, [&](QObject* node) { return isPart(node, engine); }, [&](QObject* node) {
+        if (node->objectName() == name)
+            found = node;
+        return !found;
+    });
+    return found;
+}
+
+std::optional<QVector3D> middleOf(QObject* thing)
+{
+    if (!thing || thing->metaObject()->indexOfProperty("scenePosition") < 0)
+        return std::nullopt;
+    Box box;
+    addModel(box, thing);
+    walkNodes(thing, [](QObject* node) { return node->property("visible").toBool(); }, [&](QObject* node) {
+        addModel(box, node);
+        return true;
+    });
+    if (box.any)
+        return (box.low + box.high) / 2;
+    return thing->property("scenePosition").value<QVector3D>();
+}
+
+} // namespace ClayScene

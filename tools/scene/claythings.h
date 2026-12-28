@@ -1,0 +1,35 @@
+// (c) Clayground Contributors - MIT License, see "LICENSE" file
+#pragma once
+
+#include <QStringList>
+#include <QVector3D>
+#include <optional>
+
+class QObject;
+class QQmlEngine;
+
+namespace ClayScene {
+
+// What stands in a 3D scene and has a name (#763), so that somebody who does not
+// see the scene can talk about it and show it.
+//
+// `scene` is a Node, for instance View3D.scene. What another engine than
+// `engine` made in it is no part of the scene: the people of a session, for
+// instance. Neither is what is not visible.
+
+// Each `objectName` once, what is further out first. No more than somebody can
+// be told with a question; a name with a line break or a bracket is left out, as
+// brackets are what a thing is marked with in an answer.
+constexpr int kMostNames = 200;
+constexpr int kMostNameLetters = 100;
+constexpr int kMostLettersOfNames = 4000;
+QStringList thingNames(QObject* scene, const QQmlEngine* engine);
+
+// The first one with this name, or null
+QObject* thingNamed(QObject* scene, const QQmlEngine* engine, const QString& name);
+
+// The middle of all that is drawn of it, in the scene; where it is when it
+// draws nothing. Nothing for what is not in a 3D scene.
+std::optional<QVector3D> middleOf(QObject* thing);
+
+} // namespace ClayScene

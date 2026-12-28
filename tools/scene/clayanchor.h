@@ -6,6 +6,8 @@
 #include <QPointF>
 #include <QRectF>
 #include <QString>
+#include <QVector3D>
+#include <optional>
 
 class QObject;
 class QQuickItem;
@@ -47,11 +49,16 @@ QJsonObject resolveAnchor(QQuickItem* root, const QRectF& rect,
 
 // What a person means who points at this place of the root, for somebody who is
 // told and does not see it (#762): `name`, `kind` and `source`, each only when
-// there is one. Null when they point at nothing that can be told.
+// there is one. Null when they point at nothing that can be told. In a 3D scene
+// `at` is the place they point at (#763), as [x, y, z]; it is not for the
+// agent's service, see takePlace().
 QJsonValue pointedAt(QQuickItem* root, const QPointF& at);
 // The same for a thing that is known already, as a headset's pointer has it:
 // the thing itself, or the nearest one with a name that it is a part of
 QJsonValue pointedAt(const QObject* thing);
+// Takes the place out again; nothing when there is none
+std::optional<QVector3D> takePlace(QJsonValue& pointed);
+QJsonValue withPlace(const QJsonValue& pointed, const QVector3D& place);
 
 // Where a stored anchor is on screen NOW - the half that lets an annotation
 // follow its object across a camera move, a reload or a restart.

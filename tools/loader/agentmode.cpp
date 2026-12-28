@@ -131,7 +131,10 @@ void AgentMode::share()
 void AgentMode::ask(const QByteArray& wav, const QJsonValue& pointsAt)
 {
     const QString name = m_loader->sessionName();
-    m_talk.ask(wav, name.isEmpty() ? Session::ownName() : name, pointsAt);
+    // The place is not for the service
+    QJsonValue thing = pointsAt;
+    ClayScene::takePlace(thing);
+    m_talk.ask(wav, name.isEmpty() ? Session::ownName() : name, thing);
 }
 
 void AgentMode::hear(const QByteArray& wav)
