@@ -1,6 +1,7 @@
 // (c) Clayground Contributors - MIT License, see "LICENSE" file
 #pragma once
 
+#include "agentshare.h"
 #include "livesource.h"
 #include "notetalk.h"
 #include "sandboxshare.h"
@@ -64,13 +65,17 @@ class Session : public QObject
     Q_PROPERTY(int mostNotes READ mostNotes CONSTANT)
     // Of the host alone: what the notes of its sandbox are kept under
     Q_PROPERTY(QString scene READ scene NOTIFY sceneChanged)
+    // What this person sees of a talk with the agent (#762), as AgentWords has
+    // it; without anything in it for nothing. The room shows it in a headset.
+    Q_PROPERTY(QVariantMap agentWords READ agentWords NOTIFY agentWordsChanged)
 
 public:
     // What another version of the session's messages is called. Raise it
     // whenever an older build would take them for something else.
     // 2: a person's pose says where they point (#746).
     // 3: the host keeps the notes of everybody (#747).
-    static constexpr int kProtocol = 3;
+    // 4: one headset can ask the host's agent, everybody hears it (#762).
+    static constexpr int kProtocol = 4;
 
     ~Session() override;
 
@@ -143,6 +148,9 @@ public:
     // From the room: this person wants something done
     Q_INVOKABLE virtual void askNote(int ref, const QVariantMap& request) = 0;
 
+    void setAgentWords(const AgentWords& words);
+    QVariantMap agentWords() const { return m_agentWords.isEmpty() ? QVariantMap() : m_agentWords.toMap(); }
+
     // How many of the others are shown, for the tests
     int peopleShown() const;
     QObject* room() const { return m_room.get(); }
@@ -163,6 +171,7 @@ signals:
     void notingChanged();
     void enlargeChanged();
     void sceneChanged();
+    void agentWordsChanged();
     // From the room: a note is opened, closed, or something about it is new
     void draftChanged();
     // To the room. A host's node takes no part until it is let in.
@@ -203,6 +212,7 @@ private:
     QVector3D m_lineWay;
     qreal m_enlarge = 1;
     bool m_noting = false;
+    AgentWords m_agentWords;
     int m_port = 0;
 };
 
@@ -233,6 +243,9 @@ public:
     QString code() const { return m_code; }
     // What the person at the desk reads: the code, who is there, what goes
     QString line() const;
+
+    // Everybody hears the host's agent, once there is one
+    AgentShare& agent() { return m_agent; }
 
     // The host keeps the notes, those of this scene from before included
     QString scene() const override { return m_scene; }
@@ -275,6 +288,7 @@ private:
     QString m_secret;
     QByteArray m_key;
     SandboxShare m_share;
+    AgentShare m_agent;
     QString m_entry;
     QString m_whyNot;
     QString m_news;
@@ -332,6 +346,10 @@ public:
     // The scene of this version is shown: the older ones can go
     void shown(const QString& versionFolder);
 
+    // This one has a button to ask the host's agent with. Before enter().
+    void setCanAsk(bool can) { m_canAsk = can; }
+    void sayAgent(const QVariantMap& message);
+
     bool notesReady() const override { return m_notesReady; }
     QString notesAway() const override;
     void askNote(int ref, const QVariantMap& request) override;
@@ -341,6 +359,10 @@ public:
     void heard(const QString& node, const QVariantMap& message) override;
     void roomsFound(const QVariantList& rooms) override;
     void failed(const QString& reason, const QString& message) override;
+
+signals:
+    // agentshare.h says what
+    void agentSaid(const QVariantMap& message);
 
 private:
     void go(Phase phase);
@@ -371,6 +393,7 @@ private:
     QString m_token;                // and what only that host can make for it
     bool m_other = false;           // another host than the one agreed to
     bool m_agreed = false;
+    bool m_canAsk = false;
     bool m_known = false;           // the host has proven the code
     bool m_notesReady = false;      // all of them have come
     QVariantList m_coming;          // those of a list that is on its way
