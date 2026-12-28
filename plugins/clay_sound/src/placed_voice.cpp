@@ -15,6 +15,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <utility>
 #include <vector>
 
 namespace clay::sound {
@@ -24,6 +25,8 @@ namespace {
 constexpr int BUFFER_MS = 100;
 // A device that takes nothing would leave whoever waits for the end waiting
 constexpr int PATIENCE_MS = 3000;
+
+std::atomic<int> streams{ 0 };
 
 // One for all voices, as a voice is a sentence and they come one after the other
 QThread *voiceThread()
@@ -56,7 +59,7 @@ public:
     {
     }
     // First the device, which may be reading at this moment
-    ~Worker() override { delete sink_; }
+    ~Worker() override { close(); }
 
     void begin(const QAudioDevice &device)
     {
@@ -73,7 +76,8 @@ public:
         const double seconds = voice_.seconds();
         mixer_ = std::make_unique<EarMixer>(std::move(voice_), format.sampleRate());
         open(QIODevice::ReadOnly);
-        sink_ = new QAudioSink(device, format, this);
+        sink_ = new QAudioSink(device, format);
+        ++streams;
         sink_->setBufferSize(format.bytesForDuration(BUFFER_MS * 1000));
         connect(sink_, &QAudioSink::stateChanged, this, [this](QAudio::State state) {
             if (state == QAudio::StoppedState)
@@ -118,14 +122,26 @@ protected:
     bool isSequential() const override { return true; }
 
 private:
+    // Not stop(), which is also what the destructor of a running one does: with
+    // Qt 6.11.3 on Android the stream then waits to have played its buffer, keeps
+    // itself until it hears of that and never does. 40 sentences later the system
+    // gave the app no more (#771). What there was to hear has been heard by now.
+    void close()
+    {
+        if (!sink_)
+            return;
+        sink_->disconnect(this);
+        sink_->reset();
+        // It may be the one calling
+        std::exchange(sink_, nullptr)->deleteLater();
+        --streams;
+    }
+
     void end(bool toTheEnd, bool opened, const QString &why)
     {
         if (std::exchange(done_, true))
             return;
-        if (sink_) {
-            sink_->disconnect(this);
-            sink_->stop();
-        }
+        close();
         emit ended(toTheEnd, opened, why);
     }
 
@@ -162,6 +178,11 @@ void PlacedVoice::play()
     primeAudioDevices();
     const QAudioDevice device = QMediaDevices::defaultAudioOutput();
     QMetaObject::invokeMethod(worker_, [worker = worker_, device] { worker->begin(device); }, Qt::QueuedConnection);
+}
+
+int PlacedVoice::openStreams()
+{
+    return streams;
 }
 
 qint64 PlacedVoice::positionMs() const

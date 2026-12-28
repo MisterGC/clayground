@@ -7,13 +7,16 @@
 #include "ear_mixer.h"
 #include "engine/pcm_buffer.h"
 #include "microphone.h"
+#include "placed_voice.h"
 #include "speech_format.h"
 #include "speech_player.h"
 #include "speech_recorder.h"
 #include "speech_state.h"
 
+#include <QAudioDevice>
 #include <QAudioOutput>
 #include <QGuiApplication>
+#include <QMediaDevices>
 #include <QMediaPlayer>
 #include <QTemporaryDir>
 #include <QtMath>
@@ -122,6 +125,7 @@ private slots:
     void fromTheMiddleNothingIsChanged();
     void aHeadThatTurnsMakesNoClick();
     void aPlacedVoicePlaysToItsEnd();
+    void aPlacedVoiceGivesTheDeviceBack();
 };
 
 void SpeechTest::initTestCase()
@@ -665,6 +669,55 @@ void SpeechTest::aPlacedVoicePlaysToItsEnd()
     player.play();
     QTRY_COMPARE(finished.count(), 5);
     QCOMPARE(finished.at(4).at(0).toBool(), true);
+}
+
+// However it ends. A phone or a headset gives an app 40 streams and no more.
+void SpeechTest::aPlacedVoiceGivesTheDeviceBack()
+{
+    SpeechPlayer player;
+    player.setPlaced(true);
+    QSignalSpy finished(&player, &SpeechPlayer::finished);
+    int most = 0;
+    QTimer often;
+    connect(&often, &QTimer::timeout, this, [&most] { most = std::max(most, PlacedVoice::openStreams()); });
+    often.start(1);
+
+    const QByteArray brief = speechWav(tone(440, 0.03, SPEECH_RATE)), lengthy = speechWav(tone(440, 5, SPEECH_RATE));
+    for (int i = 1; i <= 15; ++i) {
+        player.play(brief);
+        QTRY_COMPARE(finished.count(), i);
+        QVERIFY(finished.last().at(0).toBool());
+    }
+    QTRY_COMPARE(PlacedVoice::openStreams(), 0);
+
+    finished.clear();
+    for (int i = 1; i <= 15; ++i) {
+        player.play(lengthy);
+        QTest::qWait(i % 3 * 40);
+        player.stop();
+        QCOMPARE(finished.count(), i);
+    }
+    QTRY_COMPARE(PlacedVoice::openStreams(), 0);
+
+    for (int i = 1; i <= 15; ++i) {
+        player.play(lengthy);
+        QTest::qWait(i % 3 * 40);
+    }
+    // The last one is still there, where there is a device at all
+    QTRY_VERIFY(PlacedVoice::openStreams() <= 1);
+    player.stop();
+    QTRY_COMPARE(PlacedVoice::openStreams(), 0);
+
+    // And one that goes with its player
+    {
+        SpeechPlayer other;
+        other.setPlaced(true);
+        other.play(lengthy);
+        QTest::qWait(100);
+    }
+    QTRY_COMPARE(PlacedVoice::openStreams(), 0);
+    if (!QMediaDevices::defaultAudioOutput().isNull())
+        QVERIFY2(most >= 1 && most <= 3, qPrintable(QString::number(most)));
 }
 
 QTEST_MAIN(SpeechTest)

@@ -33,6 +33,10 @@ public:
     qint64 lengthMs() const { return lengthMs_; }
     qint64 positionMs() const;
 
+    // How many voices have the output device at this moment. A system gives an app
+    // only so many streams, Android 40, and after that it is silent.
+    static int openStreams();
+
 signals:
     // Once. `opened` is false when no device took it and nothing was heard.
     void ended(bool toTheEnd, bool opened, const QString &why);
