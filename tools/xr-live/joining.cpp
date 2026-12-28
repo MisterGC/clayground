@@ -66,8 +66,11 @@ void Joining::askHeld(bool held)
 void Joining::enter(const QString& code)
 {
     // The others stand on the stage, which stays through every save
-    if (m_guest.enter(m_engine, code))
-        m_guest.enterStage(m_stage);
+    if (!m_guest.enter(m_engine, code))
+        return;
+    m_guest.enterStage(m_stage);
+    // Nothing of it is made before the host says that there is one (#763)
+    m_agent.figure().enterStage(m_engine, m_stage);
 }
 
 void Joining::leave()

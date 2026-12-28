@@ -23,6 +23,8 @@ QLabel* plainLabel(const char* name, QWidget* parent)
 }
 constexpr int kMargin = 12;
 constexpr int kWidest = 640;
+constexpr int kWidestOver = 420;    // the character's head
+constexpr int kBeside = 60;
 } // namespace
 
 AgentBar::AgentBar(QWidget* parent)
@@ -218,7 +220,7 @@ void AgentCard::show(const QString& question, const QString& answer, const QStri
 void AgentCard::put()
 {
     const QWidget* scene = parentWidget();
-    const int width = qMin(kWidest, scene->width() - 2 * kMargin);
+    const int width = qMin(m_head ? kWidestOver : kWidest, scene->width() - 2 * kMargin);
     const int inner = width - 2 * kMargin;
     int height = 0;
     for (auto* label : {m_question, m_answer, m_notice}) {
@@ -234,9 +236,41 @@ void AgentCard::put()
     setAttribute(Qt::WA_TransparentForMouseEvents, !scrolls);
     m_scroll->setVerticalScrollBarPolicy(scrolls ? Qt::ScrollBarAsNeeded : Qt::ScrollBarAlwaysOff);
     const int tall = qMin(needed, most);
-    setGeometry((scene->width() - width) / 2, scene->height() - tall - kMargin, width, tall);
+    resize(width, tall);
+    stand();
     layout()->activate();
     m_page->layout()->activate();
+}
+
+void AgentCard::standOver(const std::optional<QPointF>& head)
+{
+    if (m_head == head)
+        return;
+    const bool other = m_head.has_value() != head.has_value();
+    m_head = head;
+    if (!isVisible())
+        return;
+    if (other)
+        put();
+    else
+        stand();
+}
+
+void AgentCard::stand()
+{
+    const QWidget* scene = parentWidget();
+    const int right = scene->width() - width() - kMargin, low = scene->height() - height() - kMargin;
+    if (!m_head) {
+        move((scene->width() - width()) / 2, low);
+        return;
+    }
+    QPoint at(qRound(m_head->x()) - width() / 2, qRound(m_head->y()) - height());
+    if (at.y() < kMargin) {
+        // No room above: beside its head, on the side that has more
+        at.setX(qRound(m_head->x()) + (m_head->x() < scene->width() / 2.0 ? kBeside : -kBeside - width()));
+        at.setY(qRound(m_head->y()));
+    }
+    move(qBound(kMargin, at.x(), qMax(kMargin, right)), qBound(kMargin, at.y(), qMax(kMargin, low)));
 }
 
 bool AgentCard::eventFilter(QObject* watched, QEvent* event)

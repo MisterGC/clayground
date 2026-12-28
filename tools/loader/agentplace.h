@@ -1,0 +1,55 @@
+// (c) Clayground Contributors - MIT License, see "LICENSE" file
+#pragma once
+
+#include <QPointF>
+#include <QSizeF>
+#include <QVector3D>
+#include <functional>
+#include <optional>
+
+// Where the character of the agent stands (#763).
+//
+// For somebody in a headset it is a person: 165 cm high, beside the way they look
+// at the start. A sandbox for a window can have any size, a circuit of ten units
+// or a landscape of ten thousand, so there it is as large as it takes to be seen
+// at the edge of the picture, on the ground.
+struct AgentPlace
+{
+    QVector3D at;
+    float yaw = 0;
+    float size = 165;
+    bool operator==(const AgentPlace& other) const
+    {
+        return at == other.at && yaw == other.yaw && size == other.size;
+    }
+
+    // From the settings file. Size 0 is a person's, or what the window needs.
+    struct Wishes { double size = 0, ahead = 270, side = 90; };
+    static constexpr float kPerson = 165;
+
+    // Where people start: the ground there, and the way they look, 0 for -z as a
+    // camera
+    struct Start { QVector3D ground; float yaw = 0; };
+
+    // What can be asked about a scene
+    struct Scene
+    {
+        // The first thing on this way, no farther than `length`
+        std::function<std::optional<QVector3D>(const QVector3D& from, const QVector3D& way, float length)> meets;
+        // Pixels and how far; nothing is seen with a distance of 0 or less
+        std::function<QVector3D(const QVector3D& place)> toPicture;
+        std::function<QVector3D(const QPointF& pixel, float distance)> fromPicture;
+        // What of the scene is seen there, whatever it says about being picked
+        std::function<std::optional<QVector3D>(const QPointF& pixel)> seen;
+        // Whether a panel or a text lies over it there
+        std::function<bool(const QPointF& pixel)> covered;
+        QSizeF picture;
+    };
+
+    static AgentPlace besideTheStart(const Start& start, const Scene& scene, const Wishes& wishes);
+    // Whether all of it is in the picture, and large enough to be read
+    bool isSeen(const Scene& scene) const;
+    // At the edge of what is seen now, and clear of what lies over it. Nothing
+    // without a picture.
+    static std::optional<AgentPlace> inThePicture(const QVector3D& eye, const Scene& scene);
+};

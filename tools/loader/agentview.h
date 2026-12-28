@@ -3,7 +3,9 @@
 
 #include <agentshare.h>
 
+#include <QPointF>
 #include <QWidget>
+#include <optional>
 
 class QLabel;
 class QMenu;
@@ -63,13 +65,18 @@ class AgentCard : public QWidget
 public:
     explicit AgentCard(QWidget* over);
     void show(const QString& question, const QString& answer, const QString& notice);
+    // Over the head of the character (#763), a place in the scene's widget;
+    // nothing for the lower edge
+    void standOver(const std::optional<QPointF>& head);
 
 protected:
     bool eventFilter(QObject* watched, QEvent* event) override;
 
 private:
     void put();
+    void stand();
 
+    std::optional<QPointF> m_head;
     QScrollArea* m_scroll;
     QWidget* m_page;
     QLabel* m_question;

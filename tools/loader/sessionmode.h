@@ -14,6 +14,7 @@
 
 class AgentCard;
 class AgentListener;
+class AgentPresence;
 class ClayLiveLoader;
 class GuestSession;
 class HostSession;
@@ -95,6 +96,7 @@ private:
     std::unique_ptr<TalkKey> m_key;         // only while there is an agent
     QElapsedTimer m_keyHeld;
     AgentCard* m_words = nullptr;
+    AgentPresence* m_presence = nullptr;
     SessionPage* m_page = nullptr;
     SessionBar* m_bar = nullptr;
     NoteCard* m_card = nullptr;

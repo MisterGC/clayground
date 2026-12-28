@@ -6,6 +6,7 @@
 // playback at volume 0. Nobody is recorded, nothing is heard, no model runs.
 
 #include "agentmode.h"
+#include "agentplace.h"
 #include "agentview.h"
 #include "clayliveloader.h"
 #include "hotreloadcontainer.h"
@@ -20,12 +21,16 @@
 #include <QLabel>
 #include <QPointer>
 #include <QPushButton>
+#include <QQmlListReference>
 #include <QQuickItem>
 #include <QQuickWidget>
 #include <QRegularExpression>
 #include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QTest>
+#include <QVector2D>
+#include <QtMath>
+#include <cmath>
 #include <memory>
 
 namespace {
@@ -41,6 +46,23 @@ Item {
     Keys.onReleased: (event) => keys.push("-" + event.key)
     function told() { return keys.join(" ") }
     MouseArea { anchors.fill: parent; onPressed: root.clicks++ }
+}
+)";
+
+// In 3D, with things that have a name
+const char* kScene = R"(import QtQuick
+import QtQuick3D
+Item {
+    property int version: %1
+    readonly property alias scene: view.scene
+    function told() { return "" }
+    View3D {
+        id: view
+        anchors.fill: parent
+        camera: PerspectiveCamera { y: 160; z: 400; eulerRotation.x: -10 }
+        Node { objectName: "hall"; Node { objectName: "pump_2"; x: -200; Model { source: "#Cube"; y: 50 } } }
+        Node { objectName: "door"; x: 300; z: -200 }
+    }
 }
 )";
 
@@ -80,7 +102,30 @@ private slots:
     void silenceIsNotAsked();
     void withoutTheOptionNothingIsThere();
 
+    void aCharacterStandsInAScene();
+    void whatItDoesIsTold();
+    void itPointsAtWhatTheAnswerMarks();
+    void aSaveLeavesItWhereItIs();
+    void withoutTheServiceNobodyStandsThere();
+    void besideTheStart_data();
+    void besideTheStart();
+    void atTheEdgeOfThePicture_data();
+    void atTheEdgeOfThePicture();
+    void theTextStandsOverItsHead();
+
 private:
+    void startIn3D();
+    // How many characters are in the scene that is shown
+    int characters()
+    {
+        const QQmlListReference all(root()->property("scene").value<QObject*>(), "children");
+        int found = 0;
+        for (int i = 0; i < all.count(); ++i)
+            found += all.at(i)->objectName() == "agent";
+        return found;
+    }
+    AgentFigure* figure() { return m_window->agent()->figure(); }
+    QVector3D pointsTo() { return figure()->pointsTo().value<QVector3D>(); }
     void start(bool agent = true);
     void press(int key, Qt::KeyboardModifiers modifiers = {});
     void release(int key, Qt::KeyboardModifiers modifiers = {});
@@ -562,6 +607,279 @@ void TestAgentMode::withoutTheOptionNothingIsThere()
     release(TalkKey::kKey);
     QCOMPARE(told(), QString("+%1:alt -%1").arg(Qt::Key_Alt));
     QCOMPARE(m_agent->heard.size(), 0);
+}
+
+void TestAgentMode::startIn3D()
+{
+    write(m_dir->filePath("one/Sandbox.qml"), QByteArray(kScene).replace("%1", "1"));
+    start();
+    QTRY_VERIFY(line().startsWith("Hold "));
+    QTRY_VERIFY(figure()->character());
+}
+
+void TestAgentMode::aCharacterStandsInAScene()
+{
+    // Not in one without a 3D view
+    start();
+    QTRY_VERIFY(line().startsWith("Hold "));
+    QTest::qWait(1500);
+    QVERIFY(!figure()->character());
+    QVERIFY(!figure()->pose().shown);
+
+    write(m_dir->filePath("two/Sandbox.qml"), QByteArray(kScene).replace("%1", "100"));
+    m_loader->setSbxIndex(1);
+    QTRY_VERIFY(figure()->character());
+    QCOMPARE(characters(), 1);
+    // Of a person's size beside where a person would start, who is under the
+    // camera and looks along -z; and it looks there
+    const auto pose = figure()->pose();
+    QCOMPARE(pose.size, 165);
+    QCOMPARE(pose.at, QVector3D(90, 0, 130));
+    QVERIFY(qAbs(pose.yaw - -18.43f) < 0.1f);
+    // As high as it says, whatever its own units are. Asked after the wait: the
+    // file that was just written may be loaded once more, and it is made anew.
+    QTest::qWait(700);
+    QTRY_VERIFY(figure()->character());
+    auto* body = figure()->character()->property("body").value<QObject*>();
+    QVERIFY(body);
+    const auto neck = body->property("head").value<QObject*>()->property("scenePosition").value<QVector3D>();
+    QVERIFY2(neck.y() > 120 && neck.y() < 165, qPrintable(QString::number(neck.y())));
+
+    // And it goes with that sandbox
+    m_loader->setSbxIndex(0);
+    QTRY_VERIFY(!figure()->character());
+}
+
+void TestAgentMode::whatItDoesIsTold()
+{
+    startIn3D();
+    const auto doing = [&] { return figure()->character()->property("doing").toInt(); };
+    QCOMPARE(doing(), int(AgentPose::Resting));
+    press(TalkKey::kKey);
+    QCOMPARE(doing(), int(AgentPose::Listening));
+    // To who asks: at this window, where its camera is
+    QTRY_VERIFY(figure()->pose().sees);
+    QCOMPARE(*figure()->pose().sees, QVector3D(0, 160, 400));
+    QTest::qWait(400);
+    release(TalkKey::kKey);
+    // At once, before anything was understood
+    QCOMPARE(doing(), int(AgentPose::Thinking));
+    QTRY_COMPARE(m_agent->heardOf("ask").size(), 1);
+    m_agent->state("thinking");
+    m_agent->state("writing");
+    QTest::qWait(100);
+    QCOMPARE(doing(), int(AgentPose::Thinking));
+    m_speech->toneMs = 800;
+    m_agent->sentence("I paint it.");
+    QTRY_COMPARE(doing(), int(AgentPose::Speaking));
+    QTRY_VERIFY(figure()->mouthOpen() > 0.5);
+    m_agent->state("changing");
+    QTRY_COMPARE(doing(), int(AgentPose::Changing));
+    m_agent->state("writing");
+    m_agent->sentence("Done.");
+    QTRY_COMPARE(doing(), int(AgentPose::Speaking));
+    m_agent->end();
+    QTRY_COMPARE(doing(), int(AgentPose::Resting));
+    QTRY_COMPARE(figure()->mouthOpen(), 0.);
+
+    // Stopped by a tap
+    holdAndLetGo();
+    QTRY_COMPARE(m_agent->heardOf("ask").size(), 2);
+    QCOMPARE(doing(), int(AgentPose::Thinking));
+    press(TalkKey::kKey);
+    release(TalkKey::kKey);
+    QCOMPARE(doing(), int(AgentPose::Resting));
+}
+
+void TestAgentMode::itPointsAtWhatTheAnswerMarks()
+{
+    startIn3D();
+    m_speech->toneMs = 1200;
+    holdAndLetGo();
+    QTRY_COMPARE(m_agent->heardOf("ask").size(), 1);
+    // What there is came with the question, and nothing of the character itself
+    const QString asked = m_agent->heardOf("ask").first()["text"].toString();
+    QVERIFY2(asked.endsWith("[What has a name in the scene: hall, door, pump_2]"), qPrintable(asked));
+    QCOMPARE(shown("agentQuestion"), "What is this?");
+    m_agent->state("writing");
+    m_agent->sentence("Look over there.");
+    m_agent->sentence("[[pump_2]] That is a pump.");
+    m_agent->sentence("[[no such thing]] And that is nothing.");
+    m_agent->sentence("[[door]] That is the way out.");
+    QTRY_VERIFY(sound()->playing());
+    QVERIFY(pointsTo().isNull());
+    auto* character = figure()->character();
+    QTRY_COMPARE_WITH_TIMEOUT(pointsTo(), QVector3D(-200, 50, 0), 4000);
+    // Its arm, and a beam from there to the pump
+    auto* body = character->property("body").value<QObject*>();
+    QCOMPARE(body->property("gesture").toString(), "point");
+    QTRY_VERIFY(character->property("points").toBool());
+    QTRY_COMPARE_WITH_TIMEOUT(pointsTo(), QVector3D(300, 0, -200), 6000);
+    QCOMPARE(shown("agentAnswer"), "Look over there. That is a pump. And that is nothing. That is the way out.");
+    QCOMPARE(m_speech->sentences().at(1), "That is a pump.");
+    m_agent->end();
+    QTRY_COMPARE_WITH_TIMEOUT(body->property("gesture").toString(), "", 8000);
+    QVERIFY(!character->property("points").toBool());
+}
+
+void TestAgentMode::aSaveLeavesItWhereItIs()
+{
+    startIn3D();
+    m_speech->toneMs = 2500;
+    holdAndLetGo();
+    QTRY_COMPARE(m_agent->heardOf("ask").size(), 1);
+    m_agent->state("writing");
+    m_agent->sentence("[[door]] One.");
+    QTRY_VERIFY(sound()->playing());
+    m_agent->state("changing");
+    QTRY_COMPARE(figure()->doing(), int(AgentPose::Changing));
+    const auto pose = figure()->pose();
+    QPointer<QObject> before(root());
+    // The camera starts elsewhere now, and it does not jump for that
+    write(m_dir->filePath("one/Sandbox.qml"), QByteArray(kScene).replace("%1", "2").replace("z: 400", "z: 700"));
+    QTRY_VERIFY(!before && root() && root()->property("version").toInt() == 2);
+    QTRY_VERIFY(figure()->character());
+    QCOMPARE(characters(), 1);
+    QCOMPARE(figure()->pose().at, pose.at);
+    QCOMPARE(figure()->pose().yaw, pose.yaw);
+    // It goes on with what it did, and so does the voice
+    QCOMPARE(figure()->character()->property("doing").toInt(), int(AgentPose::Changing));
+    QVERIFY(figure()->speaks() && sound()->playing());
+    QCOMPARE(pointsTo(), QVector3D(300, 0, -200));
+    m_agent->end();
+    QTRY_COMPARE(figure()->doing(), int(AgentPose::Speaking));
+    QTRY_COMPARE_WITH_TIMEOUT(figure()->doing(), int(AgentPose::Resting), 4000);
+    // One conversation
+    QCOMPARE(m_agent->heardOf("start").size(), 1);
+}
+
+void TestAgentMode::withoutTheServiceNobodyStandsThere()
+{
+    m_agent->close();
+    write(m_dir->filePath("one/Sandbox.qml"), QByteArray(kScene).replace("%1", "1"));
+    start();
+    QTRY_VERIFY(line().contains("not there"));
+    QTest::qWait(1500);
+    QVERIFY(!figure()->character());
+    QCOMPARE(characters(), 0);
+    QVERIFY(m_agent->listen());
+    QTRY_VERIFY_WITH_TIMEOUT(figure()->character(), 8000);
+    QCOMPARE(characters(), 1);
+    m_agent->close();
+    QTRY_VERIFY(!figure()->character());
+    QCOMPARE(characters(), 0);
+}
+
+void TestAgentMode::besideTheStart_data()
+{
+    QTest::addColumn<float>("wall");        // on the right, in front of it
+    QTest::addColumn<float>("ground");
+    QTest::addColumn<QVector3D>("at");
+    QTest::newRow("free") << 1e6f << 0.f << QVector3D(90, 0, -270);
+    QTest::newRow("on a floor above") << 1e6f << 30.f << QVector3D(90, 30, -270);
+    QTest::newRow("a wall on the right") << 60.f << 0.f << QVector3D(-90, 0, -270);
+}
+
+void TestAgentMode::besideTheStart()
+{
+    QFETCH(float, wall);
+    QFETCH(float, ground);
+    AgentPlace::Scene scene;
+    scene.meets = [=](const QVector3D& from, const QVector3D& way, float length) -> std::optional<QVector3D> {
+        if (way.y() < -0.99f && from.y() - ground <= length)
+            return QVector3D(from.x(), ground, from.z());
+        if (way.x() > 0 && way.y() > -0.99f && (wall - from.x()) / way.x() <= length)
+            return from + way * ((wall - from.x()) / way.x());
+        return std::nullopt;
+    };
+    const auto place = AgentPlace::besideTheStart({{0, ground, 0}, 0}, scene, {});
+    QTEST(place.at, "at");
+    QCOMPARE(place.size, AgentPlace::kPerson);
+    // To the person
+    const float yaw = qDegreesToRadians(place.yaw);
+    const QVector3D looks(std::sin(yaw), 0, std::cos(yaw));
+    QVERIFY(QVector3D::dotProduct(looks, (QVector3D(0, ground, 0) - place.at).normalized()) > 0.999f);
+    // As the settings say, and for somebody who looks another way
+    const auto wished = AgentPlace::besideTheStart({{0, 0, 0}, 90}, {}, {80, 100, -50});
+    QCOMPARE(wished.size, 80);
+    QVERIFY((wished.at - QVector3D(-100, 0, 50)).length() < 0.01f);
+}
+
+void TestAgentMode::atTheEdgeOfThePicture_data()
+{
+    QTest::addColumn<QVector3D>("eye");
+    QTest::addColumn<float>("down");        // degrees it looks down
+    QTest::addColumn<bool>("panel");        // on the right
+    QTest::newRow("a room") << QVector3D(0, 160, 400) << 0.f << false;
+    QTest::newRow("a table") << QVector3D(0, 12, 12) << 45.f << false;
+    QTest::newRow("a table with a panel") << QVector3D(0, 12, 12) << 45.f << true;
+    QTest::newRow("a country") << QVector3D(0, 9000, 9000) << 45.f << false;
+    QTest::newRow("from above") << QVector3D(0, 500, 0) << 80.f << false;
+    QTest::newRow("from below") << QVector3D(0, -50, 300) << -10.f << false;
+}
+
+void TestAgentMode::atTheEdgeOfThePicture()
+{
+    QFETCH(QVector3D, eye);
+    QFETCH(float, down);
+    QFETCH(bool, panel);
+    // A camera of 60 degrees
+    const QQuaternion gaze = QQuaternion::fromAxisAndAngle(1, 0, 0, -down);
+    const float w = 1200, h = 800, f = h / 2 / std::tan(qDegreesToRadians(30.f));
+    AgentPlace::Scene scene;
+    scene.picture = {w, h};
+    scene.toPicture = [=](const QVector3D& place) {
+        const QVector3D at = gaze.conjugated() * (place - eye);
+        return QVector3D(w / 2 - at.x() * f / at.z(), h / 2 + at.y() * f / at.z(), -at.z());
+    };
+    scene.fromPicture = [=](const QPointF& pixel, float distance) {
+        return eye + gaze * (QVector3D((float(pixel.x()) - w / 2) / f, (h / 2 - float(pixel.y())) / f, -1) * qMax(1e-3f, distance));
+    };
+    if (panel)
+        scene.covered = [=](const QPointF& pixel) { return pixel.x() > w * 0.6; };
+    const auto place = AgentPlace::inThePicture(eye, scene);
+    QVERIFY(place);
+    const QVector3D feet = scene.toPicture(place->at), top = scene.toPicture(place->at + QVector3D(0, place->size, 0));
+    const QString said = QStringLiteral("feet %1 %2, top %3 %4, size %5").arg(feet.x()).arg(feet.y())
+                             .arg(top.x()).arg(top.y()).arg(place->size);
+    for (const QVector3D& part : {feet, top})
+        QVERIFY2(part.z() > 0 && QRectF(0, 0, w, h).contains(part.toPointF()), qPrintable(said));
+    const float tall = (top - feet).toVector2D().length();
+    QVERIFY2(tall < h * 0.4f && (down > 70 || tall > h * 0.12f), qPrintable(said));
+    if (eye.y() > 0)
+        QVERIFY2(qAbs(place->at.y()) < eye.y() * 0.01f, qPrintable(said));
+    QCOMPARE(feet.x() > w / 2, !panel);
+    // Without a picture nobody knows
+    QVERIFY(!AgentPlace::inThePicture(eye, {}));
+}
+
+void TestAgentMode::theTextStandsOverItsHead()
+{
+    startIn3D();
+    holdAndLetGo();
+    auto* card = m_window->findChild<AgentCard*>("agentCard");
+    QTRY_VERIFY(card->isVisible());
+    const QRect scene = card->parentWidget()->rect();
+    // Where it stands: under the text, and all of it is seen
+    QTRY_VERIFY(figure()->overHead());
+    const auto apart = [&] {
+        const QRectF text(card->geometry());
+        const QPointF over = *figure()->overHead();
+        return std::hypot(over.x() - qBound(text.left(), over.x(), text.right()),
+                          over.y() - qBound(text.top(), over.y(), text.bottom()));
+    };
+    QTRY_VERIFY2(apart() < 65, qPrintable(QString::number(apart())));
+    disconnect(figure(), &AgentFigure::pictured, nullptr, nullptr);
+    card->standOver(QPointF(500, 300));
+    QCOMPARE(card->geometry().bottom() + 1, 300);
+    QVERIFY(qAbs(card->geometry().center().x() - 500) < 80);
+    QVERIFY(scene.contains(card->geometry()));
+    // No room above: beside it, so that its face is still seen
+    card->standOver(QPointF(500, 20));
+    QVERIFY(scene.contains(card->geometry()));
+    QVERIFY(card->geometry().right() < 500);
+    card->standOver({});
+    QVERIFY(card->geometry().bottom() > scene.height() - 40);
 }
 
 int main(int argc, char** argv)

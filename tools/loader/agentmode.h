@@ -3,6 +3,7 @@
 
 #include "talkkey.h"
 
+#include <agentfigure.h>
 #include <agentshare.h>
 #include <agentsound.h>
 #include <agenttalk.h>
@@ -14,6 +15,7 @@
 
 class AgentBar;
 class AgentCard;
+class AgentPresence;
 class ClayLiveLoader;
 class HostSession;
 class HotReloadContainer;
@@ -39,11 +41,16 @@ public:
 
     AgentTalk* talk() { return &m_talk; }
     AgentSound* sound() { return &m_sound; }
+    // The character in the scene (#763)
+    AgentFigure* figure() { return &m_figure; }
 
 private:
     void share();
     void ask(const QByteArray& wav, const QJsonValue& pointsAt);
-    void hear(const QByteArray& wav);
+    void hear(const QByteArray& wav, const QString& pointsTo);
+    // What the character does, for everybody
+    void tellFigure();
+    AgentPose::Doing doing() const;
     // Whether the answer is to be heard from this computer
     bool soundHere() const;
     QJsonValue pointsAt() const;
@@ -58,6 +65,8 @@ private:
     HostSession* m_host;
     AgentTalk m_talk;
     AgentSound m_sound;
+    AgentFigure m_figure;
+    AgentPresence* m_presence;
     PushToTalk m_button;
     TalkKey m_key;
     AgentBar* m_bar;
@@ -68,4 +77,9 @@ private:
     // With --xr --share they read it in the headset, where nothing puts it away
     AgentWords m_words;
     QTimer m_stays;
+    // Where the last question pointed, for an answer about "this"
+    std::optional<QVector3D> m_asked;
+    bool m_fromHeadset = false;     // the last question, or the one that is spoken
+    bool m_heard = false;           // some of this answer
+    QTimer m_watches;               // who asks may walk
 };

@@ -1,6 +1,7 @@
 // (c) Clayground Contributors - MIT License, see "LICENSE" file
 
 #include "sessionmode.h"
+#include "agentpresence.h"
 #include "agentview.h"
 #include "clayliveloader.h"
 #include "hotreloadcontainer.h"
@@ -183,6 +184,7 @@ void SessionMode::listenToAgent()
 {
     m_agent = std::make_unique<AgentListener>(m_guest.get());
     m_words = new AgentCard(m_container);
+    m_presence = new AgentPresence(m_agent->figure(), m_container, m_xr, m_words, this);
     connect(m_guest.get(), &Session::agentWordsChanged, this, [this] {
         const auto words = AgentWords::fromMap(m_guest->agentWords());
         m_words->show(words.question, words.answer, words.notice.isEmpty() ? words.doing : words.notice);

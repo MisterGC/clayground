@@ -1,12 +1,14 @@
 // (c) Clayground Contributors - MIT License, see "LICENSE" file
 
 #include "agentmode.h"
+#include "agentpresence.h"
 #include "agentview.h"
 #include "clayliveloader.h"
 #include "hotreloadcontainer.h"
 #include "xrmode.h"
 
 #include <agentlistener.h>
+#include <agentmarks.h>
 #include <clayanchor.h>
 #include <session.h>
 
@@ -15,20 +17,6 @@
 #include <QLayout>
 #include <QQuickItem>
 #include <QQuickWidget>
-#include <QtEndian>
-
-namespace {
-// How long a sound plays, from the header of its WAV. By its own length: a
-// service that writes while it speaks does not know that one yet.
-int lengthMs(const QByteArray& wav)
-{
-    constexpr qsizetype kHeader = 44;
-    if (wav.size() <= kHeader || !wav.startsWith("RIFF"))
-        return 0;
-    const auto perSecond = qFromLittleEndian<quint32>(wav.constData() + 28);
-    return perSecond ? int(1000 * qint64(wav.size() - kHeader) / perSecond) : 0;
-}
-} // namespace
 
 AgentMode::AgentMode(const AgentSettings& settings, ClayLiveLoader* loader, HotReloadContainer* container,
                      XrMode* xr, HostSession* host, QWidget* window, QObject* parent)
@@ -43,10 +31,21 @@ AgentMode::AgentMode(const AgentSettings& settings, ClayLiveLoader* loader, HotR
     , m_card(new AgentCard(container))
 {
     window->layout()->addWidget(m_bar);
+    m_presence = new AgentPresence(m_figure, container, xr, m_card, this);
+    connect(m_presence, &AgentPresence::placed, this, &AgentMode::tell);
+    connect(&m_figure, &AgentFigure::heardFrom, &m_sound, &AgentSound::setPlace);
+    connect(&m_figure, &AgentFigure::showsWordsChanged, this, [this] {
+        if (m_host)
+            m_host->setWordsAtFigure(m_figure.showsWords());
+    });
+    m_watches.setInterval(250);
+    connect(&m_watches, &QTimer::timeout, this, &AgentMode::tellFigure);
 
     // Without a service the line says which one, and nobody would hear it
     connect(&m_key, &TalkKey::pressed, this, [this] {
         m_pointedAt = pointsAt();
+        m_fromHeadset = false;
+        m_presence->beSeen();
         m_button.hold(m_talk.missing().isEmpty());
     });
     connect(&m_key, &TalkKey::released, &m_button, &PushToTalk::letGo);
@@ -75,6 +74,7 @@ AgentMode::AgentMode(const AgentSettings& settings, ClayLiveLoader* loader, HotR
     m_stays.setSingleShot(true);
     m_stays.setInterval(AgentListener::kStaysMs);
     connect(&m_stays, &QTimer::timeout, this, [this] {
+        m_figure.setWords({});
         if (m_host)
             m_host->setAgentWords({});
     });
@@ -83,6 +83,7 @@ AgentMode::AgentMode(const AgentSettings& settings, ClayLiveLoader* loader, HotR
     connect(&m_talk, &AgentTalk::sound, this, &AgentMode::hear);
     connect(&m_talk, &AgentTalk::hushed, this, [this] {
         m_elsewhere.stop();
+        m_figure.hush();
         m_sound.hush();
         if (m_host)
             m_host->agent().hush();
@@ -99,6 +100,7 @@ AgentMode::AgentMode(const AgentSettings& settings, ClayLiveLoader* loader, HotR
     enter();
     if (m_host)
         share();
+    m_presence->findPlaces({settings.characterSize, settings.characterAhead, settings.characterSide});
     m_talk.open();
     tell();
 }
@@ -115,7 +117,13 @@ void AgentMode::share()
         m_bar->offerSoundHere(m_host->agent().hasMine());
         if (!soundHere())
             m_sound.hush();
+        if (!m_host->agent().headsets().isEmpty())
+            m_presence->beAPerson();
         tell();
+    });
+    connect(&agent, &AgentShare::asksChanged, this, [this] {
+        m_fromHeadset = m_fromHeadset || m_host->agent().asks() != AgentShare::Nothing;
+        tellFigure();
     });
     connect(&agent, &AgentShare::asked, this, [this](const QByteArray& wav, const QJsonValue& pointsAt) {
         const QString missing = m_talk.missing();
@@ -131,20 +139,73 @@ void AgentMode::share()
 void AgentMode::ask(const QByteArray& wav, const QJsonValue& pointsAt)
 {
     const QString name = m_loader->sessionName();
-    // The place is not for the service
+    m_heard = false;
+    // The place is for the character and not for the service
     QJsonValue thing = pointsAt;
-    ClayScene::takePlace(thing);
+    m_asked = ClayScene::takePlace(thing);
+    m_talk.setThings(m_presence->things());
     m_talk.ask(wav, name.isEmpty() ? Session::ownName() : name, thing);
 }
 
-void AgentMode::hear(const QByteArray& wav)
+void AgentMode::hear(const QByteArray& wav, const QString& pointsTo)
 {
+    m_heard = true;
+    // Where it is now: a save or the scene itself may have moved it
+    std::optional<QVector3D> place;
+    if (pointsTo == QLatin1String(AgentMarks::kThis))
+        place = m_asked;
+    if (!place && !pointsTo.isEmpty())
+        place = m_presence->find(pointsTo);
+    m_figure.say(wav, place);
     if (soundHere())
         m_sound.play(wav);
-    if (!m_host)
-        return;
-    m_host->agent().play(wav);
-    m_elsewhere.start(qMax(0, m_elsewhere.remainingTime()) + lengthMs(wav));
+    if (m_host) {
+        m_host->agent().play(wav, place);
+        m_elsewhere.start(qMax(0, m_elsewhere.remainingTime()) + AgentVoice::lengthMs(wav));
+    }
+    tellFigure();
+}
+
+AgentPose::Doing AgentMode::doing() const
+{
+    const auto asks = m_host ? m_host->agent().asks() : AgentShare::Nothing;
+    if (m_sound.recording() || asks == AgentShare::Speaks)
+        return AgentPose::Listening;
+    if (asks == AgentShare::Sent)
+        return AgentPose::Thinking;
+    if (m_talk.phase() == AgentTalk::Changing)
+        return AgentPose::Changing;
+    // Until something is heard it thinks, also while it writes already
+    const bool heard = m_heard || !m_talk.notice().isEmpty();
+    if (answers() && heard && m_talk.phase() != AgentTalk::Hearing)
+        return AgentPose::Speaking;
+    return answers() ? AgentPose::Thinking : AgentPose::Resting;
+}
+
+void AgentMode::tellFigure()
+{
+    const auto place = m_presence->place();
+    AgentPose pose;
+    pose.shown = m_talk.agentIsThere() && place;
+    if (pose.shown) {
+        pose.at = place->at;
+        pose.yaw = place->yaw;
+        pose.size = place->size;
+        pose.doing = doing();
+        if (pose.doing != AgentPose::Resting) {
+            if (m_fromHeadset && m_host)
+                pose.sees = m_host->eyesOf(m_host->agent().mine());
+            else if (m_figure.looks())
+                pose.sees = m_figure.eyes();
+        }
+    }
+    if (pose.doing == AgentPose::Resting)
+        m_watches.stop();
+    else if (!m_watches.isActive())
+        m_watches.start();
+    m_figure.show(pose);
+    if (m_host)
+        m_host->agent().showFigure(pose);
 }
 
 // They hear it where they are: in their headset once one is marked
@@ -208,20 +269,24 @@ void AgentMode::tell()
     const bool text = !m_talk.question().isEmpty() || !m_talk.notice().isEmpty();
     m_bar->offer(answers() ? QStringLiteral("Stop") : text ? QStringLiteral("Hide text") : QString());
     m_card->show(m_talk.question(), m_talk.answer(), m_talk.notice());
-    if (!m_host)
-        return;
-    AgentShare& agent = m_host->agent();
-    // Nobody marks one for an agent that is not there
-    m_bar->offerHeadsets(missing.isEmpty() || own ? agent.headsets() : QList<AgentShare::Headset>());
+    tellFigure();
     const AgentWords words{doing, m_talk.question(), m_talk.answer().trimmed(), m_talk.notice(), !answers()};
-    if (!(words == m_words)) {
-        m_words = words;
-        m_host->setAgentWords(words);
+    const bool news = !(words == m_words);
+    m_words = words;
+    if (news) {
+        m_figure.setWords(words);
         if (words.over)
             m_stays.start();
         else
             m_stays.stop();
     }
+    if (!m_host)
+        return;
+    AgentShare& agent = m_host->agent();
+    // Nobody marks one for an agent that is not there
+    m_bar->offerHeadsets(missing.isEmpty() || own ? agent.headsets() : QList<AgentShare::Headset>());
+    if (news)
+        m_host->setAgentWords(words);
     agent.show(words);
     agent.setAgent(missing.isEmpty(), missing);
 }
