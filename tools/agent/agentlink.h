@@ -3,6 +3,7 @@
 
 #include "agentsettings.h"
 
+#include <QJsonValue>
 #include <QObject>
 #include <QSet>
 #include <QString>
@@ -39,8 +40,10 @@ public:
     void setMayChangeFiles(bool may);
     bool mayChangeFiles() const { return m_may; }
 
-    // The id of the question. Only while the service is there.
-    QString ask(const QString& text, const QString& asker);
+    // The id of the question. Only while the service is there. `pointsAt` is
+    // null for nothing, else an object with `name`, `kind` and `source`, each
+    // only when it is known.
+    QString ask(const QString& text, const QString& asker, const QJsonValue& pointsAt = {});
     void stop(const QString& id);
 
 signals:

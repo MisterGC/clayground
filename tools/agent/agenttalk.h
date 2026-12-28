@@ -44,7 +44,8 @@ public:
     // new conversation.
     void enter(const QString& sandbox);
 
-    void ask(const QByteArray& wav, const QString& asker);
+    // `pointsAt` as AgentLink::ask() has it
+    void ask(const QByteArray& wav, const QString& asker, const QJsonValue& pointsAt = {});
     // The answer ends where it is, its sound and its text; the agent remembers
     // the question
     void stop();
@@ -81,7 +82,7 @@ signals:
 
 private:
     void go(Phase phase);
-    void understood(const SpeechService::Heard& heard, const QString& asker);
+    void understood(const SpeechService::Heard& heard, const QString& asker, const QJsonValue& pointsAt);
     void sayNext();
     QString voice() const;
 

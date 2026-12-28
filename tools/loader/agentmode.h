@@ -7,6 +7,7 @@
 #include <agenttalk.h>
 #include <pushtotalk.h>
 
+#include <QJsonValue>
 #include <QObject>
 
 class AgentBar;
@@ -35,16 +36,19 @@ public:
 
 private:
     void ask(const QByteArray& wav);
+    QJsonValue pointsAt() const;
     // Ends the answer; and when there is none, takes the text away
     void end();
     bool answers() const;
     void tell();
 
     ClayLiveLoader* m_loader;
+    HotReloadContainer* m_container;
     AgentTalk m_talk;
     AgentSound m_sound;
     PushToTalk m_button;
     TalkKey m_key;
     AgentBar* m_bar;
     AgentCard* m_card;
+    QJsonValue m_pointedAt;     // when the key went down
 };

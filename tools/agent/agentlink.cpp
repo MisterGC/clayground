@@ -51,14 +51,17 @@ void AgentLink::setMayChangeFiles(bool may)
         send({{"type", "permit"}, {"mayChangeFiles", may}});
 }
 
-QString AgentLink::ask(const QString& text, const QString& asker)
+QString AgentLink::ask(const QString& text, const QString& asker, const QJsonValue& pointsAt)
 {
     // The one before was closed, for instance for a login that is there now
     if (!m_talks)
         start();
     const QString id = QStringLiteral("q%1").arg(++m_count);
     m_open << id;
-    send({{"type", "ask"}, {"id", id}, {"text", text}, {"asker", asker}});
+    QJsonObject message{{"type", "ask"}, {"id", id}, {"text", text}, {"asker", asker}};
+    if (pointsAt.isObject())
+        message.insert("pointsAt", pointsAt);
+    send(message);
     return id;
 }
 

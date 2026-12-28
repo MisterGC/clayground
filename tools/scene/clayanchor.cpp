@@ -378,6 +378,42 @@ QJsonObject resolveAnchor(QQuickItem* root, const QRectF& rect,
     return anchor;
 }
 
+namespace {
+// From what describeInto() says
+QJsonObject told(const QJsonObject& anchor)
+{
+    QJsonObject out;
+    for (const auto& [from, to] : {std::pair{"objectName", "name"}, {"type", "kind"}, {"source", "source"}}) {
+        const QString text = anchor.value(QLatin1String(from)).toString();
+        if (!text.isEmpty())
+            out.insert(QLatin1String(to), text);
+    }
+    return out;
+}
+} // namespace
+
+QJsonValue pointedAt(QQuickItem* root, const QPointF& at)
+{
+    const QJsonObject anchor = resolveAnchor(root, QRectF(at, QSizeF()));
+    return anchor.value("resolved").toBool() ? QJsonValue(told(anchor)) : QJsonValue();
+}
+
+QJsonValue pointedAt(const QObject* thing)
+{
+    if (!thing)
+        return {};
+    const QObject* named = thing;
+    // By the scene it is in and not by who made it. A scene is not endless,
+    // and neither is this.
+    for (int i = 0; named && named->objectName().isEmpty() && i < 100; ++i)
+        named = named->property("parent").value<QObject*>();
+    if (!named || named->objectName().isEmpty())
+        named = thing;
+    QJsonObject anchor;
+    describeInto(anchor, const_cast<QObject*>(named));
+    return told(anchor);
+}
+
 QJsonObject reproject(QQuickItem* root, const QJsonObject& anchor,
                       const QString& viewId)
 {

@@ -17,6 +17,7 @@ They speak to you, and your answer is read aloud to them, sentence by sentence, 
 - Answer in one to three short sentences. Say more only when you are asked for it.
 - Write what can be spoken: whole sentences in plain words. No Markdown, no lists, no code, no file names or line numbers unless they are asked for.
 - What they said was turned into text by a machine. When a word makes no sense, think of one that sounds like it.
+- With a question comes what they point at, when there is something. Then "this" and "that" mean it. When they say "this" and point at nothing, ask what they mean.
 - Talk about what they see, not about how it is programmed, unless they ask for that.
 
 About changes to the scene:
@@ -163,7 +164,7 @@ void AgentTalk::forget()
     emit changed();
 }
 
-void AgentTalk::ask(const QByteArray& wav, const QString& asker)
+void AgentTalk::ask(const QByteArray& wav, const QString& asker, const QJsonValue& pointsAt)
 {
     stop();
     forget();
@@ -171,10 +172,10 @@ void AgentTalk::ask(const QByteArray& wav, const QString& asker)
     m_first = true;
     m_since.start();
     go(Hearing);
-    m_speech.hear(wav, [this, asker](const SpeechService::Heard& heard) { understood(heard, asker); });
+    m_speech.hear(wav, [this, asker, pointsAt](const SpeechService::Heard& heard) { understood(heard, asker, pointsAt); });
 }
 
-void AgentTalk::understood(const SpeechService::Heard& heard, const QString& asker)
+void AgentTalk::understood(const SpeechService::Heard& heard, const QString& asker, const QJsonValue& pointsAt)
 {
     if (!heard.error.isEmpty()) {
         m_notice = QStringLiteral("The speech service did not understand the question: %1").arg(heard.error);
@@ -199,7 +200,7 @@ void AgentTalk::understood(const SpeechService::Heard& heard, const QString& ask
         go(Resting);
         return;
     }
-    m_id = m_link.ask(m_question, asker);
+    m_id = m_link.ask(m_question, asker, pointsAt);
     go(Thinking);
 }
 
