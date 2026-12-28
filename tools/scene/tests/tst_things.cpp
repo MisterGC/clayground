@@ -99,6 +99,25 @@ private slots:
         QVERIFY(!ClayScene::thingNamed(m_scene, &m_engine, "no such thing"));
     }
 
+    void whatAViewIsSeenThrough()
+    {
+        QVERIFY(!ClayScene::cameraOf(m_view.get()));
+        QQmlComponent component(&m_engine);
+        component.setData(R"(import QtQuick3D
+View3D {
+    property bool names: false
+    camera: names ? named : null
+    Node { PerspectiveCamera { objectName: "first" } }
+    PerspectiveCamera { id: named; objectName: "named" }
+})", {});
+        std::unique_ptr<QObject> view(component.create());
+        QVERIFY2(view, qPrintable(component.errorString()));
+        QVERIFY(ClayScene::cameraOf(view.get()));
+        view->setProperty("names", true);
+        QCOMPARE(ClayScene::cameraOf(view.get())->objectName(), "named");
+        QVERIFY(!ClayScene::cameraOf(nullptr));
+    }
+
 private:
     QQmlEngine m_engine;
     std::unique_ptr<QQuickItem> m_view;

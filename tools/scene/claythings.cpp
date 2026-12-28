@@ -141,4 +141,20 @@ std::optional<QVector3D> middleOf(QObject* thing)
     return thing->property("scenePosition").value<QVector3D>();
 }
 
+QObject* cameraOf(QObject* view)
+{
+    if (!view)
+        return nullptr;
+    if (auto* named = view->property("camera").value<QObject*>())
+        return named;
+    QObject* found = nullptr;
+    if (auto* scene = view->property("scene").value<QObject*>())
+        walkNodes(scene, [](QObject*) { return true; }, [&](QObject* node) {
+            if (node->inherits("QQuick3DCamera"))
+                found = node;
+            return !found;
+        });
+    return found;
+}
+
 } // namespace ClayScene

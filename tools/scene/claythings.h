@@ -32,4 +32,8 @@ QObject* thingNamed(QObject* scene, const QQmlEngine* engine, const QString& nam
 // draws nothing. Nothing for what is not in a 3D scene.
 std::optional<QVector3D> middleOf(QObject* thing);
 
+// What this View3D is seen through: its camera, or when it names none the first
+// one in its scene, as Qt does. Null without one.
+QObject* cameraOf(QObject* view);
+
 } // namespace ClayScene
