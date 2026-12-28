@@ -919,7 +919,7 @@ void TestAgent::settingsThatCannotBeUsed()
     if (json.contains("180")) {
         QCOMPARE(settings.characterSize, 180.);
         QCOMPARE(settings.characterSide, -90.);
-        QCOMPARE(settings.characterAhead, 270.);
+        QCOMPARE(settings.characterAhead, 220.);
     }
     if (!why.isEmpty())
         QVERIFY(error.startsWith("--agent: " + file));

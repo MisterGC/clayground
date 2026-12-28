@@ -17,11 +17,11 @@ constexpr float kMouth = 0.86f;
 constexpr float kOverHead = 1.36f;      // clear of the sign over it
 // As far as the text is read, some 6 m; a little more until it goes, so that it
 // does not come and go for somebody who stands there
-constexpr float kNear = 3.6f;
-constexpr float kFar = 4.2f;
+constexpr float kNear = 4.8f;
+constexpr float kFar = 5.6f;
 // As loud as it gets up to here, and never less than kFaintest: an answer that
 // is not understood is none
-constexpr float kLoud = 2.f;
+constexpr float kLoud = 2.6f;
 constexpr qreal kFaintest = 0.55;
 } // namespace
 

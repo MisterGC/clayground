@@ -9,23 +9,23 @@
 
 // Where the character of the agent stands (#763).
 //
-// For somebody in a headset it is a person: 165 cm high, beside the way they look
-// at the start. A sandbox for a window can have any size, a circuit of ten units
+// For somebody in a headset it is a person, though a small one: 125 cm high, beside
+// the way they look at the start. A sandbox for a window can have any size, a circuit of ten units
 // or a landscape of ten thousand, so there it is as large as it takes to be seen
 // at the edge of the picture, on the ground.
 struct AgentPlace
 {
     QVector3D at;
     float yaw = 0;
-    float size = 165;
+    float size = 125;
     bool operator==(const AgentPlace& other) const
     {
         return at == other.at && yaw == other.yaw && size == other.size;
     }
 
     // From the settings file. Size 0 is a person's, or what the window needs.
-    struct Wishes { double size = 0, ahead = 270, side = 90; };
-    static constexpr float kPerson = 165;
+    struct Wishes { double size = 0, ahead = 220, side = 80; };
+    static constexpr float kPerson = 125;
 
     // Where people start: the ground there, and the way they look, 0 for -z as a
     // camera

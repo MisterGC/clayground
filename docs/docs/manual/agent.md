@@ -43,7 +43,7 @@ is as it always was: it looks at no key and connects to nothing.
 | `agent.tokenFile` | A file with the token it asks for; a path that is not absolute starts at the settings file. Leave it out for a service without one |
 | `speech.address` | The speech service |
 | `speech.voices` | The voice for each language, by the language's code. Its names are the service's. The file is read again with every question, so another voice is heard from the next one on |
-| `character.size`, `character.ahead`, `character.side` | Optional: how high the [character](#the-character-in-the-scene) is, and how far ahead and to the right of where people start it stands, in the scene's units: 165, 270 and 90 for a person. A negative `side` is to the left |
+| `character.size`, `character.ahead`, `character.side` | Optional: how high the [character](#the-character-in-the-scene) is, and how far ahead and to the right of where people start it stands, in the scene's units. Left out they are 125, 220 and 80, which suits a scene for a headset, where a unit is a centimetre: a small person some two metres away. A negative `side` is to the left |
 | `speech.hearModel`, `speech.sayModel` | The models to ask for, `whisper-1` and `tts-1` when left out. Many local services ignore them |
 
 Changes to anything but the voices need a new start of the Dojo. Both addresses have to be of this computer, because your voice and the token go there
@@ -104,7 +104,7 @@ and in a sandbox without a 3D view the answer is text and voice alone.
   in the picture, the text is at the lower edge of the scene.
 - **The voice comes from where it stands**: from the left or the right, and a little quieter from
   far off.
-- **Where it stands.** A person of 165 units, to the right of where people start and a little
+- **Where it stands.** A person of 125 units, to the right of where people start and a little
   ahead, or to the left when something is there. In a window a scene can have any size, so when a
   person would not be seen there it gets the size that fits and stands at the edge of the picture,
   clear of the panels. If you have turned away when you ask, or something is in front of it, it comes

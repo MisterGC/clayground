@@ -97,7 +97,7 @@ AgentSettings AgentSettings::read(const QString& path, QString* error)
         if (value.isUndefined())
             continue;
         if (!value.isDouble() || (to == &out.characterSize && value.toDouble() <= 0))
-            return refuse(QStringLiteral("needs a number for \"%1\" in \"character\", such as 165")
+            return refuse(QStringLiteral("needs a number for \"%1\" in \"character\", such as 125")
                               .arg(QLatin1String(key)));
         *to = value.toDouble();
     }

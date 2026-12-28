@@ -834,9 +834,9 @@ void TestAgentMode::aCharacterStandsInAScene()
     // Of a person's size beside where a person would start, who is under the
     // camera and looks along -z; and it looks there
     const auto pose = figure()->pose();
-    QCOMPARE(pose.size, 165);
-    QCOMPARE(pose.at, QVector3D(90, 0, 130));
-    QVERIFY(qAbs(pose.yaw - -18.43f) < 0.1f);
+    QCOMPARE(pose.size, 125);
+    QCOMPARE(pose.at, QVector3D(80, 0, 180));
+    QVERIFY(qAbs(pose.yaw - -19.98f) < 0.1f);
     // As high as it says, whatever its own units are. Asked after the wait: the
     // file that was just written may be loaded once more, and it is made anew.
     QTest::qWait(700);
@@ -844,7 +844,7 @@ void TestAgentMode::aCharacterStandsInAScene()
     auto* body = figure()->character()->property("body").value<QObject*>();
     QVERIFY(body);
     const auto neck = body->property("head").value<QObject*>()->property("scenePosition").value<QVector3D>();
-    QVERIFY2(neck.y() > 120 && neck.y() < 165, qPrintable(QString::number(neck.y())));
+    QVERIFY2(neck.y() > 90 && neck.y() < 125, qPrintable(QString::number(neck.y())));
 
     // And it goes with that sandbox
     m_loader->setSbxIndex(0);
@@ -1160,9 +1160,9 @@ void TestAgentMode::besideTheStart_data()
     QTest::addColumn<float>("wall");        // on the right, in front of it
     QTest::addColumn<float>("ground");
     QTest::addColumn<QVector3D>("at");
-    QTest::newRow("free") << 1e6f << 0.f << QVector3D(90, 0, -270);
-    QTest::newRow("on a floor above") << 1e6f << 30.f << QVector3D(90, 30, -270);
-    QTest::newRow("a wall on the right") << 60.f << 0.f << QVector3D(-90, 0, -270);
+    QTest::newRow("free") << 1e6f << 0.f << QVector3D(80, 0, -220);
+    QTest::newRow("on a floor above") << 1e6f << 30.f << QVector3D(80, 30, -220);
+    QTest::newRow("a wall on the right") << 60.f << 0.f << QVector3D(-80, 0, -220);
 }
 
 void TestAgentMode::besideTheStart()
@@ -1243,7 +1243,8 @@ void TestAgentMode::whatIsNotMarkedIsInTheWayAsWell()
     scene.seen = seen;
 
     const AgentPlace::Start start{{eye.x(), 0, eye.z()}, 0};
-    const auto beside = AgentPlace::besideTheStart(start, scene, {});
+    // As far off as its feet are still in the picture
+    const auto beside = AgentPlace::besideTheStart(start, scene, {0, 270, 90});
     const auto at = [](const AgentPlace& place) {
         return QStringLiteral("%1 %2 %3, %4 high").arg(place.at.x()).arg(place.at.y()).arg(place.at.z()).arg(place.size);
     };
@@ -1386,7 +1387,7 @@ Item {
 
     // Somebody steps up to it: its feet are out of the picture, and it stays
     const auto before = figure()->pose();
-    QCOMPARE(before.size, 165);
+    QCOMPARE(before.size, 125);
     eye->setProperty("position", before.at + QVector3D(-40, 160, 130));
     eye->setProperty("eulerRotation", QVector3D(0, 0, 0));
     QTest::qWait(200);

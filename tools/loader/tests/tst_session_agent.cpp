@@ -961,10 +961,10 @@ void TestSessionAgent::everybodySeesOneCharacter()
     QTRY_VERIFY(own->character());
     join("headset");
     // Somebody is there with a headset, so it is a person beside the start
-    const QJsonValue place(QJsonArray{90, 0, 30});
+    const QJsonValue place(QJsonArray{80, 0, 80});
     const auto here = [&] { return QJsonValue(QJsonArray::fromVariantList(AgentPoses::list(own->at()))); };
     TRY((*m_headset)["at"] == place && (*m_other)["at"] == place && here() == place);
-    QCOMPARE((*m_headset)["size"].toInt(), 165);
+    QCOMPARE((*m_headset)["size"].toInt(), 125);
     mark("Quest 3");
     TRY((*m_headset)["mine"].toBool() || (*m_other)["mine"].toBool());
     if ((*m_other)["mine"].toBool())
