@@ -837,7 +837,9 @@
 
     \qmlsignal SpeechPlayer::finished(bool toTheEnd)
     Emitted once for every play(). \a toTheEnd is false when it was stopped or
-    could not be played. It is true also when nobody heard it, see
+    could not be played, or when another play() took its place. A handler may
+    start the next sound; it should look at \a toTheEnd first. When a sound was
+    replaced, the one that replaced it is played and not the handler's. It is true also when nobody heard it, see
     \c silenced of \l SpeechState.
 
     \sa SpeechRecorder, Music

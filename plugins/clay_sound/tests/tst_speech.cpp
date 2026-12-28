@@ -13,6 +13,7 @@
 
 #include <QAudioOutput>
 #include <QGuiApplication>
+#include <QMediaPlayer>
 #include <QTemporaryDir>
 #include <QtMath>
 #include <QtTest/QtTest>
@@ -108,6 +109,10 @@ private slots:
     void whatWasStoppedDidNotEnd();
     void whatCannotBePlayedSaysWhy();
     void aNewSoundStopsTheOldOne();
+    void aQueueAndANewSoundEndOnceEach();
+    void stopFromPlayingChangedLeavesNothing();
+    void stopWhileOneSoundReplacesAnother();
+    void aHandlerThatAlwaysPlaysIsNotAskedForever();
     void aVolumeOfZeroIsTold();
 };
 
@@ -403,6 +408,9 @@ void SpeechTest::whatCannotBePlayedSaysWhy()
     QVERIFY(!player.error().isEmpty());
     for (const auto &end : finished)
         QCOMPARE(end.at(0).toBool(), false);
+    player.play(speechWav(tone(440, 0.1, SPEECH_RATE)));
+    QCOMPARE(player.error(), "");
+    QTRY_COMPARE(finished.count(), 4);
     QVERIFY(!SpeechHub::instance().playing());
 }
 
@@ -416,6 +424,79 @@ void SpeechTest::aNewSoundStopsTheOldOne()
     QTRY_COMPARE_WITH_TIMEOUT(finished.count(), 2, 2500);
     QCOMPARE(finished.at(0).at(0).toBool(), false);
     QCOMPARE(finished.at(1).at(0).toBool(), true);
+}
+
+void SpeechTest::aQueueAndANewSoundEndOnceEach()
+{
+    SpeechPlayer player;
+    QSignalSpy finished(&player, &SpeechPlayer::finished);
+    bool queued = true;
+    connect(&player, &SpeechPlayer::finished, this, [&] {
+        if (std::exchange(queued, false))
+            player.play(speechWav(tone(440, 3.0, SPEECH_RATE)));
+    });
+    player.play(speechWav(tone(440, 3.0, SPEECH_RATE)));
+    QTest::qWait(50);
+    // The one asked for last is the one that plays: 0.2 s, not 3
+    player.play(speechWav(tone(440, 0.2, SPEECH_RATE)));
+    QVERIFY(player.playing());
+    QCOMPARE(player.findChildren<QMediaPlayer *>(Qt::FindDirectChildrenOnly).size(), 2);    // the old one is on its way out
+    QTRY_VERIFY_WITH_TIMEOUT(!player.playing(), 2000);
+    QCOMPARE(finished.count(), 3);
+    QCOMPARE(finished.at(0).at(0).toBool(), false);
+    QCOMPARE(finished.at(1).at(0).toBool(), false);
+    QCOMPARE(finished.at(2).at(0).toBool(), true);
+    QVERIFY(!SpeechHub::instance().playing());
+    QTest::qWait(50);
+    QCOMPARE(finished.count(), 3);
+    QVERIFY(player.findChildren<QMediaPlayer *>(Qt::FindDirectChildrenOnly).isEmpty());
+}
+
+void SpeechTest::stopFromPlayingChangedLeavesNothing()
+{
+    SpeechPlayer player;
+    QSignalSpy finished(&player, &SpeechPlayer::finished);
+    connect(&player, &SpeechPlayer::playingChanged, this, [&] {
+        if (player.playing()) player.stop();
+    });
+    player.play(speechWav(tone(440, 0.2, SPEECH_RATE)));
+    QVERIFY(!player.playing() && !SpeechHub::instance().playing());
+    QTest::qWait(400);
+    QCOMPARE(finished.count(), 1);
+    QCOMPARE(finished.at(0).at(0).toBool(), false);
+    QVERIFY(!player.playing() && !SpeechHub::instance().playing());
+    QVERIFY(player.findChildren<QMediaPlayer *>(Qt::FindDirectChildrenOnly).isEmpty());
+}
+
+void SpeechTest::stopWhileOneSoundReplacesAnother()
+{
+    SpeechPlayer player;
+    QSignalSpy finished(&player, &SpeechPlayer::finished);
+    bool first = true;
+    connect(&player, &SpeechPlayer::finished, this, [&] {
+        if (std::exchange(first, false)) player.stop();
+    });
+    player.play(speechWav(tone(440, 2.0, SPEECH_RATE)));
+    player.play(speechWav(tone(440, 2.0, SPEECH_RATE)));
+    QCOMPARE(finished.count(), 2);
+    QVERIFY(!player.playing() && !SpeechHub::instance().playing());
+}
+
+void SpeechTest::aHandlerThatAlwaysPlaysIsNotAskedForever()
+{
+    SpeechPlayer player;
+    bool on = true;
+    connect(&player, &SpeechPlayer::finished, this, [&] {
+        if (on) player.play(speechWav(tone(440, 2.0, SPEECH_RATE)));
+    });
+    player.play(speechWav(tone(440, 2.0, SPEECH_RATE)));
+    QTest::ignoreMessage(QtWarningMsg, "speech: a handler of finished plays a sound each time one was "
+                                       "replaced; it should do so only when toTheEnd is true");
+    player.play(speechWav(tone(440, 2.0, SPEECH_RATE)));
+    QVERIFY(player.playing());
+    on = false;
+    player.stop();
+    QVERIFY(!player.playing() && !SpeechHub::instance().playing());
 }
 
 void SpeechTest::aVolumeOfZeroIsTold()

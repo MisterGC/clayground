@@ -13,6 +13,7 @@
 #include <QMediaPlayer>
 
 #include <algorithm>
+#include <utility>
 
 using namespace clay::sound;
 
@@ -67,35 +68,79 @@ void SpeechPlayer::applyVolume()
 
 void SpeechPlayer::play()
 {
-    begin(source_, {});
+    begin({ source_, {} });
 }
 
 void SpeechPlayer::play(const QByteArray &sound)
 {
-    begin({}, sound);
+    begin({ {}, sound });
 }
 
-void SpeechPlayer::begin(const QUrl &url, const QByteArray &sound)
+void SpeechPlayer::begin(const Sound &sound)
 {
-    stop();
-    setError({});
-    playing_ = true;
-    SpeechHub::instance().beginPlaying();
-    emit playingChanged();
+    if (switching_) {
+        // From a handler of finished(), called by the play() that replaces a
+        // sound. That one's sound is newer than the one that ended, so it stays
+        // unless a stop() took it back.
+        if (next_) ++skipped_;
+        else next_ = sound;
+        return;
+    }
+    if (!playing_) {
+        open(sound);
+        SpeechHub::instance().beginPlaying();
+        setError({});
+        // Last: a handler may stop it, or play another one
+        emit playingChanged();
+        return;
+    }
 
-    // Whatever is wrong is told later, as the end of a sound is: the caller is
-    // not done with play() yet
-    auto refuse = [this](const QString &why) {
-        QMetaObject::invokeMethod(this, [this, why] {
-            if (playing_ && !player_) end(false, why);
-        }, Qt::QueuedConnection);
-    };
+    switching_ = true;
+    next_ = sound;
+    log(false, {});
+    drop();
+    emit finished(false);
+    constexpr int MOST = 100;
+    for (int told = 0; skipped_ > 0; ++told) {
+        if (told == MOST) {
+            qWarning().noquote() << "speech: a handler of finished plays a sound each time one was "
+                                    "replaced; it should do so only when toTheEnd is true";
+            skipped_ = 0;
+            break;
+        }
+        --skipped_;
+        emit finished(false);
+    }
+    switching_ = false;
+    if (const auto next = std::exchange(next_, std::nullopt)) {
+        open(*next);
+        return;
+    }
+    playing_ = false;
+    SpeechHub::instance().endPlaying();
+    emit playingChanged();
+}
+
+// Whatever is wrong is told later, as the end of a sound is: the caller is not
+// done with play() yet
+void SpeechPlayer::refuse(const QString &why)
+{
+    QMetaObject::invokeMethod(this, [this, why, sound = sound_] {
+        if (playing_ && !switching_ && sound == sound_) end(false, why);
+    }, Qt::QueuedConnection);
+}
+
+// Tells nobody of anything: no handler runs before the sound is set up
+void SpeechPlayer::open(const Sound &sound)
+{
+    playing_ = true;
+    ++sound_;
 #ifdef Q_OS_WASM
     // Qt's player for browsers plays no bytes, and other sources end the page (#261)
-    Q_UNUSED(url) Q_UNUSED(sound)
+    Q_UNUSED(sound)
     refuse(QStringLiteral("no speech is played in a browser yet"));
 #else
-    if (url.isEmpty() && sound.isEmpty()) {
+    if (sound.url.isEmpty() && sound.bytes.isEmpty()) {
         refuse(QStringLiteral("there is nothing to play"));
         return;
     }
@@ -119,11 +164,11 @@ void SpeechPlayer::begin(const QUrl &url, const QByteArray &sound)
     connect(player, &QMediaPlayer::errorOccurred, this, [this, player](QMediaPlayer::Error, const QString &why) {
         if (player_ == player && playing_) end(false, why);
     }, Qt::QueuedConnection);
-    if (sound.isEmpty()) {
-        player->setSource(url);
+    if (sound.bytes.isEmpty()) {
+        player->setSource(sound.url);
     } else {
         auto *buffer = new QBuffer(player);
-        buffer->setData(sound);
+        buffer->setData(sound.bytes);
         buffer->open(QIODevice::ReadOnly);
         // The name tells what the bytes are when they do not themselves
         player->setSourceDevice(buffer, QUrl(QStringLiteral("speech.wav")));
@@ -134,18 +179,19 @@ void SpeechPlayer::begin(const QUrl &url, const QByteArray &sound)
 
 void SpeechPlayer::stop()
 {
-    if (playing_)
+    if (switching_) {
+        if (next_) ++skipped_;
+        next_.reset();
+    } else if (playing_) {
         end(false, {});
+    }
 }
 
-void SpeechPlayer::end(bool toTheEnd, const QString &why)
+void SpeechPlayer::log(bool toTheEnd, const QString &why) const
 {
     const qint64 length = player_ ? player_->duration() : 0;
     const qint64 at = player_ ? player_->position() : 0;
-    drop();
-    playing_ = false;
     SpeechHub &hub = SpeechHub::instance();
-    hub.readVolume();
     const QString loud = hub.volumeText();
     if (toTheEnd)
         qInfo().noquote() << "speech: played" << seconds(length) << "to its end," << loud;
@@ -156,8 +202,20 @@ void SpeechPlayer::end(bool toTheEnd, const QString &why)
         qWarning().noquote() << "speech: not played -" << why;
     if (hub.deviceVolume() == 0.0)
         qWarning() << "speech: the volume of the device is at 0, so nobody heard it";
+}
+
+void SpeechPlayer::end(bool toTheEnd, const QString &why)
+{
+    // Whoever hears of a new volume may stop this sound or play another one
+    const int sound = sound_;
+    SpeechHub::instance().readVolume();
+    if (!playing_ || sound != sound_)
+        return;
+    log(toTheEnd, why);
+    drop();
+    playing_ = false;
     setError(why);
-    hub.endPlaying();
+    SpeechHub::instance().endPlaying();
     emit playingChanged();
     emit finished(toTheEnd);
 }

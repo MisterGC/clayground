@@ -17,6 +17,8 @@
 #include <QString>
 #include <QUrl>
 
+#include <optional>
+
 QT_BEGIN_NAMESPACE
 class QAudioOutput;
 class QBuffer;
@@ -54,11 +56,16 @@ signals:
     void volumeChanged();
     void playingChanged();
     void errorChanged();
-    // Once for every play(); false when it was stopped or could not be played
+    // Once for every play(); false when it was stopped or could not be played.
+    // A handler may call play() and stop().
     void finished(bool toTheEnd);
 
 private:
-    void begin(const QUrl &url, const QByteArray &sound);
+    struct Sound { QUrl url; QByteArray bytes; };
+    void begin(const Sound &sound);
+    void open(const Sound &sound);
+    void refuse(const QString &why);
+    void log(bool toTheEnd, const QString &why) const;
     void end(bool toTheEnd, const QString &why);
     void drop();
     void applyVolume();
@@ -72,6 +79,15 @@ private:
     // Made anew for every sound: a player still on its way out of one takes the
     // next one's state for its own
     QMediaPlayer *player_ = nullptr;
+
+    // While one sound takes the place of another and finished() is told about
+    // the old one: the one to come, and how many a handler asked for meanwhile
+    // that will not be played
+    bool switching_ = false;
+    std::optional<Sound> next_;
+    int skipped_ = 0;
+    // Counts the sounds, so that what was refused does not end a later one
+    int sound_ = 0;
 };
 
 #endif // CLAY_SOUND_SPEECH_PLAYER_H
