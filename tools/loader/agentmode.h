@@ -55,4 +55,5 @@ private:
     AgentBar* m_bar;
     AgentCard* m_card;
     QElapsedTimer m_held;
+    bool m_failed = false;      // the microphone did not open for this press
 };

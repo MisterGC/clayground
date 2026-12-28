@@ -63,8 +63,13 @@ private slots:
     void aQuestionAndItsAnswer();
     void anotherKeyWithItIsNoQuestion();
     void aMouseButtonWithItIsNoQuestion();
+    void theKeyDuringADragIsNoQuestion();
+    void theKeyWhileALetterIsHeldIsNoQuestion();
+    void aKeyWhoseReleaseNeverComesIsNotHeldForEver();
     void anotherProgramInFrontIsNoQuestion();
     void aTapEndsTheAnswerAndThenItsText();
+    void aTapEndsTheAnswerWhenTheAgentHasGone();
+    void aTapLeavesWhatIsSaidAboutTheMicrophone();
     void aNewQuestionEndsTheOldAnswer();
     void aSaveTouchesNeitherSoundNorText();
     void anotherSandboxIsAnotherConversation();
@@ -246,6 +251,57 @@ void TestAgentMode::aMouseButtonWithItIsNoQuestion()
     QCOMPARE(m_speech->recordings.size(), 0);
 }
 
+// The labs leave their raster that way
+void TestAgentMode::theKeyDuringADragIsNoQuestion()
+{
+    start();
+    QTRY_VERIFY(line().startsWith("Hold "));
+    QTest::mousePress(m_window->windowHandle(), Qt::LeftButton, {}, QPoint(50, 50));
+    press(TalkKey::kKey);
+    QVERIFY(!sound()->recording());
+    QTest::qWait(400);
+    QVERIFY(!sound()->recording());
+    // Nor when the button is let go first
+    QTest::mouseRelease(m_window->windowHandle(), Qt::LeftButton, {}, QPoint(60, 60));
+    QVERIFY(!sound()->recording());
+    release(TalkKey::kKey);
+    QTest::qWait(100);
+    QCOMPARE(m_speech->recordings.size(), 0);
+    holdAndLetGo();
+    QTRY_COMPARE(m_speech->recordings.size(), 1);
+}
+
+void TestAgentMode::theKeyWhileALetterIsHeldIsNoQuestion()
+{
+    start();
+    QTRY_VERIFY(line().startsWith("Hold "));
+    press(Qt::Key_W);
+    press(TalkKey::kKey);
+    QVERIFY(!sound()->recording());
+    QTest::qWait(400);
+    QVERIFY(!sound()->recording());
+    release(TalkKey::kKey);
+    release(Qt::Key_W);
+    QTest::qWait(100);
+    QCOMPARE(m_speech->recordings.size(), 0);
+    holdAndLetGo();
+    QTRY_COMPARE(m_speech->recordings.size(), 1);
+}
+
+// macOS does not say that a key is let go while Command is held, which Qt calls
+// Control
+void TestAgentMode::aKeyWhoseReleaseNeverComesIsNotHeldForEver()
+{
+    start();
+    QTRY_VERIFY(line().startsWith("Hold "));
+    press(Qt::Key_W);
+    press(Qt::Key_Control);
+    press(Qt::Key_C, Qt::ControlModifier);
+    release(Qt::Key_Control);
+    holdAndLetGo();
+    QTRY_COMPARE(m_speech->recordings.size(), 1);
+}
+
 void TestAgentMode::anotherProgramInFrontIsNoQuestion()
 {
     start();
@@ -287,6 +343,39 @@ void TestAgentMode::aTapEndsTheAnswerAndThenItsText()
     button("agentStop")->click();
     QVERIFY(!m_window->findChild<QWidget*>("agentCard")->isVisible());
     QVERIFY(!button("agentStop")->isVisible());
+}
+
+void TestAgentMode::aTapEndsTheAnswerWhenTheAgentHasGone()
+{
+    start();
+    QTRY_VERIFY(line().startsWith("Hold "));
+    m_speech->toneMs = 20000;
+    holdAndLetGo();
+    QTRY_COMPARE(m_agent->heardOf("ask").size(), 1);
+    m_agent->sentence("A long story.");
+    QTRY_VERIFY(sound()->playing());
+    m_agent->close();
+    QTRY_VERIFY2(line().startsWith("The agent's service is not there"), qPrintable(line()));
+    QVERIFY(sound()->playing());
+    press(TalkKey::kKey);
+    release(TalkKey::kKey);
+    QVERIFY(!sound()->playing());
+    QCOMPARE(shown("agentAnswer"), "A long story.");
+    // And the next one takes the text away, as ever
+    press(TalkKey::kKey);
+    release(TalkKey::kKey);
+    QCOMPARE(shown("agentAnswer"), "");
+}
+
+void TestAgentMode::aTapLeavesWhatIsSaidAboutTheMicrophone()
+{
+    qputenv("CLAY_MICROPHONE_FILE", "/nowhere.wav");
+    start();
+    QTRY_VERIFY(line().startsWith("Hold "));
+    QTest::ignoreMessage(QtWarningMsg, QRegularExpression("not recorded"));
+    press(TalkKey::kKey);
+    release(TalkKey::kKey);
+    QVERIFY2(shown("agentNotice").contains("nowhere.wav"), qPrintable(shown("agentNotice")));
 }
 
 void TestAgentMode::aNewQuestionEndsTheOldAnswer()
