@@ -107,8 +107,9 @@ and in a sandbox without a 3D view the answer is text and voice alone.
 - **Where it stands.** A person of 165 units, to the right of where people start and a little
   ahead, or to the left when something is there. In a window a scene can have any size, so when a
   person would not be seen there it gets the size that fits and stands at the edge of the picture,
-  clear of the panels. If you have turned away when you ask, it comes into the picture. With
-  `character.size` in the settings it has that size and keeps its place.
+  clear of the panels. If you have turned away when you ask, or it is behind something, it comes to
+  where you see it. With `character.size` in the settings it has that size and keeps its place. In
+  a headset only what is `pickable` counts as a wall or as the ground, as it does for walking.
 - **After a save** it is still there and goes on with what it did. It is no part of the scene: it
   adds no light, no pointer meets it, and you can walk through it. It casts a shadow where your
   lights do.

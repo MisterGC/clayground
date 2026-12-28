@@ -198,7 +198,7 @@ void AgentPresence::begin()
 void AgentPresence::beSeen()
 {
     auto* shown = view();
-    if (m_person || !m_place || m_again.isActive() || !shown || m_figure.overHead())
+    if (m_person || !m_place || m_again.isActive() || !shown)
         return;
     const auto scene = askable(shown);
     auto* camera = ClayScene::cameraOf(shown);
@@ -289,7 +289,9 @@ AgentPlace::Scene AgentPresence::askable(QQuickItem* shown) const
         };
         scene.seen = [shown, root = m_container->rootObject()](const QPointF& pixel) {
             QJsonValue there = ClayScene::pointedAt(root, root->mapFromItem(shown, pixel));
-            return ClayScene::takePlace(there);
+            const auto place = ClayScene::takePlace(there);
+            // It is not in its own way
+            return there["kind"].toString() == QLatin1String("AgentCharacter") ? std::nullopt : place;
         };
         scene.covered = [shown, root = m_container->rootObject()](const QPointF& pixel) {
             return isCovered(root, root, shown, root->mapFromItem(shown, pixel));

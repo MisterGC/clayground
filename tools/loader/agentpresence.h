@@ -36,8 +36,8 @@ public:
     void findPlaces(const AgentPlace::Wishes& wishes);
     // Somebody is there with a headset, so it is a person from now on
     void beAPerson();
-    // Somebody at this window begins to ask: when it is not in the picture, it
-    // comes there. Not while it is a person, who stays where the others see it.
+    // Somebody at this window begins to ask: when it is not in the picture, or
+    // behind something, it comes to where it is seen. Not while it is a person, who stays where the others see it.
     void beSeen();
     // In the sandbox that is shown; nothing while it is looked for, and in one
     // without a 3D view

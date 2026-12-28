@@ -111,6 +111,8 @@ private slots:
     void besideTheStart();
     void atTheEdgeOfThePicture_data();
     void atTheEdgeOfThePicture();
+    void whatIsNotMarkedIsInTheWayAsWell_data();
+    void whatIsNotMarkedIsInTheWayAsWell();
     void theTextStandsOverItsHead();
 
 private:
@@ -805,6 +807,80 @@ void TestAgentMode::besideTheStart()
     QVERIFY((wished.at - QVector3D(-100, 0, 50)).length() < 0.01f);
 }
 
+// A camera of 60 degrees in a window of 1200 by 800
+static AgentPlace::Scene through(const QVector3D& eye, float down)
+{
+    const QQuaternion gaze = QQuaternion::fromAxisAndAngle(1, 0, 0, -down);
+    const float w = 1200, h = 800, f = h / 2 / std::tan(qDegreesToRadians(30.f));
+    AgentPlace::Scene scene;
+    scene.picture = {w, h};
+    scene.toPicture = [=](const QVector3D& place) {
+        const QVector3D at = gaze.conjugated() * (place - eye);
+        return QVector3D(w / 2 - at.x() * f / at.z(), h / 2 + at.y() * f / at.z(), -at.z());
+    };
+    scene.fromPicture = [=](const QPointF& pixel, float distance) {
+        return eye + gaze * (QVector3D((float(pixel.x()) - w / 2) / f, (h / 2 - float(pixel.y())) / f, -1) * qMax(1e-3f, distance));
+    };
+    return scene;
+}
+
+void TestAgentMode::whatIsNotMarkedIsInTheWayAsWell_data()
+{
+    QTest::addColumn<float>("floor");
+    QTest::addColumn<bool>("wall");         // before the place on the right
+    QTest::addColumn<bool>("right");
+    QTest::newRow("nothing") << 0.f << false << true;
+    QTest::newRow("a wall") << 0.f << true << false;
+    QTest::newRow("a floor above") << 60.f << false << true;
+    QTest::newRow("a floor below") << -40.f << false << true;
+    QTest::newRow("a wall on a floor above") << 60.f << true << false;
+}
+
+// No ray meets anything here, as in a scene whose maker marked nothing as pickable
+void TestAgentMode::whatIsNotMarkedIsInTheWayAsWell()
+{
+    QFETCH(float, floor);
+    QFETCH(bool, wall);
+    QFETCH(bool, right);
+    const QVector3D eye(0, 160, 400);
+    auto scene = through(eye, 10);
+    scene.meets = [](const QVector3D&, const QVector3D&, float) { return std::nullopt; };
+    // 200 wide and high at x 120, z 200
+    const auto seen = [=, from = scene.fromPicture](const QPointF& pixel) -> std::optional<QVector3D> {
+        const QVector3D way = (from(pixel, 1000) - eye).normalized();
+        std::optional<QVector3D> out;
+        if (way.y() < 0)
+            out = eye + way * ((floor - eye.y()) / way.y());
+        const QVector3D there = eye + way * ((200 - eye.z()) / way.z());
+        if (wall && there.x() > 20 && there.x() < 220 && there.y() > floor && there.y() < floor + 200
+            && (!out || (there - eye).length() < (*out - eye).length()))
+            out = there;
+        return out;
+    };
+    scene.seen = seen;
+
+    const AgentPlace::Start start{{eye.x(), 0, eye.z()}, 0};
+    const auto beside = AgentPlace::besideTheStart(start, scene, {});
+    const auto at = [](const AgentPlace& place) {
+        return QStringLiteral("%1 %2 %3, %4 high").arg(place.at.x()).arg(place.at.y()).arg(place.at.z()).arg(place.size);
+    };
+    const auto fitting = AgentPlace::inThePicture(eye, scene);
+    QVERIFY(fitting);
+    for (const AgentPlace& place : {beside, *fitting}) {
+        QVERIFY2(place.isSeen(scene), qPrintable(at(place)));
+        // On the floor, not in it and not over it
+        QVERIFY2(qAbs(place.at.y() - floor) < 1, qPrintable(at(place)));
+        // Nothing of it is behind the wall
+        QVERIFY2(!wall || place.at.x() < 0 || place.at.z() > 200, qPrintable(at(place)));
+    }
+    QCOMPARE(beside.at.x() > 0, right);
+    // One that is behind the wall is not seen, though it is in the picture
+    AgentPlace behind;
+    behind.at = {90, floor, 130};
+    if (wall)
+        QVERIFY(!behind.isSeen(scene));
+}
+
 void TestAgentMode::atTheEdgeOfThePicture_data()
 {
     QTest::addColumn<QVector3D>("eye");
@@ -823,18 +899,8 @@ void TestAgentMode::atTheEdgeOfThePicture()
     QFETCH(QVector3D, eye);
     QFETCH(float, down);
     QFETCH(bool, panel);
-    // A camera of 60 degrees
-    const QQuaternion gaze = QQuaternion::fromAxisAndAngle(1, 0, 0, -down);
-    const float w = 1200, h = 800, f = h / 2 / std::tan(qDegreesToRadians(30.f));
-    AgentPlace::Scene scene;
-    scene.picture = {w, h};
-    scene.toPicture = [=](const QVector3D& place) {
-        const QVector3D at = gaze.conjugated() * (place - eye);
-        return QVector3D(w / 2 - at.x() * f / at.z(), h / 2 + at.y() * f / at.z(), -at.z());
-    };
-    scene.fromPicture = [=](const QPointF& pixel, float distance) {
-        return eye + gaze * (QVector3D((float(pixel.x()) - w / 2) / f, (h / 2 - float(pixel.y())) / f, -1) * qMax(1e-3f, distance));
-    };
+    const float w = 1200, h = 800;
+    AgentPlace::Scene scene = through(eye, down);
     if (panel)
         scene.covered = [=](const QPointF& pixel) { return pixel.x() > w * 0.6; };
     const auto place = AgentPlace::inThePicture(eye, scene);

@@ -8,6 +8,7 @@
 #include <QtMath>
 #include <climits>
 #include <cmath>
+#include <initializer_list>
 
 namespace {
 const QVector3D kUp(0, 1, 0);
@@ -16,6 +17,61 @@ constexpr float kFar = 1e5f;
 float toward(const QVector3D& from, const QVector3D& to)
 {
     return float(qRadiansToDegrees(std::atan2(to.x() - from.x(), to.z() - from.z())));
+}
+
+// Where this place is in the picture; nothing outside of it and behind the camera
+std::optional<QPointF> pixelOf(const AgentPlace::Scene& scene, const QVector3D& place)
+{
+    if (!scene.toPicture)
+        return std::nullopt;
+    const QVector3D at = scene.toPicture(place);
+    if (at.z() <= 0 || !QRectF(QPointF(), scene.picture).contains(at.toPointF()))
+        return std::nullopt;
+    return at.toPointF();
+}
+
+// What is seen in this pixel, when it is something to stand on: its neighbours
+// are at the same height
+std::optional<QVector3D> floorAt(const AgentPlace::Scene& scene, const QPointF& pixel)
+{
+    const auto here = scene.seen ? scene.seen(pixel) : std::nullopt;
+    if (!here)
+        return std::nullopt;
+    const auto beside = scene.seen(pixel + QPointF(6, 0)), above = scene.seen(pixel - QPointF(0, 6));
+    if (!beside || !above)
+        return std::nullopt;
+    const QVector3D up = QVector3D::crossProduct(*beside - *here, *above - *here).normalized();
+    return std::abs(up.y()) > 0.95f ? here : std::nullopt;
+}
+
+// The floor under this place, however high it is. It is looked for along the line
+// from the camera: what is seen there tells a height, and the place at that height
+// is another pixel, until both are one.
+std::optional<float> floorUnder(const AgentPlace::Scene& scene, QVector3D place, float size)
+{
+    for (int i = 0; i < 6; ++i) {
+        const auto pixel = pixelOf(scene, place);
+        const auto floor = pixel ? floorAt(scene, *pixel) : std::nullopt;
+        if (!floor)
+            return std::nullopt;
+        if ((*floor - place).length() < size * 0.03f)
+            return floor->y();
+        place.setY(floor->y());
+    }
+    return std::nullopt;
+}
+
+// How many of these parts of it, from 0 at its feet to 1, have something in front
+int hiddenParts(const AgentPlace::Scene& scene, const AgentPlace& place, std::initializer_list<float> parts)
+{
+    int hidden = 0;
+    for (const float up : parts) {
+        const QVector3D part = place.at + kUp * place.size * up;
+        const auto pixel = scene.seen ? pixelOf(scene, part) : std::nullopt;
+        const auto seen = pixel ? scene.seen(*pixel) : std::nullopt;
+        hidden += seen && scene.toPicture(*seen).z() < scene.toPicture(part).z() - place.size * 0.2f;
+    }
+    return hidden;
 }
 } // namespace
 
@@ -29,7 +85,10 @@ AgentPlace AgentPlace::besideTheStart(const Start& start, const Scene& scene, co
     const auto spot = [&](double side, double far) { return start.ground + ahead * float(far) + right * float(side); };
     out.at = spot(wishes.side, wishes.ahead);
 
-    // The other side, then nearer: a wall may be there, or a hole
+    // The other side, then nearer: a wall may be there, or a hole. At a window it
+    // is looked for as well, since not every wall says that it is one; of places
+    // that all have something in front, the one with the least.
+    int least = INT_MAX;
     const double sides[][2] = {{1, 1}, {-1, 1}, {1, 0.7}, {-1, 0.7}, {0.8, 0.5}, {-0.8, 0.5}};
     for (const auto& [side, far] : sides) {
         const QVector3D at = spot(wishes.side * side, wishes.ahead * far);
@@ -40,8 +99,18 @@ AgentPlace AgentPlace::besideTheStart(const Start& start, const Scene& scene, co
         const auto ground = scene.meets ? scene.meets(at + kUp * out.size * 0.5f, -kUp, out.size) : std::nullopt;
         if (!ground && scene.meets && scene.meets(eyes, -kUp, out.size * 1.5f))
             continue;
-        out.at = ground.value_or(at);
-        break;
+        AgentPlace here = out;
+        here.at = ground.value_or(at);
+        // Also over what is marked: a carpet can lie on the floor
+        if (const auto floor = floorUnder(scene, here.at, out.size))
+            here.at.setY(*floor);
+        const int hidden = hiddenParts(scene, here, {0.1f, 0.5f, 0.95f});
+        if (hidden >= least)
+            continue;
+        least = hidden;
+        out.at = here.at;
+        if (!hidden)
+            break;
     }
     out.yaw = toward(out.at, start.ground);
     return out;
@@ -55,7 +124,8 @@ bool AgentPlace::isSeen(const Scene& scene) const
     const QVector3D feet = scene.toPicture(at), head = scene.toPicture(at + kUp * size);
     if (feet.z() <= 0 || head.z() <= 0 || !all.contains(feet.toPointF()) || !all.contains(head.toPointF()))
         return false;
-    return (feet - head).toVector2D().length() > scene.picture.height() * 0.15;
+    return (feet - head).toVector2D().length() > scene.picture.height() * 0.15
+        && !hiddenParts(scene, *this, {0.5f, 0.95f});
 }
 
 std::optional<AgentPlace> AgentPlace::inThePicture(const QVector3D& eye, const Scene& scene)
@@ -81,6 +151,11 @@ std::optional<AgentPlace> AgentPlace::inThePicture(const QVector3D& eye, const S
             far = qMax(1.f, eye.length());
         AgentPlace out;
         out.at = from + way * far;
+        // Better what is seen there, which need not be at that height
+        if (const auto floor = floorAt(scene, pixel)) {
+            out.at = *floor;
+            far = (out.at - from).length();
+        }
         // A step up tells how large it may be, and then all of it is looked at:
         // from above its head is nearer than its feet, and leans out
         const float step = far * 0.01f;
@@ -114,12 +189,7 @@ std::optional<AgentPlace> AgentPlace::inThePicture(const QVector3D& eye, const S
         if (bad >= least)
             continue;
         // Something stands in front of it, or where it would stand
-        for (const float up : {0.f, 0.5f, 1.f}) {
-            const QVector3D part = out.at + kUp * out.size * up;
-            const auto seen = scene.seen ? scene.seen(scene.toPicture(part).toPointF()) : std::nullopt;
-            if (seen && (*seen - eye).length() < (part - eye).length() - out.size * 0.2f)
-                bad += 4;
-        }
+        bad += 4 * hiddenParts(scene, out, {0.f, 0.5f, 1.f});
         if (bad >= least)
             continue;
         least = bad;

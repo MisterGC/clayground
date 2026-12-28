@@ -34,7 +34,8 @@ struct AgentPlace
     // What can be asked about a scene
     struct Scene
     {
-        // The first thing on this way, no farther than `length`
+        // The first thing on this way, no farther than `length`. Only what is
+        // marked as pickable, which scenery often is not: see `seen`.
         std::function<std::optional<QVector3D>(const QVector3D& from, const QVector3D& way, float length)> meets;
         // Pixels and how far; nothing is seen with a distance of 0 or less
         std::function<QVector3D(const QVector3D& place)> toPicture;
@@ -47,7 +48,8 @@ struct AgentPlace
     };
 
     static AgentPlace besideTheStart(const Start& start, const Scene& scene, const Wishes& wishes);
-    // Whether all of it is in the picture, and large enough to be read
+    // Whether all of it is in the picture and large enough to be read, and
+    // nothing is in front of its upper half
     bool isSeen(const Scene& scene) const;
     // At the edge of what is seen now, and clear of what lies over it. Nothing
     // without a picture.
