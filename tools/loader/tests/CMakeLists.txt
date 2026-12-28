@@ -250,6 +250,56 @@ if(NOT WIN32 AND TARGET clayagent_scripted)
     )
 endif()
 
+# --- An agent in a session (#762): the window with --share --agent, and two guests
+# in processes of their own, one of them Clayground Live with its real stage. As
+# the two tests above, and only with Qt's VR module ---
+if(NOT WIN32 AND TARGET clayagent_scripted AND TARGET ClayXr)
+    set(_live ${CMAKE_SOURCE_DIR}/tools/xr-live)
+    get_target_property(_loader_sources tst_agent_mode SOURCES)
+    list(REMOVE_ITEM _loader_sources tst_agent_mode.cpp)
+    add_executable(tst_session_agent
+        tst_session_agent.cpp
+        ${_loader_sources}
+        ${_live}/joining.cpp
+        ${_live}/joining.h
+        ${_live}/livescene.cpp
+        ${_live}/livescene.h
+    )
+    set_target_properties(tst_session_agent PROPERTIES AUTOMOC ON AUTORCC ON)
+    target_compile_definitions(tst_session_agent PRIVATE
+        XR_LIVE_DIR="${_live}"
+        CLAY_LOADER_VERSION="${CLAYGROUND_PROJECT_VERSION}"
+    )
+    target_include_directories(tst_session_agent PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/.. ${_live})
+    target_link_libraries(tst_session_agent PRIVATE
+        claytoolscommon
+        clayscene
+        claysession
+        clayagent
+        clayagent_scripted
+        Qt6::Core
+        Qt6::Test
+        Qt6::Quick
+        Qt6::Qml
+        Qt6::QuickControls2
+        Qt6::QuickWidgets
+        Qt6::Sql
+        Qt6::Widgets
+    )
+    add_dependencies(tst_session_agent clay_qml_modules)
+    # Two, so that neither is long: with an agent, and what a session is without
+    add_test(NAME loader_session_agent COMMAND tst_session_agent
+        askedInAHeadsetAndHeardByAll theQuestionSaysWhatTheHeadsetPointsAt aSaveCutsNothingOff onlyTheHostAsks
+        theMarkStaysWithTheHeadset theAgentGoesAndTheSessionStays)
+    add_test(NAME loader_session_no_agent COMMAND tst_session_agent twoHeadsetsWithoutAnAgent)
+    set_tests_properties(loader_session_agent loader_session_no_agent PROPERTIES
+        LABELS "network;integration;tools/agent;tools/xr-live;tools/session;plugins/clay_network;plugins/clay_sound;plugins/clay_xr"
+        ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software;CLAY_SOUND_MUTE=1;QT_DISABLE_SHADER_DISK_CACHE=1"
+        PROCESSORS 3
+        TIMEOUT 240
+    )
+endif()
+
 # --- The headset mode (#700), with a stand-in for the headset: it lies beside
 # the binary, where the loader looks for Clayground.Xr ---
 add_executable(tst_xrmode
