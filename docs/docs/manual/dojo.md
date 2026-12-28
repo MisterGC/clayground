@@ -33,6 +33,7 @@ Dojo is the primary development tool for Clayground projects. It monitors your s
 | `--share` | Let friends on the same Wi-Fi see the sandbox and every save; see [Working on a Scene Together]({{ site.baseurl }}/docs/manual/session/) |
 | `--join` | See a friend's sandbox: asks for their code. Without `--sbx` |
 | `--as <name>` | Your name in such a session, instead of your login name |
+| `--agent <file>` | Ask an agent about the sandbox by voice and hear its answer; the file says where the two services for it are, see [Talking to an Agent]({{ site.baseurl }}/docs/manual/agent/) |
 
 ## Keyboard Shortcuts
 
@@ -44,6 +45,7 @@ Dojo is the primary development tool for Clayground projects. It monitors your s
 | `Ctrl+T` | [Toggle trace]({{ site.baseurl }}/docs/manual/inspector/#ctrlt--toggle-trace) recording |
 | `Ctrl+P` | In a session, switch your [pointer]({{ site.baseurl }}/docs/manual/session/#showing-what-you-mean) on and off |
 | `Ctrl+N` | In a session, switch [leaving notes]({{ site.baseurl }}/docs/manual/session/#leaving-notes-for-each-other) on and off |
+| Hold `Option` (`Alt`) | With `--agent`, [ask the agent]({{ site.baseurl }}/docs/manual/agent/#asking) something; a tap stops its answer |
 | `Ctrl+1` to `Ctrl+5` | Switch between loaded sandboxes |
 
 ## How Live-Reloading Works

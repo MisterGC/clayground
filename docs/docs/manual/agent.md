@@ -1,0 +1,188 @@
+---
+layout: docs
+title: Talking to an Agent
+permalink: /docs/manual/agent/
+---
+
+While a sandbox runs in the Dojo you hold a key, ask something about it, let go and
+hear the answer. If you allow it, the agent changes the sandbox's files, and the
+scene shows the change as after any save of yours.
+
+> **Status.** Tried with recorded questions in German and English, a real speech
+> service and a scripted agent. Nobody has spoken to it yet.
+
+The agent and the speech are two programs of your own that run on your computer.
+Clayground brings neither along; any program that understands the calls
+[below](#what-the-agents-service-has-to-understand) will do. Without `--agent` the Dojo
+is as it always was: it looks at no key and connects to nothing.
+
+## Start
+
+1. Start the two services.
+2. Say in a file where they are, `agent.json` for instance:
+
+   ```json
+   {
+     "agent":  { "address": "ws://127.0.0.1:8766/v1/agent",
+                 "tokenFile": "~/agent/token" },
+     "speech": { "address": "http://127.0.0.1:8765",
+                 "voices": { "de": "anna", "en": "ben" } }
+   }
+   ```
+
+3. Start the Dojo with it:
+
+   ```bash
+   ./build/bin/claydojo --agent agent.json --sbx examples/xr-hall/Sandbox.qml
+   ```
+
+| Setting | Meaning |
+|---|---|
+| `agent.address` | The agent's service |
+| `agent.tokenFile` | A file with the token it asks for; a path that is not absolute starts at the settings file. Leave it out for a service without one |
+| `speech.address` | The speech service |
+| `speech.voices` | The voice for each language, by the language's code. Its names are the service's |
+| `speech.hearModel`, `speech.sayModel` | The models to ask for, `whisper-1` and `tts-1` when left out. Many local services ignore them |
+
+Both addresses have to be of this computer, because your voice and the token go there
+without encryption. The Dojo needs a Qt with *Qt WebSockets*; without that module it
+builds, and `--agent` says what is missing.
+
+## Asking
+
+The line under the scene says what goes on.
+
+- **Hold Option (⌥)**, Alt on other keyboards, and speak. The line is red while the
+  microphone is open, which is only while you hold the key. The first time macOS asks
+  whether it may be used; answer, then hold the key again.
+- **Let go**, and it is asked. What was understood and the answer show as text over the
+  lower edge of the scene. The answer is read aloud sentence by sentence, beginning while
+  the rest is still being written.
+- **Tap the key** to stop the answer, or press *Stop*. A new question stops the old answer,
+  too. When nothing is said any more, a tap or *Hide text* takes the text away.
+- **The scene never gets this key.** Together with another key or a mouse button it is not
+  for the agent: the recording is dropped, and the scene gets the other key as ever. So you
+  can still type `@` on a keyboard where that takes Option.
+- **The language** of the question decides the voice. When a short question is taken for a
+  language without a voice, the voice of the question before is used, and at first the
+  English one.
+- **A save** changes nothing about the answer: its sound and its text go on, and so does
+  the conversation. The agent remembers what was said until you open another sandbox, which
+  begins a new conversation, or the Dojo starts its loader again, after a rebuilt plugin for
+  instance.
+
+A question is a minute long at most.
+
+## What it may change
+
+*May change files* in the line under the scene is off when the Dojo starts. Switched on it is
+amber, and it holds from your next question on. It stays on when you go to another sandbox.
+
+With each conversation the Dojo tells the service the folder of the sandbox and whether the
+agent may change files there. It is the service that has to keep the agent to it; the Dojo
+cannot. Read what your service says about that before you switch it on, and keep the folder
+in git.
+
+## What the scene says about itself
+
+A text file `agent.md` beside the sandbox's file goes to the agent with the Dojo's own
+instructions, for what cannot be read from the code: what the parts are called, what matters
+about them, how to talk about them.
+
+```markdown
+This is the engine room of a ship. The green machine is the bilge pump; people
+call it Berta. Visitors are often children: explain things simply.
+```
+
+It is read when a conversation begins, so a change to it holds the next time you open the
+sandbox. It can be 100 KB long. In a [shared session](../session/#what-is-sent) it goes to the
+others with the sandbox's other files.
+
+## When it does not work
+
+| What you see | What it means |
+|---|---|
+| *The agent's service is not there*, *The speech service is not there* | It does not run, or at another address. The Dojo looks again every three seconds, and the scene goes on. Until both are there the key records nothing |
+| *it refused the token* | `tokenFile` names another file than the one of the service |
+| *another program talks to it* | The service has one connection at a time: another Dojo, for instance |
+| *The microphone heard nothing* | macOS gives silence to a program that may not listen. *System Settings*, *Privacy & Security*, *Microphone* has the Dojo, or the terminal you started it from |
+| *Nothing was understood* | There was sound and no words in it |
+| *The speech service did not speak the answer* | The text goes on without sound. Often a voice in the settings that the service does not have |
+| The first answer takes long | The speech service loads its models with the first request. Some can do that at their start |
+
+The Dojo's log has a line for how long each step took: until the question was understood,
+until the first sentence was there, and until the end. It does not have what was said.
+
+## Where things go
+
+- **Your recording** goes to the speech service and is kept nowhere by the Dojo.
+- **The text of your question**, your name, the folder and the instructions go to the agent's
+  service. Your name is your login name, or the one after `--as`. Where the service sends
+  them is its own matter.
+- **With `--share`** nobody else can ask, and nobody else hears the answer. With `--join` there
+  is no agent: the sandbox is somebody else's.
+
+## What the agent's service has to understand
+
+It is a WebSocket server. Each message is one text frame with one JSON object that has a
+`type`. Either side skips fields and types it does not know. This is version 1 of the
+messages.
+
+**Connecting.** The Dojo opens `agent.address` with the header
+`Authorization: Bearer <token>`, when there is a token. A service refuses a wrong token with
+the HTTP status 401, and a second program with 409. Otherwise it speaks first, within five
+seconds:
+
+```json
+{"type":"hello","protocol":1,"agent":{"name":"my-agent","model":"some-model"}}
+```
+
+**From the Dojo:**
+
+| `type` | Fields | Meaning |
+|---|---|---|
+| `start` | `instructions`, `folder`, `mayChangeFiles` | A new conversation that knows nothing of the one before. `folder` is absolute |
+| `ask` | `id`, `text`, `asker` | A question. The `id` is new for every question. It can come right after `start` |
+| `stop` | `id` | The answer to this question is not wanted any more. The conversation goes on |
+| `permit` | `mayChangeFiles` | From the next question on; the conversation goes on |
+
+**From the service:**
+
+| `type` | Fields | Meaning |
+|---|---|---|
+| `started` | `mayChangeFiles`, `filesUsable`, `message` | The conversation is there. With `filesUsable` false the agent cannot use the folder, and `message` says why |
+| `permitted` | the same | The answer to `permit` |
+| `closed` | `message` | There is no conversation, or no longer. The Dojo sends a new `start` before the next question |
+| `state` | `id`, `state` | What the agent does: `thinking`, `writing`, or `changing` a file |
+| `text` | `id`, `text` | A piece of the answer, which can end within a word. All of them in their order are the answer |
+| `sentence` | `id`, `text` | A whole sentence of what came as `text`, to be spoken at once |
+| `changed` | `id`, `path` | A file was changed |
+| `end` | `id`, `result`, `message` | The question is over: `answered`, `stopped`, or `failed`, and `message` says why |
+| `error` | `message` | A message could not be used |
+
+Every `ask` gets exactly one `end`, and nothing about that question comes after it. A new
+question ends the one before it. When the connection is lost the conversation is over; the Dojo
+connects again and sends `start`, and never asks a question a second time. A message is at most
+1 MiB.
+
+```
+> {"type":"start","instructions":"You talk with ...","folder":"/Users/me/pumps","mayChangeFiles":false}
+< {"type":"started","mayChangeFiles":false,"filesUsable":true}
+> {"type":"ask","id":"q1","text":"What is this?","asker":"Ada"}
+< {"type":"state","id":"q1","state":"writing"}
+< {"type":"text","id":"q1","text":"That is a pu"}
+< {"type":"text","id":"q1","text":"mp."}
+< {"type":"sentence","id":"q1","text":"That is a pump."}
+< {"type":"end","id":"q1","result":"answered"}
+```
+
+## What the speech service has to understand
+
+Two calls that many such programs have, below `speech.address`:
+
+- `POST /v1/audio/transcriptions`: a form with `file` (a WAV of 16 kHz and one channel),
+  `model`, and `response_format` = `verbose_json`. The answer is JSON with `text` and
+  `language`, as a code or an English word.
+- `POST /v1/audio/speech`: JSON with `model`, `voice`, `input` and `response_format` = `wav`.
+  The answer is the sound. A piece of text has up to 400 letters, and the next one is asked for
+  when the last one is there.
