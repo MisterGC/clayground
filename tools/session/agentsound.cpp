@@ -11,8 +11,10 @@ AgentSound::AgentSound(QObject* parent)
     : QObject(parent)
     , m_engine(std::make_unique<QQmlEngine>())
 {
+    // In an app for Android the modules are in the program
+    m_engine->addImportPath(QStringLiteral(":/"));
     m_engine->addImportPath(QCoreApplication::applicationDirPath() + "/qml");
-    QQmlComponent component(m_engine.get(), QUrl(QStringLiteral("qrc:/clayground/AgentSound.qml")));
+    QQmlComponent component(m_engine.get(), QUrl(QStringLiteral("qrc:/claysession/AgentSound.qml")));
     m_root.reset(component.create());
     if (!m_root) {
         qCritical().noquote() << "agent: no microphone and no sound -" << component.errorString();
@@ -44,7 +46,7 @@ bool AgentSound::record()
     bool opened = false;
     QMetaObject::invokeMethod(m_recorder, "start", Q_RETURN_ARG(bool, opened));
     if (!opened && asks)
-        emit failed(QStringLiteral("the system asks first whether the microphone may be used. Hold the key again after that"));
+        emit failed(QStringLiteral("the system asks first whether the microphone may be used. Hold it again after that"));
     return opened;
 }
 

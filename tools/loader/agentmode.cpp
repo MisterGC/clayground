@@ -14,19 +14,31 @@ AgentMode::AgentMode(const AgentSettings& settings, ClayLiveLoader* loader, HotR
     : QObject(parent)
     , m_loader(loader)
     , m_talk(settings)
+    , m_button(&m_sound)
     , m_bar(new AgentBar(window))
     , m_card(new AgentCard(container))
 {
     window->layout()->addWidget(m_bar);
 
-    connect(&m_key, &TalkKey::pressed, this, &AgentMode::hold);
-    connect(&m_key, &TalkKey::released, this, &AgentMode::letGo);
-    connect(&m_key, &TalkKey::broken, this, &AgentMode::breakOff);
+    // Without a service the line says which one, and nobody would hear it
+    connect(&m_key, &TalkKey::pressed, this, [this] { m_button.hold(m_talk.missing().isEmpty()); });
+    connect(&m_key, &TalkKey::released, &m_button, &PushToTalk::letGo);
+    connect(&m_key, &TalkKey::broken, &m_button, &PushToTalk::breakOff);
+    connect(&m_button, &PushToTalk::spoken, this, &AgentMode::ask);
+    connect(&m_button, &PushToTalk::silent, this, [this] {
+        m_talk.stop();
+        m_talk.forget();
+        m_talk.tell(QStringLiteral("The microphone heard nothing. The system's settings say whether this program may use it"));
+    });
+    // Also when nothing was recorded, for want of a service or a microphone.
+    // But why there is none has to stay, to be read.
+    connect(&m_button, &PushToTalk::tapped, this, [this](bool failed) {
+        if (!failed || answers())
+            end();
+    });
 
     connect(&m_sound, &AgentSound::changed, this, &AgentMode::tell);
-    connect(&m_sound, &AgentSound::recorded, this, &AgentMode::ask);
     connect(&m_sound, &AgentSound::failed, this, [this](const QString& why) {
-        m_sound.setQuiet(false);
         m_talk.tell(QString(why.left(1).toUpper() + why.mid(1)));
     });
     connect(&m_talk, &AgentTalk::sound, &m_sound, &AgentSound::play);
@@ -45,50 +57,8 @@ AgentMode::AgentMode(const AgentSettings& settings, ClayLiveLoader* loader, HotR
     tell();
 }
 
-void AgentMode::hold()
+void AgentMode::ask(const QByteArray& wav)
 {
-    m_held.start();
-    m_failed = false;
-    // The line says which one, and nobody would hear it
-    if (!m_talk.missing().isEmpty())
-        return;
-    // It would be in the recording. It goes on when the key was for something
-    // else.
-    m_sound.setQuiet(true);
-    m_failed = !m_sound.record();
-}
-
-void AgentMode::letGo()
-{
-    if (m_held.elapsed() < kShortestMs) {
-        // Also when nothing was recorded, for want of a service or a microphone.
-        // But why there is none has to stay, to be read.
-        m_sound.cancel();
-        if (!m_failed || answers())
-            end();
-    } else if (m_sound.recording()) {
-        m_talk.stop();
-        m_sound.finish();
-    }
-    // Else it ended by itself after its longest time, and is asked already
-    m_sound.setQuiet(false);
-}
-
-void AgentMode::breakOff()
-{
-    m_sound.cancel();
-    m_sound.setQuiet(false);
-}
-
-void AgentMode::ask(const QByteArray& wav, qreal peak)
-{
-    m_talk.stop();
-    m_sound.setQuiet(false);
-    if (peak < kSilence) {
-        m_talk.forget();
-        m_talk.tell(QStringLiteral("The microphone heard nothing. The system's settings say whether this program may use it"));
-        return;
-    }
     const QString name = m_loader->sessionName();
     m_talk.ask(wav, name.isEmpty() ? Session::ownName() : name);
 }

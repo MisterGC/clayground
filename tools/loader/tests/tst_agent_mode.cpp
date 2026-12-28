@@ -165,7 +165,7 @@ void TestAgentMode::holdAndLetGo()
 {
     press(TalkKey::kKey);
     QVERIFY(sound()->recording());
-    QTest::qWait(AgentMode::kShortestMs + 50);
+    QTest::qWait(PushToTalk::kShortestMs + 50);
     release(TalkKey::kKey);
     QVERIFY(!sound()->recording());
 }

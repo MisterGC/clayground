@@ -13,12 +13,16 @@ set(CMAKE_INCLUDE_CURRENT_DIR ON)
 set(CMAKE_AUTOMOC ON)
 
 add_library (${PROJECT_NAME} STATIC
+    agentsound.cpp
+    agentsound.h
     carrier.cpp
     carrier.h
     livesource.cpp
     livesource.h
     notetalk.cpp
     notetalk.h
+    pushtotalk.cpp
+    pushtotalk.h
     sandboxshare.cpp
     sandboxshare.h
     session.cpp
@@ -47,7 +51,7 @@ endforeach()
 list(TRANSFORM _from_xr PREPEND ${_xr}/)
 qt_add_resources(${PROJECT_NAME} claysession_qml
     PREFIX "/claysession"
-    FILES SessionRoom.qml Beam.qml NoteFile.qml ${_meet}/Person.qml ${_meet}/poses.js
+    FILES SessionRoom.qml AgentSound.qml Beam.qml NoteFile.qml ${_meet}/Person.qml ${_meet}/poses.js
           ${_from_xr}
 )
 

@@ -11,8 +11,6 @@ add_executable(${PROJECT_NAME}
     qmlres.qrc
     agentmode.cpp
     agentmode.h
-    agentsound.cpp
-    agentsound.h
     agentview.cpp
     agentview.h
     talkkey.cpp
