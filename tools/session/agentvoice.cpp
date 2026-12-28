@@ -4,10 +4,15 @@
 
 #include <QtEndian>
 #include <algorithm>
+#include <climits>
 #include <cmath>
 
 namespace {
 constexpr qsizetype kHeader = 44;
+// Of a second, from 8 bit at 4 kHz to eight channels of 16 bit at 192 kHz. What
+// says anything else is no speech.
+constexpr quint32 kFewestBytes = 4000;
+constexpr quint32 kMostBytes = 192000 * 16;
 // Quieter than this part of the loudest moment the mouth is shut
 constexpr double kShut = 0.06;
 } // namespace
@@ -31,7 +36,9 @@ int AgentVoice::lengthMs(const QByteArray& wav)
     if (wav.size() <= kHeader || !wav.startsWith("RIFF"))
         return 0;
     const auto perSecond = qFromLittleEndian<quint32>(wav.constData() + 28);
-    return perSecond ? int(1000 * qint64(wav.size() - kHeader) / perSecond) : 0;
+    if (perSecond < kFewestBytes || perSecond > kMostBytes)
+        return 0;
+    return int(qMin<qint64>(1000 * qint64(wav.size() - kHeader) / perSecond, INT_MAX));
 }
 
 QList<AgentVoice::Mouth> AgentVoice::mouthsOf(const QByteArray& wav)

@@ -1020,6 +1020,16 @@ void TestSession::theMouthFollowsTheVoice()
     // What is no sound of this kind has no length either
     QVERIFY(AgentVoice::mouthsOf("no sound").isEmpty());
     QCOMPARE(AgentVoice::lengthMs(QByteArray(200, 'x')), 0);
+    // Whatever a header says, there is no more than its samples
+    QByteArray large = toneFile(8'000'000);
+    const qsizetype samples = (large.size() - 44) / 2;
+    for (const quint32 perSecond : {0u, 1u, 4u, 3999u, 4000u, 32000u, 0xffffffffu}) {
+        qToLittleEndian(perSecond, large.data() + 28);
+        QVERIFY2(AgentVoice::lengthMs(large) >= 0, qPrintable(QString::number(perSecond)));
+        const auto entries = AgentVoice::mouthsOf(large).size();
+        QVERIFY2(entries <= samples / 40, qPrintable(QStringLiteral("%1: %2").arg(perSecond).arg(entries)));
+        QCOMPARE(entries > 0, perSecond >= 4000 && perSecond <= 32000);
+    }
 }
 
 void TestSession::itPointsWithTheSentence()
