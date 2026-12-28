@@ -911,10 +911,15 @@ void TestAgentMode::onScreenItStandsWhereItIsSeen_data()
     QTest::addColumn<bool>("marked");       // the floor
     QTest::addColumn<bool>("wall");
     QTest::addColumn<bool>("above");        // a second floor, never marked
-    QTest::newRow("a wall, nothing marked") << false << true << false;
-    QTest::newRow("a wall, the floor marked") << true << true << false;
-    QTest::newRow("a floor over a marked one") << true << false << true;
-    QTest::newRow("a marked floor alone") << true << false << false;
+    QTest::addColumn<QByteArray>("ids");    // what the sandbox calls something in it
+    QTest::newRow("a wall, nothing marked") << false << true << false << QByteArray();
+    QTest::newRow("a wall, the floor marked") << true << true << false << QByteArray();
+    QTest::newRow("a floor over a marked one") << true << false << true << QByteArray();
+    QTest::newRow("a marked floor alone") << true << false << false << QByteArray();
+    // Names the view has as well
+    QTest::newRow("a wall, the root is the scene") << true << true << false << QByteArray("ROOT scene");
+    QTest::newRow("a wall, a node is the scene") << true << true << false << QByteArray("NODE scene");
+    QTest::newRow("a wall, a node is pickSubset") << true << true << false << QByteArray("NODE pickSubset");
 }
 
 void TestAgentMode::onScreenItStandsWhereItIsSeen()
@@ -924,9 +929,11 @@ void TestAgentMode::onScreenItStandsWhereItIsSeen()
     QFETCH(bool, marked);
     QFETCH(bool, wall);
     QFETCH(bool, above);
+    QFETCH(QByteArray, ids);
     write(m_dir->filePath("one/Sandbox.qml"), QByteArray(R"(import QtQuick
 import QtQuick3D
 Item {
+    ROOT
     property int version: 1
     readonly property alias view: view
     readonly property alias eye: eye
@@ -939,6 +946,7 @@ Item {
         camera: eye
         PerspectiveCamera { id: eye; y: ABOVE ? 160 : 300; z: ABOVE ? 400 : 450; eulerRotation.x: ABOVE ? -10 : -30 }
         DirectionalLight { eulerRotation.x: -50 }
+        Node { NODE }
         Plain { eulerRotation.x: -90; scale: Qt.vector3d(40, 40, 1); pickable: MARKED }
         Plain { eulerRotation.x: -90; scale: Qt.vector3d(40, 40, 1); y: 60; visible: ABOVE }
         Plain { id: wall; visible: WALL; x: 120; y: 100; z: 200; scale: Qt.vector3d(2, 2, 1) }
@@ -947,7 +955,9 @@ Item {
     }
 }
 )").replace("MARKED", marked ? "true" : "false").replace("ABOVE", above ? "true" : "false")
-              .replace("WALL", wall ? "true" : "false"));
+              .replace("WALL", wall ? "true" : "false")
+              .replace("ROOT", ids.startsWith("ROOT") ? "id: " + ids.mid(5) : QByteArray())
+              .replace("NODE", ids.startsWith("NODE") ? "id: " + ids.mid(5) : QByteArray()));
     m_loader = std::make_unique<ClayLiveLoader>();
     m_loader->addSandboxes({m_dir->filePath("one/Sandbox.qml")});
     m_loader->setSbxIndex(0);

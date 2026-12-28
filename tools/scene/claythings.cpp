@@ -2,6 +2,7 @@
 
 #include "claythings.h"
 
+#include <QDebug>
 #include <QJSValue>
 #include <QMatrix4x4>
 #include <QMetaProperty>
@@ -148,12 +149,15 @@ std::optional<QVector3D> middleOf(QObject* thing)
 
 std::optional<QVector3D> seenAt(QQuickItem* view, const QPointF& pixel, const QQmlEngine* engine)
 {
-    auto* context = view ? QQmlEngine::contextForObject(view) : nullptr;
-    if (!context)
+    auto* own = view ? qmlEngine(view) : nullptr;
+    if (!own)
         return std::nullopt;
+    // Not in the view's context: an id of the sandbox comes before a property of
+    // the view there, and somebody may call something else `scene`
+    QQmlContext context(own->rootContext());
     // Gathered in JS, as resolve3d() does: a list of objects from here is none of
     // models for pickSubset. One without a material is there to be picked only.
-    QQmlExpression expression(context, view, QStringLiteral(
+    QQmlExpression expression(&context, view, QStringLiteral(
         "(function(){"
         "var out = [];"
         "function walk(n, opacity){"
@@ -176,6 +180,8 @@ std::optional<QVector3D> seenAt(QQuickItem* view, const QPointF& pixel, const QQ
     std::optional<QVector3D> nearest;
     double least = 0;
     const auto hits = listOf(expression.evaluate());
+    if (expression.hasError())
+        qWarning().noquote() << "agent: what is seen in the scene cannot be told -" << expression.error().toString();
     for (const QVariant& hit : hits) {
         const QVariantList met = listOf(hit);
         const auto* thing = met.value(0).value<QObject*>();
