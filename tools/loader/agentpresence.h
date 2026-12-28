@@ -1,14 +1,17 @@
 // (c) Clayground Contributors - MIT License, see "LICENSE" file
 #pragma once
 
+#include "agentglide.h"
 #include "agentplace.h"
 
+#include <QElapsedTimer>
 #include <QJsonValue>
 #include <QObject>
 #include <QPointer>
 #include <QStringList>
 #include <QTimer>
 #include <QUrl>
+#include <functional>
 #include <memory>
 #include <optional>
 
@@ -37,11 +40,25 @@ public:
     // Somebody is there with a headset, so it is a person from now on
     void beAPerson();
     // Somebody at this window begins to ask: when it is not in the picture, or
-    // behind something, it comes to where it is seen. Not while it is a person, who stays where the others see it.
+    // behind something, it comes to where it is seen
     void beSeen();
+    // Whom it comes along with (#771)
+    struct Asker
+    {
+        std::optional<AgentLook> look;
+        // It follows somebody who walks about in a headset. A camera at a window
+        // flies through a scene, and there it comes when it is asked.
+        bool inHeadset = false;
+        bool asks = false;          // they hold the button
+        bool pointsTo = false;      // it shows something and stays for that
+    };
+    void setAsker(const std::function<Asker()>& asker) { m_asker = asker; }
+    bool glides() const { return m_glide.isOn(); }
     // In the sandbox that is shown; nothing while it is looked for, and in one
     // without a 3D view
     std::optional<AgentPlace> place() const { return m_place; }
+    // Another number whenever it is somewhere at once and does not go there
+    int arrival() const { return m_arrival; }
 
     // What has a name in the scene, and where one of them is
     QStringList things() const;
@@ -49,14 +66,20 @@ public:
 
 signals:
     void placed();
+    // On its way
+    void moved();
 
 private:
     void enter();
     void leave();
     void begin();
     void look();
+    void follow();
     AgentPlace::Scene askable(QQuickItem* shown) const;
+    AgentPlace::Scene onStage() const;
+    AgentPlace::Scene here() const;
     void take(const AgentPlace& place);
+    void go(const AgentPlace& place, const AgentLook& who);
     QObject* scene() const;
     QQuickItem* view() const;
     QQmlEngine* engine();
@@ -71,6 +94,13 @@ private:
     AgentPlace::Wishes m_wishes;
     QUrl m_of;                  // the sandbox the place is in
     std::optional<AgentPlace> m_place;
+    int m_arrival = 0;
+    std::function<Asker()> m_asker;
+    AgentGlide m_glide;
+    QTimer m_follows;
+    QElapsedTimer m_lastStep;
+    QElapsedTimer m_left;       // since they are too far away
+    QElapsedTimer m_unseen;     // since they ask and do not see it
     // The camera of its first load, before anybody moved it
     struct Camera { QVector3D eye; float yaw = 0; };
     std::optional<Camera> m_start;

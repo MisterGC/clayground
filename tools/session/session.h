@@ -78,7 +78,8 @@ public:
     // 3: the host keeps the notes of everybody (#747).
     // 4: one headset can ask the host's agent, everybody hears it (#762).
     // 5: the agent has a character that everybody sees (#763).
-    static constexpr int kProtocol = 5;
+    // 6: it glides, and is not made anew at each place (#771).
+    static constexpr int kProtocol = 6;
 
     ~Session() override;
 
@@ -157,7 +158,7 @@ public:
     void setWordsAtFigure(bool at);
     bool wordsAtFigure() const { return m_wordsAtFigure; }
     // Where the eyes of somebody else are; nothing while they are not shown
-    std::optional<QVector3D> eyesOf(const QString& node) const;
+    std::optional<AgentLook> lookOf(const QString& node) const;
 
     // How many of the others are shown, for the tests
     int peopleShown() const;

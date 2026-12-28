@@ -27,6 +27,13 @@ constexpr int kAgainMs = 100;
 constexpr int kMostLooks = 10;
 // A camera that never rests is not waited for longer
 constexpr int kMostWaits = 30;
+// While it goes somewhere, and while it looks whether it has to
+constexpr int kStepMs = 40;
+constexpr int kLookMs = 100;
+// Somebody who has just gone two steps too far may come back
+constexpr int kPatienceMs = 700;
+// And who asks may only have glanced aside
+constexpr int kAsksMs = 250;
 
 // What a ray meets in this window. The result's class is private to Qt, its
 // properties are not, and nothing of the sandbox gets into another engine.
@@ -97,6 +104,8 @@ AgentPresence::AgentPresence(AgentFigure& figure, HotReloadContainer* container,
     m_again.setSingleShot(true);
     m_again.setInterval(kAgainMs);
     connect(&m_again, &QTimer::timeout, this, &AgentPresence::look);
+    m_follows.setInterval(kLookMs);
+    connect(&m_follows, &QTimer::timeout, this, &AgentPresence::follow);
     // After XrMode, which was made before and says whether the scene that comes
     // up is in the headset
     connect(m_container, &HotReloadContainer::rootAboutToShow, this, &AgentPresence::enter);
@@ -143,6 +152,7 @@ void AgentPresence::enter()
     if (m_of != m_container->source()) {
         m_of = m_container->source();
         m_place.reset();
+        m_glide.stop();
         m_start.reset();
     }
     if (m_xr && m_xr->inHeadset()) {
@@ -162,6 +172,7 @@ void AgentPresence::enter()
     } else {
         m_figure.leaveScene();
         m_place.reset();
+        m_glide.stop();
         m_start.reset();
     }
     if (m_finds && !m_place)
@@ -197,15 +208,19 @@ void AgentPresence::begin()
 void AgentPresence::beSeen()
 {
     auto* shown = view();
-    if (m_person || !m_place || m_again.isActive() || !shown)
+    const auto who = m_figure.lookNow();
+    if ((m_xr && m_xr->inHeadset()) || !m_place || m_again.isActive() || !shown || !who)
         return;
     const auto scene = askable(shown);
-    auto* camera = ClayScene::cameraOf(shown);
     // Not drawn, there is nothing to go by
-    if (!camera || !scene.toPicture || m_place->isInView(scene))
+    if (!scene.toPicture || m_place->isInView(scene))
         return;
-    if (const auto place = AgentPlace::inThePicture(camera->property("scenePosition").value<QVector3D>(), scene))
-        take(*place);
+    // A person goes and stands beside them, as beside anybody else. Who looks on
+    // from high above has it below, where it is.
+    const auto place = !m_person ? AgentPlace::inThePicture(who->eyes, scene)
+        : who->eyes.y() - m_place->at.y() < m_place->size * 3 ? m_place->besideThem(*who, scene, m_wishes) : std::nullopt;
+    if (place)
+        go(*place, *who);
 }
 
 void AgentPresence::beAPerson()
@@ -219,10 +234,63 @@ void AgentPresence::beAPerson()
 
 void AgentPresence::take(const AgentPlace& place)
 {
+    m_glide.stop();
+    m_follows.start(kLookMs);
     if (m_place == place)
         return;
     m_place = place;
+    ++m_arrival;
     emit placed();
+}
+
+// Whoever asks may have walked on (#771). Not while it shows something: its arm
+// would point past that.
+void AgentPresence::follow()
+{
+    if (!m_place) {
+        m_follows.stop();
+        return;
+    }
+    const Asker asker = m_asker ? m_asker() : Asker();
+    if (!asker.look)
+        return;
+    if (m_glide.isOn()) {
+        const auto& was = m_glide.who();
+        // They go on, or look elsewhere: then it belongs somewhere else
+        const float turned = std::abs(std::remainder(was.yaw() - asker.look->yaw(), float(2 * M_PI)));
+        if (asker.inHeadset && ((was.eyes - asker.look->eyes).length() > m_place->size * 0.5f || turned > 0.7f))
+            if (const auto place = m_place->besideThem(*asker.look, here(), m_wishes))
+                m_glide.go(*place, *asker.look);
+        m_place = m_glide.step(*m_place, asker.look->eyes, qMin(0.2f, float(m_lastStep.restart()) / 1000));
+        if (!m_glide.isOn())
+            m_follows.setInterval(kLookMs);
+        emit moved();
+        return;
+    }
+    if (!asker.inHeadset || m_again.isActive())
+        return;
+    if (!m_place->isLeftBy(*asker.look, m_wishes))
+        m_left.invalidate();
+    else if (!m_left.isValid())
+        m_left.start();
+    if (!asker.asks || m_place->isBefore(*asker.look, here(), m_wishes))
+        m_unseen.invalidate();
+    else if (!m_unseen.isValid())
+        m_unseen.start();
+    if (asker.pointsTo || !((m_left.isValid() && m_left.elapsed() >= kPatienceMs)
+                            || (m_unseen.isValid() && m_unseen.elapsed() >= kAsksMs)))
+        return;
+    if (const auto place = m_place->besideThem(*asker.look, here(), m_wishes))
+        go(*place, *asker.look);
+}
+
+void AgentPresence::go(const AgentPlace& place, const AgentLook& who)
+{
+    m_left.invalidate();
+    m_unseen.invalidate();
+    m_glide.go(place, who);
+    m_lastStep.start();
+    m_follows.start(kStepMs);
 }
 
 void AgentPresence::look()
@@ -235,9 +303,7 @@ void AgentPresence::look()
             m_again.start();
             return;
         }
-        scene.meets = [stage](const QVector3D& from, const QVector3D& way, float length) {
-            return rayOnStage(stage, from, way, length);
-        };
+        scene = onStage();
         take(AgentPlace::besideTheStart({stage->property("startPosition").value<QVector3D>(),
                                          stage->property("startYaw").toFloat()}, scene, m_wishes));
         return;
@@ -264,6 +330,23 @@ void AgentPresence::look()
             return;
         }
     take(person);
+}
+
+AgentPlace::Scene AgentPresence::onStage() const
+{
+    AgentPlace::Scene scene;
+    scene.meets = [stage = m_xr->stage()](const QVector3D& from, const QVector3D& way, float length) {
+        return rayOnStage(stage, from, way, length);
+    };
+    return scene;
+}
+
+AgentPlace::Scene AgentPresence::here() const
+{
+    if (m_xr && m_xr->inHeadset())
+        return onStage();
+    auto* shown = view();
+    return shown ? askable(shown) : AgentPlace::Scene();
 }
 
 // Without anything to ask while it was not drawn

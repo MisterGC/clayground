@@ -149,12 +149,16 @@ void Session::setWordsAtFigure(bool at)
     emit wordsAtFigureChanged();
 }
 
-std::optional<QVector3D> Session::eyesOf(const QString& node) const
+std::optional<AgentLook> Session::lookOf(const QString& node) const
 {
-    QVariant eyes;
-    if (m_room)
+    QVariant eyes, gaze;
+    if (m_room) {
         QMetaObject::invokeMethod(m_room.get(), "eyesOf", Q_RETURN_ARG(QVariant, eyes), Q_ARG(QVariant, node));
-    return eyes.metaType() == QMetaType::fromType<QVector3D>() ? std::optional(eyes.value<QVector3D>()) : std::nullopt;
+        QMetaObject::invokeMethod(m_room.get(), "gazeOf", Q_RETURN_ARG(QVariant, gaze), Q_ARG(QVariant, node));
+    }
+    if (eyes.metaType() != QMetaType::fromType<QVector3D>() || gaze.metaType() != QMetaType::fromType<QQuaternion>())
+        return std::nullopt;
+    return AgentLook{eyes.value<QVector3D>(), gaze.value<QQuaternion>()};
 }
 
 void Session::enterView(QObject* view)

@@ -5,10 +5,10 @@
 #include "agentshare.h"
 #include "agentvoice.h"
 
+#include <QElapsedTimer>
 #include <QObject>
 #include <QPointF>
 #include <QPointer>
-#include <QQuaternion>
 #include <QString>
 #include <QVariant>
 #include <QVariantMap>
@@ -28,9 +28,11 @@ class QQuickItem;
 class AgentFigure : public QObject
 {
     Q_OBJECT
-    Q_PROPERTY(QVector3D at READ at NOTIFY changed)
+    // Here and now, which is a moment behind what the host says while it glides
+    Q_PROPERTY(QVector3D at READ at NOTIFY moved)
     Q_PROPERTY(qreal yaw READ yaw NOTIFY changed)
-    Q_PROPERTY(qreal size READ size NOTIFY changed)
+    Q_PROPERTY(qreal size READ size NOTIFY moved)
+    Q_PROPERTY(bool glides READ glides NOTIFY moved)
     // AgentPose::Doing
     Q_PROPERTY(int doing READ doing NOTIFY changed)
     // Places in the scene, or null: the eyes of who asks, and what it shows
@@ -78,18 +80,19 @@ public:
     // of the scene's widget. Nothing while it is not in the picture.
     std::optional<QPointF> overHead() const { return m_overHead; }
 
-    QVector3D at() const { return m_pose.at; }
+    QVector3D at() const { return m_at; }
     qreal yaw() const { return m_pose.yaw; }
-    qreal size() const { return m_pose.size; }
+    qreal size() const { return m_size; }
+    bool glides() const { return m_glides; }
     int doing() const;
     QVariant sees() const;
     QVariant pointsTo() const;
     QVariantMap words() const { return m_showsWords ? m_words.toMap() : QVariantMap(); }
     bool inHeadset() const { return m_stage != nullptr; }
     bool arrives() const { return m_arrives; }
-    QVector3D eyes() const { return m_eyes; }
-    // Whether this device knows where the person looks from
-    bool looks() const { return m_looks; }
+    QVector3D eyes() const { return m_look ? m_look->eyes : QVector3D(); }
+    // Where the person at this device looks from, now; nothing while it is not known
+    std::optional<AgentLook> lookNow() const;
     bool speaks() const { return m_voice.speaks(); }
     qreal mouthOpen() const { return m_mouth.open; }
     qreal mouthWide() const { return m_mouth.wide; }
@@ -106,6 +109,7 @@ public:
 
 signals:
     void changed();
+    void moved();
     void pictured();
     // Where the voice comes from for this person: -1 left to 1 right, 0 to 1
     void heardFrom(qreal pan, qreal volume);
@@ -114,7 +118,7 @@ signals:
 private:
     void put();
     void drop();
-    void lookFrom();
+    void glide();
     void hearFrom();
     void placeWords();
 
@@ -129,9 +133,12 @@ private:
     AgentVoice m_voice;
     AgentVoice::Mouth m_mouth;
     bool m_arrives = true;
-    bool m_looks = false;
-    QVector3D m_eyes;
-    QQuaternion m_gaze;
+    std::optional<AgentLook> m_look;
+    QVector3D m_at;
+    QVector3D m_speed;
+    float m_size = 125;
+    bool m_glides = false;
+    QElapsedTimer m_lastPicture;
     qreal m_pan = 0;
     qreal m_volume = 1;
     bool m_showsWords = false;

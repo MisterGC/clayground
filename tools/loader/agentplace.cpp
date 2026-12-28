@@ -116,6 +116,69 @@ AgentPlace AgentPlace::besideTheStart(const Start& start, const Scene& scene, co
     return out;
 }
 
+namespace {
+// In parts of how far it stands from them
+constexpr float kLeft = 1.7f;
+// Beside the way they look, in degrees: at the edge of what is seen in a headset
+constexpr float kBeside = 48;
+
+float distance(const AgentPlace::Wishes& wishes) { return float(std::hypot(wishes.ahead, wishes.side)); }
+
+// How far it is beside the way they look, right is positive
+float beside(const AgentLook& who, const QVector3D& at)
+{
+    const float yaw = who.yaw();
+    const QVector3D way = at - who.eyes;
+    return std::atan2(way.x() * std::cos(yaw) - way.z() * std::sin(yaw), -way.x() * std::sin(yaw) - way.z() * std::cos(yaw));
+}
+
+float across(const AgentLook& who, const QVector3D& at)
+{
+    return float(std::hypot(at.x() - who.eyes.x(), at.z() - who.eyes.z()));
+}
+} // namespace
+
+bool AgentPlace::isLeftBy(const AgentLook& who, const Wishes& wishes) const
+{
+    return across(who, at) > distance(wishes) * kLeft;
+}
+
+bool AgentPlace::isBefore(const AgentLook& who, const Scene& scene, const Wishes& wishes) const
+{
+    const QVector3D way = at + kUp * size * 0.85f - who.eyes;
+    return !isLeftBy(who, wishes) && std::abs(qRadiansToDegrees(beside(who, at))) < kBeside
+        && !(scene.meets && scene.meets(who.eyes, way.normalized(), way.length() - size * 0.2f));
+}
+
+std::optional<AgentPlace> AgentPlace::besideThem(const AgentLook& who, const Scene& scene, const Wishes& wishes) const
+{
+    const float yaw = who.yaw(), now = beside(who, at);
+    // Straight ahead or behind it is on no side, and on the one of the start then
+    const bool straight = std::abs(std::sin(now)) < 0.05f;
+    const double side = std::abs(wishes.side) * ((straight ? wishes.side : now) < 0 ? -1 : 1);
+    const QVector3D ahead(-std::sin(yaw), 0, -std::cos(yaw)), right(std::cos(yaw), 0, -std::sin(yaw));
+    const auto below = [&](const QVector3D& from) {
+        return scene.meets ? scene.meets(from, -kUp, size * 4) : std::nullopt;
+    };
+    const auto under = below(who.eyes);
+    const double places[][2] = {{1, 1}, {1, 0.7}, {-1, 1}, {-1, 0.7}, {0.8, 0.5}, {-0.8, 0.5}};
+    for (const auto& [aside, far] : places) {
+        const QVector3D over = who.eyes + ahead * float(wishes.ahead * far) + right * float(side * aside);
+        const QVector3D way = over - kUp * size * 0.3f - who.eyes;
+        if (scene.meets && scene.meets(who.eyes, way.normalized(), way.length() + size * 0.25f))
+            continue;
+        const auto ground = below(over);
+        // A hole, or the edge of what there is to stand on
+        if (under && !ground)
+            continue;
+        AgentPlace out = *this;
+        out.at = QVector3D(over.x(), ground ? ground->y() : at.y(), over.z());
+        out.yaw = toward(out.at, who.eyes);
+        return out;
+    }
+    return std::nullopt;
+}
+
 bool AgentPlace::isSeen(const Scene& scene) const
 {
     if (!scene.toPicture || scene.picture.isEmpty())

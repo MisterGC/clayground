@@ -1,6 +1,8 @@
 // (c) Clayground Contributors - MIT License, see "LICENSE" file
 #pragma once
 
+#include <agentpose.h>
+
 #include <QPointF>
 #include <QSizeF>
 #include <QVector3D>
@@ -49,6 +51,14 @@ struct AgentPlace
     };
 
     static AgentPlace besideTheStart(const Start& start, const Scene& scene, const Wishes& wishes);
+    // Where it belongs when it stands here and they have walked on, look the other
+    // way or have something in between: as far from them and as far aside as at the
+    // start, on the side it is on already. Nothing where it would not be seen.
+    std::optional<AgentPlace> besideThem(const AgentLook& who, const Scene& scene, const Wishes& wishes) const;
+    // Whether they have left it behind
+    bool isLeftBy(const AgentLook& who, const Wishes& wishes) const;
+    // Whether they have it before them when they begin to ask
+    bool isBefore(const AgentLook& who, const Scene& scene, const Wishes& wishes) const;
     // Whether all of it is in the picture and large enough to be read, and
     // nothing is in front of its upper half
     bool isSeen(const Scene& scene) const;

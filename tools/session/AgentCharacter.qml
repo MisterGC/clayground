@@ -183,7 +183,8 @@ Node {
         const other = due && !_same(due, _shown);
 
         if (step === "") {
-            if (due && _faces >= listenerMs) {
+            // Not on its way: what it is aimed at would be elsewhere then
+            if (due && _faces >= listenerMs && !figure.glides) {
                 _shown = due;
                 _rest();
                 _enter("turns");
@@ -242,7 +243,8 @@ Node {
     // Who listens and takes a step to the side is followed by the head alone
     readonly property real _headAlone: 20
     function _isFacing() {
-        return !_turns && Math.abs(_off()) < (step === "" && _toward() ? _headAlone : 0.5);
+        return !_turns && !(figure.glides && step === "")
+            && Math.abs(_off()) < (step === "" && _toward() ? _headAlone : 0.5);
     }
     // As a person turns: it gets going and slows down, however far it is, and
     // never the long way round

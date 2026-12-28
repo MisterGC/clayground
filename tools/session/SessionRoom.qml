@@ -345,6 +345,10 @@ QtObject {
         const one = _shapes[node];
         return one && one.body ? one.body.head.p : null;
     }
+    function gazeOf(node) {
+        const one = _shapes[node];
+        return one && one.body ? one.body.head.q : null;
+    }
     // By who is there now: after somebody left, their number is another's
     function _freeColor() {
         const taken = Object.values(_shapes).map(one => String(one.color));

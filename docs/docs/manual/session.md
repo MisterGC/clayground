@@ -185,7 +185,8 @@ answer, each from their own device, and reads the question and the answer.
 - **A short press of B** stops the answer for everybody.
 - **Everybody sees the agent's [character](../agent/#the-character-in-the-scene)** at the same
   place, beside where people start. It looks at your eyes while you speak, and thinks from the moment
-  you let go of B. Each of you hears its voice from where it stands.
+  you let go of B. When you walk on, it comes along with you, and not with the others. Each of you
+  hears its voice from where it stands.
 - **The text** stands over the character's head. From more than some 6 m away it stands below your
   line of sight instead and comes along when you walk on, and so does what is said about your headset
   alone. It goes 15 seconds after the answer has ended.

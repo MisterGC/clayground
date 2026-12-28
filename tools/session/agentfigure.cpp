@@ -23,6 +23,9 @@ constexpr float kFar = 5.6f;
 // is not understood is none
 constexpr float kLoud = 2.6f;
 constexpr qreal kFaintest = 0.55;
+// The host says a few times a second where it is, and every picture is to have
+// it a little farther. In seconds behind.
+constexpr float kBehind = 0.12f;
 } // namespace
 
 AgentFigure::AgentFigure(QObject* parent)
@@ -62,7 +65,7 @@ void AgentFigure::leaveScene()
     drop();
     m_view = nullptr;
     m_stage = nullptr;
-    m_looks = false;
+    m_look.reset();
     m_overHead.reset();
     placeWords();
     hearFrom();
@@ -104,13 +107,20 @@ void AgentFigure::show(const AgentPose& pose)
     if (m_pose == pose)
         return;
     const bool goes = m_pose.shown && !pose.shown;
-    const bool moves = m_pose.shown && pose.shown
-        && (m_pose.at != pose.at || m_pose.size != pose.size);
+    const bool elsewhere = m_pose.shown && pose.shown && m_pose.arrival != pose.arrival;
+    const bool begins = pose.shown && (!m_pose.shown || elsewhere);
     m_pose = pose;
-    if (moves) {
-        // Another scene, or somebody came with a headset. It does not walk there.
+    if (elsewhere) {
+        // Another scene, or somebody came with a headset. It does not go there.
         m_arrives = true;
         drop();
+    }
+    if (begins) {
+        m_at = pose.at;
+        m_size = pose.size;
+        m_speed = {};
+        m_glides = false;
+        emit moved();
     }
     if (goes) {
         m_arrives = true;
@@ -175,49 +185,69 @@ void AgentFigure::hush()
 
 void AgentFigure::look()
 {
-    lookFrom();
+    m_look = lookNow();
+    glide();
     m_mouth = m_voice.mouth();
     hearFrom();
     placeWords();
     emit pictured();
 }
 
-void AgentFigure::lookFrom()
+// Towards where the host has it, without a jerk
+void AgentFigure::glide()
 {
-    m_looks = false;
+    const float seconds = m_lastPicture.isValid() ? qMin(0.1f, float(m_lastPicture.nsecsElapsed()) / 1e9f) : 0;
+    m_lastPicture.start();
+    const QVector3D off = m_at - m_pose.at;
+    if (off.isNull() && m_size == m_pose.size && !m_glides)
+        return;
+    const float w = 2 / kBehind, x = w * seconds, fade = 1 / (1 + x + 0.48f * x * x + 0.235f * x * x * x);
+    const QVector3D push = (m_speed + w * off) * seconds;
+    m_speed = (m_speed - w * push) * fade;
+    m_at = m_pose.at + (off + push) * fade;
+    m_size += (m_pose.size - m_size) * (1 - fade);
+    m_glides = (m_at - m_pose.at).length() > m_pose.size * 0.002f || m_speed.length() > m_pose.size * 0.02f
+        || std::abs(m_size - m_pose.size) > m_pose.size * 0.002f;
+    if (!m_glides) {
+        m_at = m_pose.at;
+        m_size = m_pose.size;
+        m_speed = {};
+    }
+    emit moved();
+}
+
+std::optional<AgentLook> AgentFigure::lookNow() const
+{
     if (m_stage) {
         // By the room the movement moves, as the others see this person
         auto* head = m_stage->property("head").value<QObject*>();
         auto* walk = m_stage->property("locomotion").value<QObject*>();
         auto* room = walk ? walk->property("origin").value<QObject*>() : nullptr;
         if (!head || !room || !m_stage->property("tracking").toBool())
-            return;
+            return std::nullopt;
         QVariant eyes;
         QMetaObject::invokeMethod(walk, "headScenePosition", Q_RETURN_ARG(QVariant, eyes));
-        m_eyes = eyes.value<QVector3D>();
-        m_gaze = room->property("sceneRotation").value<QQuaternion>() * head->property("rotation").value<QQuaternion>();
-        m_looks = true;
-        return;
+        return AgentLook{eyes.value<QVector3D>(), room->property("sceneRotation").value<QQuaternion>()
+                                                      * head->property("rotation").value<QQuaternion>()};
     }
     // Asked every time: a scene may look through another camera now
-    auto* camera = ClayScene::cameraOf(m_view);
+    auto* camera = m_view ? ClayScene::cameraOf(m_view) : nullptr;
     if (!camera)
-        return;
-    m_eyes = camera->property("scenePosition").value<QVector3D>();
-    m_gaze = camera->property("sceneRotation").value<QQuaternion>();
-    m_looks = true;
+        return std::nullopt;
+    return AgentLook{camera->property("scenePosition").value<QVector3D>(),
+                     camera->property("sceneRotation").value<QQuaternion>()};
 }
 
 void AgentFigure::hearFrom()
 {
     qreal pan = 0, volume = 1;
-    if (m_looks && m_pose.shown) {
-        const QVector3D way = m_gaze.conjugated() * (m_pose.at + QVector3D(0, m_pose.size * kMouth, 0) - m_eyes);
+    if (m_look && m_pose.shown) {
+        const QVector3D way = m_look->gaze.conjugated() * (m_at + QVector3D(0, m_size * kMouth, 0) - m_look->eyes);
         const float far = way.length();
-        if (far > m_pose.size * 0.01f)
+        if (far > m_size * 0.01f)
             pan = qBound(-1.f, way.x() / far, 1.f);
-        if (far > m_pose.size * kLoud)
-            volume = qMax(kFaintest, std::sqrt(double(m_pose.size) * kLoud / far));
+        if (far > m_size * kLoud)
+            volume = qMax(kFaintest, std::sqrt(double(m_size) * kLoud / far));
     }
     // Finer than anybody hears it
     if (std::abs(pan - m_pan) < 0.01 && std::abs(volume - m_volume) < 0.01)
@@ -229,11 +259,11 @@ void AgentFigure::hearFrom()
 
 void AgentFigure::placeWords()
 {
-    const QVector3D head = m_pose.at + QVector3D(0, m_pose.size, 0);
-    const bool here = m_stage && m_character && m_looks && !m_words.isEmpty() && m_words.notice.isEmpty()
-        && (m_eyes - head).length() < m_pose.size * (m_showsWords ? kFar : kNear);
+    const QVector3D head = m_at + QVector3D(0, m_size, 0);
+    const bool here = m_stage && m_character && m_look && !m_words.isEmpty() && m_words.notice.isEmpty()
+        && (m_look->eyes - head).length() < m_size * (m_showsWords ? kFar : kNear);
     m_overHead.reset();
-    if (m_view && m_character && m_looks) {
+    if (m_view && m_character && m_look) {
         QVector3D over;
         const auto on = [&](const QVector3D& place) {
             QMetaObject::invokeMethod(m_view, "mapFrom3DScene", Q_RETURN_ARG(QVector3D, over),
@@ -241,7 +271,7 @@ void AgentFigure::placeWords()
             return over.z() > 0 && m_view->contains(over.toPointF());
         };
         // Its head has to be seen, and the text may be higher than the picture
-        if (on(head) && (on(m_pose.at + QVector3D(0, m_pose.size * kOverHead, 0)) || over.z() > 0))
+        if (on(head) && (on(m_at + QVector3D(0, m_size * kOverHead, 0)) || over.z() > 0))
             m_overHead = m_view->mapToScene(over.toPointF());
     }
     if (here == m_showsWords)

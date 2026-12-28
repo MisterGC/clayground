@@ -384,6 +384,7 @@ private slots:
     void theMarkStaysWithTheHeadset();
     void theAgentGoesAndTheSessionStays();
     void everybodySeesOneCharacter();
+    void itComesAlongWithWhoAsks();
     void twoHeadsetsWithoutAnAgent_data();
     void twoHeadsetsWithoutAnAgent();
 
@@ -1022,6 +1023,80 @@ void TestSessionAgent::everybodySeesOneCharacter()
     // With the service it goes
     m_agent->close();
     TRY(!(*m_headset)["character"].toBool() && !(*m_other)["character"].toBool() && !own->character());
+}
+
+void TestSessionAgent::itComesAlongWithWhoAsks()
+{
+    host(WithAgent);
+    auto* own = m_window->agent()->figure();
+    join("headset");
+    mark("Quest 3");
+    TRY((*m_headset)["mine"].toBool() || (*m_other)["mine"].toBool());
+    if ((*m_other)["mine"].toBool())
+        std::swap(m_headset, m_other);
+    const auto at = [](const QJsonValue& value) { return AgentPoses::place(value.toVariant()).value_or(QVector3D()); };
+    const QVector3D start(80, 0, 80);
+    TRY(at((*m_headset)["at"]) == start && at((*m_other)["at"]) == start && own->at() == start);
+
+    // The other one walks away, and a step or two of who asks are nothing
+    m_other->tell("locomotion.headPosition = Qt.vector3d(0, 160, -900)");
+    m_headset->tell("locomotion.headPosition = Qt.vector3d(0, 160, -100)");
+    QTest::qWait(1500);
+    QCOMPARE(own->pose().at, start);
+
+    // Who asks goes on, past it. Where everybody sees it meanwhile.
+    QList<QVector3D> here, inOne, inOther;
+    const QVector3D eyes(0, 160, -500);
+    m_headset->tell("locomotion.headPosition = Qt.vector3d(0, 160, -800)");
+    const QVector3D end(80, 0, -720);
+    QElapsedTimer since;
+    since.start();
+    while (since.elapsed() < 12000 && !(at((*m_headset)["at"]) == end && at((*m_other)["at"]) == end && own->at() == end)) {
+        QTest::qWait(10);
+        for (auto& [all, now] : {std::pair{&here, own->pose().at}, {&inOne, at((*m_headset)["at"])}, {&inOther, at((*m_other)["at"])}})
+            if (all->isEmpty() || all->last() != now)
+                *all << now;
+    }
+    const auto said = [](const QList<QVector3D>& all) {
+        QString out;
+        for (const QVector3D& one : all)
+            out += QStringLiteral("(%1 %2 %3) ").arg(qRound(one.x())).arg(qRound(one.y())).arg(qRound(one.z()));
+        return out;
+    };
+    QVERIFY2(own->at() == end, qPrintable(said(here) + trouble()));
+    QVERIFY2(inOne.last() == end && inOther.last() == end, qPrintable(said(inOne) + "| " + said(inOther)));
+    // On the same way, not there at once, and never through who asks
+    for (const auto* all : {&inOne, &inOther}) {
+        QVERIFY2(all->size() > 20, qPrintable(said(*all)));
+        for (const QVector3D& one : *all) {
+            float off = 1e6;
+            for (qsizetype i = 1; i < here.size(); ++i)
+                off = qMin(off, one.distanceToLine(here[i - 1], (here[i] - here[i - 1]).normalized())
+                                    + qMax(0.f, (one - here[i]).length() - (here[i] - here[i - 1]).length()));
+            QVERIFY2(off < 12, qPrintable(QStringLiteral("%1 off at %2 %3: ").arg(off).arg(one.x()).arg(one.z()) + said(here)));
+            QVERIFY((QVector3D(one.x(), 160, one.z()) - eyes).length() > 140 || one == start);
+        }
+    }
+
+    // It is the same one all the time, and it is asked where it is now, in a
+    // language that was chosen
+    const auto actions = button("agentLanguage")->menu()->actions();
+    actions.first()->trigger();
+    QTRY_COMPARE(button("agentLanguage")->text(), "Language: German");
+    askFromHeadset(1);
+    QCOMPARE(m_speech->toldLanguage(), "de");
+    m_agent->sentence("[[pump_2]] Eine Pumpe.");
+    m_agent->end();
+    TRY(m_headset->played() == 1 && m_other->played() == 1);
+    TRY((*m_headset)["doing"].toInt() == AgentPose::Resting && (*m_other)["doing"].toInt() == AgentPose::Resting);
+    QCOMPARE(m_speech->spoken.last()["voice"].toString(), "anna");
+    QCOMPARE(own->pose().at, end);
+
+    // Turned the other way, they ask: it comes to where they look
+    m_headset->tell("head.eulerRotation = Qt.vector3d(0, 180, 0)");
+    askFromHeadset(2);
+    const auto isThere = [&](const QVector3D& place) { return (place - QVector3D(80, 0, -280)).length() < 2; };
+    TRY(isThere(own->at()) && isThere(at((*m_headset)["at"])) && isThere(at((*m_other)["at"])));
 }
 
 void TestSessionAgent::twoHeadsetsWithoutAnAgent_data()

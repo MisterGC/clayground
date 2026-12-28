@@ -50,6 +50,8 @@ add_executable(tst_annotations
     ../mainwindow.h
     ../agentmode.cpp
     ../agentmode.h
+    ../agentglide.cpp
+    ../agentglide.h
     ../agentplace.cpp
     ../agentplace.h
     ../agentpresence.cpp
@@ -130,6 +132,8 @@ if(NOT WIN32)
         ../mainwindow.h
         ../agentmode.cpp
         ../agentmode.h
+        ../agentglide.cpp
+        ../agentglide.h
         ../agentplace.cpp
         ../agentplace.h
         ../agentpresence.cpp
@@ -201,6 +205,8 @@ if(NOT WIN32 AND TARGET clayagent_scripted)
         tst_agent_mode.cpp
         ../agentmode.cpp
         ../agentmode.h
+        ../agentglide.cpp
+        ../agentglide.h
         ../agentplace.cpp
         ../agentplace.h
         ../agentpresence.cpp
@@ -313,7 +319,7 @@ if(NOT WIN32 AND TARGET clayagent_scripted AND TARGET ClayXr)
     add_test(NAME loader_session_agent COMMAND tst_session_agent
         askedInAHeadsetAndHeardByAll theQuestionSaysWhatTheHeadsetPointsAt aSaveCutsNothingOff onlyTheHostAsks
         theMarkStaysWithTheHeadset theAgentGoesAndTheSessionStays)
-    add_test(NAME loader_session_agent_character COMMAND tst_session_agent everybodySeesOneCharacter)
+    add_test(NAME loader_session_agent_character COMMAND tst_session_agent everybodySeesOneCharacter itComesAlongWithWhoAsks)
     add_test(NAME loader_session_agent_choices COMMAND tst_session_agent
         theLanguageOfTheHeadsetsScene theSettingsFileIsAMatterOfTheHost everybodyReadsThatItSearches)
     add_test(NAME loader_session_agent_text COMMAND tst_session_agent

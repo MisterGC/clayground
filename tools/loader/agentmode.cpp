@@ -1,7 +1,6 @@
 // (c) Clayground Contributors - MIT License, see "LICENSE" file
 
 #include "agentmode.h"
-#include "agentpresence.h"
 #include "agentview.h"
 #include "clayliveloader.h"
 #include "hotreloadcontainer.h"
@@ -37,6 +36,8 @@ AgentMode::AgentMode(const AgentSettings& settings, ClayLiveLoader* loader, HotR
     window->layout()->addWidget(m_bar);
     m_presence = new AgentPresence(m_figure, container, xr, m_card, this);
     connect(m_presence, &AgentPresence::placed, this, &AgentMode::tell);
+    connect(m_presence, &AgentPresence::moved, this, &AgentMode::tellFigure);
+    m_presence->setAsker([this] { return asker(); });
     connect(&m_figure, &AgentFigure::heardFrom, &m_sound, &AgentSound::setPlace);
     connect(&m_figure, &AgentFigure::showsWordsChanged, this, [this] {
         if (m_host)
@@ -139,8 +140,12 @@ void AgentMode::share()
             m_sound.hush();
         if (!m_host->agent().headsets().isEmpty())
             m_presence->beAPerson();
-        if (!m_host->agent().hasMine())
+        const bool own = m_host->agent().hasMine();
+        if (!own)
             m_language.left(LanguageChoice::Headset);
+        // Theirs from the moment it is marked, before they have asked anything
+        if (own != std::exchange(m_hasMine, own))
+            m_fromHeadset = own;
         tell();
     });
     connect(&agent, &AgentShare::asksChanged, this, [this] {
@@ -206,26 +211,42 @@ AgentPose::Doing AgentMode::doing() const
     return answers() ? AgentPose::Thinking : AgentPose::Resting;
 }
 
+AgentPresence::Asker AgentMode::asker() const
+{
+    AgentPresence::Asker out;
+    out.asks = doing() == AgentPose::Listening;
+    // A new question ends that
+    out.pointsTo = !out.asks && m_figure.pointsTo().canConvert<QVector3D>();
+    if (m_fromHeadset && m_host) {
+        out.look = m_host->lookOf(m_host->agent().mine());
+        out.inHeadset = true;
+    } else {
+        out.look = m_figure.lookNow();
+        out.inHeadset = m_figure.inHeadset();
+    }
+    return out;
+}
+
 void AgentMode::tellFigure()
 {
     const auto place = m_presence->place();
     AgentPose pose;
     pose.shown = m_talk.agentIsThere() && place;
     if (pose.shown) {
+        pose.arrival = m_presence->arrival();
         pose.at = place->at;
         pose.yaw = place->yaw;
         pose.size = place->size;
         pose.doing = doing();
-        if (pose.doing != AgentPose::Resting) {
-            if (m_fromHeadset && m_host)
-                pose.sees = m_host->eyesOf(m_host->agent().mine());
-            else if (m_figure.looks())
-                pose.sees = m_figure.eyes();
+        const bool stands = pose.doing == AgentPose::Resting && !m_presence->glides();
+        if (const auto who = stands ? std::nullopt : asker().look) {
+            if (pose.doing != AgentPose::Resting)
+                pose.sees = who->eyes;
+            const QVector3D way = who->eyes - pose.at;
+            if (std::hypot(way.x(), way.z()) > pose.size * 0.05f)
+                m_facing = Facing{pose.arrival, float(qRadiansToDegrees(std::atan2(way.x(), way.z())))};
         }
-        const QVector3D way = pose.sees.value_or(pose.at) - pose.at;
-        if (std::hypot(way.x(), way.z()) > pose.size * 0.05f)
-            m_facing = Facing{pose.at, float(qRadiansToDegrees(std::atan2(way.x(), way.z())))};
-        if (m_facing && m_facing->at == pose.at)
+        if (m_facing && m_facing->arrival == pose.arrival)
             pose.yaw = m_facing->yaw;
     }
     if (pose.doing == AgentPose::Resting)

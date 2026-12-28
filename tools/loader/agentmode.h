@@ -1,6 +1,7 @@
 // (c) Clayground Contributors - MIT License, see "LICENSE" file
 #pragma once
 
+#include "agentpresence.h"
 #include "talkkey.h"
 
 #include <agentfigure.h>
@@ -17,7 +18,6 @@
 
 class AgentBar;
 class AgentCard;
-class AgentPresence;
 class ClayLiveLoader;
 class HostSession;
 class HotReloadContainer;
@@ -53,6 +53,8 @@ private:
     // What the character does, for everybody
     void tellFigure();
     AgentPose::Doing doing() const;
+    // Who asked last, or whose headset it is
+    AgentPresence::Asker asker() const;
     // Whether the answer is to be heard from this computer
     bool soundHere() const;
     QJsonValue pointsAt() const;
@@ -84,10 +86,11 @@ private:
     // Where the last question pointed, for an answer about "this"
     std::optional<QVector3D> m_asked;
     bool m_fromHeadset = false;     // the last question, or the one that is spoken
+    bool m_hasMine = false;
     bool m_heard = false;           // some of this answer
-    // The way to who asked last, for as long as it stands there: it stays turned
-    // to them when it is done
-    struct Facing { QVector3D at; float yaw = 0; };
+    // The way to who asked last, until it is somewhere else at once: it stays
+    // turned to them when it is done
+    struct Facing { int arrival = 0; float yaw = 0; };
     std::optional<Facing> m_facing;
     QTimer m_watches;               // who asks may walk
 };

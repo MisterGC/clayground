@@ -5,6 +5,7 @@
 // it, services that follow a script, a file in place of the microphone and
 // playback at volume 0. Nobody is recorded, nothing is heard, no model runs.
 
+#include "agentglide.h"
 #include "agentmode.h"
 #include "agentplace.h"
 #include "agentview.h"
@@ -36,6 +37,8 @@
 #include <QtMath>
 #include <cmath>
 #include <memory>
+
+Q_DECLARE_METATYPE(AgentLook)
 
 namespace {
 // Tells what reaches it
@@ -121,6 +124,10 @@ private slots:
     void withoutTheServiceNobodyStandsThere();
     void besideTheStart_data();
     void besideTheStart();
+    void besideThem_data();
+    void besideThem();
+    void itGoesAroundThem_data();
+    void itGoesAroundThem();
     void atTheEdgeOfThePicture_data();
     void atTheEdgeOfThePicture();
     void whatIsNotMarkedIsInTheWayAsWell_data();
@@ -1190,6 +1197,130 @@ void TestAgentMode::besideTheStart()
     QVERIFY((wished.at - QVector3D(-100, 0, 50)).length() < 0.01f);
 }
 
+// Somebody who looks this way: 0 along -z, 90 along -x
+static AgentLook who(const QVector3D& eyes, float yaw, float down = 0)
+{
+    return {eyes, QQuaternion::fromEulerAngles(-down, yaw, 0)};
+}
+
+void TestAgentMode::besideThem_data()
+{
+    QTest::addColumn<QVector3D>("stands");
+    QTest::addColumn<AgentLook>("look");
+    QTest::addColumn<float>("wall");        // to the right of here there is one
+    QTest::addColumn<bool>("left");         // they have left it behind
+    QTest::addColumn<bool>("before");       // they have it before them
+    QTest::addColumn<QVector3D>("at");
+    const float none = 1e6;
+    const QVector3D here(80, 0, -220), right(80, 0, -1220), left(-80, 0, -1220);
+    QTest::newRow("they stand where they were") << here << who({0, 160, 0}, 0) << none << false << true << here;
+    QTest::newRow("a step back, and they look down") << here << who({0, 160, 60}, 0, 60) << none << false << true << QVector3D(80, 0, -160);
+    QTest::newRow("they went past it") << here << who({0, 160, -1000}, 0) << none << true << false << right;
+    QTest::newRow("it was on their left") << QVector3D(-80, 0, -220) << who({0, 160, -1000}, 0) << none << true << false << left;
+    QTest::newRow("they went and look back") << here << who({0, 160, -1000}, 180) << none << true << false << QVector3D(80, 0, -780);
+    QTest::newRow("they have turned away") << here << who({0, 160, 0}, 90) << none << false << false << QVector3D(-220, 0, -80);
+    QTest::newRow("they sit") << here << who({0, 110, -1000}, 0) << none << true << false << right;
+    QTest::newRow("a wall on that side") << here << who({0, 160, -1000}, 0) << 40.f << true << false << left;
+}
+
+void TestAgentMode::besideThem()
+{
+    QFETCH(QVector3D, stands);
+    QFETCH(AgentLook, look);
+    QFETCH(float, wall);
+    AgentPlace::Scene scene;
+    scene.meets = [=](const QVector3D& from, const QVector3D& way, float length) -> std::optional<QVector3D> {
+        if (way.y() < -0.99f)
+            return from.y() <= length ? std::optional(QVector3D(from.x(), 0, from.z())) : std::nullopt;
+        if (way.x() > 0 && (wall - from.x()) / way.x() <= length)
+            return from + way * ((wall - from.x()) / way.x());
+        return std::nullopt;
+    };
+    AgentPlace place;
+    place.at = stands;
+    QTEST(place.isLeftBy(look, {}), "left");
+    QTEST(place.isBefore(look, scene, {}), "before");
+    const auto there = place.besideThem(look, scene, {});
+    QVERIFY(there);
+    QFETCH(QVector3D, at);
+    QVERIFY2((there->at - at).length() < 0.1f, qPrintable(QDebug::toString(there->at)));
+    QCOMPARE(there->size, 125);
+    // Once it is there it is where it belongs
+    QVERIFY(!there->isLeftBy(look, {}) && there->isBefore(look, scene, {}));
+    // Something between them
+    scene.meets = [](const QVector3D& from, const QVector3D& way, float) { return std::optional(from + way * 30); };
+    QVERIFY(!there->isBefore(look, scene, {}));
+    QVERIFY(!place.besideThem(look, scene, {}));
+}
+
+void TestAgentMode::itGoesAroundThem_data()
+{
+    QTest::addColumn<QVector3D>("from");
+    QTest::addColumn<QVector3D>("to");
+    QTest::addColumn<QVector3D>("walks");   // so far in a second, while it goes
+    const QVector3D still, right(80, 0, -220), left(-80, 0, -220);
+    QTest::newRow("from behind") << QVector3D(80, 0, 800) << right << still;
+    QTest::newRow("from right behind them") << QVector3D(1, 0, 500) << right << still;
+    QTest::newRow("from the other side") << QVector3D(-80, 0, -220) << right << still;
+    QTest::newRow("from the other side, far behind") << QVector3D(200, 0, 700) << left << still;
+    QTest::newRow("from very far") << QVector3D(300, 0, 5000) << right << still;
+    QTest::newRow("they come towards it") << QVector3D(120, 0, 500) << right << QVector3D(20, 0, 100);
+    QTest::newRow("a step down") << QVector3D(80, 90, 500) << right << still;
+}
+
+// Not through them, and not through what they look at, which is ahead of them
+void TestAgentMode::itGoesAroundThem()
+{
+    QFETCH(QVector3D, from);
+    QFETCH(QVector3D, to);
+    QFETCH(QVector3D, walks);
+    // Turned and moved, so that no direction is a special one
+    for (const float yaw : {0.f, 130.f}) {
+        const QQuaternion turn = QQuaternion::fromAxisAndAngle(0, 1, 0, yaw);
+        QVector3D eyes(1000, 160, -500);
+        const QVector3D foot(1000, 0, -500);
+        AgentPlace now, there;
+        now.at = foot + turn * from;
+        there.at = foot + turn * to;
+        there.size = 100;
+        AgentGlide glide;
+        glide.go(there, who(eyes, yaw));
+        QVERIFY(glide.isOn());
+        const float dt = 0.04f;
+        float nearest = 1e6, narrowest = 180, fastest = 0, hardest = 0, seconds = 0;
+        QVector3D speed;
+        for (; glide.isOn() && seconds < 20; seconds += dt) {
+            const QVector3D before = now.at;
+            if (seconds < 2)
+                eyes += turn * walks * dt;
+            now = glide.step(now, eyes, dt);
+            const QVector3D way = turn.conjugated() * (now.at - QVector3D(eyes.x(), 0, eyes.z()));
+            nearest = qMin(nearest, float(std::hypot(way.x(), way.z())));
+            narrowest = qMin(narrowest, float(qRadiansToDegrees(std::abs(std::atan2(way.x(), -way.z())))));
+            const QVector3D is = (now.at - before) / dt;
+            fastest = qMax(fastest, is.length());
+            hardest = qMax(hardest, glide.isOn() ? (is - speed).length() : 0);
+            speed = is;
+            // Turned to them all the way
+            const QVector3D looks(std::sin(qDegreesToRadians(now.yaw)), 0, std::cos(qDegreesToRadians(now.yaw)));
+            QVERIFY(QVector3D::dotProduct(looks, (eyes - QVector3D(now.at.x(), eyes.y(), now.at.z())).normalized()) > 0.99f);
+        }
+        const QString said = QStringLiteral("%1 s, no nearer than %2, no closer to where they look than %3 degrees, "
+                                            "at most %4 a second, and %5 more at once")
+                                 .arg(seconds).arg(nearest).arg(narrowest).arg(fastest).arg(hardest);
+        QCOMPARE(now.at, there.at);
+        QCOMPARE(now.size, 100);
+        QVERIFY2(seconds < 9, qPrintable(said));
+        QVERIFY2(nearest > 140, qPrintable(said));
+        // Where it belongs may be nearer to that, when they have moved
+        const QVector3D end = turn.conjugated() * (there.at - eyes);
+        const float aside = float(qRadiansToDegrees(std::abs(std::atan2(end.x(), -end.z()))));
+        QVERIFY2(narrowest > qMin(15.f, aside - 1), qPrintable(said));
+        // No jerk
+        QVERIFY2(hardest < qMax(80.f, fastest * 0.4f), qPrintable(said));
+    }
+}
+
 // A camera of 60 degrees in a window of 1200 by 800
 static AgentPlace::Scene through(const QVector3D& eye, float down)
 {
@@ -1369,7 +1500,10 @@ Item {
         press(TalkKey::kKey);
         QTest::qWait(100);
         release(TalkKey::kKey);
+        // It may have to go somewhere
         QTest::qWait(300);
+        QTRY_VERIFY_WITH_TIMEOUT(!figure()->glides(), 8000);
+        QCOMPARE(figure()->at(), figure()->pose().at);
     };
     const auto at = [&] {
         const auto pose = figure()->pose();

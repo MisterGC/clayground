@@ -40,9 +40,17 @@ std::optional<QVector3D> AgentPoses::place(const QVariant& from)
     return out;
 }
 
+float AgentLook::yaw() const
+{
+    QVector3D ahead = gaze * QVector3D(0, 0, -1);
+    if (std::hypot(ahead.x(), ahead.z()) < 0.1f)
+        ahead = gaze * QVector3D(0, ahead.y() < 0 ? 1 : -1, 0);
+    return std::atan2(-ahead.x(), -ahead.z());
+}
+
 bool AgentPose::operator==(const AgentPose& other) const
 {
-    return shown == other.shown && at == other.at && yaw == other.yaw && size == other.size
+    return shown == other.shown && arrival == other.arrival && at == other.at && yaw == other.yaw && size == other.size
         && doing == other.doing && sees == other.sees;
 }
 
@@ -50,7 +58,7 @@ QVariantMap AgentPose::toMap() const
 {
     if (!shown)
         return {{"shown", false}};
-    QVariantMap out{{"shown", true}, {"at", AgentPoses::list(at)}, {"yaw", double(yaw)}, {"size", double(size)},
+    QVariantMap out{{"shown", true}, {"n", arrival}, {"at", AgentPoses::list(at)}, {"yaw", double(yaw)}, {"size", double(size)},
                     {"doing", int(doing)}};
     if (sees)
         out.insert("sees", AgentPoses::list(*sees));
@@ -66,6 +74,7 @@ AgentPose AgentPose::fromMap(const QVariantMap& map)
     if (!map.value("shown").toBool() || !at || !yaw || !size || *size < kSmallest)
         return out;
     out.shown = true;
+    out.arrival = map.value("n").toInt();
     out.at = *at;
     out.yaw = float(*yaw);
     out.size = float(*size);
