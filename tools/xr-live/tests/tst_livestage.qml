@@ -155,6 +155,41 @@ Item {
                    "ends at " + text.mapToItem(board, 0, text.height).y);
         }
 
+        // The button that switches the language of a scene (#771)
+        function test_held_for_a_second_it_switches_the_language() {
+            const s = makeStage();
+            let asked = 0;
+            s.languageAsked.connect(() => ++asked);
+            compare(s._languageActions.length, 0, "a scene without languages keeps the button");
+            s.listenForLanguage();
+            s.listenForLanguage();
+            compare(s._languageActions.length, 2);
+            for (const action of s._languageActions) {
+                compare(action.controller, XrInputAction.LeftController);
+                compare(action.actionId.length, 1);
+                compare(action.actionId[0], XrInputAction.Button2Pressed);
+            }
+            s.leftHand.visible = true;
+            s._tracking = true;
+            const press = down => { s._languagePressed(down); s._languagePressed(down); };
+            press(true);
+            wait(300);
+            press(false);
+            wait(s.languageMs);
+            compare(asked, 0, "a touch is nothing");
+            press(true);
+            tryVerify(() => asked === 1, s.languageMs + 500);
+            press(true);
+            wait(s.languageMs + 200);
+            compare(asked, 1, "once, however long it is held");
+            press(false);
+            press(true);
+            wait(300);
+            s.leftHand.visible = false;
+            wait(s.languageMs);
+            compare(asked, 1, "a controller that falls asleep has let go");
+        }
+
         // The button that asks the host's agent (#762)
         function test_held_and_let_go_is_said_once() {
             const s = makeStage();

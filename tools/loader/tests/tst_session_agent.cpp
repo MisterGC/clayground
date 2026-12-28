@@ -57,6 +57,11 @@
 namespace {
 const char* kCode = "482913706155";
 
+// A scene that can be switched, as the manual has it
+const char* kLanguages = "property bool german: true\n"
+                         "property string agentLanguage: german ? \"de\" : \"en\"\n"
+                         "function switchAgentLanguage() { german = !german }";
+
 const char* kScene = R"(import QtQuick
 import QtQuick3D
 Item {
@@ -231,6 +236,8 @@ int headset(int argc, char** argv)
         now["version"] = scene.root() ? scene.root()->property("version").toInt() : 0;
         QVariant actions = stage->property("_askActions");
         now["actions"] = actions.value<QJSValue>().property("length").toInt();
+        now["languageActions"] = stage->property("_languageActions").value<QJSValue>().property("length").toInt();
+        now["language"] = scene.root() ? scene.root()->property("agentLanguage").toString() : QString();
         const auto* board = room() ? room()->property("agentBoard").value<QObject*>() : nullptr;
         now["board"] = board && board->property("visible").toBool();
         now["boardX"] = board ? qRound(board->property("scenePosition").value<QVector3D>().x()) : 0;
@@ -376,6 +383,7 @@ private slots:
     void aSaveCutsNothingOff();
     void onlyTheHostAsks();
     void theLanguageOfTheHeadsetsScene();
+    void theSceneIsSwitchedFromTheHeadset();
     void theSettingsFileIsAMatterOfTheHost();
     void everybodyReadsThatItSearches();
     void aRefusalCanBeReadWhileTheAnswerGrows();
@@ -752,6 +760,56 @@ void TestSessionAgent::theLanguageOfTheHeadsetsScene()
     TRY(shows() == "Language: German");
 }
 
+void TestSessionAgent::theSceneIsSwitchedFromTheHeadset()
+{
+    save(1, kLanguages);
+    host(WithAgent);
+    const auto shows = [&] { return button("agentLanguage")->text(); };
+    join("headset");
+    mark("Quest 3");
+    TRY((*m_headset)["mine"].toBool() || (*m_other)["mine"].toBool());
+    if ((*m_other)["mine"].toBool())
+        std::swap(m_headset, m_other);
+    QCOMPARE(shows(), "Language: German");
+    TRY((*m_headset)["languageActions"].toInt() > 0 && (*m_headset)["character"].toBool());
+
+    const auto hold = [](Guest& guest) {
+        guest.tell("_languagePressed(true)");
+        QTest::qWait(1300);
+        guest.tell("_languagePressed(false)");
+    };
+    hold(*m_headset);
+    TRY((*m_headset)["language"].toString() == "en" && shows() == "Language: English");
+    QCOMPARE((*m_other)["language"].toString(), "de");
+    // The next question goes by it, and the character is there for it
+    askFromHeadset(1);
+    QCOMPARE(m_speech->toldLanguage(), "en");
+    QVERIFY(m_agent->heardOf("ask").last()["text"].toString().contains("\n\n(Answer in English.)"));
+    m_agent->sentence("[[pump_2]] That is a pump.");
+    m_agent->end();
+    TRY((*m_headset)["pointsTo"].isArray() && (*m_other)["pointsTo"].isArray());
+    TRY(m_headset->played() == 1 && m_other->played() == 1);
+    QCOMPARE(m_speech->spoken.last()["voice"].toString(), "ben");
+
+    // Somebody else has a scene of their own to switch
+    hold(*m_other);
+    TRY((*m_other)["language"].toString() == "en");
+    hold(*m_other);
+    TRY((*m_other)["language"].toString() == "de");
+    QCOMPARE(shows(), "Language: English");
+
+    // The button is still there after a save, and goes with a scene that has none
+    const int before = (*m_headset)["languageActions"].toInt();
+    save(2, kLanguages);
+    TRY((*m_headset)["version"].toInt() == 2 && (*m_headset)["languageActions"].toInt() == before + 1);
+    hold(*m_headset);
+    TRY((*m_headset)["language"].toString() == "en");
+    save(3);
+    TRY((*m_headset)["version"].toInt() == 3);
+    QCOMPARE((*m_headset)["languageActions"].toInt(), before + 1);
+    hold(*m_headset);
+}
+
 void TestSessionAgent::theSettingsFileIsAMatterOfTheHost()
 {
     host(WithAgent);
@@ -1110,6 +1168,8 @@ void TestSessionAgent::twoHeadsetsWithoutAnAgent_data()
 void TestSessionAgent::twoHeadsetsWithoutAnAgent()
 {
     QFETCH(bool, option);
+    // Of a language there is nothing to choose either
+    save(1, kLanguages);
     if (option) {
         host(WithAgent);
         m_agent->close();
@@ -1137,7 +1197,8 @@ void TestSessionAgent::twoHeadsetsWithoutAnAgent()
     const auto nothing = [&](Guest& guest) {
         const auto now = guest.now();
         return !now["agent"].toBool() && !now["mine"].toBool() && !now["sound"].toBool() && now["words"].toObject().isEmpty()
-            && !now["character"].toBool() && !now["board"].toBool() && now["actions"].toInt() == 0 && now["message"].toString().isEmpty();
+            && !now["character"].toBool() && !now["board"].toBool() && now["actions"].toInt() == 0
+            && now["languageActions"].toInt() == 0 && now["language"].toString() == "de" && now["message"].toString().isEmpty();
     };
     // They see the host and each other
     TRY(one["people"].toInt() == 2 && two["people"].toInt() == 2);
@@ -1167,7 +1228,7 @@ void TestSessionAgent::twoHeadsetsWithoutAnAgent()
     TRY(one["notes"] == QJsonValue(QJsonArray{"loose"}) && two["notes"] == QJsonValue(QJsonArray{"loose"}));
 
     // A save
-    save(2);
+    save(2, kLanguages);
     TRY(one["version"].toInt() == 2 && two["version"].toInt() == 2);
     QCOMPARE(one["notes"], QJsonValue(QJsonArray{"loose"}));
     QCOMPARE(one["page"].toString(), "inside");
@@ -1177,6 +1238,9 @@ void TestSessionAgent::twoHeadsetsWithoutAnAgent()
     one.tell("_askPressed(true)");
     QTest::qWait(400);
     one.tell("_askPressed(false)");
+    one.tell("_languagePressed(true)");
+    QTest::qWait(1300);
+    one.tell("_languagePressed(false)");
     QTest::qWait(200);
     QVERIFY2(nothing(one) && nothing(two), qPrintable(trouble()));
 

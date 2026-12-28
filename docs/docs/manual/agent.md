@@ -141,10 +141,20 @@ hides behind them what stands there, and none of them has a name of its own.
 Item {
     property bool german: true
     property string agentLanguage: german ? "de" : "en"
+    function switchAgentLanguage() { german = !german }
 }
 ```
 
-In a [lab](../building-a-lab/) that is `property string agentLanguage: LabLang.lang`. Then:
+In a [lab](../building-a-lab/) that is `property string agentLanguage: LabLang.lang`.
+
+The function `switchAgentLanguage()` goes on to the next language, and is there so that the scene
+can be switched from a headset. In a
+[shared session](../session/#asking-an-agent-together) with an agent, Y on the left controller, held
+for a second, calls it. The scene needs no import for headsets, so the same file works in a window.
+While there is no agent, or in a scene without the function, nobody listens to that button. A scene
+that uses Y on the left controller itself leaves the function out, since both would be called.
+
+What the Dojo makes of the scene's language:
 
 - As long as you have chosen nothing, the language of the scene is the one you talk in.
 - When the scene is switched to another language, *Language* goes along, also when you had

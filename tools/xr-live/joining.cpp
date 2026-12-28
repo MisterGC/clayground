@@ -3,6 +3,8 @@
 #include "joining.h"
 #include "livescene.h"
 
+#include <clayscenequery.h>
+
 #include <QQuickItem>
 #include <QVariant>
 
@@ -17,14 +19,13 @@ Joining::Joining(QObject* stage, QQmlEngine* engine, LiveScene* scene, const QSt
     m_guest.setCanAsk(true);
     m_agent.setButton(m_stage->property("askButton").toString());
     m_agent.setPointsAt([this] { return pointedByLaser(m_stage); });
-    connect(&m_agent, &AgentListener::changed, this, [this] {
-        // Not before: in a session without an agent the button is the scene's
-        if (m_agent.isThere() || m_agent.isMine())
-            QMetaObject::invokeMethod(m_stage, "listenForAsk");
-    });
+    connect(&m_agent, &AgentListener::changed, this, &Joining::listen);
     connect(&m_language, &SceneLanguage::said, &m_agent, &AgentListener::sceneSays);
     if (m_stage->metaObject()->indexOfSignal("askTurned(bool)") >= 0)
         connect(m_stage, SIGNAL(askTurned(bool)), this, SLOT(askHeld(bool)));
+
+    if (m_stage->metaObject()->indexOfSignal("languageAsked()") >= 0)
+        connect(m_stage, SIGNAL(languageAsked()), this, SLOT(switchLanguage()));
 
     connect(m_stage, SIGNAL(codeEntered(QString)), this, SLOT(enter(QString)));
     connect(m_stage, SIGNAL(agreed()), &m_guest, SLOT(agree()));
@@ -38,8 +39,7 @@ Joining::Joining(QObject* stage, QQmlEngine* engine, LiveScene* scene, const QSt
     connect(m_scene, &LiveScene::shown, this, [this](const QString& folder) {
         m_shown = folder;
         // The scene that has just gone may have taken the button with it
-        if (m_agent.isThere() || m_agent.isMine())
-            QMetaObject::invokeMethod(m_stage, "listenForAsk");
+        listen();
         m_language.of(m_scene->root());
         m_guest.shown(folder);
     });
@@ -55,6 +55,28 @@ Joining::~Joining()
 {
     disconnect(&m_guest, nullptr, this, nullptr);
     m_guest.leave();
+}
+
+void Joining::listen()
+{
+    // Not before: in a session without an agent the buttons are the scene's
+    if (!m_agent.isThere() && !m_agent.isMine())
+        return;
+    QMetaObject::invokeMethod(m_stage, "listenForAsk");
+    if (switchesLanguage())
+        QMetaObject::invokeMethod(m_stage, "listenForLanguage");
+}
+
+bool Joining::switchesLanguage() const
+{
+    return m_scene->root() && ClayScene::hasFunction(m_scene->root(), QStringLiteral("switchAgentLanguage"));
+}
+
+// What it says then is heard by m_language, and by the host from their headset
+void Joining::switchLanguage()
+{
+    if ((m_agent.isThere() || m_agent.isMine()) && switchesLanguage())
+        QMetaObject::invokeMethod(m_scene->root(), "switchAgentLanguage");
 }
 
 void Joining::askHeld(bool held)

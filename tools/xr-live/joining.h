@@ -38,8 +38,12 @@ private slots:
     void leave();
     void tell();
     void askHeld(bool held);
+    void switchLanguage();
 
 private:
+    // The buttons that are for the agent, while there is one
+    void listen();
+    bool switchesLanguage() const;
     QObject* m_stage = nullptr;
     QQmlEngine* m_engine = nullptr;
     LiveScene* m_scene = nullptr;

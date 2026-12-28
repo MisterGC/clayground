@@ -196,8 +196,9 @@ answer, each from their own device, and reads the question and the answer.
   session. What it changes shows for everybody like any save of yours, and while it searches,
   everybody reads that it does.
 - **The language** you talk in is chosen there as well. A scene that
-  [tells its language](../agent/#the-language) does it from your headset, too: switch the scene to
-  German there, and you ask in German. What the others do with theirs changes nothing.
+  [tells its language](../agent/#the-language) does it from your headset, too: hold Y on the left
+  controller for a second to switch the scene, and you ask in the language it shows then. It needs a
+  scene that [can be switched](../agent/#the-language). What the others do with theirs changes nothing.
 
 Only you can ask, because it is your agent. Somebody else who presses B is told so, and their
 microphone stays closed. The mark holds until you take it away, the headset leaves, or your Dojo

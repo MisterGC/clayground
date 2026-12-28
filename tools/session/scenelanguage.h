@@ -9,7 +9,8 @@
 //
 //   property string agentLanguage: texts.german ? "de" : "en"
 //
-// It counts for a talk with the agent and for nothing else, and a scene
+// With a function switchAgentLanguage() beside it, it is switched from a headset
+// (#771), see tools/xr-live. It counts for a talk with the agent and for nothing else, and a scene
 // without it says nothing.
 class SceneLanguage : public QObject
 {

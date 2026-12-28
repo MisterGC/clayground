@@ -321,7 +321,7 @@ if(NOT WIN32 AND TARGET clayagent_scripted AND TARGET ClayXr)
         theMarkStaysWithTheHeadset theAgentGoesAndTheSessionStays)
     add_test(NAME loader_session_agent_character COMMAND tst_session_agent everybodySeesOneCharacter itComesAlongWithWhoAsks)
     add_test(NAME loader_session_agent_choices COMMAND tst_session_agent
-        theLanguageOfTheHeadsetsScene theSettingsFileIsAMatterOfTheHost everybodyReadsThatItSearches)
+        theLanguageOfTheHeadsetsScene theSceneIsSwitchedFromTheHeadset theSettingsFileIsAMatterOfTheHost everybodyReadsThatItSearches)
     add_test(NAME loader_session_agent_text COMMAND tst_session_agent
         aRefusalCanBeReadWhileTheAnswerGrows theTextComesAlong theTextGoesByItself)
     add_test(NAME loader_session_no_agent COMMAND tst_session_agent twoHeadsetsWithoutAnAgent)

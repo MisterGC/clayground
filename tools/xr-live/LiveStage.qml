@@ -92,6 +92,41 @@ XrStage {
         function onVisibleChanged() { if (!stage._askHand.visible) stage._askPressed(false); }
     }
 
+    // ---------------------------------------------------------------- its language
+
+    // Y on the left controller, held for a second, switches a scene that has
+    // languages of its own (#771): held, so that nobody does it by a touch
+    readonly property int languageMs: 1000
+    signal languageAsked()
+    Component {
+        id: languageAction
+        XrInputAction {
+            controller: XrInputAction.LeftController
+            actionId: [XrInputAction.Button2Pressed]
+            onPressedChanged: stage._languagePressed(pressed)
+        }
+    }
+    // A new one after each change of the scene, for the reason above
+    property var _languageActions: []
+    function listenForLanguage() { _languageActions.push(languageAction.createObject(stage)); }
+    function _languagePressed(pressed) {
+        if (!pressed || !tracking) languageHeld.stop();
+        // Each of the actions says it
+        else if (!languageHeld.running && !_languageSaid) languageHeld.start();
+        if (!pressed) _languageSaid = false;
+    }
+    property bool _languageSaid: false
+    Timer {
+        id: languageHeld
+        interval: stage.languageMs
+        onTriggered: { stage._languageSaid = true; stage.languageAsked(); }
+    }
+    readonly property XrController _languageHand: leftHand
+    Connections {
+        target: stage._languageHand
+        function onVisibleChanged() { if (!stage._languageHand.visible) stage._languagePressed(false); }
+    }
+
     // ---------------------------------------------------------------- its board
 
     readonly property Node joinBoard: joinPlace
