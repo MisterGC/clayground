@@ -519,6 +519,8 @@ void TestSessionAgent::askedInAHeadsetAndHeardByAll()
     TRY(m_headset->said("answer") == "That is a pump. It is off." && m_other->said("answer") == "That is a pump. It is off.");
     QCOMPARE((*m_other)["read"], QJsonValue(QJsonArray{"What is this?", "That is a pump. It is off.", ""}));
     QCOMPARE(m_window->findChild<QLabel*>("agentAnswer")->text(), "That is a pump. It is off.");
+    if (qEnvironmentVariableIsSet("CLAY_SESSION_PICTURES"))
+        m_window->grab().save(qEnvironmentVariable("CLAY_SESSION_PICTURES") + "/agent.png");
     TRY(m_headset->played() == 2 && m_other->played() == 2);
     // The host has it in their ears already
     QVERIFY(!sound()->playing());

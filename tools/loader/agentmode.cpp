@@ -72,6 +72,12 @@ AgentMode::AgentMode(const AgentSettings& settings, ClayLiveLoader* loader, HotR
     connect(&m_sound, &AgentSound::failed, this, [this](const QString& why) {
         m_talk.tell(QString(why.left(1).toUpper() + why.mid(1)));
     });
+    m_stays.setSingleShot(true);
+    m_stays.setInterval(AgentListener::kStaysMs);
+    connect(&m_stays, &QTimer::timeout, this, [this] {
+        if (m_host)
+            m_host->setAgentWords({});
+    });
     m_elsewhere.setSingleShot(true);
     connect(&m_elsewhere, &QTimer::timeout, this, &AgentMode::tell);
     connect(&m_talk, &AgentTalk::sound, this, &AgentMode::hear);
@@ -205,7 +211,14 @@ void AgentMode::tell()
     // Nobody marks one for an agent that is not there
     m_bar->offerHeadsets(missing.isEmpty() || own ? agent.headsets() : QList<AgentShare::Headset>());
     const AgentWords words{doing, m_talk.question(), m_talk.answer().trimmed(), m_talk.notice(), !answers()};
-    m_host->setAgentWords(words);
+    if (!(words == m_words)) {
+        m_words = words;
+        m_host->setAgentWords(words);
+        if (words.over)
+            m_stays.start();
+        else
+            m_stays.stop();
+    }
     agent.show(words);
     agent.setAgent(missing.isEmpty(), missing);
 }
