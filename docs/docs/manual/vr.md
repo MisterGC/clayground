@@ -139,7 +139,7 @@ controller, and plays it to you when you let go. A plays a sound file.
 
 ```bash
 tools/quest-run/quest-run xr_voice                              # an app of its own
-tools/quest-run/quest-run --sbx examples/xr-voice/Sandbox.qml   # in Clayground Live
+tools/quest-run/quest-run --sbx examples/xr-voice/Sandbox.qml   # in Clayground Live Preview
 ./build/bin/clayliveloader --sbx examples/xr-voice/Sandbox.qml  # on the Mac: hold the space bar
 ```
 
@@ -392,7 +392,7 @@ With the headset on the cable, in developer mode, and the
 tools/quest-run/quest-run --sbx examples/xr-room/Sandbox.qml
 ```
 
-This installs one app, *Clayground Live*, and starts it. The app fetches the
+This installs one app, *Clayground Live Preview*, and starts it. The app fetches the
 sandbox from your computer and fetches what you change. Another sandbox is
 another start of the command, with no new install.
 
@@ -436,7 +436,7 @@ The app keeps the version it shows and deletes older ones. The last one stays on
 the headset until the next start. To take it off, remove the app:
 
 ```bash
-adb uninstall org.clayground.xr_live
+adb uninstall org.clayground.xr_live_preview
 ```
 
 Your computer opens nothing to the network. The files are served to itself only,

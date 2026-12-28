@@ -47,21 +47,23 @@ under *Network*, *Firewall*.
 
 ### In a Quest 3
 
-Install the app *Clayground Live* once, with the headset on the cable and the
+Install the app *Clayground Live Preview* once, with the headset on the cable and the
 [tools for it](../vr-quest-setup/):
 
 ```bash
 tools/quest-run/quest-run xr_live
 ```
 
+Until the next release it has this name and an id of its own, so *Clayground Live* of version
+2026.16 stays installed beside it. That one joins only a Dojo of version 2026.16.
+
 From then on it starts from the headset's library, under *Unknown Sources*,
 without a computer. Type the code on its board with a controller. A on the right
 controller brings the board back, to leave.
 
 It has to be the same version of Clayground as the other one's Dojo, so install it
-again after an update. That includes the change that gave everybody the notes, and the
-one before it for the pointers: an app or a Dojo from before says when joining that
-the two do not fit together.
+again after an update. That includes the changes that brought the pointers, the notes and the
+agent: an app or a Dojo from before says when joining that the two do not fit together.
 
 ### With you in the headset
 
@@ -158,6 +160,43 @@ they are there after the session and in the next one. The Dojo's log says where:
   "Delete all" leaves a copy of its own: the later ones end in `2`, `3` and so on. They stay
   until you delete them.
 
+## Asking an agent together
+
+Start your Dojo with `--agent` as well, and you can ask an
+[agent](../agent/) about the scene while you stand in it with the others. Everybody hears the
+answer, each from their own device, and reads the question and the answer.
+
+```bash
+./build/bin/claydojo --share --agent agent.json --sbx examples/xr-hall/Sandbox.qml
+```
+
+> **Status.** Run with one Dojo and two guests as programs on one Mac, recorded questions and
+> scripted services. Nobody has asked from a headset yet.
+
+- **Say which headset is yours.** Join with it like anybody else. Then press *Which headset is
+  mine?* in the line under the scene and pick it. That headset says that it is yours now. If it is
+  the other one, pick again.
+- **Ask from there.** Hold B on the right controller, speak, and let go. The headset asks once
+  whether the app may use the microphone. A red dot shows while it records, and what you say goes to
+  your Dojo.
+- **Point at what you mean.** With the [laser pointer](#showing-what-you-mean) on something,
+  "paint this red" is understood. It counts what the beam is on when you let go, or when you began
+  if it is on nothing then.
+- **A short press of B** stops the answer for everybody.
+- **The text** stands below your line of sight in a headset, and comes along when you walk on. It
+  goes 15 seconds after the answer has ended.
+- **At your computer** you can still ask with the key. The answer is heard there only while no
+  headset is marked, so you do not hear it twice; *Sound here* switches it on again.
+- **Whether it may change files** is switched under the scene, as without a session. What it
+  changes shows for everybody like any save of yours.
+
+Only you can ask, because it is your agent. Somebody else who presses B is told so, and their
+microphone stays closed. The mark holds until you take it away, the headset leaves, or your Dojo
+starts again.
+
+Without `--agent`, or while one of its services is not there, a session is as it always was:
+nothing about an agent shows, and B does nothing.
+
 ## Who can join, and what runs where
 
 What your friend sees is a program from your computer. It runs on theirs with
@@ -174,7 +213,7 @@ somebody you trust, and share a code only with whom you mean.
 - **Without `--share` or `--join`** none of this is there: nothing listens, and
   nothing is announced.
 - **An app made for testers** cannot join a session. Only the Dojo and
-  *Clayground Live* can, and `quest-upload` refuses to upload that one.
+  *Clayground Live Preview* can, and `quest-upload` refuses to upload that one.
 
 ## What is sent
 
@@ -190,6 +229,9 @@ files and 50 MB. If it is not, the line says why nothing is shared.
 
 A sandbox that imports from outside its folder, such as a lab with `../kits`, does
 not load at your friend's. The line names such an import.
+
+With an agent, the text of the question and of the answer and the sound of the answer go to
+everybody. What you say goes from your headset to your Dojo and to nobody else.
 
 ## What is not shared
 
@@ -219,7 +261,7 @@ comes back in without another question. When you start it anew there is a new co
 | *No session found on this Wi-Fi yet* | You are in different networks, or macOS was told no, see above. Or the Wi-Fi hides devices from each other in the search: type the longer code from the end of the other one's first line, fifteen digits at most |
 | the longer code finds nothing either | The Wi-Fi keeps its devices apart altogether, as guest networks in hotels and offices often do. Use another one, or a phone's hotspot |
 | *has another code* | A session is there, and a digit is wrong |
-| *Both have to be the same version* | Update one of the two. For a Quest, install *Clayground Live* again. When it says *older* or *newer* with the same number on both sides, build the two from the same state of the code |
+| *Both have to be the same version* | Update one of the two. For a Quest, install *Clayground Live Preview* again. When it says *older* or *newer* with the same number on both sides, build the two from the same state of the code |
 | *could not prove the code* | Something answered in place of the session. Nothing was taken from it. Try another Wi-Fi |
 | *That was too much at once* | More than twenty changes to notes in a moment. Wait a second |
 | *The last change did not load here* | It loaded at the other one's and not at yours, for instance for a plugin you do not have. You keep the scene before it |

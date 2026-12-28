@@ -63,6 +63,10 @@ The line under the scene says what goes on.
 - **The scene never gets this key.** Together with another key or a mouse button it is not
   for the agent: the recording is dropped, and the scene gets the other key as ever. So you
   can still type `@` on a keyboard where that takes Option.
+- **"This" is what the mouse is on.** The question carries its name, so "paint this red" is
+  understood. It is the thing under the mouse when you let go, or when you began if there is
+  nothing then. A thing without an `objectName` is told by its type and the file it is in, so
+  give names to what people will talk about.
 - **The language** of the question decides the voice. When a short question is taken for a
   language without a voice, the voice of the question before is used, and at first the
   English one.
@@ -119,8 +123,10 @@ until the first sentence was there, and until the end. It does not have what was
 - **The text of your question**, your name, the folder and the instructions go to the agent's
   service. Your name is your login name, or the one after `--as`. Where the service sends
   them is its own matter.
-- **With `--share`** nobody else can ask, and nobody else hears the answer. With `--join` there
-  is no agent: the sandbox is somebody else's.
+- **With `--share`** you can also ask from your headset, and
+  [everybody hears the answer](../session/#asking-an-agent-together). Their devices talk to your
+  Dojo only, never to the two services. With `--join` you have no agent of your own: the sandbox
+  is somebody else's.
 
 ## What the agent's service has to understand
 
@@ -142,7 +148,7 @@ seconds:
 | `type` | Fields | Meaning |
 |---|---|---|
 | `start` | `instructions`, `folder`, `mayChangeFiles` | A new conversation that knows nothing of the one before. `folder` is absolute |
-| `ask` | `id`, `text`, `asker` | A question. The `id` is new for every question. It can come right after `start` |
+| `ask` | `id`, `text`, `asker`, `pointsAt` | A question. The `id` is new for every question. It can come right after `start`. `pointsAt` is what they point at, an object with `name`, `kind` (its type) and `source` (the file it is in), each left out when it is not known. An empty object is something that nothing is known of; without `pointsAt` they point at nothing |
 | `stop` | `id` | The answer to this question is not wanted any more. The conversation goes on |
 | `permit` | `mayChangeFiles` | From the next question on; the conversation goes on |
 
@@ -168,7 +174,7 @@ connects again and sends `start`, and never asks a question a second time. A mes
 ```
 > {"type":"start","instructions":"You talk with ...","folder":"/Users/me/pumps","mayChangeFiles":false}
 < {"type":"started","mayChangeFiles":false,"filesUsable":true}
-> {"type":"ask","id":"q1","text":"What is this?","asker":"Ada"}
+> {"type":"ask","id":"q1","text":"What is this?","asker":"Ada","pointsAt":{"name":"pump_2","kind":"Pump","source":"Hall.qml"}}
 < {"type":"state","id":"q1","state":"writing"}
 < {"type":"text","id":"q1","text":"That is a pu"}
 < {"type":"text","id":"q1","text":"mp."}
