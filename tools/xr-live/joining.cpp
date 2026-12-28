@@ -12,7 +12,19 @@ Joining::Joining(QObject* stage, QQmlEngine* engine, LiveScene* scene, const QSt
     , m_engine(engine)
     , m_scene(scene)
     , m_guest(folder)
+    , m_agent(&m_guest)
 {
+    m_guest.setCanAsk(true);
+    m_agent.setButton(m_stage->property("askButton").toString());
+    m_agent.setPointsAt([this] { return pointedByLaser(m_stage); });
+    connect(&m_agent, &AgentListener::changed, this, [this] {
+        // Not before: in a session without an agent the button is the scene's
+        if (m_agent.isThere() || m_agent.isMine())
+            QMetaObject::invokeMethod(m_stage, "listenForAsk");
+    });
+    if (m_stage->metaObject()->indexOfSignal("askTurned(bool)") >= 0)
+        connect(m_stage, SIGNAL(askTurned(bool)), this, SLOT(askHeld(bool)));
+
     connect(m_stage, SIGNAL(codeEntered(QString)), this, SLOT(enter(QString)));
     connect(m_stage, SIGNAL(agreed()), &m_guest, SLOT(agree()));
     connect(m_stage, SIGNAL(leaveAsked()), this, SLOT(leave()));
@@ -24,6 +36,9 @@ Joining::Joining(QObject* stage, QQmlEngine* engine, LiveScene* scene, const QSt
     });
     connect(m_scene, &LiveScene::shown, this, [this](const QString& folder) {
         m_shown = folder;
+        // The scene that has just gone may have taken the button with it
+        if (m_agent.isThere() || m_agent.isMine())
+            QMetaObject::invokeMethod(m_stage, "listenForAsk");
         m_guest.shown(folder);
     });
     connect(m_scene, &LiveScene::failed, this, [this](const QString& why) {
@@ -38,6 +53,14 @@ Joining::~Joining()
 {
     disconnect(&m_guest, nullptr, this, nullptr);
     m_guest.leave();
+}
+
+void Joining::askHeld(bool held)
+{
+    if (held)
+        m_agent.hold();
+    else
+        m_agent.letGo();
 }
 
 void Joining::enter(const QString& code)

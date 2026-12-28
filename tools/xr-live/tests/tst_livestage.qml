@@ -6,6 +6,7 @@
 
 import QtQuick
 import QtQuick3D
+import QtQuick3D.Xr
 import QtTest
 import ".."
 
@@ -152,6 +153,35 @@ Item {
             const text = findChild(board, "text");
             verify(text.mapToItem(board, 0, text.height).y <= findChild(board, "yes").y,
                    "ends at " + text.mapToItem(board, 0, text.height).y);
+        }
+
+        // The button that asks the host's agent (#762)
+        function test_held_and_let_go_is_said_once() {
+            const s = makeStage();
+            const said = [];
+            s.askTurned.connect(held => said.push(held));
+            compare(s._askActions.length, 0, "without an agent nobody listens to the button");
+            s.listenForAsk();
+            s.listenForAsk();
+            compare(s._askActions.length, 2, "one more after each scene");
+            for (const action of s._askActions) {
+                compare(action.controller, XrInputAction.RightController);
+                compare(action.actionId.length, 1);
+                compare(action.actionId[0], XrInputAction.Button2Pressed);
+            }
+            s.rightHand.visible = true;
+            s._askPressed(true);
+            compare(said.length, 0, "nobody is there yet");
+            s._tracking = true;
+            // Each of them says it
+            s._askPressed(true);
+            s._askPressed(true);
+            s._askPressed(false);
+            s._askPressed(false);
+            compare(said, [true, false]);
+            s._askPressed(true);
+            s.rightHand.visible = false;
+            compare(said, [true, false, true, false], "a controller that falls asleep has let go");
         }
 
         function test_the_board_waits_for_a_head_and_then_shows() {

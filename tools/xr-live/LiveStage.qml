@@ -56,6 +56,44 @@ XrStage {
         onPressedChanged: if (pressed) stage._aPressed()
     }
 
+    // ---------------------------------------------------------------- the agent
+
+    // The button that is held to ask the host's agent (#762). It is said here
+    // and nowhere else.
+    readonly property string askButton: qsTr("B on the right controller")
+    Component {
+        id: askAction
+        XrInputAction {
+            controller: XrInputAction.RightController
+            actionId: [XrInputAction.Button2Pressed]
+            onPressedChanged: stage._askPressed(pressed)
+        }
+    }
+    readonly property XrController _askHand: rightHand
+
+    signal askTurned(bool held)
+
+    // For joining.cpp, once there is an agent and after each change of the scene.
+    // When a scene goes that used the same button, Qt 6.11 takes every action on
+    // it away, so there is a new one each time. The old ones stay, as one of them
+    // that went would do the same to the new scene's; they say nothing new.
+    property var _askActions: []
+    function listenForAsk() { _askActions.push(askAction.createObject(stage)); }
+    property bool _asks: false
+    function _askPressed(pressed) {
+        const held = pressed && tracking;
+        if (held === _asks) return;
+        _asks = held;
+        askTurned(held);
+    }
+    // One that is laid down and falls asleep never says that it was let go
+    Connections {
+        target: stage._askHand
+        function onVisibleChanged() { if (!stage._askHand.visible) stage._askPressed(false); }
+    }
+
+    // ---------------------------------------------------------------- its board
+
     readonly property Node joinBoard: joinPlace
     readonly property alias joinPage: joinLoader.item
     Node {
