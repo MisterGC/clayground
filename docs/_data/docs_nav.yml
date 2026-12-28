@@ -39,6 +39,8 @@
       url: /docs/manual/cad-files/
     - title: Working on a Scene Together
       url: /docs/manual/session/
+    - title: Talking to an Agent
+      url: /docs/manual/agent/
     - title: VR
       url: /docs/manual/vr/
     - title: VR Movement
