@@ -14,7 +14,8 @@ struct AgentPose
         Listening,      // to who holds the button
         Thinking,       // from when they let go until the answer is heard
         Speaking,
-        Changing        // a file of the scene
+        Changing,       // a file of the scene
+        Searching       // the web (#771)
     };
 
     bool shown = false;     // while the agent's service is connected

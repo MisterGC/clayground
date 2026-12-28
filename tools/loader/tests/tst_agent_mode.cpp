@@ -857,6 +857,9 @@ void TestAgentMode::whatItDoesIsTold()
     QTRY_VERIFY(figure()->mouthOpen() > 0.5);
     m_agent->state("changing");
     QTRY_COMPARE(doing(), int(AgentPose::Changing));
+    // On the web, which is something else than thinking
+    m_agent->state("searching");
+    QTRY_COMPARE(doing(), int(AgentPose::Searching));
     m_agent->state("writing");
     m_agent->sentence("Done.");
     QTRY_COMPARE(doing(), int(AgentPose::Speaking));

@@ -195,6 +195,8 @@ AgentPose::Doing AgentMode::doing() const
         return AgentPose::Thinking;
     if (m_talk.phase() == AgentTalk::Changing)
         return AgentPose::Changing;
+    if (m_talk.phase() == AgentTalk::Searching)
+        return AgentPose::Searching;
     // Until something is heard it thinks, also while it writes already
     const bool heard = m_heard || !m_talk.notice().isEmpty();
     if (answers() && heard && m_talk.phase() != AgentTalk::Hearing)

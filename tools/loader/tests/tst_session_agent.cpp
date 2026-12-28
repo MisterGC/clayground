@@ -796,6 +796,7 @@ void TestSessionAgent::everybodyReadsThatItSearches()
              QJsonObject({{"type", "permit"}, {"maySearchWeb", true}}));
     m_agent->state("searching");
     TRY(m_headset->said("doing") == "The agent searches the web ..." && m_other->said("doing") == "The agent searches the web ...");
+    TRY((*m_headset)["doing"].toInt() == AgentPose::Searching && (*m_other)["doing"].toInt() == AgentPose::Searching);
     // Over the character's head, where it is read
     TRY((*m_headset)["wordsAtFigure"].toBool());
     QCOMPARE(line(), "The agent searches the web ...");

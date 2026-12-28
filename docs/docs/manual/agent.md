@@ -89,6 +89,7 @@ and in a sandbox without a 3D view the answer is text and voice alone.
 |---|---|
 | listens | looking at you and nodding, with green bars moving over its head |
 | thinks | looking up and away, with three blue dots over its head. It begins when you let go |
+| searches the web | looking from side to side, with a violet magnifying glass going to and fro over its head |
 | speaks | moving its mouth and its hands, or pointing |
 | changes the scene | turning to the thing and working, with an amber wheel over its head |
 

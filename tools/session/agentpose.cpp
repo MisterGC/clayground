@@ -70,7 +70,7 @@ AgentPose AgentPose::fromMap(const QVariantMap& map)
     out.yaw = float(*yaw);
     out.size = float(*size);
     const int doing = map.value("doing").toInt();
-    if (doing >= Resting && doing <= Changing)
+    if (doing >= Resting && doing <= Searching)
         out.doing = Doing(doing);
     out.sees = AgentPoses::place(map.value("sees"));
     return out;

@@ -6,6 +6,8 @@
 //
 //   listening   it looks at who asks and nods, and green bars move
 //   thinking    it looks up and away, and three blue dots rise one by one
+//   searching   it looks from side to side, and a violet magnifying glass goes
+//               to and fro
 //   speaking    its mouth moves, and its hands; or it points, with a beam
 //   changing    it turns to the thing and works, and an amber wheel turns
 //
@@ -32,6 +34,7 @@ Node {
     readonly property int thinking: 2
     readonly property int speaking: 3
     readonly property int changing: 4
+    readonly property int searching: 5
     readonly property int doing: figure.doing
     readonly property bool points: pointer.visible
     readonly property alias body: body
@@ -165,6 +168,17 @@ Node {
         onTriggered: body.nod(8, 1)
     }
 
+    // As over a page
+    SequentialAnimation {
+        running: root.doing === root.searching
+        loops: Animation.Infinite
+        NumberAnimation { target: root; property: "_scan"; to: 1; duration: 900; easing.type: Easing.InOutSine }
+        NumberAnimation { target: root; property: "_scan"; to: -1; duration: 1800; easing.type: Easing.InOutSine }
+        NumberAnimation { target: root; property: "_scan"; to: 0; duration: 900; easing.type: Easing.InOutSine }
+    }
+    property real _scan: 0
+    on_ScanChanged: if (doing === searching) body.head.offsetEuler = Qt.vector3d(8, 20 * _scan, 0)
+
     // -------------------------------------------------------- the sign over it
 
     component Part: Model {
@@ -185,6 +199,7 @@ Node {
         readonly property vector3d _to: root.figure.eyes.minus(root.figure.at)
         readonly property real unit: root.figure.size / 65
         visible: root.doing === root.listening || root.doing === root.thinking || root.doing === root.changing
+                 || root.doing === root.searching
         y: root.figure.size * 1.17
         eulerRotation.y: Math.atan2(_to.x, _to.z) * 180 / Math.PI
         scale: Qt.vector3d(unit, unit, unit)
@@ -209,6 +224,26 @@ Node {
                 x: (index - 1) * 8
                 y: rise * 5
                 scale: Qt.vector3d(0.04 + 0.02 * rise, 0.04 + 0.02 * rise, 0.04 + 0.02 * rise)
+            }
+        }
+        // A magnifying glass
+        Node {
+            visible: root.doing === root.searching
+            x: 9 * root._scan
+            y: 2 * Math.cos(root._scan * Math.PI)
+            Repeater3D {
+                model: root.doing === root.searching ? 10 : 0
+                Node {
+                    required property int index
+                    eulerRotation.z: index * 36
+                    Part { source: "#Cube"; tint: "#c58bff"; y: 5; scale: Qt.vector3d(0.036, 0.014, 0.014) }
+                }
+            }
+            Part {
+                source: "#Cube"; tint: "#c58bff"
+                x: 6.4; y: -6.4
+                eulerRotation.z: 45
+                scale: Qt.vector3d(0.02, 0.07, 0.02)
             }
         }
         Node {
