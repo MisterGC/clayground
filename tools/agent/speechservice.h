@@ -32,7 +32,8 @@ public:
         QString language;   // its code, "de"; empty when the service did not say
         QString error;      // why there is neither
     };
-    void hear(const QByteArray& wav, std::function<void(const Heard&)> then);
+    // `language` is the code of the one it is in, or empty: then the service finds out
+    void hear(const QByteArray& wav, const QString& language, std::function<void(const Heard&)> then);
     // The sound of this text, or why there is none
     void say(const QString& text, const QString& voice,
              std::function<void(const QByteArray& sound, const QString& error)> then);

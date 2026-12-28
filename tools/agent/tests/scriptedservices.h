@@ -84,6 +84,8 @@ public:
     QList<QByteArray> recordings;
     QList<QJsonObject> spoken;
     QStringList sentences() const;
+    // The language the last recording was said to be in; empty when nothing was
+    QString toldLanguage() const;
 
 private:
     void read(QTcpSocket* socket);
@@ -100,5 +102,6 @@ private:
 QByteArray toneWav(int ms);
 
 // The file --agent names, for these two
-QString settingsFile(const QTemporaryDir& dir, quint16 agent, quint16 speech);
+QString settingsFile(const QTemporaryDir& dir, quint16 agent, quint16 speech,
+                     const QJsonObject& voices = {{"de", "anna"}, {"en", "ben"}});
 constexpr const char* kToken = "a-token-of-the-test";

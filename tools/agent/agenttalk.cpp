@@ -1,6 +1,7 @@
 // (c) Clayground Contributors - MIT License, see "LICENSE" file
 
 #include "agenttalk.h"
+#include "languagechoice.h"
 
 #include <QDebug>
 #include <QDir>
@@ -14,7 +15,7 @@ const char* const kInstructions = R"(You talk with somebody who is looking at a 
 
 They speak to you, and your answer is read aloud to them, sentence by sentence, while you write it. So:
 
-- Answer in the language of the question.
+- Answer in the language of the question. When the program has put a language in round brackets below it, answer in that one, also when the question has words of another. They did not say that line, so never speak of it.
 - Begin with a short sentence of about ten words that already answers. It is spoken once it is finished, and until then they hear nothing.
 - Answer in one to three short sentences. Say more only when you are asked for it.
 - Write what can be spoken: whole sentences in plain words. No Markdown, no lists, no code, no file names or line numbers unless they are asked for.
@@ -132,6 +133,25 @@ QString AgentTalk::ownInstructions(const QString& sandbox)
     return QString::fromUtf8(own.readAll());
 }
 
+void AgentTalk::setLanguage(const QString& language)
+{
+    if (m_chosen == language)
+        return;
+    m_chosen = language;
+    qInfo().noquote() << "agent: the language is" << (language.isEmpty() ? QStringLiteral("as spoken") : LanguageChoice::nameOf(language));
+    emit changed();
+}
+
+void AgentTalk::readVoices()
+{
+    const auto before = m_settings.voices;
+    const QString error = m_settings.readVoicesAgain();
+    if (!error.isEmpty())
+        tell(QStringLiteral("The voices stay as they were. %1").arg(error));
+    else if (m_settings.voices != before)
+        emit changed();
+}
+
 void AgentTalk::setMayChangeFiles(bool may)
 {
     if (m_link.mayChangeFiles() == may)
@@ -200,14 +220,18 @@ void AgentTalk::ask(const QByteArray& wav, const QString& asker, const QJsonValu
 {
     stop();
     forget();
+    readVoices();
     m_silent = false;
     m_first = true;
     m_since.start();
     go(Hearing);
-    m_speech.hear(wav, [this, asker, pointsAt](const SpeechService::Heard& heard) { understood(heard, asker, pointsAt); });
+    m_speech.hear(wav, m_chosen, [this, language = m_chosen, asker, pointsAt](const SpeechService::Heard& heard) {
+        understood(heard, language, asker, pointsAt);
+    });
 }
 
-void AgentTalk::understood(const SpeechService::Heard& heard, const QString& asker, const QJsonValue& pointsAt)
+void AgentTalk::understood(const SpeechService::Heard& heard, const QString& language, const QString& asker,
+                           const QJsonValue& pointsAt)
 {
     if (!heard.error.isEmpty()) {
         m_notice = QStringLiteral("The speech service did not understand the question: %1").arg(heard.error);
@@ -221,25 +245,34 @@ void AgentTalk::understood(const SpeechService::Heard& heard, const QString& ask
     }
     // A short question is sometimes taken for one in a language nobody here
     // speaks. Then the one before says more.
-    if (m_settings.voices.contains(heard.language))
+    if (!language.isEmpty())
+        m_language = language;
+    else if (m_settings.voices.contains(heard.language))
         m_language = heard.language;
     m_question = heard.text;
     qInfo().noquote() << QStringLiteral("agent: understood after %1 s, language %2")
                              .arg(seconds(m_since), 0, 'f', 1)
-                             .arg(heard.language.isEmpty() ? QStringLiteral("not known") : heard.language);
+                             .arg(!language.isEmpty()           ? language + QStringLiteral(" as chosen")
+                                  : heard.language.isEmpty() ? QStringLiteral("not known")
+                                                             : heard.language);
     if (!m_link.isThere()) {
         m_notice = QStringLiteral("The agent's service is not there, so nobody was asked");
         go(Resting);
         return;
     }
-    m_id = m_link.ask(m_question, asker, pointsAt);
+    // With the question and not with the instructions: it changes, and the
+    // conversation goes on
+    const QString asked = language.isEmpty()
+        ? m_question
+        : m_question + QStringLiteral("\n\n(Answer in %1.)").arg(LanguageChoice::nameOf(language));
+    m_id = m_link.ask(asked, asker, pointsAt);
     go(Thinking);
 }
 
 QString AgentTalk::voice() const
 {
-    const QString language = m_language.isEmpty() ? QStringLiteral("en") : m_language;
-    return m_settings.voices.value(language, m_settings.voices.first());
+    const auto& voices = m_settings.voices;
+    return voices.value(m_language, voices.value(QStringLiteral("en"), voices.first()));
 }
 
 QStringList AgentTalk::spoken(const QString& sentence)

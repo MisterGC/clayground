@@ -19,6 +19,8 @@
 // "tokenFile" and the two models can be left out.
 struct AgentSettings
 {
+    // Where they are from
+    QString file;
     QUrl agent;
     // Read anew for every connection: the service may have made another one
     QString tokenFile;
@@ -34,6 +36,9 @@ struct AgentSettings
     // Without the file, or with one that cannot be used, *error says why and
     // the result is not valid.
     static AgentSettings read(const QString& file, QString* error);
+    // The voices as the file has them now (#768). When it cannot be used they
+    // stay as they were, and this says why; empty when all is well.
+    QString readVoicesAgain();
     bool isValid() const { return agent.isValid() && speech.isValid() && !voices.isEmpty(); }
 
     // Whether this build can talk to an agent at all

@@ -115,6 +115,15 @@ QStringList ScriptedSpeech::sentences() const
     return out;
 }
 
+QString ScriptedSpeech::toldLanguage() const
+{
+    // A field of the form, up to the line that ends it
+    const QByteArray form = recordings.isEmpty() ? QByteArray() : recordings.last();
+    const auto name = form.indexOf("name=\"language\"");
+    const auto begin = form.indexOf("\r\n\r\n", name);
+    return name < 0 || begin < 0 ? QString() : QString::fromUtf8(form.mid(begin + 4, form.indexOf("\r\n", begin + 4) - begin - 4));
+}
+
 void ScriptedSpeech::read(QTcpSocket* socket)
 {
     QByteArray& all = m_read[socket];
@@ -195,7 +204,7 @@ QByteArray toneWav(int ms)
     return out;
 }
 
-QString settingsFile(const QTemporaryDir& dir, quint16 agent, quint16 speech)
+QString settingsFile(const QTemporaryDir& dir, quint16 agent, quint16 speech, const QJsonObject& voices)
 {
     const auto write = [&](const QString& name, const QByteArray& content) {
         QFile file(dir.filePath(name));
@@ -208,5 +217,5 @@ QString settingsFile(const QTemporaryDir& dir, quint16 agent, quint16 speech)
         {"agent", QJsonObject{{"address", QStringLiteral("ws://127.0.0.1:%1/v1/agent").arg(agent)},
                               {"tokenFile", "token"}}},
         {"speech", QJsonObject{{"address", QStringLiteral("http://127.0.0.1:%1").arg(speech)},
-                               {"voices", QJsonObject{{"de", "anna"}, {"en", "ben"}}}}}}).toJson());
+                               {"voices", voices}}}}).toJson());
 }
