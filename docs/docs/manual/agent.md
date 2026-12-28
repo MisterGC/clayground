@@ -94,8 +94,10 @@ and in a sandbox without a 3D view the answer is text and voice alone.
 | changes the scene | turning to the thing and working, with an amber wheel over its head |
 
 - **It points at things by their name.** The Dojo tells the agent every `objectName` in the 3D
-  scene, up to 200, and the agent marks the one it means in its answer. The character stretches
-  out its arm when that sentence begins, and a blue beam goes from its finger to the thing. The mark
+  scene, up to 200, and the agent marks the one it means in its answer. When that sentence begins,
+  the character turns there with its whole body, then stretches out its arm for a moment, and a blue
+  beam goes from its finger to the thing. Then the arm comes down, it turns back to you and goes on
+  talking with its hands. When the next thing follows soon, it turns straight to that one. The mark
   is neither shown nor spoken. What you pointed at yourself it can show without a name. So it pays to
   give names to what people will talk about.
 - **The text stands over its head**, and moves there with your view. While the character is not

@@ -266,7 +266,8 @@ if(NOT WIN32 AND TARGET clayagent_scripted)
     set_tests_properties(loader_agent PROPERTIES
         LABELS "integration;tools/agent;plugins/clay_sound"
         ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software;CLAY_SOUND_MUTE=1"
-        TIMEOUT 120
+        # Two minutes on a quiet machine: what its body does takes as long as it takes
+        TIMEOUT 300
     )
 endif()
 

@@ -18,6 +18,7 @@
 #include <QApplication>
 #include <QCursor>
 #include <QDir>
+#include <QElapsedTimer>
 #include <QFile>
 #include <QFileInfo>
 #include <QLabel>
@@ -113,6 +114,9 @@ private slots:
     void aCharacterStandsInAScene();
     void whatItDoesIsTold();
     void itPointsAtWhatTheAnswerMarks();
+    void oneAfterTheOther_data();
+    void oneAfterTheOther();
+    void aStoppedAnswerAndANewQuestion();
     void aSaveLeavesItWhereItIs();
     void withoutTheServiceNobodyStandsThere();
     void besideTheStart_data();
@@ -139,6 +143,21 @@ private:
     }
     AgentFigure* figure() { return m_window->agent()->figure(); }
     QVector3D pointsTo() { return figure()->pointsTo().value<QVector3D>(); }
+    // One picture of the character: what its body does
+    struct Moment
+    {
+        qint64 ms = 0;
+        QString step, gesture;
+        float yaw = 0, head = 0;
+        float fromListener = 0, fromThing = 0;  // degrees its body is turned away from them
+        bool beam = false;
+    };
+    void watch();
+    // The steps in their order, and for how long each
+    QList<std::pair<QString, qint64>> steps() const;
+    // Never two things at once, whatever it is asked to do
+    void checkMoments() const;
+    QList<Moment> m_moments;
     void start(bool agent = true);
     void press(int key, Qt::KeyboardModifiers modifiers = {});
     void release(int key, Qt::KeyboardModifiers modifiers = {});
@@ -897,7 +916,7 @@ void TestAgentMode::itPointsAtWhatTheAnswerMarks()
     QTRY_COMPARE_WITH_TIMEOUT(pointsTo(), QVector3D(-200, 50, 0), 4000);
     // Its arm, and a beam from there to the pump
     auto* body = character->property("body").value<QObject*>();
-    QCOMPARE(body->property("gesture").toString(), "point");
+    QTRY_COMPARE_WITH_TIMEOUT(body->property("gesture").toString(), "point", 3000);
     QTRY_VERIFY(character->property("points").toBool());
     QTRY_COMPARE_WITH_TIMEOUT(pointsTo(), QVector3D(300, 0, -200), 6000);
     QCOMPARE(shown("agentAnswer"), "Look over there. That is a pump. And that is nothing. That is the way out.");
@@ -905,6 +924,188 @@ void TestAgentMode::itPointsAtWhatTheAnswerMarks()
     m_agent->end();
     QTRY_COMPARE_WITH_TIMEOUT(body->property("gesture").toString(), "", 8000);
     QVERIFY(!character->property("points").toBool());
+}
+
+static float turned(float from, float to)
+{
+    return float(std::remainder(double(to - from), 360.0));
+}
+
+void TestAgentMode::watch()
+{
+    m_moments.clear();
+    auto since = std::make_shared<QElapsedTimer>();
+    since->start();
+    connect(figure(), &AgentFigure::pictured, this, [this, since] {
+        auto* character = figure()->character();
+        if (!character)
+            return;
+        auto* body = character->property("body").value<QObject*>();
+        Moment now;
+        now.ms = since->elapsed();
+        now.step = character->property("step").toString();
+        now.gesture = body->property("gesture").toString();
+        now.yaw = character->property("yaw").toFloat();
+        now.head = character->property("headYaw").toFloat();
+        now.beam = character->property("points").toBool();
+        const auto from = [&](const QVector3D& place) {
+            const QVector3D way = place - figure()->at();
+            return std::abs(turned(now.yaw, float(qRadiansToDegrees(std::atan2(way.x(), way.z())))));
+        };
+        now.fromListener = from(QVector3D(0, 160, 400));
+        now.fromThing = figure()->pointsTo().canConvert<QVector3D>() ? from(pointsTo()) : 0;
+        m_moments << now;
+    });
+}
+
+QList<std::pair<QString, qint64>> TestAgentMode::steps() const
+{
+    QList<std::pair<QString, qint64>> out;
+    qint64 since = 0;
+    for (const Moment& now : m_moments) {
+        if (out.isEmpty() || out.last().first != now.step) {
+            if (!out.isEmpty())
+                out.last().second = now.ms - since;
+            out << std::pair{now.step, 0};
+            since = now.ms;
+        }
+        out.last().second = now.ms - since;
+    }
+    return out;
+}
+
+void TestAgentMode::checkMoments() const
+{
+    QVERIFY(m_moments.size() > 50);
+    qint64 handsUp = -1000;     // when its hands last did something
+    for (qsizetype i = 1; i < m_moments.size(); ++i) {
+        const Moment& before = m_moments[i - 1];
+        const Moment& now = m_moments[i];
+        const QString said = QStringLiteral("at %1 ms: step \"%2\", gesture \"%3\", turned %4, head %5, %6 from the listener, "
+                                            "%7 from the thing").arg(now.ms).arg(now.step, now.gesture).arg(now.yaw)
+                                 .arg(now.head).arg(now.fromListener).arg(now.fromThing);
+        // As far as a person's head goes
+        QVERIFY2(std::abs(now.head) <= 70, qPrintable(said));
+        const bool turns = std::abs(turned(before.yaw, now.yaw)) > 0.05f;
+        // It turns with its arms down, and they are down since a while
+        if (turns)
+            QVERIFY2(now.gesture.isEmpty() && now.ms - handsUp > 300, qPrintable(said));
+        if (!now.gesture.isEmpty())
+            handsUp = now.ms;
+        // Its hands talk to who listens, and its arm goes to the thing it faces
+        if (now.gesture == "talk")
+            QVERIFY2(now.step.isEmpty() && now.fromListener < 21, qPrintable(said));
+        if (now.gesture == "point" && before.gesture != "point")
+            QVERIFY2(now.step == "points" && now.fromThing < 2, qPrintable(said));
+        if (now.beam)
+            QVERIFY2(now.step == "points", qPrintable(said));
+    }
+}
+
+void TestAgentMode::oneAfterTheOther_data()
+{
+    QTest::addColumn<int>("ms");            // a sentence
+    QTest::addColumn<QStringList>("sentences");
+    QTest::addColumn<QStringList>("steps");
+    const QStringList once{"turns", "points", "lowers"};
+    QTest::newRow("one thing, and it goes on talking")
+        << 1500 << QStringList{"Yes.", "[[pump_2]] That is a pump.", "It moves the water.", "It is new.", "Is that all?"}
+        << QStringList{"", "turns", "points", "lowers", ""};
+    QTest::newRow("in one short sentence")
+        << 500 << QStringList{"[[pump_2]] There."} << QStringList{"", "turns", "points", "lowers", ""};
+    // Straight from one to the other, and not to the listener between
+    QTest::newRow("two things in short sentences")
+        << 700 << QStringList{"[[pump_2]] A pump.", "It is old.", "[[door]] A door.", "It is shut."}
+        << QStringList{"", "turns", "points", "lowers", "turns", "points", "lowers", ""};
+    QTest::newRow("the same thing in each sentence")
+        << 900 << QStringList{"[[pump_2]] A pump.", "[[pump_2]] It is old.", "[[pump_2]] It is loud.", "[[pump_2]] It is red."}
+        << QStringList{"", "turns", "points", "lowers", ""};
+    QTest::newRow("two things with much to say between them")
+        << 1700 << QStringList{"[[pump_2]] A pump.", "One.", "Two.", "Three.", "Four.", "[[door]] A door.", "One.", "Two."}
+        << QStringList{"", "turns", "points", "lowers", "", "turns", "points", "lowers", ""};
+}
+
+// Its body turns, then its arm goes out, then it comes down, then the body turns
+// back, then its hands talk (#771)
+void TestAgentMode::oneAfterTheOther()
+{
+    QFETCH(int, ms);
+    QFETCH(QStringList, sentences);
+    startIn3D();
+    m_speech->toneMs = ms;
+    holdAndLetGo();
+    QTRY_COMPARE(m_agent->heardOf("ask").size(), 1);
+    QTest::qWait(1200);
+    watch();
+    m_agent->state("writing");
+    for (const QString& sentence : std::as_const(sentences))
+        m_agent->sentence(sentence);
+    m_agent->end();
+    QTRY_VERIFY(figure()->speaks());
+    QTRY_VERIFY_WITH_TIMEOUT(!figure()->speaks() && !figure()->pointsTo().canConvert<QVector3D>(), 25000);
+    QTest::qWait(2500);
+
+    QStringList names;
+    QString said;
+    const auto all = steps();
+    for (const auto& [name, took] : all) {
+        names << name;
+        said += QStringLiteral("\"%1\" %2 ms, ").arg(name).arg(took);
+        // Long enough to be seen, and it is not to and fro
+        if (name == "points")
+            QVERIFY2(took >= 1100, qPrintable(said));
+    }
+    for (qsizetype i = 1; i + 1 < all.size(); ++i)
+        if (all[i].first.isEmpty())
+            QVERIFY2(all[i].second >= 1500, qPrintable(said));
+    QTEST(names, "steps");
+    checkMoments();
+    // It stays turned to who asked
+    QVERIFY2(m_moments.last().fromListener < 21, qPrintable(QString::number(m_moments.last().fromListener)));
+    QCOMPARE(m_moments.last().gesture, "");
+    if (ms > 1000)
+        QVERIFY(std::any_of(m_moments.cbegin(), m_moments.cend(), [](const Moment& now) { return now.gesture == "talk"; }));
+}
+
+void TestAgentMode::aStoppedAnswerAndANewQuestion()
+{
+    startIn3D();
+    m_speech->toneMs = 3000;
+    const auto step = [&] { return figure()->character()->property("step").toString(); };
+    const auto last = [&] { return m_moments.last(); };
+    holdAndLetGo();
+    QTRY_COMPARE(m_agent->heardOf("ask").size(), 1);
+    watch();
+    m_agent->sentence("[[door]] That is the way out.");
+    QTRY_VERIFY(figure()->character()->property("points").toBool());
+    // A tap: the arm comes down at once, and it turns back
+    press(TalkKey::kKey);
+    release(TalkKey::kKey);
+    QTRY_VERIFY_WITH_TIMEOUT(last().gesture.isEmpty() && !last().beam, 300);
+    QTRY_VERIFY_WITH_TIMEOUT(step().isEmpty() && last().fromListener < 21, 3000);
+
+    // A new question while its arm is out: it listens, turned to who asks
+    holdAndLetGo();
+    QTRY_COMPARE(m_agent->heardOf("ask").size(), 2);
+    m_agent->sentence("[[door]] That is the way out.");
+    QTRY_VERIFY(figure()->character()->property("points").toBool());
+    press(TalkKey::kKey);
+    QCOMPARE(step(), "");
+    QTRY_VERIFY_WITH_TIMEOUT(last().fromListener < 21, 3000);
+    QTest::qWait(300);
+    release(TalkKey::kKey);
+    QTRY_COMPARE(m_agent->heardOf("ask").size(), 3);
+
+    // And while it turns
+    m_agent->sentence("[[pump_2]] That is a pump.");
+    QTRY_COMPARE(step(), "turns");
+    QTest::qWait(150);
+    press(TalkKey::kKey);
+    QTest::qWait(400);
+    release(TalkKey::kKey);
+    QTRY_COMPARE(m_agent->heardOf("ask").size(), 4);
+    QTRY_VERIFY_WITH_TIMEOUT(last().fromListener < 21, 3000);
+    checkMoments();
 }
 
 void TestAgentMode::aSaveLeavesItWhereItIs()
@@ -926,7 +1127,6 @@ void TestAgentMode::aSaveLeavesItWhereItIs()
     QTRY_VERIFY(figure()->character());
     QCOMPARE(characters(), 1);
     QCOMPARE(figure()->pose().at, pose.at);
-    QCOMPARE(figure()->pose().yaw, pose.yaw);
     // It goes on with what it did, and so does the voice
     QCOMPARE(figure()->character()->property("doing").toInt(), int(AgentPose::Changing));
     QVERIFY(figure()->speaks() && sound()->playing());

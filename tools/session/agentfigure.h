@@ -98,6 +98,9 @@ public:
     // From AgentCharacter.qml, once a picture
     Q_INVOKABLE void look();
 
+    // AgentVoice has it
+    Q_INVOKABLE int pointsAgainIn() const { return m_voice.pointsAgainIn(); }
+
     // For the tests
     QObject* character() const { return m_character.get(); }
 

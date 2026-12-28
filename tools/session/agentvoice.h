@@ -29,6 +29,9 @@ public:
     void hush();
     bool speaks() const { return m_speaks; }
     std::optional<QVector3D> pointsTo() const { return m_pointsTo; }
+    // In how many ms it points elsewhere, as far as the sentences that are here
+    // tell; -1 when none of them does
+    int pointsAgainIn() const;
 
     // 0 to 1, at this moment
     struct Mouth { qreal open = 0, wide = 0, round = 0; };

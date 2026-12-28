@@ -129,6 +129,19 @@ void AgentVoice::hush()
     emit changed();
 }
 
+int AgentVoice::pointsAgainIn() const
+{
+    if (!m_speaks)
+        return -1;
+    int ms = qMax(0, m_now.ms - int(m_since.elapsed()));
+    for (const Sentence& sentence : m_waiting) {
+        if (sentence.pointsTo && sentence.pointsTo != m_pointsTo)
+            return ms;
+        ms += sentence.ms;
+    }
+    return -1;
+}
+
 AgentVoice::Mouth AgentVoice::mouth() const
 {
     if (!m_speaks)

@@ -105,7 +105,7 @@ void AgentFigure::show(const AgentPose& pose)
         return;
     const bool goes = m_pose.shown && !pose.shown;
     const bool moves = m_pose.shown && pose.shown
-        && (m_pose.at != pose.at || m_pose.yaw != pose.yaw || m_pose.size != pose.size);
+        && (m_pose.at != pose.at || m_pose.size != pose.size);
     m_pose = pose;
     if (moves) {
         // Another scene, or somebody came with a headset. It does not walk there.

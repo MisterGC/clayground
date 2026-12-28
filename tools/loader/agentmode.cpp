@@ -18,6 +18,8 @@
 #include <QLayout>
 #include <QQuickItem>
 #include <QQuickWidget>
+#include <QtMath>
+#include <cmath>
 
 AgentMode::AgentMode(const AgentSettings& settings, ClayLiveLoader* loader, HotReloadContainer* container,
                      XrMode* xr, HostSession* host, QWidget* window, QObject* parent)
@@ -220,6 +222,11 @@ void AgentMode::tellFigure()
             else if (m_figure.looks())
                 pose.sees = m_figure.eyes();
         }
+        const QVector3D way = pose.sees.value_or(pose.at) - pose.at;
+        if (std::hypot(way.x(), way.z()) > pose.size * 0.05f)
+            m_facing = Facing{pose.at, float(qRadiansToDegrees(std::atan2(way.x(), way.z())))};
+        if (m_facing && m_facing->at == pose.at)
+            pose.yaw = m_facing->yaw;
     }
     if (pose.doing == AgentPose::Resting)
         m_watches.stop();

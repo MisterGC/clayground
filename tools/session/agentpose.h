@@ -20,7 +20,9 @@ struct AgentPose
 
     bool shown = false;     // while the agent's service is connected
     QVector3D at;           // the ground between its feet
-    float yaw = 0;          // it looks along +z at 0, as every Character
+    // While it rests; it looks along +z at 0, as every Character. Else it turns by
+    // itself, to who asks and to what it shows.
+    float yaw = 0;
     float size = 165;       // from the ground to the top of its head
     Doing doing = Resting;
     std::optional<QVector3D> sees;  // the eyes of who asks

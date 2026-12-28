@@ -85,5 +85,9 @@ private:
     std::optional<QVector3D> m_asked;
     bool m_fromHeadset = false;     // the last question, or the one that is spoken
     bool m_heard = false;           // some of this answer
+    // The way to who asked last, for as long as it stands there: it stays turned
+    // to them when it is done
+    struct Facing { QVector3D at; float yaw = 0; };
+    std::optional<Facing> m_facing;
     QTimer m_watches;               // who asks may walk
 };

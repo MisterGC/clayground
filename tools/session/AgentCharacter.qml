@@ -11,6 +11,10 @@
 //   speaking    its mouth moves, and its hands; or it points, with a beam
 //   changing    it turns to the thing and works, and an amber wheel turns
 //
+// To show a thing it turns there as a whole, then its arm goes out and stays for
+// a moment, then the arm comes down, then it turns back as a whole and talks on
+// with its hands (#771): one after the other, see `step`.
+//
 // It is in the scene and no part of it: it stands beside what the sandbox made,
 // changes none of its lights, and neither a pointer nor somebody who walks meets
 // it.
@@ -30,6 +34,7 @@ Node {
     position: figure.at
 
     // AgentPose::Doing
+    readonly property int resting: 0
     readonly property int listening: 1
     readonly property int thinking: 2
     readonly property int speaking: 3
@@ -39,13 +44,23 @@ Node {
     readonly property bool points: pointer.visible
     readonly property alias body: body
 
-    FrameAnimation { running: true; onTriggered: root.figure.look() }
+    FrameAnimation {
+        running: true
+        onTriggered: {
+            root.figure.look();
+            // A picture that took long is no reason to jump
+            root._go(Math.min(frameTime, 0.1));
+        }
+    }
 
     // Everything is as high as the character is, whatever the scene's units are:
     // in here it is `body.height` high
     Node {
         id: all
         readonly property real grown: root.figure.size / body.height
+        // Here and not by Character.turnTo(), so that turning and the arms are
+        // two things and one can wait for the other
+        eulerRotation.y: root.yaw
         property real arrival: root.figure.arrives ? 0 : 1
         scale: Qt.vector3d(grown * arrival, grown * arrival, grown * arrival)
         NumberAnimation on arrival {
@@ -67,7 +82,6 @@ Node {
             // Its fingers are 22 of 50 draw calls, which a headset has better use
             // for: it points with a beam. The face is the same in both.
             detail: root.figure.inHeadset ? Character.Detail.Low : Character.Detail.High
-            eulerRotation.y: root.figure.yaw
             // Its own voice is not used
             Component.onCompleted: { head.speechSource = mouth; head.detail = Head.Detail.High; root._letThrough(body); }
             onDetailedHandsChanged: root._letThrough(body)
@@ -89,85 +103,198 @@ Node {
 
     // ------------------------------------------------------------ what it does
 
-    onDoingChanged: _act()
-    Connections {
-        target: root.figure
-        function onChanged() { root._follow(); }
-    }
-    Component.onCompleted: { _act(); _follow(); }
+    // What its body is about while it speaks. Each of them is over before the
+    // next one begins:
+    //   ""        it is turned to who listens, and talks
+    //   "turns"   to the thing, with its arms down
+    //   "points"  its arm goes out and stays
+    //   "lowers"  the arm comes down, and it is still turned to the thing
+    // After that it turns back, or to the next thing when that comes soon.
+    property string step: ""
+    // Where its whole body is turned to, 0 along +z, and where its head is from
+    // there
+    property real yaw: figure.yaw
+    readonly property real headYaw: body.head.eulerRotation.y
 
-    property var _shown: null       // what it points at now
-    property bool _reaches: false   // and its arm is there
+    // How long the arm stays once it is there, and at least when the next thing
+    // is due already
+    property int holdMs: 1500
+    property int shortestHoldMs: 700
+    // How long it is turned to who listens before it turns away again. A thing
+    // that is due sooner than that after the last one is turned to at once.
+    property int listenerMs: 1500
+
+    property var _shown: null       // the thing it turns or points to
+    property var _was: null         // the last one: it is not shown a second time
+    property real _since: 0         // ms in this step
+    property real _faces: 1e6       // ms it has been turned to who listens
+    property real _lowers: 0        // ms until its arms are down
+    property real _turning: 0       // degrees a second
+    property bool _turns: false
+    property bool _talks: false     // with its hands
+    readonly property bool _reaches: step === "points" && _since >= body.gestureSettleMs
+
     function _same(a, b) { return a === b || (!!a && !!b && a.minus(b).length() < root.figure.size * 0.001); }
+    function _short(degrees) { return ((degrees % 360) + 540) % 360 - 180; }
+
+    property int _did: -1
+    onDoingChanged: _act()
+    Component.onCompleted: _act()
 
     function _act() {
-        // First: no gesture is taken while it works
+        // The voice ends before the arm has shown what it spoke of
+        const goesOn = (doing === resting && _did === speaking) || (doing === speaking && _did === resting);
+        _did = doing;
+        if (!goesOn) {
+            // Whatever it was about is over
+            step = "";
+            _since = 0;
+            _faces = 1e6;
+            _was = null;
+            _shown = null;
+            _rest();
+        }
+        if (doing === changing) _lowers = 0;
         body.activity = doing === changing ? Character.Activity.Using : Character.Activity.Idle;
         body.thinking = doing === thinking;
         body.setEmotion(doing === listening ? "happy" : "");
         body.head.offsetEuler = doing === thinking ? Qt.vector3d(-14, 12, 5)
                               : doing === listening ? Qt.vector3d(0, 0, 7) : Qt.vector3d(0, 0, 0);
-        _shown = null;
-        _aim();
     }
-    function _follow() {
-        const wanted = doing === listening || doing === thinking ? null : figure.pointsTo;
-        if (!_same(wanted, _shown)) _aim();
-    }
-    function _aim() {
-        const place = doing === listening || doing === thinking ? null : figure.pointsTo;
-        _shown = place;
-        if (doing === changing) {
-            if (place) _turn(place);
-            return;
-        }
-        if (place) {
-            // It looks there first, and then at who listens again
-            body.lookAt(null);
-            body.pointAt(place);
-            _reaches = false;
-            arrives.restart();
-            backToThem.restart();
-            return;
-        }
-        backToThem.stop();
+    // Its arms come down, and nothing else begins before they are
+    function _rest() {
+        if (body.gesture !== "") _lowers = body.gestureSettleMs;
+        _talks = false;
+        _looksAt = null;
         body.stopGesture();
-        if (figure.sees && doing !== 0) body.turnTo(figure.sees);
-        // It is aimed by where the body is going, which is known a moment later
-        if (doing !== 0) settle.restart();
     }
-    function _turn(place) {
-        const to = place.minus(figure.at);
-        if (Math.hypot(to.x, to.z) > figure.size * 0.05)
-            body.eulerRotation.y = Math.atan2(to.x, to.z) * 180 / Math.PI;
+    function _enter(next) {
+        step = next;
+        _since = 0;
     }
-    Timer {
-        id: settle
-        interval: 150
-        onTriggered: {
-            if (root._shown) return;
-            if (root.figure.sees && root.doing !== root.thinking) body.lookAt(root.figure.sees);
-            if (root.doing === root.speaking) body.gesticulate();
+
+    // Once a picture
+    function _go(seconds) {
+        _since += seconds * 1000;
+        _lowers = Math.max(0, _lowers - seconds * 1000);
+        const thing = doing === speaking || doing === resting ? figure.pointsTo : null;
+        if (!thing) _was = null;
+        const due = thing && !_same(thing, _was) ? thing : null;
+        const other = due && !_same(due, _shown);
+
+        if (step === "") {
+            if (due && _faces >= listenerMs) {
+                _shown = due;
+                _rest();
+                _enter("turns");
+            }
+        } else if (step === "turns") {
+            if (!due) {
+                _shown = null;
+                _enter("");
+            } else {
+                _shown = due;
+                if (_lowers <= 0 && !_turns && Math.abs(_off()) < 1) {
+                    body.pointAt(_shown);
+                    _enter("points");
+                }
+            }
+        } else if (step === "points") {
+            const held = _since - body.gestureSettleMs;
+            // Nothing to point at: the answer was stopped
+            if (!thing || held >= holdMs || (other && held >= shortestHoldMs)) {
+                _was = _shown;
+                _rest();
+                _enter("lowers");
+            }
+        } else if (_lowers <= 0) {
+            // When the next thing is due soon it does not turn back for a moment
+            const next = figure.pointsAgainIn();
+            if (other) {
+                _shown = due;
+                _enter("turns");
+            } else if (next < 0 || next >= listenerMs + 1000) {
+                _shown = null;
+                _faces = 0;
+                _enter("");
+            }
+        }
+        // In this order: hands that talk come down before it turns
+        _address(seconds);
+        _turn(seconds);
+    }
+
+    // The place its body is to be turned to; null for the way it stands in
+    function _toward() {
+        if (step !== "") return _shown;
+        if (doing === changing && figure.pointsTo) return figure.pointsTo;
+        return doing === resting ? null : figure.sees;
+    }
+    // How many degrees it still has to turn
+    function _off() {
+        const place = _toward();
+        if (!place) return _short(figure.yaw - yaw);
+        const way = place.minus(figure.at);
+        // Right above it or below there is no way to turn
+        return Math.hypot(way.x, way.z) > figure.size * 0.05
+            ? _short(Math.atan2(way.x, way.z) * 180 / Math.PI - yaw) : 0;
+    }
+    // Who listens and takes a step to the side is followed by the head alone
+    readonly property real _headAlone: 20
+    function _isFacing() {
+        return !_turns && Math.abs(_off()) < (step === "" && _toward() ? _headAlone : 0.5);
+    }
+    // As a person turns: it gets going and slows down, however far it is, and
+    // never the long way round
+    function _turn(seconds) {
+        if (_isFacing()) return;
+        if (_lowers > 0) return;
+        _turns = true;
+        const off = _off();
+        const smooth = 0.24, most = 220;
+        const w = 2 / smooth, x = w * seconds, fade = 1 / (1 + x + 0.48 * x * x + 0.235 * x * x * x);
+        const part = Math.max(-most * smooth, Math.min(most * smooth, off));
+        const push = (_turning - w * part) * seconds;
+        _turning = (_turning - w * push) * fade;
+        const by = part - (part + push) * fade;
+        yaw = _short(yaw + by);
+        if (Math.abs(off - by) < 1 && Math.abs(_turning) < 20) {
+            yaw = _short(yaw + off - by);
+            _turning = 0;
+            _turns = false;
         }
     }
-    Timer { id: arrives; interval: body.gestureSettleMs; onTriggered: root._reaches = root._shown !== null }
-    Timer {
-        id: backToThem
-        interval: 1600
-        onTriggered: if (root._shown && root.figure.sees) body.lookAt(root.figure.sees)
-    }
-    // Who asks may walk meanwhile
-    Timer {
-        interval: 500; repeat: true
-        running: (root.doing === root.listening || root.doing === root.speaking) && !root._shown && !settle.running
-        onTriggered: if (root.figure.sees) body.lookAt(root.figure.sees)
+
+    // To who listens, and only once it is turned to them: a head that is aimed
+    // while the body turns ends up aimed past them
+    property var _looksAt: null
+    property real _looked: 0
+    function _address(seconds) {
+        if (step !== "") return;
+        if (doing === resting || !figure.sees || !_isFacing()) {
+            if (_talks || _looksAt) _rest();
+            return;
+        }
+        if (_lowers > 0) return;
+        _faces += seconds * 1000;
+        _looked += seconds * 1000;
+        if (doing !== listening && doing !== speaking) return;
+        // Who asks may walk meanwhile
+        if (!_looksAt || (_looked >= 500 && figure.sees.minus(_looksAt).length() > figure.size * 0.03)) {
+            _looked = 0;
+            _looksAt = figure.sees;
+            body.lookAt(_looksAt);
+        }
+        if (doing === speaking && !_talks) {
+            _talks = true;
+            body.gesticulate();
+        }
     }
     Timer {
         interval: 2200; repeat: true
         running: root.doing === root.listening
         onTriggered: body.nod(8, 1)
     }
-
     // As over a page
     SequentialAnimation {
         running: root.doing === root.searching
@@ -271,7 +398,7 @@ Node {
     Node {
         id: pointer
         parent: root.parent
-        visible: root._shown !== null && root._reaches && body.gesture === "point" && _long > 0
+        visible: root._shown !== null && root._reaches && _long > 0
         property vector3d _from: Qt.vector3d(0, 0, 0)
         readonly property vector3d _way: root._shown ? root._shown.minus(_from) : Qt.vector3d(0, 0, 0)
         readonly property real _long: _way.length()
@@ -296,7 +423,7 @@ Node {
             scale: Qt.vector3d(pointer._thick / 25, pointer._thick / 25, pointer._thick / 25)
         }
     }
-    FrameAnimation { running: root._shown !== null; onTriggered: pointer.follow() }
+    FrameAnimation { running: root.step === "points"; onTriggered: pointer.follow() }
 
     // ---------------------------------------------------------------- its text
 

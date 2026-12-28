@@ -1087,10 +1087,14 @@ void TestSession::itPointsWithTheSentence()
     voice.say(sentence(150));
     voice.say(sentence(150), door);
     QVERIFY(voice.speaks() && !voice.pointsTo());
+    // It knows what is to come, so that it need not turn away for a moment
+    QVERIFY(voice.pointsAgainIn() > 50 && voice.pointsAgainIn() <= 150);
     // Not before it is spoken about
     QTRY_VERIFY(voice.pointsTo() == pump);
+    QVERIFY(voice.pointsAgainIn() > 200 && voice.pointsAgainIn() <= 300);
     QTRY_VERIFY(voice.pointsTo() == door);
     QVERIFY(voice.speaks());
+    QCOMPARE(voice.pointsAgainIn(), -1);
     QTRY_VERIFY(!voice.speaks());
     // A moment longer
     QVERIFY(voice.pointsTo() == door);
