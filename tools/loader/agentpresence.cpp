@@ -277,7 +277,7 @@ void AgentPresence::follow()
         m_unseen.invalidate();
     else if (!m_unseen.isValid())
         m_unseen.start();
-    if (asker.pointsTo || !((m_left.isValid() && m_left.elapsed() >= kPatienceMs)
+    if (asker.shows || !((m_left.isValid() && m_left.elapsed() >= kPatienceMs)
                             || (m_unseen.isValid() && m_unseen.elapsed() >= kAsksMs)))
         return;
     if (const auto place = m_place->besideThem(*asker.look, here(), m_wishes))

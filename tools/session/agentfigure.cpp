@@ -26,6 +26,8 @@ constexpr qreal kFaintest = 0.55;
 // The host says a few times a second where it is, and every picture is to have
 // it a little farther. In seconds behind.
 constexpr float kBehind = 0.12f;
+// To turn there, point and lower the arm, at the most
+constexpr qint64 kShowsMs = 5000;
 } // namespace
 
 AgentFigure::AgentFigure(QObject* parent)
@@ -162,6 +164,20 @@ QVariant AgentFigure::pointsTo() const
 {
     const auto place = m_voice.pointsTo();
     return place ? QVariant::fromValue(*place) : QVariant::fromValue(nullptr);
+}
+
+bool AgentFigure::shows() const
+{
+    if (!m_voice.pointsTo())
+        return false;
+    const qint64 since = m_voice.pointsSinceMs();
+    // Its next picture knows of it
+    if (since < 200)
+        return true;
+    if (m_character && m_lastPicture.isValid() && m_lastPicture.elapsed() < 500)
+        return m_character->property("shows").toBool();
+    // In a window that is not drawn it does nothing, and in a headset it does
+    return since < kShowsMs;
 }
 
 void AgentFigure::setWords(const AgentWords& words)

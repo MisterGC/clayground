@@ -29,6 +29,8 @@ public:
     void hush();
     bool speaks() const { return m_speaks; }
     std::optional<QVector3D> pointsTo() const { return m_pointsTo; }
+    // How long ago it began to point there
+    qint64 pointsSinceMs() const { return m_pointsTo ? m_pointsSince.elapsed() : 0; }
     // In how many ms it points elsewhere, as far as the sentences that are here
     // tell; -1 when none of them does
     int pointsAgainIn() const;
@@ -57,6 +59,7 @@ private:
     bool m_speaks = false;
     std::optional<QVector3D> m_pointsTo;
     QElapsedTimer m_since;
+    QElapsedTimer m_pointsSince;
     QTimer m_end;
     QTimer m_pointsOn;
 };

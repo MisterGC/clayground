@@ -115,6 +115,8 @@ Node {
     // there
     property real yaw: figure.yaw
     readonly property real headYaw: body.head.eulerRotation.y
+    // It shows something, or is about to
+    property bool shows: false
 
     // How long the arm stays once it is there, and at least when the next thing
     // is due already
@@ -220,6 +222,7 @@ Node {
                 _enter("");
             }
         }
+        shows = step !== "" || !!due;
         // In this order: hands that talk come down before it turns
         _address(seconds);
         _turn(seconds);

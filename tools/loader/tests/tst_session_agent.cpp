@@ -199,6 +199,7 @@ QJsonObject stateOf(GuestSession& guest, AgentListener& agent)
             {"at", figure.character() ? place(figure.at()) : QJsonValue()},
             {"size", figure.size()},
             {"doing", figure.doing()},
+            {"step", figure.character() ? figure.character()->property("step").toString() : QString()},
             {"sees", place(figure.sees())},
             {"pointsTo", place(figure.pointsTo())},
             {"wordsAtFigure", figure.showsWords()},
@@ -393,6 +394,7 @@ private slots:
     void theAgentGoesAndTheSessionStays();
     void everybodySeesOneCharacter();
     void itComesAlongWithWhoAsks();
+    void itComesAlongWhileTheAnswerGoesOn();
     void twoHeadsetsWithoutAnAgent_data();
     void twoHeadsetsWithoutAnAgent();
 
@@ -1156,6 +1158,45 @@ void TestSessionAgent::itComesAlongWithWhoAsks()
     askFromHeadset(2);
     const auto isThere = [&](const QVector3D& place) { return (place - QVector3D(80, 0, -280)).length() < 2; };
     TRY(isThere(own->at()) && isThere(at((*m_headset)["at"])) && isThere(at((*m_other)["at"])));
+}
+
+// Who walks to the thing while the agent goes on talking about it is not left
+// alone. While its arm is out it stays, or it would point past that.
+void TestSessionAgent::itComesAlongWhileTheAnswerGoesOn()
+{
+    host(WithAgent);
+    auto* own = m_window->agent()->figure();
+    join("headset");
+    mark("Quest 3");
+    TRY((*m_headset)["mine"].toBool() || (*m_other)["mine"].toBool());
+    if ((*m_other)["mine"].toBool())
+        std::swap(m_headset, m_other);
+    const QVector3D start(80, 0, 80), end(80, 0, -720);
+    TRY(own->at() == start);
+    const auto step = [&] { return own->character()->property("step").toString(); };
+
+    askFromHeadset(1);
+    m_speech->toneMs = 1000;
+    m_agent->sentence("[[pump_2]] That is a pump.");
+    for (int i = 0; i < 12; ++i)
+        m_agent->sentence("It has much to say for itself.");
+    TRY(step() == "turns" || step() == "points");
+    // They walk on at once, long before the arm is down
+    m_headset->tell("locomotion.headPosition = Qt.vector3d(0, 160, -800)");
+    QElapsedTimer pointed;
+    pointed.start();
+    while (!step().isEmpty() && pointed.elapsed() < 8000) {
+        QCOMPARE(own->pose().at, start);
+        QTest::qWait(10);
+    }
+    QVERIFY2(pointed.elapsed() > 1500 && step().isEmpty(), qPrintable(QString::number(pointed.elapsed())));
+    TRY(own->pose().at != start);
+    QVERIFY(own->speaks() && own->pointsTo().canConvert<QVector3D>());
+    TRY(own->at() == end && (*m_headset)["at"] == QJsonValue(QJsonArray{80, 0, -720}) && (*m_other)["at"] == QJsonValue(QJsonArray{80, 0, -720}));
+    // The answer is not over yet, and it does not point at the same thing again
+    QVERIFY(own->speaks());
+    QCOMPARE(step(), "");
+    m_agent->end();
 }
 
 void TestSessionAgent::twoHeadsetsWithoutAnAgent_data()

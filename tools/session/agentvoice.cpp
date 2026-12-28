@@ -109,8 +109,10 @@ void AgentVoice::next()
     m_now = m_waiting.dequeue();
     m_speaks = true;
     m_pointsOn.stop();
-    if (m_now.pointsTo)
+    if (m_now.pointsTo && m_pointsTo != m_now.pointsTo) {
         m_pointsTo = m_now.pointsTo;
+        m_pointsSince.start();
+    }
     m_since.start();
     m_end.start(m_now.ms);
     emit changed();

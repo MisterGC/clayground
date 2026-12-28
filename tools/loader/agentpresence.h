@@ -50,7 +50,7 @@ public:
         // flies through a scene, and there it comes when it is asked.
         bool inHeadset = false;
         bool asks = false;          // they hold the button
-        bool pointsTo = false;      // it shows something and stays for that
+        bool shows = false;         // it points at something and stays for that
     };
     void setAsker(const std::function<Asker()>& asker) { m_asker = asker; }
     bool glides() const { return m_glide.isOn(); }

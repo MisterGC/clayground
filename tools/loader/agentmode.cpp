@@ -216,7 +216,7 @@ AgentPresence::Asker AgentMode::asker() const
     AgentPresence::Asker out;
     out.asks = doing() == AgentPose::Listening;
     // A new question ends that
-    out.pointsTo = !out.asks && m_figure.pointsTo().canConvert<QVector3D>();
+    out.shows = !out.asks && m_figure.shows();
     if (m_fromHeadset && m_host) {
         out.look = m_host->lookOf(m_host->agent().mine());
         out.inHeadset = true;

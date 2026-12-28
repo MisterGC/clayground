@@ -101,6 +101,11 @@ public:
     // From AgentCharacter.qml, once a picture
     Q_INVOKABLE void look();
 
+    // Whether its body is about a thing: from when it is to be shown until its arm
+    // is down again. What the voice points at lasts longer, as long as it goes on
+    // about that.
+    bool shows() const;
+
     // AgentVoice has it
     Q_INVOKABLE int pointsAgainIn() const { return m_voice.pointsAgainIn(); }
 
