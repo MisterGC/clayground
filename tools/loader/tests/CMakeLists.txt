@@ -287,15 +287,17 @@ if(NOT WIN32 AND TARGET clayagent_scripted AND TARGET ClayXr)
         Qt6::Widgets
     )
     add_dependencies(tst_session_agent clay_qml_modules)
-    # Three, so that none is long: with an agent, how long its text is there, and
-    # what a session is without one
+    # Four, so that none is long: with an agent, the language and the web, how long
+    # its text is there, and what a session is without one
     add_test(NAME loader_session_agent COMMAND tst_session_agent
         askedInAHeadsetAndHeardByAll theQuestionSaysWhatTheHeadsetPointsAt aSaveCutsNothingOff onlyTheHostAsks
         theMarkStaysWithTheHeadset theAgentGoesAndTheSessionStays)
+    add_test(NAME loader_session_agent_choices COMMAND tst_session_agent
+        theLanguageOfTheHeadsetsScene everybodyReadsThatItSearches)
     add_test(NAME loader_session_agent_text COMMAND tst_session_agent
         aRefusalCanBeReadWhileTheAnswerGrows theTextComesAlong theTextGoesByItself)
     add_test(NAME loader_session_no_agent COMMAND tst_session_agent twoHeadsetsWithoutAnAgent)
-    set_tests_properties(loader_session_agent loader_session_agent_text loader_session_no_agent PROPERTIES
+    set_tests_properties(loader_session_agent loader_session_agent_choices loader_session_agent_text loader_session_no_agent PROPERTIES
         LABELS "network;integration;tools/agent;tools/xr-live;tools/session;plugins/clay_network;plugins/clay_sound;plugins/clay_xr"
         ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software;CLAY_SOUND_MUTE=1;QT_DISABLE_SHADER_DISK_CACHE=1"
         PROCESSORS 3
