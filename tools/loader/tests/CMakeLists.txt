@@ -189,6 +189,73 @@ if(NOT WIN32)
     )
 endif()
 
+# --- Talking to an agent (#761) at the real window, with a sandbox that is
+# loaded again: scripted services, a file in place of the microphone, playback at
+# volume 0. In bin/, for Clayground.Sound; not on Windows, as above (#192) ---
+if(NOT WIN32 AND TARGET clayagent_scripted)
+    add_executable(tst_agent_mode
+        tst_agent_mode.cpp
+        ../agentmode.cpp
+        ../agentmode.h
+        ../agentsound.cpp
+        ../agentsound.h
+        ../agentview.cpp
+        ../agentview.h
+        ../clayannotationstore.cpp
+        ../clayannotationstore.h
+        ../clayinspector.cpp
+        ../clayinspector.h
+        ../claycontrols.cpp
+        ../claycontrols.h
+        ../clayliveloader.cpp
+        ../clayliveloader.h
+        ../hotreloadcontainer.cpp
+        ../hotreloadcontainer.h
+        ../mainwindow.cpp
+        ../mainwindow.h
+        ../retroeffect.cpp
+        ../retroeffect.h
+        ../notecard.cpp
+        ../notecard.h
+        ../sessionmode.cpp
+        ../sessionmode.h
+        ../sessionpage.cpp
+        ../sessionpage.h
+        ../talkkey.cpp
+        ../talkkey.h
+        ../viewplace.cpp
+        ../viewplace.h
+        ../xrmode.cpp
+        ../xrmode.h
+        ../qmlres.qrc
+    )
+    set_target_properties(tst_agent_mode PROPERTIES AUTOMOC ON AUTORCC ON)
+    target_compile_definitions(tst_agent_mode PRIVATE CLAY_LOADER_VERSION="${CLAYGROUND_PROJECT_VERSION}")
+    target_include_directories(tst_agent_mode PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/..)
+    target_link_libraries(tst_agent_mode PRIVATE
+        claytoolscommon
+        clayscene
+        claysession
+        clayagent
+        clayagent_scripted
+        Qt6::Core
+        Qt6::Test
+        Qt6::Quick
+        Qt6::Qml
+        Qt6::QuickControls2
+        Qt6::QuickWidgets
+        Qt6::Sql
+        Qt6::Widgets
+    )
+    add_dependencies(tst_agent_mode clay_qml_modules)
+    add_test(NAME loader_agent COMMAND tst_agent_mode)
+    set_tests_properties(loader_agent PROPERTIES
+        LABELS "integration;tools/agent;plugins/clay_sound"
+        ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software;CLAY_SOUND_MUTE=1"
+        TIMEOUT 120
+    )
+endif()
+
 # --- The headset mode (#700), with a stand-in for the headset: it lies beside
 # the binary, where the loader looks for Clayground.Xr ---
 add_executable(tst_xrmode
