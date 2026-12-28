@@ -35,6 +35,7 @@ clay_plugin(Xr
         NoteMarks.qml
         NotePanel.qml
         SceneNotes.qml
+        SpeechSign.qml
         StillScreen.qml
         XrScene.qml
         XrStage.qml
@@ -59,7 +60,8 @@ include(claytest)
 clay_add_qml_test(xr_qml IMPORTS_BUILT_MODULE
     DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/tests)
 set_property(TEST qml_xr_qml APPEND PROPERTY ENVIRONMENT
-    "XR_RUNTIME_JSON=${CMAKE_CURRENT_BINARY_DIR}/no-runtime.json;XR_LOADER_DEBUG=none")
+    "XR_RUNTIME_JSON=${CMAKE_CURRENT_BINARY_DIR}/no-runtime.json;XR_LOADER_DEBUG=none"
+    "CLAY_MICROPHONE_FILE=${CMAKE_CURRENT_SOURCE_DIR}/../clay_sound/demo/sound.wav")
 
 # The files notes are kept in (#735), also when the app is killed meanwhile
 if(BUILD_TESTING)
@@ -126,6 +128,23 @@ if(BUILD_TESTING)
                 ENVIRONMENT "QT_DISABLE_SHADER_DISK_CACHE=1;XR_RUNTIME_JSON=${CMAKE_CURRENT_BINARY_DIR}/no-runtime.json;XR_LOADER_DEBUG=none")
         endforeach()
         set_property(TEST xr_notemarks_opengl APPEND PROPERTY ENVIRONMENT "QSG_RHI_BACKEND=opengl")
+
+        # What shows that the microphone is open (#760), also through a wall
+        add_executable(tst_xr_speechsign tests/tst_speechsign.cpp)
+        set_target_properties(tst_xr_speechsign PROPERTIES AUTOMOC ON)
+        target_compile_definitions(tst_xr_speechsign PRIVATE
+            QML_IMPORT_DIR="${CMAKE_BINARY_DIR}/bin/qml")
+        target_link_libraries(tst_xr_speechsign PRIVATE
+            Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick Qt6::Test
+        )
+        add_dependencies(tst_xr_speechsign clay_qml_modules)
+        foreach(_api native opengl)
+            add_test(NAME xr_speechsign_${_api} COMMAND tst_xr_speechsign)
+            set_tests_properties(xr_speechsign_${_api} PROPERTIES
+                LABELS "xr;render"
+                ENVIRONMENT "QT_DISABLE_SHADER_DISK_CACHE=1;XR_RUNTIME_JSON=${CMAKE_CURRENT_BINARY_DIR}/no-runtime.json;XR_LOADER_DEBUG=none")
+        endforeach()
+        set_property(TEST xr_speechsign_opengl APPEND PROPERTY ENVIRONMENT "QSG_RHI_BACKEND=opengl")
 
         # What becomes of a colour a shader writes for a headset (#736). It reads
         # the picture back through Qt's own graphics layer.

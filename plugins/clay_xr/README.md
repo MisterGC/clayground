@@ -36,6 +36,11 @@ import Clayground.Xr
 - **SceneNotes** - The notes a person leaves at places in the scene, kept in a
   file. `XrScene` has one as `notes`, which does nothing until the scene has a
   name.
+- **The sign for speech** - While a `SpeechRecorder` of `Clayground.Sound`
+  records, `XrScene` shows a red dot and "Recording" at the lower edge of the
+  view, by itself. When a `SpeechPlayer` plays with the headset's volume at 0, a
+  line there says that nothing is heard; `tellsVolume: true` says it without a
+  voice, too.
 - **XrSticks** - Turns the two sticks into walking, turning and aiming, so
   that one push of the right stick means one thing. `XrScene` has one.
 

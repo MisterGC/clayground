@@ -4,6 +4,7 @@ import QtQuick
 import QtQuick3D
 import QtQuick3D.Xr
 import Clayground.Canvas3D
+import Clayground.Sound
 
 /*!
     \qmltype XrScene
@@ -99,6 +100,13 @@ import Clayground.Canvas3D
         Hall {}
     }
     \endqml
+
+    \section2 Speech
+
+    While a \l SpeechRecorder records, a red dot and the word "Recording" are
+    at the lower edge of the view. There is no switch for that. When a
+    \l SpeechPlayer plays and the headset's volume is at 0, a line there says
+    that nothing is heard; see \l tellsVolume.
 
     \section2 The real room
 
@@ -232,6 +240,16 @@ XrView {
         is not switched on itself.
     */
     property alias notes: sceneNotes
+
+    /*!
+        \qmlproperty bool XrScene::tellsVolume
+        \brief Whether the person is told that the headset's volume is at 0 also
+        while no \l SpeechPlayer plays: for some seconds when the scene comes
+        up, and when the volume is turned down to 0. Default false.
+
+        For an app that is not much use without its sound.
+    */
+    property alias tellsVolume: speechSign.tellsVolume
 
     /*!
         \qmlproperty XrCamera XrScene::head
@@ -649,6 +667,14 @@ XrView {
                 fullSpeed: walker.walkSpeed
                 fade: Math.max(walker.fade, still.dim)
             }
+
+            SpeechSign {
+                id: speechSign
+                recording: SpeechState.recording
+                playing: SpeechState.playing
+                silenced: SpeechState.silenced
+                seen: xr._tracking
+            }
         }
 
         // In the room and not in the scene: it stays with someone who is
@@ -1061,6 +1087,7 @@ XrView {
     }
 
     // for the tests
+    readonly property SpeechSign _speechSign: speechSign
     readonly property XrSticks _stickLogic: sticks
     readonly property Loader3D _settingsLoader: settingsLoader
     readonly property Loader3D _noteMarks: noteMarks
