@@ -47,7 +47,7 @@ env:
   # 2026-12-27); clayground.wasm is 43,270,070 bytes, 6.10.1 made 40,445,736 (#264).
   QT_VERSION: '6.11.3'
   QT_VERSION_WASM: '6.11.3'
-  QT_MODULES: 'qtmultimedia qtquick3d qtquick3dphysics qtquicktimeline qtshadertools qt5compat qtimageformats'
+  QT_MODULES: 'qtmultimedia qtquick3d qtquick3dphysics qtquicktimeline qtshadertools qt5compat qtimageformats qtwebsockets'
   CMAKE_BUILD_TYPE: Release
   AQT_VERSION: '>=3.2.0'
   # aqtinstall for the Windows kit: from 6.11 on Qt keeps each Windows
