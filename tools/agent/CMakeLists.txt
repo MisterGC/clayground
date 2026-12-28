@@ -17,6 +17,8 @@ set(CMAKE_AUTOMOC ON)
 add_library (${PROJECT_NAME} STATIC
     agentlink.cpp
     agentlink.h
+    agentmarks.cpp
+    agentmarks.h
     agentsettings.cpp
     agentsettings.h
     agenttalk.cpp

@@ -4,6 +4,7 @@
 // against services that follow a script on two real connections. No microphone,
 // no sound, no model.
 
+#include "agentmarks.h"
 #include "agentsettings.h"
 #include "agenttalk.h"
 #include "scriptedservices.h"
@@ -72,6 +73,10 @@ private slots:
     void theSceneSaysSomethingItself();
     void whatIsSpoken_data();
     void whatIsSpoken();
+    void marks_data();
+    void marks();
+    void theAgentPoints();
+    void theNamesGoWithAQuestion();
     void settingsThatCannotBeUsed_data();
     void settingsThatCannotBeUsed();
 
@@ -524,6 +529,92 @@ void TestAgent::whatIsSpoken()
 {
     QFETCH(QString, sentence);
     QTEST(AgentTalk::spoken(sentence), "said");
+}
+
+void TestAgent::marks_data()
+{
+    QTest::addColumn<QString>("text");
+    QTest::addColumn<QString>("shown");
+    QTest::addColumn<QString>("first");
+    QTest::newRow("none") << "A pump [1] stands there." << "A pump [1] stands there." << "";
+    QTest::newRow("before") << "[[pump_2]] That is a pump." << "That is a pump." << "pump_2";
+    QTest::newRow("between") << "That is [[pump 2]] the pump." << "That is the pump." << "pump 2";
+    QTest::newRow("at the end") << "That is the pump [[pump_2]]." << "That is the pump." << "pump_2";
+    QTest::newRow("last") << "That is the pump. [[pump_2]]" << "That is the pump." << "pump_2";
+    QTest::newRow("two") << "[[a]] [[b]] Two of them. [[c]] And a third." << "Two of them. And a third." << "a";
+    QTest::newRow("in a word") << "pump[[a]]s" << "pumps" << "a";
+    QTest::newRow("a line") << "One.\n[[b]] Two." << "One.\nTwo." << "b";
+    QTest::newRow("a letter of its own") << QString::fromUtf8("[[Kühler]] Das ist er.") << "Das ist er." << QString::fromUtf8("Kühler");
+    // While it is written nobody sees the beginning of one
+    QTest::newRow("begun") << "Look: [" << "Look:" << "";
+    QTest::newRow("begun twice") << "Look: [[pum" << "Look:" << "";
+    QTest::newRow("nearly there") << "Look: [[pump]" << "Look:" << "";
+    QTest::newRow("never one") << "A list [[1, 2], [3, 4]] of numbers." << "A list [[1, 2], [3, 4]] of numbers." << "";
+}
+
+void TestAgent::marks()
+{
+    QFETCH(QString, text);
+    QTEST(AgentMarks::without(text), "shown");
+    QTEST(AgentMarks::first(text), "first");
+    // However it comes, no bracket of a mark is ever shown
+    if (!AgentMarks::first(text).isEmpty())
+        for (qsizetype i = 0; i <= text.size(); ++i)
+            QVERIFY2(!AgentMarks::without(text.left(i)).contains(u'['), qPrintable(text.left(i)));
+}
+
+void TestAgent::theAgentPoints()
+{
+    begin();
+    QVERIFY(m_agent->heard.first()["instructions"].toString().contains("[[this]]"));
+    askAndWait();
+    QStringList seen;
+    connect(m_talk.get(), &AgentTalk::changed, this, [&] { seen << m_talk->answer(); });
+    // In pieces, as it is written
+    for (const QString& piece : {"[", "[pump", "_2]", "] That is a pump. ", "It is off. [[door]]"})
+        m_agent->send({{"type", "text"}, {"id", m_agent->id()}, {"text", piece}});
+    m_agent->send({{"type", "sentence"}, {"id", m_agent->id()}, {"text", "[[pump_2]] That is a pump."}});
+    m_agent->send({{"type", "sentence"}, {"id", m_agent->id()}, {"text", "It is off."}});
+    // Alone it belongs to what comes next
+    m_agent->send({{"type", "sentence"}, {"id", m_agent->id()}, {"text", "[[door]]"}});
+    m_agent->sentence("Leave by that one.");
+    m_agent->end();
+    QTRY_COMPARE(m_sounds->size(), 3);
+    QCOMPARE(m_speech->sentences(), QStringList({"That is a pump.", "It is off.", "Leave by that one."}));
+    QCOMPARE(m_sounds->at(0).at(1).toString(), "pump_2");
+    QCOMPARE(m_sounds->at(1).at(1).toString(), "");
+    QCOMPARE(m_sounds->at(2).at(1).toString(), "door");
+    QVERIFY(m_talk->answer().startsWith("That is a pump. It is off."));
+    for (const QString& text : std::as_const(seen))
+        QVERIFY2(!text.contains(u'['), qPrintable(text));
+}
+
+void TestAgent::theNamesGoWithAQuestion()
+{
+    begin();
+    const auto text = [&] { return m_agent->heardOf("ask").last()["text"].toString(); };
+    askAndWait();
+    QCOMPARE(text(), "What is this?");
+    m_talk->setThings({"hall", "pump_2"});
+    askAndWait();
+    QCOMPARE(text(), "What is this?\n\n[What has a name in the scene: hall, pump_2]");
+    // Only what was understood is shown
+    QCOMPARE(m_talk->question(), "What is this?");
+    // The agent remembers them
+    askAndWait();
+    QCOMPARE(text(), "What is this?");
+    m_talk->setThings({"hall"});
+    askAndWait();
+    QVERIFY(text().endsWith("in the scene: hall]"));
+    m_talk->setThings({});
+    askAndWait();
+    QVERIFY(text().contains("any more"));
+    // A new conversation knows nothing of them
+    m_talk->setThings({"hall"});
+    askAndWait();
+    m_talk->enter(m_dir->filePath("two/Sandbox.qml"));
+    askAndWait();
+    QVERIFY(text().endsWith("in the scene: hall]"));
 }
 
 void TestAgent::settingsThatCannotBeUsed_data()

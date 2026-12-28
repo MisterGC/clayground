@@ -1,6 +1,7 @@
 // (c) Clayground Contributors - MIT License, see "LICENSE" file
 
 #include "agenttalk.h"
+#include "agentmarks.h"
 
 #include <QDebug>
 #include <QDir>
@@ -19,6 +20,13 @@ They speak to you, and your answer is read aloud to them, sentence by sentence, 
 - What they said was turned into text by a machine. When a word makes no sense, think of one that sounds like it.
 - With a question comes what they point at, when there is something. Then "this" and "that" mean it. When they say "this" and point at nothing, ask what they mean.
 - Talk about what they see, not about how it is programmed, unless they ask for that.
+
+About the figure that stands in the scene for you:
+
+- People see it think, speak and work, and your voice comes from it. It is no part of the program, so do not look for it in the files.
+- It can point at something. Write the name of the thing in double brackets at the beginning of the sentence that is about it: [[north door]] That door is locked. Nobody sees or hears the brackets.
+- A question comes with the names there are, the first time and whenever they change. Write a name exactly as it stands there. [[this]] is what they point at themselves.
+- Point when you talk about something that stands there, once for each thing, and not when it has no name.
 
 About changes to the scene:
 
@@ -52,13 +60,18 @@ AgentTalk::AgentTalk(const AgentSettings& settings, QObject* parent)
     connect(&m_link, &AgentLink::textCame, this, [this](const QString& id, const QString& text) {
         if (id != m_id)
             return;
-        m_answer += text;
+        m_written += text;
+        m_answer = AgentMarks::without(m_written);
         emit changed();
     });
     connect(&m_link, &AgentLink::sentenceCame, this, [this](const QString& id, const QString& sentence) {
         if (id != m_id || m_silent)
             return;
-        m_toSay += spoken(sentence);
+        if (const QString marked = AgentMarks::first(sentence); !marked.isEmpty())
+            m_pointsTo = marked;
+        const auto pieces = spoken(AgentMarks::without(sentence));
+        for (const QString& piece : pieces)
+            m_toSay << Piece{piece, std::exchange(m_pointsTo, {})};
         sayNext();
     });
     connect(&m_link, &AgentLink::fileChanged, this, [](const QString&, const QString& path) {
@@ -148,6 +161,7 @@ void AgentTalk::stop()
     // First, so that nothing that comes meanwhile is taken for it
     const QString id = std::exchange(m_id, {});
     m_toSay.clear();
+    m_pointsTo.clear();
     m_saying = false;
     m_speech.drop();
     if (!id.isEmpty())
@@ -160,6 +174,7 @@ void AgentTalk::forget()
 {
     m_question.clear();
     m_answer.clear();
+    m_written.clear();
     m_notice.clear();
     emit changed();
 }
@@ -200,7 +215,7 @@ void AgentTalk::understood(const SpeechService::Heard& heard, const QString& ask
         go(Resting);
         return;
     }
-    m_id = m_link.ask(m_question, asker, pointsAt);
+    m_id = m_link.ask(m_question, asker, pointsAt, m_things);
     go(Thinking);
 }
 
@@ -239,7 +254,8 @@ void AgentTalk::sayNext()
     if (m_saying || m_toSay.isEmpty())
         return;
     m_saying = true;
-    m_speech.say(m_toSay.dequeue(), voice(), [this](const QByteArray& wav, const QString& error) {
+    const Piece piece = m_toSay.dequeue();
+    m_speech.say(piece.text, voice(), [this, pointsTo = piece.pointsTo](const QByteArray& wav, const QString& error) {
         m_saying = false;
         if (!error.isEmpty()) {
             m_silent = true;
@@ -251,7 +267,7 @@ void AgentTalk::sayNext()
         if (std::exchange(m_first, false))
             qInfo().noquote() << QStringLiteral("agent: the first sentence is there after %1 s")
                                      .arg(seconds(m_since), 0, 'f', 1);
-        emit sound(wav);
+        emit sound(wav, pointsTo);
         sayNext();
         emit changed();
     });

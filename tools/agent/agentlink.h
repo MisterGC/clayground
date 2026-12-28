@@ -7,6 +7,7 @@
 #include <QObject>
 #include <QSet>
 #include <QString>
+#include <QStringList>
 #include <QTimer>
 
 class QJsonObject;
@@ -42,8 +43,10 @@ public:
 
     // The id of the question. Only while the service is there. `pointsAt` is
     // null for nothing, else an object with `name`, `kind` and `source`, each
-    // only when it is known.
-    QString ask(const QString& text, const QString& asker, const QJsonValue& pointsAt = {});
+    // only when it is known. `things` are the names in the scene (#763): they
+    // go with the text the first time and whenever they are others.
+    QString ask(const QString& text, const QString& asker, const QJsonValue& pointsAt = {},
+                const QStringList& things = {});
     void stop(const QString& id);
 
 signals:
@@ -77,4 +80,5 @@ private:
     bool m_talks = false;       // there is one, or it was asked for
     int m_count = 0;
     QSet<QString> m_open;       // asked, and not ended
+    QStringList m_told;         // the names this conversation knows
 };

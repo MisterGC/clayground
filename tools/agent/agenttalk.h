@@ -46,6 +46,8 @@ public:
 
     // `pointsAt` as AgentLink::ask() has it
     void ask(const QByteArray& wav, const QString& asker, const QJsonValue& pointsAt = {});
+    // What has a name in the scene, for the questions from now on (#763)
+    void setThings(const QStringList& names) { m_things = names; }
     // The answer ends where it is, its sound and its text; the agent remembers
     // the question
     void stop();
@@ -65,6 +67,7 @@ public:
     QString answer() const { return m_answer; }
     // What went wrong with it, or what else there is to say
     QString notice() const { return m_notice; }
+    bool agentIsThere() const { return m_link.isThere(); }
     // Which service is not there, and why; empty when both are
     QString missing() const;
 
@@ -75,8 +78,9 @@ public:
 
 signals:
     void changed();
-    // The next piece of the answer, after all before it
-    void sound(const QByteArray& wav);
+    // The next piece of the answer, after all before it, and what the agent
+    // points at from then on, by its name; empty for nothing new (#763)
+    void sound(const QByteArray& wav, const QString& pointsTo);
     // What of the answer is not played yet is not wanted any more
     void hushed();
 
@@ -94,9 +98,13 @@ private:
     QString m_id;               // of the question that is open
     QString m_question;
     QString m_answer;
+    QString m_written;          // the same with its marks
     QString m_notice;
     QString m_language;         // of the last question that had a voice
-    QQueue<QString> m_toSay;
+    struct Piece { QString text; QString pointsTo; };
+    QQueue<Piece> m_toSay;
+    QString m_pointsTo;         // marked, and nothing is said about it yet
+    QStringList m_things;
     bool m_saying = false;
     bool m_silent = false;      // the rest of this answer has no sound
     bool m_first = false;       // no sound of this answer yet

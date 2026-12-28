@@ -38,6 +38,7 @@ void AgentLink::begin(const QString& instructions, const QString& folder)
 void AgentLink::start()
 {
     m_talks = true;
+    m_told.clear();
     send({{"type", "start"}, {"instructions", m_instructions}, {"folder", m_folder}, {"mayChangeFiles", m_may}});
 }
 
@@ -51,14 +52,23 @@ void AgentLink::setMayChangeFiles(bool may)
         send({{"type", "permit"}, {"mayChangeFiles", may}});
 }
 
-QString AgentLink::ask(const QString& text, const QString& asker, const QJsonValue& pointsAt)
+QString AgentLink::ask(const QString& text, const QString& asker, const QJsonValue& pointsAt,
+                       const QStringList& things)
 {
     // The one before was closed, for instance for a login that is there now
     if (!m_talks)
         start();
     const QString id = QStringLiteral("q%1").arg(++m_count);
     m_open << id;
-    QJsonObject message{{"type", "ask"}, {"id", id}, {"text", text}, {"asker", asker}};
+    // In the text: a service does not have to know that a scene has things
+    QString said = text;
+    if (things != m_told) {
+        m_told = things;
+        said += things.isEmpty()
+            ? QStringLiteral("\n\n[Nothing in the scene has a name any more.]")
+            : QStringLiteral("\n\n[What has a name in the scene: %1]").arg(things.join(QStringLiteral(", ")));
+    }
+    QJsonObject message{{"type", "ask"}, {"id", id}, {"text", said}, {"asker", asker}};
     if (pointsAt.isObject())
         message.insert("pointsAt", pointsAt);
     send(message);
