@@ -1,0 +1,257 @@
+// (c) Clayground Contributors - MIT License, see "LICENSE" file
+
+#include "agenttalk.h"
+
+#include <QDebug>
+#include <QDir>
+#include <QFile>
+#include <QFileInfo>
+#include <QRegularExpression>
+
+namespace {
+const char* const kInstructions = R"(You talk with somebody who is looking at a running scene made with Clayground, a toolkit for Qt and QML. The scene is a QML program, and its files are in the folder of this conversation. When one of them is saved, the scene is loaded again and shows the change.
+
+They speak to you, and your answer is read aloud to them, sentence by sentence, while you write it. So:
+
+- Answer in the language of the question.
+- Answer in one to three short sentences. Say more only when you are asked for it.
+- Write what can be spoken: whole sentences in plain words. No Markdown, no lists, no code, no file names or line numbers unless they are asked for.
+- What they said was turned into text by a machine. When a word makes no sense, think of one that sounds like it.
+- Talk about what they see, not about how it is programmed, unless they ask for that.
+
+About changes to the scene:
+
+- Change something only when they ask for it. Say in one short sentence what you are going to do, then do it, then say that it is done.
+- Make the smallest change that does it, and leave everything else as it is.
+- When you may not change files, say that the switch "May change files" under the scene allows it. When something is outside the folder, say that you cannot change it.
+)";
+
+double seconds(const QElapsedTimer& since)
+{
+    return since.elapsed() / 1000.0;
+}
+} // namespace
+
+AgentTalk::AgentTalk(const AgentSettings& settings, QObject* parent)
+    : QObject(parent)
+    , m_settings(settings)
+    , m_link(settings)
+    , m_speech(settings)
+{
+    connect(&m_link, &AgentLink::changed, this, &AgentTalk::changed);
+    connect(&m_speech, &SpeechService::changed, this, &AgentTalk::changed);
+    connect(&m_link, &AgentLink::cannotChangeFiles, this, [this](const QString& why) {
+        tell(QStringLiteral("The agent cannot change files: %1").arg(why));
+    });
+    connect(&m_link, &AgentLink::stateCame, this, [this](const QString& id, const QString& state) {
+        if (id != m_id)
+            return;
+        go(state == QLatin1String("writing") ? Writing : state == QLatin1String("changing") ? Changing : Thinking);
+    });
+    connect(&m_link, &AgentLink::textCame, this, [this](const QString& id, const QString& text) {
+        if (id != m_id)
+            return;
+        m_answer += text;
+        emit changed();
+    });
+    connect(&m_link, &AgentLink::sentenceCame, this, [this](const QString& id, const QString& sentence) {
+        if (id != m_id || m_silent)
+            return;
+        m_toSay += spoken(sentence);
+        sayNext();
+    });
+    connect(&m_link, &AgentLink::fileChanged, this, [](const QString&, const QString& path) {
+        qInfo().noquote() << "agent: changed" << path;
+    });
+    connect(&m_link, &AgentLink::ended, this, [this](const QString& id, const QString& result, const QString& why) {
+        if (id != m_id)
+            return;
+        m_id.clear();
+        qInfo().noquote() << QStringLiteral("agent: %1 after %2 s").arg(result).arg(seconds(m_since), 0, 'f', 1);
+        if (result == QLatin1String("failed"))
+            m_notice = QStringLiteral("The agent did not answer: %1").arg(why);
+        go(Resting);
+    });
+}
+
+void AgentTalk::open()
+{
+    m_link.open();
+    m_speech.open();
+}
+
+void AgentTalk::enter(const QString& sandbox)
+{
+    if (sandbox == m_sandbox || sandbox.isEmpty())
+        return;
+    if (!m_sandbox.isEmpty()) {
+        stop();
+        forget();
+    }
+    m_sandbox = sandbox;
+    m_link.begin(instructionsFor(sandbox), QFileInfo(sandbox).absolutePath());
+}
+
+QString AgentTalk::instructionsFor(const QString& sandbox)
+{
+    QString out = QString::fromUtf8(kInstructions);
+    out += QStringLiteral("\nThe scene that is shown is the file %1.\n").arg(QFileInfo(sandbox).fileName());
+    QFile own(QFileInfo(sandbox).absoluteDir().filePath(QLatin1String(kOwnInstructions)));
+    if (!own.open(QIODevice::ReadOnly))
+        return out;
+    if (own.size() > kMostInstructions) {
+        qWarning().noquote() << "agent:" << own.fileName() << "is longer than"
+                             << kMostInstructions / 1024 << "KB and is not sent";
+        return out;
+    }
+    qInfo().noquote() << "agent: instructions of the scene from" << own.fileName();
+    return out + QStringLiteral("\nWhoever made the scene says about it:\n\n") + QString::fromUtf8(own.readAll());
+}
+
+void AgentTalk::setMayChangeFiles(bool may)
+{
+    if (m_link.mayChangeFiles() == may)
+        return;
+    m_link.setMayChangeFiles(may);
+    qInfo().noquote() << "agent:" << (may ? "may change files from the next question on" : "may not change files");
+    emit changed();
+}
+
+QString AgentTalk::missing() const
+{
+    QStringList out;
+    if (!m_link.isThere())
+        out << QStringLiteral("The agent's service is not there (%1%2)")
+                   .arg(m_settings.agent.authority(), m_link.why().isEmpty() ? QString() : ": " + m_link.why());
+    if (!m_speech.isThere())
+        out << QStringLiteral("The speech service is not there (%1)").arg(m_settings.speech.authority());
+    return out.join(QStringLiteral(". "));
+}
+
+void AgentTalk::go(Phase phase)
+{
+    m_phase = phase;
+    emit changed();
+}
+
+void AgentTalk::tell(const QString& notice)
+{
+    if (m_notice == notice)
+        return;
+    m_notice = notice;
+    emit changed();
+}
+
+void AgentTalk::stop()
+{
+    // First, so that nothing that comes meanwhile is taken for it
+    const QString id = std::exchange(m_id, {});
+    m_toSay.clear();
+    m_saying = false;
+    m_speech.drop();
+    if (!id.isEmpty())
+        m_link.stop(id);
+    emit hushed();
+    go(Resting);
+}
+
+void AgentTalk::forget()
+{
+    m_question.clear();
+    m_answer.clear();
+    m_notice.clear();
+    emit changed();
+}
+
+void AgentTalk::ask(const QByteArray& wav, const QString& asker)
+{
+    stop();
+    forget();
+    m_silent = false;
+    m_first = true;
+    m_since.start();
+    go(Hearing);
+    m_speech.hear(wav, [this, asker](const SpeechService::Heard& heard) { understood(heard, asker); });
+}
+
+void AgentTalk::understood(const SpeechService::Heard& heard, const QString& asker)
+{
+    if (!heard.error.isEmpty()) {
+        m_notice = QStringLiteral("The speech service did not understand the question: %1").arg(heard.error);
+        go(Resting);
+        return;
+    }
+    if (heard.text.isEmpty()) {
+        m_notice = QStringLiteral("Nothing was understood. Hold the key while you speak");
+        go(Resting);
+        return;
+    }
+    // A short question is sometimes taken for one in a language nobody here
+    // speaks. Then the one before says more.
+    if (m_settings.voices.contains(heard.language))
+        m_language = heard.language;
+    m_question = heard.text;
+    qInfo().noquote() << QStringLiteral("agent: understood after %1 s, language %2")
+                             .arg(seconds(m_since), 0, 'f', 1)
+                             .arg(heard.language.isEmpty() ? QStringLiteral("not known") : heard.language);
+    if (!m_link.isThere()) {
+        m_notice = QStringLiteral("The agent's service is not there, so nobody was asked");
+        go(Resting);
+        return;
+    }
+    m_id = m_link.ask(m_question, asker);
+    go(Thinking);
+}
+
+QString AgentTalk::voice() const
+{
+    const QString language = m_language.isEmpty() ? QStringLiteral("en") : m_language;
+    return m_settings.voices.value(language, m_settings.voices.first());
+}
+
+QStringList AgentTalk::spoken(const QString& sentence)
+{
+    static const QRegularExpression link(QStringLiteral("\\[([^\\]]*)\\]\\([^)]*\\)"));
+    static const QRegularExpression head(QStringLiteral("^\\s*(#+|[-*+])\\s+"));
+    static const QRegularExpression marks(QStringLiteral("[*`]"));
+    QString rest = QString(sentence).replace(link, QStringLiteral("\\1")).remove(head).remove(marks).simplified();
+    QStringList out;
+    while (rest.size() > kMostSpoken) {
+        // After a comma, else between two words
+        qsizetype end = rest.lastIndexOf(QStringLiteral(", "), kMostSpoken - 2) + 1;
+        if (end < kMostSpoken / 4)
+            end = rest.lastIndexOf(u' ', kMostSpoken - 1);
+        if (end < kMostSpoken / 4)
+            end = kMostSpoken;
+        out << rest.left(end).trimmed();
+        rest = rest.mid(end).trimmed();
+    }
+    if (!rest.isEmpty())
+        out << rest;
+    return out;
+}
+
+// One at a time: so they come in their order, and the service is not asked for
+// ten sentences of an answer that is stopped after the first
+void AgentTalk::sayNext()
+{
+    if (m_saying || m_toSay.isEmpty())
+        return;
+    m_saying = true;
+    m_speech.say(m_toSay.dequeue(), voice(), [this](const QByteArray& wav, const QString& error) {
+        m_saying = false;
+        if (!error.isEmpty()) {
+            m_silent = true;
+            m_toSay.clear();
+            tell(QStringLiteral("The speech service did not speak the answer: %1").arg(error));
+            emit changed();
+            return;
+        }
+        if (std::exchange(m_first, false))
+            qInfo().noquote() << QStringLiteral("agent: the first sentence is there after %1 s")
+                                     .arg(seconds(m_since), 0, 'f', 1);
+        emit sound(wav);
+        sayNext();
+        emit changed();
+    });
+}

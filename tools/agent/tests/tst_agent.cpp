@@ -1,0 +1,563 @@
+// (c) Clayground Contributors - MIT License, see "LICENSE" file
+//
+// A question that was recorded, and the answer sentence by sentence (#761),
+// against services that follow a script on two real connections. No microphone,
+// no sound, no model.
+
+#include "agentsettings.h"
+#include "agenttalk.h"
+#include "scriptedservices.h"
+
+#include <QFile>
+#include <QRegularExpression>
+#include <QSignalSpy>
+#include <QTcpServer>
+#include <QTcpSocket>
+#include <QTest>
+#include <memory>
+
+namespace {
+const char* kHear = "/v1/audio/transcriptions";
+const char* kSay = "/v1/audio/speech";
+
+void write(const QString& path, const QByteArray& content)
+{
+    QFile file(path);
+    if (!file.open(QIODevice::WriteOnly) || file.write(content) != content.size())
+        qFatal("cannot write %s", qPrintable(path));
+}
+
+// Looks for a service again at once
+AgentSettings quick(const QString& file)
+{
+    QString error;
+    auto settings = AgentSettings::read(file, &error);
+    if (!settings.isValid())
+        qFatal("%s", qPrintable(error));
+    settings.againMs = 100;
+    return settings;
+}
+} // namespace
+
+class TestAgent : public QObject
+{
+    Q_OBJECT
+
+private slots:
+    void init();
+    void cleanup();
+
+    void aQuestionAndItsAnswer();
+    void theFirstSentenceComesBeforeTheRest();
+    void theVoiceIsTheOneOfTheLanguage_data();
+    void theVoiceIsTheOneOfTheLanguage();
+    void languages_data();
+    void languages();
+    void aShortQuestionKeepsTheVoice();
+    void stopEndsSoundAndText();
+    void aNewQuestionStopsTheOldOne();
+    void aNewQuestionWhileTheOldOneIsHeard();
+    void anotherSandboxIsAnotherConversation();
+    void theSwitchForFiles();
+    void anAgentThatCannotUseTheFolder();
+    void aServiceThatIsNotThere();
+    void theAgentGoesDuringAnAnswer();
+    void afterAClosedConversationTheNextQuestionStartsOne();
+    void theAgentFails();
+    void theSpeechServiceRefuses_data();
+    void theSpeechServiceRefuses();
+    void aRefusedConnection_data();
+    void aRefusedConnection();
+    void anotherVersionOfTheMessages();
+    void theSceneSaysSomethingItself();
+    void whatIsSpoken_data();
+    void whatIsSpoken();
+    void settingsThatCannotBeUsed_data();
+    void settingsThatCannotBeUsed();
+
+private:
+    void begin();
+    void askAndWait(const QString& text = QStringLiteral("What is this?"));
+
+    std::unique_ptr<QTemporaryDir> m_dir;
+    std::unique_ptr<ScriptedAgent> m_agent;
+    std::unique_ptr<ScriptedSpeech> m_speech;
+    std::unique_ptr<AgentTalk> m_talk;
+    std::unique_ptr<QSignalSpy> m_sounds;
+    std::unique_ptr<QSignalSpy> m_hushed;
+};
+
+void TestAgent::init()
+{
+    m_dir = std::make_unique<QTemporaryDir>();
+    m_agent = std::make_unique<ScriptedAgent>();
+    m_speech = std::make_unique<ScriptedSpeech>();
+    QVERIFY(m_agent->listen());
+    QVERIFY(m_speech->listen());
+}
+
+void TestAgent::cleanup()
+{
+    m_sounds.reset();
+    m_hushed.reset();
+    m_talk.reset();
+    m_agent.reset();
+    m_speech.reset();
+}
+
+void TestAgent::begin()
+{
+    const auto settings = quick(settingsFile(*m_dir, m_agent->port(), m_speech->port()));
+    m_talk = std::make_unique<AgentTalk>(settings);
+    m_sounds = std::make_unique<QSignalSpy>(m_talk.get(), &AgentTalk::sound);
+    m_hushed = std::make_unique<QSignalSpy>(m_talk.get(), &AgentTalk::hushed);
+    m_talk->open();
+    m_talk->enter(m_dir->filePath("one/Sandbox.qml"));
+    QTRY_VERIFY(m_talk->missing().isEmpty());
+    QTRY_COMPARE(m_agent->heardOf("start").size(), 1);
+}
+
+void TestAgent::askAndWait(const QString& text)
+{
+    const auto before = m_agent->heardOf("ask").size();
+    m_speech->text = text;
+    m_talk->ask(toneWav(50), "Ada");
+    QTRY_COMPARE(m_agent->heardOf("ask").size(), before + 1);
+}
+
+void TestAgent::aQuestionAndItsAnswer()
+{
+    begin();
+    QCOMPARE(m_agent->authorization, QByteArray("Bearer ") + kToken);
+    QCOMPARE(m_agent->heard.first()["folder"].toString(), m_dir->filePath("one"));
+    QCOMPARE(m_agent->heard.first()["mayChangeFiles"], QJsonValue(false));
+    QVERIFY(m_agent->heard.first()["instructions"].toString().contains("language of the question"));
+
+    const QByteArray wav = toneWav(80);
+    m_talk->ask(wav, "Ada");
+    QCOMPARE(m_talk->phase(), AgentTalk::Hearing);
+    QTRY_COMPARE(m_agent->heardOf("ask").size(), 1);
+    QVERIFY(m_speech->recordings.first().contains(wav));
+    QVERIFY(m_speech->recordings.first().contains("verbose_json"));
+    const auto ask = m_agent->heardOf("ask").first();
+    QCOMPARE(ask["text"].toString(), "What is this?");
+    QCOMPARE(ask["asker"].toString(), "Ada");
+    QCOMPARE(m_talk->question(), "What is this?");
+
+    m_agent->state("thinking");
+    QTRY_COMPARE(m_talk->phase(), AgentTalk::Thinking);
+    m_agent->state("writing");
+    QTRY_COMPARE(m_talk->phase(), AgentTalk::Writing);
+    m_agent->sentence("That is a pump.");
+    m_agent->sentence("It is off.");
+    m_agent->state("changing");
+    QTRY_COMPARE(m_talk->phase(), AgentTalk::Changing);
+    m_agent->end();
+    QTRY_COMPARE(m_talk->phase(), AgentTalk::Resting);
+    QTRY_COMPARE(m_sounds->size(), 2);
+    QCOMPARE(m_sounds->first().first().toByteArray(), toneWav(m_speech->toneMs));
+    QCOMPARE(m_speech->sentences(), QStringList({"That is a pump.", "It is off."}));
+    QCOMPARE(m_talk->answer(), "That is a pump. It is off. ");
+    QCOMPARE(m_talk->notice(), "");
+    QVERIFY(!m_talk->makesSound());
+}
+
+void TestAgent::theFirstSentenceComesBeforeTheRest()
+{
+    begin();
+    askAndWait();
+    m_agent->state("writing");
+    m_agent->sentence("That is a pump.");
+    QTRY_COMPARE(m_sounds->size(), 1);
+    // Nothing has said that the answer is over
+    QCOMPARE(m_talk->phase(), AgentTalk::Writing);
+    m_agent->sentence("It is off.");
+    QTRY_COMPARE(m_sounds->size(), 2);
+    QCOMPARE(m_talk->phase(), AgentTalk::Writing);
+}
+
+void TestAgent::theVoiceIsTheOneOfTheLanguage_data()
+{
+    QTest::addColumn<QString>("language");
+    QTest::addColumn<QString>("voice");
+    QTest::newRow("German") << "de" << "anna";
+    QTest::newRow("English") << "en" << "ben";
+    QTest::newRow("in words") << "german" << "anna";
+    QTest::newRow("not said") << "" << "ben";
+    QTest::newRow("no voice for it") << "nl" << "ben";
+}
+
+void TestAgent::theVoiceIsTheOneOfTheLanguage()
+{
+    QFETCH(QString, language);
+    QFETCH(QString, voice);
+    begin();
+    m_speech->language = language;
+    askAndWait();
+    m_agent->sentence("So.");
+    QTRY_COMPARE(m_sounds->size(), 1);
+    QCOMPARE(m_speech->spoken.first()["voice"].toString(), voice);
+}
+
+void TestAgent::languages_data()
+{
+    QTest::addColumn<QString>("said");
+    QTest::addColumn<QString>("code");
+    QTest::newRow("code") << "de" << "de";
+    QTest::newRow("large") << "EN" << "en";
+    QTest::newRow("with a country") << "en-US" << "en";
+    QTest::newRow("word") << "english" << "en";
+    QTest::newRow("empty") << "" << "";
+    QTest::newRow("nonsense") << "???" << "";
+}
+
+void TestAgent::languages()
+{
+    QFETCH(QString, said);
+    QTEST(SpeechService::languageCode(said), "code");
+}
+
+// "Ja, mach das" is easily taken for another language
+void TestAgent::aShortQuestionKeepsTheVoice()
+{
+    begin();
+    m_speech->language = "de";
+    askAndWait("Was ist das?");
+    m_agent->end();
+    QTRY_COMPARE(m_talk->phase(), AgentTalk::Resting);
+    m_speech->language = "nl";
+    askAndWait("Ja.");
+    m_agent->sentence("Gut.");
+    QTRY_COMPARE(m_sounds->size(), 1);
+    QCOMPARE(m_speech->spoken.first()["voice"].toString(), "anna");
+}
+
+void TestAgent::stopEndsSoundAndText()
+{
+    begin();
+    askAndWait();
+    const QString id = m_agent->id();
+    m_agent->sentence("One.");
+    QTRY_COMPARE(m_sounds->size(), 1);
+    m_speech->hold << kSay;
+    m_agent->sentence("Two.");
+    m_agent->sentence("Three.");
+    QTRY_COMPARE(m_speech->spoken.size(), 2);
+    QTRY_COMPARE(m_talk->answer(), "One. Two. Three. ");
+    m_hushed->clear();
+    m_talk->stop();
+    QCOMPARE(m_hushed->size(), 1);
+    QCOMPARE(m_talk->phase(), AgentTalk::Resting);
+    QVERIFY(!m_talk->makesSound());
+    QTRY_COMPARE(m_agent->heardOf("stop").size(), 1);
+    QCOMPARE(m_agent->heardOf("stop").first()["id"].toString(), id);
+    // What was on its way is not taken any more
+    m_speech->release();
+    m_agent->sentence("Four.");
+    m_agent->end("stopped");
+    QTest::qWait(150);
+    QCOMPARE(m_sounds->size(), 1);
+    QCOMPARE(m_talk->answer(), "One. Two. Three. ");
+    QCOMPARE(m_talk->notice(), "");
+    // And the conversation is the same
+    askAndWait("And now?");
+    QCOMPARE(m_agent->heardOf("start").size(), 1);
+}
+
+void TestAgent::aNewQuestionStopsTheOldOne()
+{
+    begin();
+    askAndWait();
+    const QString old = m_agent->id();
+    m_agent->sentence("One.");
+    QTRY_COMPARE(m_sounds->size(), 1);
+    m_hushed->clear();
+    m_speech->text = "And that?";
+    m_talk->ask(toneWav(50), "Ada");
+    QCOMPARE(m_hushed->size(), 1);
+    QCOMPARE(m_talk->answer(), "");
+    QTRY_COMPARE(m_agent->heardOf("ask").size(), 2);
+    QCOMPARE(m_agent->heardOf("stop").first()["id"].toString(), old);
+    QVERIFY(m_agent->id() != old);
+    // The end of the old one is not taken for that of the new one
+    m_agent->send({{"type", "text"}, {"id", old}, {"text", "late"}});
+    m_agent->send({{"type", "end"}, {"id", old}, {"result", "stopped"}});
+    m_agent->state("writing");
+    QTRY_COMPARE(m_talk->phase(), AgentTalk::Writing);
+    QCOMPARE(m_talk->answer(), "");
+    QCOMPARE(m_talk->question(), "And that?");
+}
+
+void TestAgent::aNewQuestionWhileTheOldOneIsHeard()
+{
+    begin();
+    m_speech->hold << kHear;
+    m_speech->text = "The old one";
+    m_talk->ask(toneWav(50), "Ada");
+    QTRY_COMPARE(m_speech->recordings.size(), 1);
+    m_speech->text = "The new one";
+    m_talk->ask(toneWav(50), "Ada");
+    QTRY_COMPARE(m_speech->recordings.size(), 2);
+    m_speech->release();
+    QTRY_COMPARE(m_agent->heardOf("ask").size(), 1);
+    QTest::qWait(50);
+    QCOMPARE(m_agent->heardOf("ask").size(), 1);
+    QCOMPARE(m_talk->question(), "The new one");
+}
+
+void TestAgent::anotherSandboxIsAnotherConversation()
+{
+    begin();
+    askAndWait();
+    m_agent->sentence("One.");
+    QTRY_COMPARE(m_sounds->size(), 1);
+    // A save: the same file again
+    m_hushed->clear();
+    m_talk->enter(m_dir->filePath("one/Sandbox.qml"));
+    QCOMPARE(m_hushed->size(), 0);
+    m_talk->setMayChangeFiles(true);
+
+    m_talk->enter(m_dir->filePath("two/Sandbox.qml"));
+    QCOMPARE(m_hushed->size(), 1);
+    QCOMPARE(m_talk->question(), "");
+    QTRY_COMPARE(m_agent->heardOf("start").size(), 2);
+    QCOMPARE(m_agent->heardOf("start").last()["folder"].toString(), m_dir->filePath("two"));
+    QCOMPARE(m_agent->heardOf("start").last()["mayChangeFiles"], QJsonValue(true));
+}
+
+void TestAgent::theSwitchForFiles()
+{
+    begin();
+    QVERIFY(!m_talk->mayChangeFiles());
+    askAndWait();
+    m_agent->end();
+    QTRY_COMPARE(m_talk->phase(), AgentTalk::Resting);
+    m_talk->setMayChangeFiles(true);
+    askAndWait("Paint it red");
+    // Before the question, and in the same conversation
+    QStringList order;
+    for (const auto& message : m_agent->heard)
+        order << message["type"].toString();
+    QCOMPARE(order, QStringList({"start", "ask", "permit", "ask"}));
+    QCOMPARE(m_agent->heardOf("permit").first()["mayChangeFiles"], QJsonValue(true));
+    m_talk->setMayChangeFiles(false);
+    QTRY_COMPARE(m_agent->heardOf("permit").size(), 2);
+    QCOMPARE(m_agent->heardOf("permit").last()["mayChangeFiles"], QJsonValue(false));
+}
+
+void TestAgent::anAgentThatCannotUseTheFolder()
+{
+    begin();
+    const auto started = [&](const char* type, bool may) {
+        m_agent->send({{"type", type}, {"mayChangeFiles", may}, {"filesUsable", false}, {"message", "Not yet."}});
+    };
+    started("started", false);
+    askAndWait();
+    // Only somebody who switched it on has to know
+    QCOMPARE(m_talk->notice(), "");
+    m_talk->setMayChangeFiles(true);
+    started("permitted", true);
+    QTRY_COMPARE(m_talk->notice(), "The agent cannot change files: Not yet.");
+}
+
+void TestAgent::aServiceThatIsNotThere()
+{
+    m_agent->close();
+    const quint16 speech = m_speech->port();
+    m_speech->close();
+    const auto settings = quick(settingsFile(*m_dir, m_agent->port(), speech));
+    m_talk = std::make_unique<AgentTalk>(settings);
+    m_talk->open();
+    m_talk->enter(m_dir->filePath("one/Sandbox.qml"));
+    QTRY_VERIFY(m_talk->missing().contains("refused"));
+    QVERIFY(m_talk->missing().contains("agent's service is not there (127.0.0.1:"));
+    QVERIFY(m_talk->missing().contains("speech service is not there (127.0.0.1:"));
+    // It starts later: nobody has to do anything
+    QVERIFY(m_speech->listen());
+    QTRY_VERIFY(!m_talk->missing().contains("speech"));
+    QVERIFY(m_agent->listen());
+    QTRY_COMPARE(m_talk->missing(), "");
+    QTRY_COMPARE(m_agent->heardOf("start").size(), 1);
+}
+
+void TestAgent::theAgentGoesDuringAnAnswer()
+{
+    begin();
+    askAndWait();
+    m_agent->sentence("One.");
+    QTRY_COMPARE(m_sounds->size(), 1);
+    m_agent->close();
+    QTRY_COMPARE(m_talk->phase(), AgentTalk::Resting);
+    QVERIFY2(m_talk->notice().contains("connection"), qPrintable(m_talk->notice()));
+    QVERIFY(m_talk->missing().contains("agent"));
+    QCOMPARE(m_talk->answer(), "One. ");
+    m_agent->heard.clear();
+    QVERIFY(m_agent->listen());
+    QTRY_COMPARE_WITH_TIMEOUT(m_agent->heardOf("start").size(), 1, 5000);
+    // Nobody asks it again by himself
+    QTest::qWait(100);
+    QCOMPARE(m_agent->heardOf("ask").size(), 0);
+}
+
+void TestAgent::afterAClosedConversationTheNextQuestionStartsOne()
+{
+    begin();
+    m_agent->send({{"type", "closed"}, {"reason", "not-logged-in"}, {"message", "Log in."}});
+    // It has read that by the time it hears this
+    m_agent->send({{"type", "error"}, {"message", "read"}});
+    QTest::ignoreMessage(QtWarningMsg, QRegularExpression("a message was refused - read"));
+    QTest::qWait(100);
+    askAndWait();
+    QCOMPARE(m_agent->heardOf("start").size(), 2);
+    QCOMPARE(m_agent->heard.last()["type"].toString(), "ask");
+}
+
+void TestAgent::theAgentFails()
+{
+    begin();
+    askAndWait();
+    m_agent->end("failed", "The usage limit is reached.");
+    QTRY_COMPARE(m_talk->notice(), "The agent did not answer: The usage limit is reached.");
+    QCOMPARE(m_talk->phase(), AgentTalk::Resting);
+}
+
+void TestAgent::theSpeechServiceRefuses_data()
+{
+    QTest::addColumn<QString>("path");
+    QTest::addColumn<QString>("notice");
+    QTest::newRow("to hear") << kHear << "The speech service did not understand the question: status 500, No such voice.";
+    QTest::newRow("to speak") << kSay << "The speech service did not speak the answer: status 500, No such voice.";
+}
+
+void TestAgent::theSpeechServiceRefuses()
+{
+    QFETCH(QString, path);
+    begin();
+    m_speech->refuse[path] = 500;
+    if (path == QLatin1String(kHear)) {
+        m_talk->ask(toneWav(50), "Ada");
+        QTRY_COMPARE(m_talk->phase(), AgentTalk::Resting);
+        QCOMPARE(m_agent->heardOf("ask").size(), 0);
+    } else {
+        askAndWait();
+        m_agent->sentence("One.");
+        m_agent->sentence("Two.");
+        // The text goes on
+        QTRY_COMPARE(m_talk->answer(), "One. Two. ");
+        QTRY_VERIFY(!m_talk->notice().isEmpty());
+        QCOMPARE(m_sounds->size(), 0);
+        QTest::qWait(50);
+        QCOMPARE(m_speech->spoken.size(), 1);
+    }
+    QTEST(m_talk->notice(), "notice");
+}
+
+void TestAgent::aRefusedConnection_data()
+{
+    QTest::addColumn<QByteArray>("status");
+    QTest::addColumn<QString>("why");
+    QTest::newRow("token") << QByteArray("401 Unauthorized") << "refused the token";
+    QTest::newRow("taken") << QByteArray("409 Conflict") << "another program";
+}
+
+void TestAgent::aRefusedConnection()
+{
+    QFETCH(QByteArray, status);
+    QFETCH(QString, why);
+    QTcpServer door;
+    QVERIFY(door.listen(QHostAddress::LocalHost));
+    connect(&door, &QTcpServer::newConnection, this, [&] {
+        auto* socket = door.nextPendingConnection();
+        connect(socket, &QTcpSocket::readyRead, socket, [socket, status] {
+            socket->write("HTTP/1.1 " + status + "\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+            socket->disconnectFromHost();
+        });
+    });
+    const auto settings = quick(settingsFile(*m_dir, door.serverPort(), m_speech->port()));
+    AgentTalk talk(settings);
+    talk.open();
+    QTRY_VERIFY2(talk.missing().contains(why), qPrintable(talk.missing()));
+}
+
+void TestAgent::anotherVersionOfTheMessages()
+{
+    m_agent->protocol = 2;
+    const auto settings = quick(settingsFile(*m_dir, m_agent->port(), m_speech->port()));
+    AgentTalk talk(settings);
+    talk.enter(m_dir->filePath("one/Sandbox.qml"));
+    talk.open();
+    QTRY_VERIFY2(talk.missing().contains("version 2"), qPrintable(talk.missing()));
+    QCOMPARE(m_agent->heard.size(), 0);
+}
+
+void TestAgent::theSceneSaysSomethingItself()
+{
+    const QString sandbox = m_dir->filePath("Hall.qml");
+    QVERIFY(AgentTalk::instructionsFor(sandbox).contains("Hall.qml"));
+    const auto plain = AgentTalk::instructionsFor(sandbox);
+    write(m_dir->filePath("agent.md"), "The bird is called Zoë.\n");
+    const auto own = AgentTalk::instructionsFor(sandbox);
+    QVERIFY(own.startsWith(plain));
+    QVERIFY(own.endsWith(QString::fromUtf8("The bird is called Zoë.\n")));
+    write(m_dir->filePath("agent.md"), QByteArray(AgentTalk::kMostInstructions + 1, 'x'));
+    QTest::ignoreMessage(QtWarningMsg, QRegularExpression("is not sent"));
+    QCOMPARE(AgentTalk::instructionsFor(sandbox), plain);
+}
+
+void TestAgent::whatIsSpoken_data()
+{
+    QTest::addColumn<QString>("sentence");
+    QTest::addColumn<QStringList>("said");
+    QTest::newRow("plain") << "It is 5 * 3 cm - quite small." << QStringList("It is 5 3 cm - quite small.");
+    QTest::newRow("marks") << "# The **red** `pump`" << QStringList("The red pump");
+    QTest::newRow("list") << "- a pump" << QStringList("a pump");
+    QTest::newRow("minus") << "-5 degrees" << QStringList("-5 degrees");
+    QTest::newRow("link") << "See [the page](http://x.y)." << QStringList("See the page.");
+    QTest::newRow("nothing") << "**" << QStringList();
+    const QString half = QString(300, 'a');
+    QTest::newRow("comma") << half + ", " + half << QStringList({half + ",", half});
+    QTest::newRow("space") << half + " " + half << QStringList({half, half});
+    QTest::newRow("one word") << QString(401, 'a') << QStringList({QString(400, 'a'), "a"});
+}
+
+void TestAgent::whatIsSpoken()
+{
+    QFETCH(QString, sentence);
+    QTEST(AgentTalk::spoken(sentence), "said");
+}
+
+void TestAgent::settingsThatCannotBeUsed_data()
+{
+    QTest::addColumn<QByteArray>("json");
+    QTest::addColumn<QString>("why");
+    const QByteArray agent = R"("agent": {"address": "ws://127.0.0.1:1/x"})";
+    const QByteArray speech = R"("speech": {"address": "http://localhost:2", "voices": {"de": "anna"}})";
+    QTest::newRow("fine") << "{" + agent + "," + speech + "}" << "";
+    QTest::newRow("no JSON") << QByteArray("{") << "no JSON object";
+    QTest::newRow("no agent") << "{" + speech + "}" << "\"address\" in \"agent\"";
+    QTest::newRow("no speech") << "{" + agent + "}" << "\"address\" in \"speech\"";
+    QTest::newRow("no voice") << "{" + agent + R"(,"speech": {"address": "http://localhost:2"}})" << "\"voices\"";
+    QTest::newRow("another word") << "{" + agent + "," + speech + R"(,"speach": {}})" << "does not know \"speach\"";
+    QTest::newRow("another computer") << "{" + speech + R"(,"agent": {"address": "ws://192.168.1.2:1/x"}})"
+                                      << "only a service on this computer";
+    QTest::newRow("another scheme") << "{" + speech + R"(,"agent": {"address": "http://127.0.0.1:1/x"}})" << "ws://";
+}
+
+void TestAgent::settingsThatCannotBeUsed()
+{
+    QFETCH(QByteArray, json);
+    QFETCH(QString, why);
+    const QString file = m_dir->filePath("agent.json");
+    write(file, json);
+    QString error;
+    const auto settings = AgentSettings::read(file, &error);
+    QCOMPARE(settings.isValid(), why.isEmpty());
+    QVERIFY2(error.contains(why), qPrintable(error));
+    if (!why.isEmpty())
+        QVERIFY(error.startsWith("--agent: " + file));
+    QVERIFY(!AgentSettings::read(m_dir->filePath("nowhere.json"), &error).isValid());
+    QVERIFY(error.contains("cannot be read"));
+}
+
+QTEST_GUILESS_MAIN(TestAgent)
+#include "tst_agent.moc"

@@ -1,0 +1,103 @@
+// (c) Clayground Contributors - MIT License, see "LICENSE" file
+#pragma once
+
+#include "agentlink.h"
+#include "speechservice.h"
+
+#include <QByteArray>
+#include <QElapsedTimer>
+#include <QObject>
+#include <QQueue>
+#include <QString>
+
+// One conversation with an agent about the scene that is shown (#761): what was
+// recorded goes in at ask(), and the answer comes out as text() and, sentence
+// by sentence, as sound(). Where it was recorded and who plays it is not known
+// here, so a question from somewhere else takes the same way.
+//
+// It has nothing of the scene but its file, so a save changes nothing in it.
+class AgentTalk : public QObject
+{
+    Q_OBJECT
+
+public:
+    enum Phase {
+        Resting,        // nothing is asked, or the answer is there
+        Hearing,        // the speech service turns the question into text
+        Thinking,
+        Writing,
+        Changing        // a file of the scene
+    };
+    Q_ENUM(Phase)
+
+    // What a scene has to say to the agent itself, beside its file
+    static constexpr const char* kOwnInstructions = "agent.md";
+    static constexpr qint64 kMostInstructions = 100 * 1024;
+    // A speech service may refuse a longer piece
+    static constexpr int kMostSpoken = 400;
+
+    explicit AgentTalk(const AgentSettings& settings, QObject* parent = nullptr);
+
+    void open();
+
+    // The scene with this file is shown now. Another one than before begins a
+    // new conversation.
+    void enter(const QString& sandbox);
+
+    void ask(const QByteArray& wav, const QString& asker);
+    // The answer ends where it is, its sound and its text; the agent remembers
+    // the question
+    void stop();
+    // Nothing of the last question is to be seen any more
+    void forget();
+    // Something about a question that was never asked
+    void tell(const QString& notice);
+
+    // Off at first, and only this switches it
+    void setMayChangeFiles(bool may);
+    bool mayChangeFiles() const { return m_link.mayChangeFiles(); }
+
+    Phase phase() const { return m_phase; }
+    // Whether some of the answer is still to be turned into sound
+    bool makesSound() const { return m_saying || !m_toSay.isEmpty(); }
+    QString question() const { return m_question; }
+    QString answer() const { return m_answer; }
+    // What went wrong with it, or what else there is to say
+    QString notice() const { return m_notice; }
+    // Which service is not there, and why; empty when both are
+    QString missing() const;
+
+    static QString instructionsFor(const QString& sandbox);
+    // A sentence as it is said: no marks of Markdown, in pieces that are not
+    // too long
+    static QStringList spoken(const QString& sentence);
+
+signals:
+    void changed();
+    // The next piece of the answer, after all before it
+    void sound(const QByteArray& wav);
+    // What of the answer is not played yet is not wanted any more
+    void hushed();
+
+private:
+    void go(Phase phase);
+    void understood(const SpeechService::Heard& heard, const QString& asker);
+    void sayNext();
+    QString voice() const;
+
+    AgentSettings m_settings;
+    AgentLink m_link;
+    SpeechService m_speech;
+    QString m_sandbox;
+    Phase m_phase = Resting;
+    QString m_id;               // of the question that is open
+    QString m_question;
+    QString m_answer;
+    QString m_notice;
+    QString m_language;         // of the last question that had a voice
+    QQueue<QString> m_toSay;
+    bool m_saying = false;
+    bool m_silent = false;      // the rest of this answer has no sound
+    bool m_first = false;       // no sound of this answer yet
+    QElapsedTimer m_since;      // the question was there
+};
