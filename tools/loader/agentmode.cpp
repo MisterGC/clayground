@@ -101,14 +101,13 @@ AgentMode::AgentMode(const AgentSettings& settings, ClayLiveLoader* loader, HotR
     connect(&m_scene, &SceneLanguage::said, this, [this](const QString& language, bool switched) {
         m_language.sceneSays(LanguageChoice::Window, language, switched);
     });
+    // Before the other one is loaded, which says its own while that goes on
+    connect(container, &HotReloadContainer::sourceChanged, &m_language, &LanguageChoice::leftScene);
     // By then the state it carries over a save is back
     connect(container, &HotReloadContainer::loadSucceeded, this, [this] { m_scene.of(m_container->rootObject()); });
     m_talk.setLanguage(m_language.language());
 
-    const auto enter = [this] {
-        m_language.leftScene();
-        m_talk.enter(m_loader->sandboxUrl().toLocalFile());
-    };
+    const auto enter = [this] { m_talk.enter(m_loader->sandboxUrl().toLocalFile()); };
     connect(m_loader, &ClayLiveLoader::sandboxUrlChanged, this, enter);
     // The scene that a save puts there is over the text
     connect(container, &HotReloadContainer::loadingFinished, m_card, &QWidget::raise);
