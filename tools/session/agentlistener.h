@@ -1,6 +1,7 @@
 // (c) Clayground Contributors - MIT License, see "LICENSE" file
 #pragma once
 
+#include "agentfigure.h"
 #include "agentshare.h"
 
 #include <QJsonValue>
@@ -30,6 +31,9 @@ public:
     static constexpr int kStaysMs = 15000;
     // What was said about this device alone, whatever the answer does meanwhile
     static constexpr int kNoticeMs = 10000;
+    // The character thinks here as soon as the button is let go. When the host
+    // has said nothing of it by then, it never will.
+    static constexpr int kForeseenMs = 4000;
 
     explicit AgentListener(GuestSession* guest, QObject* parent = nullptr);
     ~AgentListener() override;
@@ -51,6 +55,8 @@ public:
 
     // Null while there was no agent
     AgentSound* sound() const { return m_sound.get(); }
+    // Whoever made this puts it into the scene that is shown (#763)
+    AgentFigure& figure() { return m_figure; }
 
 signals:
     void changed();
@@ -62,8 +68,10 @@ private:
     void tellHere(const QString& notice);
     void show();
     void forget();
+    void foresee(std::optional<AgentPose::Doing> doing);
 
     GuestSession* m_guest;
+    AgentFigure m_figure;
     std::unique_ptr<AgentSound> m_sound;
     std::unique_ptr<PushToTalk> m_talk;
     std::function<QJsonValue()> m_pointsAt;
@@ -79,6 +87,8 @@ private:
     QTimer m_noticeStays;
     int m_asks = 0;
     AgentPieces::Joiner m_piece{AgentPieces::kMostSound};
+    std::optional<QVector3D> m_pointsTo;    // with the sentence that is coming
+    QTimer m_foreseen;
 };
 
 // What the laser pointer of a headset's stage is on

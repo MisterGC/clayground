@@ -1,0 +1,136 @@
+// (c) Clayground Contributors - MIT License, see "LICENSE" file
+#pragma once
+
+#include "agentpose.h"
+#include "agentshare.h"
+#include "agentvoice.h"
+
+#include <QObject>
+#include <QPointF>
+#include <QPointer>
+#include <QQuaternion>
+#include <QString>
+#include <QVariant>
+#include <QVariantMap>
+#include <QVector3D>
+#include <memory>
+#include <optional>
+
+class QQmlEngine;
+class QQuickItem;
+
+// The character that stands in the scene for the agent, on this device (#763).
+//
+// It is made in an engine that no reload replaces and stands in whatever scene
+// is shown, so a save changes nothing about it and no sandbox knows of it.
+// Until the host says that it is shown, nothing is made at all.
+// AgentCharacter.qml draws it and reads the properties here.
+class AgentFigure : public QObject
+{
+    Q_OBJECT
+    Q_PROPERTY(QVector3D at READ at NOTIFY changed)
+    Q_PROPERTY(qreal yaw READ yaw NOTIFY changed)
+    Q_PROPERTY(qreal size READ size NOTIFY changed)
+    // AgentPose::Doing
+    Q_PROPERTY(int doing READ doing NOTIFY changed)
+    // Places in the scene, or null: the eyes of who asks, and what it shows
+    Q_PROPERTY(QVariant sees READ sees NOTIFY changed)
+    Q_PROPERTY(QVariant pointsTo READ pointsTo NOTIFY changed)
+    // In a headset it carries the text
+    Q_PROPERTY(QVariantMap words READ words NOTIFY changed)
+    Q_PROPERTY(bool inHeadset READ inHeadset CONSTANT)
+    // It has not been seen here yet
+    Q_PROPERTY(bool arrives READ arrives CONSTANT)
+    // New with every picture
+    Q_PROPERTY(QVector3D eyes READ eyes NOTIFY pictured)
+    Q_PROPERTY(bool speaks READ speaks NOTIFY pictured)
+    Q_PROPERTY(qreal mouthOpen READ mouthOpen NOTIFY pictured)
+    Q_PROPERTY(qreal mouthWide READ mouthWide NOTIFY pictured)
+    Q_PROPERTY(qreal mouthRound READ mouthRound NOTIFY pictured)
+
+public:
+    explicit AgentFigure(QObject* parent = nullptr);
+    ~AgentFigure() override;
+
+    // Into the scene of this View3D, or onto this XrStage. The engine has to
+    // outlive it. What is drawn of it stays behind in the window it was drawn
+    // in, so it is made anew for each.
+    void enterView(QQmlEngine* engine, QQuickItem* view);
+    void enterStage(QQmlEngine* engine, QObject* stage);
+    // Before that scene is destroyed
+    void leaveScene();
+
+    // What the host says
+    void show(const AgentPose& pose);
+    const AgentPose& pose() const { return m_pose; }
+    // What is known here before the host says it: that the button is held, and
+    // that it was let go. Nothing for what the host says.
+    void foresee(std::optional<AgentPose::Doing> doing);
+    void setWords(const AgentWords& words);
+    // A sentence that begins to play when those before it have ended
+    void say(const QByteArray& wav, const std::optional<QVector3D>& pointsTo = {});
+    void hush();
+
+    // Whether the text stands beside it in this person's headset. Not from far
+    // away, and not what is said about this device alone.
+    bool showsWords() const { return m_showsWords; }
+    // Where the text belongs in this window, over its head, in the coordinates
+    // of the scene's widget. Nothing while it is not in the picture.
+    std::optional<QPointF> overHead() const { return m_overHead; }
+
+    QVector3D at() const { return m_pose.at; }
+    qreal yaw() const { return m_pose.yaw; }
+    qreal size() const { return m_pose.size; }
+    int doing() const;
+    QVariant sees() const;
+    QVariant pointsTo() const;
+    QVariantMap words() const { return m_showsWords ? m_words.toMap() : QVariantMap(); }
+    bool inHeadset() const { return m_stage != nullptr; }
+    bool arrives() const { return m_arrives; }
+    QVector3D eyes() const { return m_eyes; }
+    // Whether this device knows where the person looks from
+    bool looks() const { return m_looks; }
+    bool speaks() const { return m_voice.speaks(); }
+    qreal mouthOpen() const { return m_mouth.open; }
+    qreal mouthWide() const { return m_mouth.wide; }
+    qreal mouthRound() const { return m_mouth.round; }
+
+    // From AgentCharacter.qml, once a picture
+    Q_INVOKABLE void look();
+
+    // For the tests
+    QObject* character() const { return m_character.get(); }
+
+signals:
+    void changed();
+    void pictured();
+    // Where the voice comes from for this person: -1 left to 1 right, 0 to 1
+    void heardFrom(qreal pan, qreal volume);
+    void showsWordsChanged();
+
+private:
+    void put();
+    void drop();
+    void lookFrom();
+    void hearFrom();
+    void placeWords();
+
+    QPointer<QQmlEngine> m_engine;
+    QPointer<QQuickItem> m_view;
+    QPointer<QObject> m_stage;
+    std::unique_ptr<QObject> m_character;
+    std::unique_ptr<QObject> m_gone;    // until the next turn: it may be calling
+    AgentPose m_pose;
+    std::optional<AgentPose::Doing> m_here;
+    AgentWords m_words;
+    AgentVoice m_voice;
+    AgentVoice::Mouth m_mouth;
+    bool m_arrives = true;
+    bool m_looks = false;
+    QVector3D m_eyes;
+    QQuaternion m_gaze;
+    qreal m_pan = 0;
+    qreal m_volume = 1;
+    bool m_showsWords = false;
+    std::optional<QPointF> m_overHead;
+};

@@ -141,6 +141,22 @@ void Session::setAgentWords(const AgentWords& words)
     emit agentWordsChanged();
 }
 
+void Session::setWordsAtFigure(bool at)
+{
+    if (m_wordsAtFigure == at)
+        return;
+    m_wordsAtFigure = at;
+    emit wordsAtFigureChanged();
+}
+
+std::optional<QVector3D> Session::eyesOf(const QString& node) const
+{
+    QVariant eyes;
+    if (m_room)
+        QMetaObject::invokeMethod(m_room.get(), "eyesOf", Q_RETURN_ARG(QVariant, eyes), Q_ARG(QVariant, node));
+    return eyes.metaType() == QMetaType::fromType<QVector3D>() ? std::optional(eyes.value<QVector3D>()) : std::nullopt;
+}
+
 void Session::enterView(QObject* view)
 {
     leaveScene();

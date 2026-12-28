@@ -2,6 +2,8 @@
 
 #include "agentshare.h"
 
+#include <clayanchor.h>
+
 #include <QDebug>
 #include <QJsonObject>
 #include <algorithm>
@@ -25,6 +27,8 @@ QJsonValue thingIn(const QVariant& from)
         if (!text.isEmpty())
             out.insert(QLatin1String(part), text);
     }
+    if (const auto at = AgentPoses::place(map.value("at")))
+        return ClayScene::withPlace(out, *at);
     return out;
 }
 } // namespace
@@ -122,14 +126,27 @@ void AgentShare::show(const AgentWords& card)
         m_soon.start();
 }
 
-void AgentShare::play(const QByteArray& sound)
+void AgentShare::showFigure(const AgentPose& pose)
+{
+    if (m_pose == pose)
+        return;
+    m_pose = pose;
+    m_was = m_was || pose.shown;
+    QVariantMap message = pose.toMap();
+    message.insert("agent", "figure");
+    toAll(message);
+}
+
+void AgentShare::play(const QByteArray& sound, const std::optional<QVector3D>& pointsTo)
 {
     if (sound.size() > AgentPieces::kMostSound) {
         qWarning() << "Session: a sentence of" << sound.size() << "bytes is too long to be sent";
         return;
     }
-    const auto pieces = AgentPieces::cut(QStringLiteral("sound"), ++m_sounds, sound);
-    for (const QVariantMap& piece : pieces)
+    auto pieces = AgentPieces::cut(QStringLiteral("sound"), ++m_sounds, sound);
+    if (!pieces.isEmpty() && pointsTo)
+        pieces.first().insert("to", AgentPoses::list(*pointsTo));
+    for (const QVariantMap& piece : std::as_const(pieces))
         toAll(piece);
 }
 
@@ -171,6 +188,7 @@ void AgentShare::setMine(const QString& node)
         return;
     m_mine = who;
     m_voice.clear();
+    setAsks(Nothing);
     qInfo().noquote() << "Session:" << (who.isEmpty() ? QStringLiteral("no headset is the host's")
                                                       : guest->name + QStringLiteral(" is the host's headset"));
     for (const Guest& one : std::as_const(m_guests))
@@ -199,8 +217,10 @@ void AgentShare::come(const QString& node, const QString& name, const QString& w
 
 void AgentShare::go(const QString& node)
 {
-    if (mine() == node)
+    if (mine() == node) {
         m_voice.clear();
+        setAsks(Nothing);
+    }
     if (m_guests.removeIf([&](const Guest& one) { return one.node == node; }))
         emit headsetsChanged();
 }
@@ -210,8 +230,17 @@ void AgentShare::close()
     m_guests.clear();
     m_mine.clear();
     m_voice.clear();
+    setAsks(Nothing);
     m_soon.stop();
     emit headsetsChanged();
+}
+
+void AgentShare::setAsks(Asks asks)
+{
+    if (m_asks == asks)
+        return;
+    m_asks = asks;
+    emit asksChanged();
 }
 
 void AgentShare::tell(const Guest& guest)
@@ -249,6 +278,16 @@ void AgentShare::hear(const QString& node, const QVariantMap& message)
             card.insert("agent", "card");
             emit say(node, card);
         }
+        if (m_was && m_pose.shown) {
+            QVariantMap figure = m_pose.toMap();
+            figure.insert("agent", "figure");
+            emit say(node, figure);
+        }
+        return;
+    }
+    if (what == QLatin1String("speaks")) {
+        if (node == mine())
+            setAsks(message.value("on").toBool() ? Speaks : Nothing);
         return;
     }
     if (what != QLatin1String("voice") && what != QLatin1String("tap"))
@@ -260,15 +299,23 @@ void AgentShare::hear(const QString& node, const QVariantMap& message)
         return;
     }
     if (what == QLatin1String("tap")) {
+        setAsks(Nothing);
         emit tapped();
         return;
     }
-    if (message.value("at").toInt() == 0)
+    if (message.value("at").toInt() == 0) {
         m_pointsAt = thingIn(message.value("on"));
-    if (!m_voice.take(message))
+        setAsks(Sent);
+    }
+    if (!m_voice.take(message)) {
+        // What does not fit together will never be a question
+        if (m_voice.whole.isEmpty())
+            setAsks(Nothing);
         return;
+    }
     const QByteArray wav = m_voice.whole;
     m_voice.clear();
     if (wav.startsWith("RIFF") && wav.mid(8, 4) == "WAVE")
         emit asked(wav, m_pointsAt);
+    setAsks(Nothing);
 }

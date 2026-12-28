@@ -68,6 +68,8 @@ class Session : public QObject
     // What this person sees of a talk with the agent (#762), as AgentWords has
     // it; without anything in it for nothing. The room shows it in a headset.
     Q_PROPERTY(QVariantMap agentWords READ agentWords NOTIFY agentWordsChanged)
+    // They stand beside the character already (#763)
+    Q_PROPERTY(bool wordsAtFigure READ wordsAtFigure NOTIFY wordsAtFigureChanged)
 
 public:
     // What another version of the session's messages is called. Raise it
@@ -75,7 +77,8 @@ public:
     // 2: a person's pose says where they point (#746).
     // 3: the host keeps the notes of everybody (#747).
     // 4: one headset can ask the host's agent, everybody hears it (#762).
-    static constexpr int kProtocol = 4;
+    // 5: the agent has a character that everybody sees (#763).
+    static constexpr int kProtocol = 5;
 
     ~Session() override;
 
@@ -151,6 +154,11 @@ public:
     void setAgentWords(const AgentWords& words);
     QVariantMap agentWords() const { return m_agentWords.isEmpty() ? QVariantMap() : m_agentWords.toMap(); }
 
+    void setWordsAtFigure(bool at);
+    bool wordsAtFigure() const { return m_wordsAtFigure; }
+    // Where the eyes of somebody else are; nothing while they are not shown
+    std::optional<QVector3D> eyesOf(const QString& node) const;
+
     // How many of the others are shown, for the tests
     int peopleShown() const;
     QObject* room() const { return m_room.get(); }
@@ -172,6 +180,7 @@ signals:
     void enlargeChanged();
     void sceneChanged();
     void agentWordsChanged();
+    void wordsAtFigureChanged();
     // From the room: a note is opened, closed, or something about it is new
     void draftChanged();
     // To the room. A host's node takes no part until it is let in.
@@ -213,6 +222,7 @@ private:
     qreal m_enlarge = 1;
     bool m_noting = false;
     AgentWords m_agentWords;
+    bool m_wordsAtFigure = false;
     int m_port = 0;
 };
 

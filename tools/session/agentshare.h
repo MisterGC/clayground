@@ -1,6 +1,7 @@
 // (c) Clayground Contributors - MIT License, see "LICENSE" file
 #pragma once
 
+#include "agentpose.h"
 #include "notetalk.h"
 
 #include <QByteArray>
@@ -65,12 +66,16 @@ private:
 //     who                          is there an agent, and tell me from now on
 //     voice {id, z, at, d, on}     a piece of a recording; `on` is what they
 //                                  point at, with the first one
+//     speaks {on}                  the button is held, before there is a
+//                                  recording to send; or it was for nothing
 //     tap                          the answer is not wanted any more
 //   host to guest
 //     is {on, mine, why}           whether it can be asked, whether this is the
 //                                  headset of the host, and why it cannot
 //     card {doing, question, answer, notice, over}
-//     sound {id, z, at, d}         a piece of a sentence
+//     sound {id, z, at, d, to}     a piece of a sentence; `to` is the place the
+//                                  character points at with it, with the first
+//     figure {...}                 the character, as AgentPose has it (#763)
 //     hush                         what was not played yet is not wanted
 //     no                           only the host can ask
 //
@@ -91,11 +96,20 @@ public:
         }
     };
 
+    // What the host's headset does about a question
+    enum Asks {
+        Nothing,
+        Speaks,         // the button is held
+        Sent            // it was let go, and the recording is on its way
+    };
+
     explicit AgentShare(QObject* parent = nullptr);
 
     void setAgent(bool on, const QString& why = {});
     void show(const AgentWords& card);
-    void play(const QByteArray& sound);
+    // Nobody hears of a character before there was one
+    void showFigure(const AgentPose& pose);
+    void play(const QByteArray& sound, const std::optional<QVector3D>& pointsTo = {});
     void hush();
 
     // Those who can ask when they are marked, in the order they came
@@ -105,6 +119,9 @@ public:
     void setMine(const QString& node);
     // Whether the host's headset is here
     bool hasMine() const { return !mine().isEmpty(); }
+    // Its node; empty for none
+    QString mine() const;
+    Asks asks() const { return m_asks; }
 
     // From the session. `who` stays the same when somebody comes back.
     void come(const QString& node, const QString& name, const QString& who, bool canAsk);
@@ -116,8 +133,10 @@ public:
 signals:
     void say(const QString& node, const QVariantMap& message);
     void headsetsChanged();
-    // From the host's headset
+    // From the host's headset; `pointsAt` with its place, as
+    // ClayScene::pointedAt() has it
     void asked(const QByteArray& wav, const QJsonValue& pointsAt);
+    void asksChanged();
     void tapped();
 
 private:
@@ -130,7 +149,7 @@ private:
         bool listens = false;
         NoteTalk::Budget budget;
     };
-    QString mine() const;
+    void setAsks(Asks asks);
     Guest* find(const QString& node);
     void tell(const Guest& guest);
     void toAll(const QVariantMap& message);
@@ -141,6 +160,8 @@ private:
     bool m_on = false;
     QString m_why;
     AgentWords m_card;
+    AgentPose m_pose;
+    Asks m_asks = Nothing;
     QTimer m_soon;
     int m_sounds = 0;
     AgentPieces::Joiner m_voice{AgentPieces::kMostVoice};

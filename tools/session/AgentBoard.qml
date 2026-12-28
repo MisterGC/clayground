@@ -13,6 +13,8 @@ Node {
     // Session.agentWords
     property var words: ({})
     property bool lower: false
+    // Over the place the node is put at, as over the character's head (#763)
+    property bool above: false
 
     // Of a long answer the end, from the beginning of a word: what is said now
     function _tail(text, most) {
@@ -25,7 +27,7 @@ Node {
     scale: Qt.vector3d(0.1, 0.1, 0.1)
     Rectangle {
         enabled: false
-        x: -width / 2; y: board.lower ? 480 : 150
+        x: -width / 2; y: board.above ? -height : board.lower ? 480 : 150
         width: 900; height: lines.height + 40
         radius: 16
         color: "#e6101420"

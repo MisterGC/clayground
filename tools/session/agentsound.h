@@ -35,6 +35,8 @@ public:
     bool playing() const;
     // Not heard while somebody speaks; it goes on meanwhile
     void setQuiet(bool quiet);
+    // From which side it comes, -1 left to 1 right, and how loud, 0 to 1 (#763)
+    void setPlace(qreal pan, qreal volume);
 
 signals:
     void changed();
@@ -52,4 +54,6 @@ private:
     QObject* m_recorder = nullptr;
     QObject* m_player = nullptr;
     QQueue<QByteArray> m_waiting;
+    qreal m_volume = 1;
+    bool m_quiet = false;
 };

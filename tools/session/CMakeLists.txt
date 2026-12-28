@@ -7,18 +7,24 @@ project (claysession)
 #
 # It runs what somebody else sends. So it is no plugin an app could import, and
 # clay_app() refuses to build it into an app that is not marked DEVELOPMENT.
-find_package(Qt6 REQUIRED COMPONENTS Core Gui Network Qml)
+find_package(Qt6 REQUIRED COMPONENTS Core Gui Network Qml Quick)
 
 set(CMAKE_INCLUDE_CURRENT_DIR ON)
 set(CMAKE_AUTOMOC ON)
 
 add_library (${PROJECT_NAME} STATIC
+    agentfigure.cpp
+    agentfigure.h
     agentlistener.cpp
     agentlistener.h
+    agentpose.cpp
+    agentpose.h
     agentshare.cpp
     agentshare.h
     agentsound.cpp
     agentsound.h
+    agentvoice.cpp
+    agentvoice.h
     carrier.cpp
     carrier.h
     livesource.cpp
@@ -55,7 +61,7 @@ endforeach()
 list(TRANSFORM _from_xr PREPEND ${_xr}/)
 qt_add_resources(${PROJECT_NAME} claysession_qml
     PREFIX "/claysession"
-    FILES SessionRoom.qml AgentBoard.qml AgentSound.qml Beam.qml NoteFile.qml ${_meet}/Person.qml ${_meet}/poses.js
+    FILES SessionRoom.qml AgentBoard.qml AgentCharacter.qml AgentSound.qml Beam.qml NoteFile.qml ${_meet}/Person.qml ${_meet}/poses.js
           ${_from_xr}
 )
 
@@ -73,6 +79,7 @@ PUBLIC
   Qt::Gui
   Qt::Network
   Qt::Qml
+  Qt::Quick
 )
 
 if(BUILD_TESTING AND NOT (ANDROID OR IOS OR EMSCRIPTEN))

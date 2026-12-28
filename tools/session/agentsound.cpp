@@ -99,8 +99,17 @@ bool AgentSound::playing() const
 
 void AgentSound::setQuiet(bool quiet)
 {
+    m_quiet = quiet;
     if (m_player)
-        m_player->setProperty("volume", quiet ? 0.0 : 1.0);
+        m_player->setProperty("volume", m_quiet ? 0.0 : m_volume);
+}
+
+void AgentSound::setPlace(qreal pan, qreal volume)
+{
+    m_volume = volume;
+    if (m_player)
+        m_player->setProperty("pan", pan);
+    setQuiet(m_quiet);
 }
 
 void AgentSound::onFinished(bool)

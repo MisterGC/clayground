@@ -8,5 +8,6 @@ import Clayground.Sound
 // replaces the sandbox's engine, does not touch it.
 QtObject {
     readonly property SpeechRecorder recorder: SpeechRecorder {}
-    readonly property SpeechPlayer player: SpeechPlayer {}
+    // From where the character stands (#763). `placed: false` is from the middle.
+    readonly property SpeechPlayer player: SpeechPlayer { placed: true }
 }

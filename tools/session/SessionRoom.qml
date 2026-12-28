@@ -282,7 +282,7 @@ QtObject {
             }
         }
     }
-    readonly property bool _wordsShow: !!stage && stage.tracking === true
+    readonly property bool _wordsShow: !!stage && stage.tracking === true && !session.wordsAtFigure
                                        && Object.keys(session.agentWords).length > 0
     property bool _boardStands: false
     on_WordsShowChanged: { _boardStands = false; if (_wordsShow) Qt.callLater(_placeBoard); }
@@ -341,6 +341,10 @@ QtObject {
     // One for each of the seven others there can be. The two that are near the
     // red of one's own beam come last.
     readonly property var _colors: ["#4a90d9", "#5cb270", "#c169c9", "#d9b23a", "#4fb7b3", "#e07a3f", "#d9596a"]
+    function eyesOf(node) {
+        const one = _shapes[node];
+        return one && one.body ? one.body.head.p : null;
+    }
     // By who is there now: after somebody left, their number is another's
     function _freeColor() {
         const taken = Object.values(_shapes).map(one => String(one.color));
