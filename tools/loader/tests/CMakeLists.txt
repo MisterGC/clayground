@@ -255,6 +255,13 @@ if(NOT WIN32 AND TARGET clayagent_scripted)
     )
     add_dependencies(tst_agent_mode clay_qml_modules)
     add_test(NAME loader_agent COMMAND tst_agent_mode)
+    # Where the character stands goes by what is drawn, so once in a real window
+    add_test(NAME loader_agent_render COMMAND tst_agent_mode onScreenItStandsWhereItIsSeen)
+    set_tests_properties(loader_agent_render PROPERTIES
+        LABELS "integration;render;tools/agent"
+        ENVIRONMENT "CLAY_SOUND_MUTE=1;QT_DISABLE_SHADER_DISK_CACHE=1"
+        TIMEOUT 120
+    )
     set_tests_properties(loader_agent PROPERTIES
         LABELS "integration;tools/agent;plugins/clay_sound"
         ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software;CLAY_SOUND_MUTE=1"

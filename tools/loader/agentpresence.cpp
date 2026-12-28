@@ -6,7 +6,6 @@
 #include "xrmode.h"
 
 #include <agentfigure.h>
-#include <clayanchor.h>
 #include <clayscenequery.h>
 #include <claythings.h>
 
@@ -202,7 +201,8 @@ void AgentPresence::beSeen()
         return;
     const auto scene = askable(shown);
     auto* camera = ClayScene::cameraOf(shown);
-    if (!camera || m_place->isSeen(scene))
+    // Not drawn, there is nothing to go by
+    if (!camera || !scene.toPicture || m_place->isInView(scene))
         return;
     if (const auto place = AgentPlace::inThePicture(camera->property("scenePosition").value<QVector3D>(), scene))
         take(*place);
@@ -287,11 +287,9 @@ AgentPlace::Scene AgentPresence::askable(QQuickItem* shown) const
             QMetaObject::invokeMethod(shown, "mapFrom3DScene", Q_RETURN_ARG(QVector3D, out), Q_ARG(QVector3D, place));
             return out;
         };
-        scene.seen = [shown, root = m_container->rootObject()](const QPointF& pixel) {
-            QJsonValue there = ClayScene::pointedAt(root, root->mapFromItem(shown, pixel));
-            const auto place = ClayScene::takePlace(there);
-            // It is not in its own way
-            return there["kind"].toString() == QLatin1String("AgentCharacter") ? std::nullopt : place;
+        // Neither the character itself nor somebody of a session, who walks on
+        scene.seen = [shown, engine = m_container->engine()](const QPointF& pixel) {
+            return ClayScene::seenAt(shown, pixel, engine);
         };
         scene.covered = [shown, root = m_container->rootObject()](const QPointF& pixel) {
             return isCovered(root, root, shown, root->mapFromItem(shown, pixel));

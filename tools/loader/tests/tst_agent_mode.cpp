@@ -13,6 +13,8 @@
 #include "mainwindow.h"
 #include "scriptedservices.h"
 
+#include <claythings.h>
+
 #include <QApplication>
 #include <QCursor>
 #include <QDir>
@@ -113,7 +115,10 @@ private slots:
     void atTheEdgeOfThePicture();
     void whatIsNotMarkedIsInTheWayAsWell_data();
     void whatIsNotMarkedIsInTheWayAsWell();
+    void whoStepsUpLeavesItWhereItIs();
     void theTextStandsOverItsHead();
+    void onScreenItStandsWhereItIsSeen_data();
+    void onScreenItStandsWhereItIsSeen();
 
 private:
     void startIn3D();
@@ -881,6 +886,146 @@ void TestAgentMode::whatIsNotMarkedIsInTheWayAsWell()
         QVERIFY(!behind.isSeen(scene));
 }
 
+void TestAgentMode::whoStepsUpLeavesItWhereItIs()
+{
+    AgentPlace place;
+    place.at = {90, 0, 130};
+    auto near = through({0, 160, 280}, 0);
+    // Its feet are below the picture
+    QVERIFY(near.toPicture(place.at).y() > near.picture.height());
+    QVERIFY(!place.isSeen(near));
+    QVERIFY(place.isInView(near));
+    // Something before its face
+    near.seen = [](const QPointF&) { return QVector3D(60, 150, 200); };
+    QVERIFY(!place.isInView(near));
+    // Turned away, and past it
+    QVERIFY(!place.isInView(through({-400, 160, 280}, 0)));
+    QVERIFY(!place.isInView(through({0, 160, 0}, 0)));
+    QVERIFY(!place.isInView({}));
+}
+
+// All of it in a window that is really drawn: what a ray meets, what is seen, and
+// the key. Skipped where nothing is drawn; the test loader_agent_render has it.
+void TestAgentMode::onScreenItStandsWhereItIsSeen_data()
+{
+    QTest::addColumn<bool>("marked");       // the floor
+    QTest::addColumn<bool>("wall");
+    QTest::addColumn<bool>("above");        // a second floor, never marked
+    QTest::newRow("a wall, nothing marked") << false << true << false;
+    QTest::newRow("a wall, the floor marked") << true << true << false;
+    QTest::newRow("a floor over a marked one") << true << false << true;
+    QTest::newRow("a marked floor alone") << true << false << false;
+}
+
+void TestAgentMode::onScreenItStandsWhereItIsSeen()
+{
+    if (QGuiApplication::platformName() == "offscreen" || QGuiApplication::platformName() == "minimal")
+        QSKIP("nothing is drawn here");
+    QFETCH(bool, marked);
+    QFETCH(bool, wall);
+    QFETCH(bool, above);
+    write(m_dir->filePath("one/Sandbox.qml"), QByteArray(R"(import QtQuick
+import QtQuick3D
+Item {
+    property int version: 1
+    readonly property alias view: view
+    readonly property alias eye: eye
+    readonly property alias wall: wall
+    function told() { return "" }
+    component Plain: Model { source: "#Rectangle"; materials: PrincipledMaterial { baseColor: "#7d8a72" } }
+    View3D {
+        id: view
+        anchors.fill: parent
+        camera: eye
+        PerspectiveCamera { id: eye; y: ABOVE ? 160 : 300; z: ABOVE ? 400 : 450; eulerRotation.x: ABOVE ? -10 : -30 }
+        DirectionalLight { eulerRotation.x: -50 }
+        Plain { eulerRotation.x: -90; scale: Qt.vector3d(40, 40, 1); pickable: MARKED }
+        Plain { eulerRotation.x: -90; scale: Qt.vector3d(40, 40, 1); y: 60; visible: ABOVE }
+        Plain { id: wall; visible: WALL; x: 120; y: 100; z: 200; scale: Qt.vector3d(2, 2, 1) }
+        // To be picked, and nothing of it is drawn
+        Model { source: "#Cube"; pickable: true; x: 90; y: 100; z: 280; scale: Qt.vector3d(3, 3, 0.1); visible: !WALL }
+    }
+}
+)").replace("MARKED", marked ? "true" : "false").replace("ABOVE", above ? "true" : "false")
+              .replace("WALL", wall ? "true" : "false"));
+    m_loader = std::make_unique<ClayLiveLoader>();
+    m_loader->addSandboxes({m_dir->filePath("one/Sandbox.qml")});
+    m_loader->setSbxIndex(0);
+    QString error;
+    m_loader->setAgent(AgentSettings::read(settingsFile(*m_dir, m_agent->port(), m_speech->port()), &error));
+    QCOMPARE(error, "");
+    m_window = std::make_unique<MainWindow>(m_loader.get());
+    m_window->resize(1200, 860);
+    m_window->show();
+    QTRY_VERIFY(line().startsWith("Hold "));
+    QTRY_VERIFY(figure()->character());
+    QTest::qWait(200);
+
+    auto* view = root()->property("view").value<QQuickItem*>();
+    auto* eye = root()->property("eye").value<QObject*>();
+    auto* container = m_window->findChild<HotReloadContainer*>();
+    const auto pixel = [&](const QVector3D& place) {
+        QVector3D out;
+        QMetaObject::invokeMethod(view, "mapFrom3DScene", Q_RETURN_ARG(QVector3D, out), Q_ARG(QVector3D, place));
+        return out.toPointF();
+    };
+    // The nearest of what is marked and what is not
+    if (wall) {
+        const auto seen = ClayScene::seenAt(view, pixel({120, 100, 200}), container->engine());
+        QVERIFY(seen);
+        QVERIFY2((*seen - QVector3D(120, 100, 200)).length() < 2,
+                 qPrintable(QStringLiteral("%1 %2 %3").arg(seen->x()).arg(seen->y()).arg(seen->z())));
+    }
+    const auto ask = [&] {
+        press(TalkKey::kKey);
+        QTest::qWait(100);
+        release(TalkKey::kKey);
+        QTest::qWait(300);
+    };
+    const auto at = [&] {
+        const auto pose = figure()->pose();
+        return QStringLiteral("%1 %2 %3, %4 high").arg(pose.at.x()).arg(pose.at.y()).arg(pose.at.z()).arg(pose.size);
+    };
+    const auto stands = [&] {
+        const QVector3D place = figure()->pose().at;
+        return qAbs(place.y() - (above ? 60 : 0)) < 1 && (!wall || place.x() < 0 || place.z() > 200);
+    };
+    QVERIFY2(stands(), qPrintable(at()));
+    ask();
+    QVERIFY2(stands(), qPrintable(at()));
+    if (wall || above)
+        return;
+
+    // Somebody steps up to it: its feet are out of the picture, and it stays
+    const auto before = figure()->pose();
+    QCOMPARE(before.size, 165);
+    eye->setProperty("position", before.at + QVector3D(-40, 160, 130));
+    eye->setProperty("eulerRotation", QVector3D(0, 0, 0));
+    QTest::qWait(200);
+    QVERIFY(pixel(before.at).y() > view->height());
+    ask();
+    QCOMPARE(figure()->pose().at, before.at);
+    QCOMPARE(figure()->pose().size, before.size);
+
+    // Something is put before it: it comes to where it is seen
+    auto* before_it = root()->property("wall").value<QObject*>();
+    before_it->setProperty("position", before.at + QVector3D(0, 100, 50));
+    before_it->setProperty("visible", true);
+    QTest::qWait(200);
+    ask();
+    QVERIFY2(figure()->pose().at != before.at, qPrintable(at()));
+    before_it->setProperty("visible", false);
+
+    // And when they have turned away
+    const auto there = figure()->pose().at;
+    eye->setProperty("eulerRotation", QVector3D(-20, 180, 0));
+    QTest::qWait(200);
+    ask();
+    QVERIFY2(figure()->pose().at != there, qPrintable(at()));
+    const QPointF seen = pixel(figure()->pose().at + QVector3D(0, figure()->pose().size, 0));
+    QVERIFY(QRectF(0, 0, view->width(), view->height()).contains(seen));
+}
+
 void TestAgentMode::atTheEdgeOfThePicture_data()
 {
     QTest::addColumn<QVector3D>("eye");
@@ -950,6 +1095,11 @@ void TestAgentMode::theTextStandsOverItsHead()
 
 int main(int argc, char** argv)
 {
+#if defined(Q_OS_UNIX) && !defined(Q_OS_MACOS)
+    if (qEnvironmentVariableIsEmpty("QT_QPA_PLATFORM") && qEnvironmentVariableIsEmpty("DISPLAY")
+        && qEnvironmentVariableIsEmpty("WAYLAND_DISPLAY"))
+        qputenv("QT_QPA_PLATFORM", "offscreen");
+#endif
     QApplication app(argc, argv);
     TestAgentMode test;
     return QTest::qExec(&test, argc, argv);

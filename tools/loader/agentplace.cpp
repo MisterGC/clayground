@@ -69,7 +69,7 @@ int hiddenParts(const AgentPlace::Scene& scene, const AgentPlace& place, std::in
         const QVector3D part = place.at + kUp * place.size * up;
         const auto pixel = scene.seen ? pixelOf(scene, part) : std::nullopt;
         const auto seen = pixel ? scene.seen(*pixel) : std::nullopt;
-        hidden += seen && scene.toPicture(*seen).z() < scene.toPicture(part).z() - place.size * 0.2f;
+        hidden += seen && scene.toPicture(*seen).z() < scene.toPicture(part).z() - place.size * 0.03f;
     }
     return hidden;
 }
@@ -126,6 +126,11 @@ bool AgentPlace::isSeen(const Scene& scene) const
         return false;
     return (feet - head).toVector2D().length() > scene.picture.height() * 0.15
         && !hiddenParts(scene, *this, {0.5f, 0.95f});
+}
+
+bool AgentPlace::isInView(const Scene& scene) const
+{
+    return pixelOf(scene, at + kUp * size * 0.95f) && !hiddenParts(scene, *this, {0.5f, 0.95f});
 }
 
 std::optional<AgentPlace> AgentPlace::inThePicture(const QVector3D& eye, const Scene& scene)

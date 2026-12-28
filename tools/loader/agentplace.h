@@ -40,7 +40,8 @@ struct AgentPlace
         // Pixels and how far; nothing is seen with a distance of 0 or less
         std::function<QVector3D(const QVector3D& place)> toPicture;
         std::function<QVector3D(const QPointF& pixel, float distance)> fromPicture;
-        // What of the scene is seen there, whatever it says about being picked
+        // What of the scene is seen there: the nearest that is drawn, marked as
+        // pickable or not
         std::function<std::optional<QVector3D>(const QPointF& pixel)> seen;
         // Whether a panel or a text lies over it there
         std::function<bool(const QPointF& pixel)> covered;
@@ -51,6 +52,9 @@ struct AgentPlace
     // Whether all of it is in the picture and large enough to be read, and
     // nothing is in front of its upper half
     bool isSeen(const Scene& scene) const;
+    // Whether whoever looks has it before them: its head is in the picture and
+    // nothing is in front of it. Close by, its feet are not.
+    bool isInView(const Scene& scene) const;
     // At the edge of what is seen now, and clear of what lies over it. Nothing
     // without a picture.
     static std::optional<AgentPlace> inThePicture(const QVector3D& eye, const Scene& scene);
