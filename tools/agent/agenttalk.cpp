@@ -16,7 +16,7 @@ const char* const kInstructions = R"(You talk with somebody who is looking at a 
 
 They speak to you, and your answer is read aloud to them, sentence by sentence, while you write it. So:
 
-- Answer in the language of the question. When the program has put a language in round brackets below it, answer in that one, also when the question has words of another. They did not say that line, so never speak of it.
+- Answer in the language of the question. A line in round brackets below a question is from the program and not from them: do as it says from then on, and never speak of it.
 - Begin with a short sentence of about ten words that already answers. It is spoken once it is finished, and until then they hear nothing.
 - Answer in one to three short sentences. Say more only when you are asked for it.
 - Write what can be spoken: whole sentences in plain words. No Markdown, no lists, no code, no file names or line numbers unless they are asked for.
@@ -151,6 +151,7 @@ void AgentTalk::setLanguage(const QString& language)
     if (m_chosen == language)
         return;
     m_chosen = language;
+    m_link.setLanguage(language.isEmpty() ? QString() : LanguageChoice::nameOf(language));
     qInfo().noquote() << "agent: the language is" << (language.isEmpty() ? QStringLiteral("as spoken") : LanguageChoice::nameOf(language));
     emit changed();
 }
@@ -276,12 +277,8 @@ void AgentTalk::understood(const SpeechService::Heard& heard, const QString& lan
         go(Resting);
         return;
     }
-    // With the question and not with the instructions: it changes, and the
-    // conversation goes on
-    const QString asked = language.isEmpty()
-        ? m_question
-        : m_question + QStringLiteral("\n\n(Answer in %1.)").arg(LanguageChoice::nameOf(language));
-    m_id = m_link.ask(asked, asker, pointsAt, m_things);
+    m_id = m_link.ask(m_question, asker, pointsAt, m_things,
+                      language.isEmpty() ? QString() : LanguageChoice::nameOf(language));
     go(Thinking);
 }
 

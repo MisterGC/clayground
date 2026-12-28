@@ -717,9 +717,9 @@ void TestSessionAgent::theLanguageOfTheHeadsetsScene()
     TRY(shows() == "Language: English");
     askFromHeadset(1);
     QCOMPARE(m_speech->toldLanguage(), "en");
-    // The language belongs to the question, and what there is in the scene comes after
-    QCOMPARE(m_agent->heardOf("ask").last()["text"].toString(),
-             "What is this?\n\n(Answer in English.)\n\n[What has a name in the scene: pump_2]");
+    // The agent was told before the first question, which is what was said
+    QVERIFY(m_agent->heardOf("start").last()["instructions"].toString().contains("They have chosen English."));
+    QCOMPARE(m_agent->heardOf("ask").last()["text"].toString(), "What is this?\n\n[What has a name in the scene: pump_2]");
     TRY(m_other->said("question") == "What is this?");
     m_agent->sentence("That is a pump.");
     m_agent->end();
@@ -739,6 +739,7 @@ void TestSessionAgent::theLanguageOfTheHeadsetsScene()
     QTRY_COMPARE(shows(), "Language: German");
     askFromHeadset(2);
     QCOMPARE(m_speech->toldLanguage(), "de");
+    QCOMPARE(m_agent->heardOf("ask").last()["text"].toString(), "What is this?\n\n(From now on answer in German.)");
     m_agent->sentence("Eine Pumpe.");
     m_agent->end();
     TRY(m_headset->played() == 2 && m_other->played() == 2);
@@ -784,7 +785,7 @@ void TestSessionAgent::theSceneIsSwitchedFromTheHeadset()
     // The next question goes by it, and the character is there for it
     askFromHeadset(1);
     QCOMPARE(m_speech->toldLanguage(), "en");
-    QVERIFY(m_agent->heardOf("ask").last()["text"].toString().contains("\n\n(Answer in English.)"));
+    QVERIFY(m_agent->heardOf("start").last()["instructions"].toString().contains("They have chosen English."));
     m_agent->sentence("[[pump_2]] That is a pump.");
     m_agent->end();
     TRY((*m_headset)["pointsTo"].isArray() && (*m_other)["pointsTo"].isArray());

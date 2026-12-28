@@ -255,14 +255,14 @@ void TestAgent::aChosenLanguage_data()
     QTest::addColumn<QString>("chosen");
     QTest::addColumn<QString>("heard");
     QTest::addColumn<QString>("question");
-    QTest::addColumn<QString>("asked");
+    QTest::addColumn<QString>("told");
     QTest::addColumn<QString>("voice");
     // The service hears the other language in it, and it changes nothing
     QTest::newRow("German") << "de" << "en" << "Was macht der Impeller?"
-                            << "Was macht der Impeller?\n\n(Answer in German.)" << "anna";
+                            << "They have chosen German." << "anna";
     QTest::newRow("English") << "en" << "de" << "What is a Kugelhahn?"
-                             << "What is a Kugelhahn?\n\n(Answer in English.)" << "ben";
-    QTest::newRow("as spoken") << "" << "de" << "Was ist das?" << "Was ist das?" << "anna";
+                             << "They have chosen English." << "ben";
+    QTest::newRow("as spoken") << "" << "de" << "Was ist das?" << "" << "anna";
 }
 
 void TestAgent::aChosenLanguage()
@@ -275,7 +275,11 @@ void TestAgent::aChosenLanguage()
     m_speech->language = heard;
     askAndWait(question);
     QCOMPARE(m_speech->toldLanguage(), chosen);
-    QTEST(m_agent->heardOf("ask").first()["text"].toString(), "asked");
+    // The agent knows it from the beginning, and the question is what was said
+    QFETCH(QString, told);
+    const QString instructions = m_agent->heardOf("start").last()["instructions"].toString();
+    QVERIFY2(told.isEmpty() ? !instructions.contains("They have chosen") : instructions.contains(told), qPrintable(instructions));
+    QCOMPARE(m_agent->heardOf("ask").first()["text"].toString(), question);
     // What they read is what they said
     QCOMPARE(m_talk->question(), question);
     m_agent->sentence("So.");
@@ -288,6 +292,7 @@ void TestAgent::theLanguageIsOneOfTheQuestion()
     begin();
     m_talk->setLanguage("de");
     askAndWait("Was ist das?");
+    QCOMPARE(m_agent->heardOf("start").size(), 2);
     // Chosen while the answer comes: it goes on as it began
     m_talk->setLanguage("en");
     m_agent->sentence("Eine Pumpe.");
@@ -298,8 +303,17 @@ void TestAgent::theLanguageIsOneOfTheQuestion()
     QTRY_COMPARE(m_sounds->size(), 2);
     QCOMPARE(m_speech->toldLanguage(), "en");
     QCOMPARE(m_speech->spoken.last()["voice"].toString(), "ben");
-    // And the conversation is the same
-    QCOMPARE(m_agent->heardOf("start").size(), 1);
+    // And the conversation is the same, so the agent hears of it with the question
+    QCOMPARE(m_agent->heardOf("start").size(), 2);
+    const auto asked = [&] { return m_agent->heardOf("ask").last()["text"].toString(); };
+    QCOMPARE(asked(), "And that?\n\n(From now on answer in English.)");
+    QCOMPARE(m_talk->question(), "And that?");
+    // Once
+    askAndWait("And this?");
+    QCOMPARE(asked(), "And this?");
+    m_talk->setLanguage("");
+    askAndWait("Und das?");
+    QCOMPARE(asked(), "Und das?\n\n(From now on answer in the language of the question.)");
 }
 
 void TestAgent::aChosenLanguageWithoutAVoice()
@@ -308,7 +322,7 @@ void TestAgent::aChosenLanguageWithoutAVoice()
     m_talk->setLanguage("fr");
     askAndWait("Bonjour");
     QCOMPARE(m_speech->toldLanguage(), "fr");
-    QVERIFY(m_agent->heardOf("ask").first()["text"].toString().endsWith("(Answer in French.)"));
+    QVERIFY(m_agent->heardOf("start").last()["instructions"].toString().contains("Answer in French"));
     m_agent->sentence("Bonjour.");
     QTRY_COMPARE(m_sounds->size(), 1);
     QCOMPARE(m_speech->spoken.first()["voice"].toString(), "ben");

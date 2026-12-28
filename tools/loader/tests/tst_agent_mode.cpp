@@ -679,7 +679,8 @@ void TestAgentMode::theChoiceOfTheLanguage()
     holdAndLetGo();
     QTRY_COMPARE(m_agent->heardOf("ask").size(), 2);
     QCOMPARE(m_speech->toldLanguage(), "de");
-    QVERIFY(m_agent->heardOf("ask").last()["text"].toString().endsWith("(Answer in German.)"));
+    // In the middle of a conversation the agent hears of it with the question
+    QVERIFY(m_agent->heardOf("ask").last()["text"].toString().endsWith("(From now on answer in German.)"));
     QCOMPARE(shown("agentQuestion"), "Was macht der Impeller?");
     m_agent->sentence("Er dreht sich.");
     QTRY_COMPARE(m_speech->spoken.size(), 1);

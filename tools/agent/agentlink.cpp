@@ -40,7 +40,14 @@ void AgentLink::start()
 {
     m_talks = true;
     m_told.clear();
-    QJsonObject message{{"type", "start"}, {"instructions", m_canSearch ? m_searching : m_instructions},
+    m_asked = false;
+    m_toldLanguage = m_language;
+    QString instructions = m_canSearch ? m_searching : m_instructions;
+    if (!m_language.isEmpty())
+        instructions += QStringLiteral("\nThey have chosen %1. Answer in %1, also when a question is in another language "
+                                       "or has words of one, until a line in round brackets below a question says "
+                                       "otherwise.\n").arg(m_language);
+    QJsonObject message{{"type", "start"}, {"instructions", instructions},
                         {"folder", m_folder}, {"mayChangeFiles", m_may}};
     if (m_canSearch)
         message.insert("maySearchWeb", m_maySearch);
@@ -57,6 +64,17 @@ void AgentLink::setMayChangeFiles(bool may)
         send({{"type", "permit"}, {"mayChangeFiles", may}});
 }
 
+void AgentLink::setLanguage(const QString& language)
+{
+    if (m_language == language)
+        return;
+    m_language = language;
+    // Nothing was said yet, so nothing is lost. A scene says its language only
+    // when it is there, which is after the conversation began.
+    if (m_there && m_talks && !m_asked)
+        start();
+}
+
 void AgentLink::setMaySearchWeb(bool may)
 {
     if (m_maySearch == may || !m_canSearch)
@@ -67,7 +85,7 @@ void AgentLink::setMaySearchWeb(bool may)
 }
 
 QString AgentLink::ask(const QString& text, const QString& asker, const QJsonValue& pointsAt,
-                       const QStringList& things)
+                       const QStringList& things, const QString& language)
 {
     // The one before was closed, for instance for a login that is there now
     if (!m_talks)
@@ -76,6 +94,12 @@ QString AgentLink::ask(const QString& text, const QString& asker, const QJsonVal
     m_open << id;
     // In the text: a service does not have to know that a scene has things
     QString said = text;
+    m_asked = true;
+    if (language != m_toldLanguage) {
+        m_toldLanguage = language;
+        said += language.isEmpty() ? QStringLiteral("\n\n(From now on answer in the language of the question.)")
+                                   : QStringLiteral("\n\n(From now on answer in %1.)").arg(language);
+    }
     if (things != m_told) {
         m_told = things;
         said += things.isEmpty()

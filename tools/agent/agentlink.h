@@ -47,12 +47,18 @@ public:
     bool maySearchWeb() const { return m_maySearch; }
     bool canSearchWeb() const { return m_canSearch; }
 
+    // The language they chose, by its English name, or empty for as spoken. The
+    // instructions say it. It is no part of a question: what a service makes of
+    // one, the name of a change for instance, would have it too (#771).
+    void setLanguage(const QString& language);
+
     // The id of the question. Only while the service is there. `pointsAt` is
     // null for nothing, else an object with `name`, `kind` and `source`, each
     // only when it is known. `things` are the names in the scene (#763): they
-    // go with the text the first time and whenever they are others.
+    // go with the text the first time and whenever they are others. So does
+    // `language` when this conversation was told another one.
     QString ask(const QString& text, const QString& asker, const QJsonValue& pointsAt = {},
-                const QStringList& things = {});
+                const QStringList& things = {}, const QString& language = {});
     void stop(const QString& id);
 
 signals:
@@ -89,5 +95,8 @@ private:
     bool m_talks = false;       // there is one, or it was asked for
     int m_count = 0;
     QSet<QString> m_open;       // asked, and not ended
+    bool m_asked = false;       // something, in this conversation
     QStringList m_told;         // the names this conversation knows
+    QString m_language;
+    QString m_toldLanguage;     // and the language
 };
