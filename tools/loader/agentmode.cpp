@@ -226,9 +226,12 @@ void AgentMode::tell()
     m_bar->showMaySearch(m_talk.canSearchWeb(), m_talk.maySearchWeb());
     m_bar->offerLanguages(m_talk.languages(), m_talk.language());
 
-    const bool text = !m_talk.question().isEmpty() || !m_talk.notice().isEmpty();
+    // What concerns the settings is for whoever sits here
+    QStringList notices{m_talk.notice(), m_talk.settingsNotice()};
+    notices.removeAll({});
+    const bool text = !m_talk.question().isEmpty() || !notices.isEmpty();
     m_bar->offer(answers() ? QStringLiteral("Stop") : text ? QStringLiteral("Hide text") : QString());
-    m_card->show(m_talk.question(), m_talk.answer(), m_talk.notice());
+    m_card->show(m_talk.question(), m_talk.answer(), notices.join(u'\n'));
     if (!m_host)
         return;
     AgentShare& agent = m_host->agent();

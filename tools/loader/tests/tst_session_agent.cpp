@@ -364,6 +364,7 @@ private slots:
     void aSaveCutsNothingOff();
     void onlyTheHostAsks();
     void theLanguageOfTheHeadsetsScene();
+    void theSettingsFileIsAMatterOfTheHost();
     void everybodyReadsThatItSearches();
     void aRefusalCanBeReadWhileTheAnswerGrows();
     void theTextComesAlong();
@@ -733,6 +734,36 @@ void TestSessionAgent::theLanguageOfTheHeadsetsScene()
     TRY(shows() == "Language: Dutch");
     m_headset->tell("leaveAsked()");
     TRY(shows() == "Language: German");
+}
+
+void TestSessionAgent::theSettingsFileIsAMatterOfTheHost()
+{
+    host(WithAgent);
+    join("window");
+    mark("Quest 3");
+    TRY((*m_headset)["mine"].toBool());
+    auto* notice = m_window->findChild<QLabel*>("agentNotice");
+    auto* languages = button("agentLanguage")->menu();
+
+    write(m_dir->filePath("agent.json"), "{ \"speech\": ");
+    emit languages->aboutToShow();
+    QVERIFY2(notice->isVisible() && notice->text().contains("agent.json"), qPrintable(notice->text()));
+    // In order again, and nothing is said about it any more
+    settingsFile(*m_dir, m_agent->port(), m_speech->port());
+    emit languages->aboutToShow();
+    QVERIFY2(!notice->isVisible(), qPrintable(notice->text()));
+
+    // With a question, which is answered all the same
+    write(m_dir->filePath("agent.json"), "{ \"speech\": ");
+    askFromHeadset(1);
+    m_agent->sentence("That is a pump.");
+    m_agent->end();
+    TRY(m_headset->played() == 1 && m_other->played() == 1);
+    TRY(m_other->said("answer") == "That is a pump.");
+    QVERIFY2(notice->isVisible() && notice->text().contains("agent.json"), qPrintable(notice->text()));
+    // All they were told since they came
+    for (auto* guest : {m_headset.get(), m_other.get()})
+        QVERIFY2(!guest->log().contains("agent.json"), qPrintable(trouble()));
 }
 
 void TestSessionAgent::everybodyReadsThatItSearches()

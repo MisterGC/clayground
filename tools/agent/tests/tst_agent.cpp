@@ -332,11 +332,13 @@ void TestAgent::theVoicesAreReadAgain()
     // Half written: it is said, and the question is answered all the same
     write(file, "{ \"speech\": ");
     QCOMPARE(voiceOf("en"), "cleo");
-    QVERIFY2(m_talk->notice().startsWith("The voices stay as they were. ") && m_talk->notice().contains("agent.json"),
-             qPrintable(m_talk->notice()));
-    settingsFile(*m_dir, m_agent->port(), m_speech->port());
-    QCOMPARE(voiceOf("en"), "ben");
+    QVERIFY2(m_talk->settingsNotice().startsWith("The voices stay as they were. ")
+                 && m_talk->settingsNotice().contains("agent.json"), qPrintable(m_talk->settingsNotice()));
     QCOMPARE(m_talk->notice(), "");
+    settingsFile(*m_dir, m_agent->port(), m_speech->port());
+    m_talk->readVoices();
+    QCOMPARE(m_talk->settingsNotice(), "");
+    QCOMPARE(voiceOf("en"), "ben");
 }
 
 void TestAgent::theChoiceIsKept()
