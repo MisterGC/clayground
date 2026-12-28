@@ -1,6 +1,7 @@
 // (c) Clayground Contributors - MIT License, see "LICENSE" file
 
 #include "clayliveloader.h"
+#include "talkkey.h"
 #include <clayshaderbaker.h>
 #include <utilityfunctions.h>
 
@@ -98,6 +99,11 @@ QString ClayLiveLoader::instanceName() const
 void ClayLiveLoader::setInstanceName(const QString &name)
 {
     instanceName_ = name;
+}
+
+QString ClayLiveLoader::talkKey() const
+{
+    return agent_.isValid() ? TalkKey::name() : QString();
 }
 
 int ClayLiveLoader::numRestarts() const

@@ -1,0 +1,191 @@
+// (c) Clayground Contributors - MIT License, see "LICENSE" file
+
+#include "agentview.h"
+
+#include <QEvent>
+#include <QHBoxLayout>
+#include <QLabel>
+#include <QPushButton>
+#include <QScrollArea>
+#include <QScrollBar>
+#include <QStyle>
+#include <QVBoxLayout>
+
+namespace {
+QLabel* plainLabel(const char* name, QWidget* parent)
+{
+    auto* label = new QLabel(parent);
+    label->setObjectName(QLatin1String(name));
+    // What a model wrote is no markup
+    label->setTextFormat(Qt::PlainText);
+    return label;
+}
+constexpr int kMargin = 12;
+constexpr int kWidest = 640;
+} // namespace
+
+AgentBar::AgentBar(QWidget* parent)
+    : QWidget(parent)
+    , m_line(plainLabel("agentLine", this))
+    , m_may(new QPushButton(QStringLiteral("May change files"), this))
+    , m_button(new QPushButton(this))
+{
+    setObjectName("agentBar");
+    setAttribute(Qt::WA_StyledBackground);
+    setStyleSheet("#agentBar { background-color: #16213e; }"
+                  "#agentBar[look=\"1\"] { background-color: #b01818; }"
+                  "#agentBar[look=\"2\"] { background-color: #5a4210; }"
+                  "QLabel { color: #eaeaea; font-size: 13px; background: transparent; }"
+                  "QPushButton { color: white; background-color: #2a3f6f; padding: 4px 12px;"
+                  " border: 1px solid #53617e; border-radius: 4px; }"
+                  "#agentMayChange:checked { background-color: #ffb020; color: #101420; }");
+    // A long line does not make the window wider
+    m_line->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+    m_may->setObjectName("agentMayChange");
+    m_may->setCheckable(true);
+    m_button->setObjectName("agentStop");
+    // The keyboard belongs to the sandbox
+    m_may->setFocusPolicy(Qt::NoFocus);
+    m_button->setFocusPolicy(Qt::NoFocus);
+    auto* row = new QHBoxLayout(this);
+    row->setContentsMargins(10, 6, 10, 6);
+    row->addWidget(m_line, 1);
+    row->addWidget(m_button);
+    row->addWidget(m_may);
+    // The place stays when it is not needed: a line that jumps is not read
+    auto keep = m_button->sizePolicy();
+    keep.setRetainSizeWhenHidden(true);
+    m_button->setSizePolicy(keep);
+    m_button->setText(QStringLiteral("Hide text"));
+    m_button->setFixedWidth(m_button->sizeHint().width());
+    m_button->hide();
+    connect(m_may, &QPushButton::toggled, this, &AgentBar::mayChangeAsked);
+    connect(m_button, &QPushButton::clicked, this, &AgentBar::pressed);
+}
+
+void AgentBar::say(const QString& text, Look look)
+{
+    m_text = text;
+    put();
+    if (look == m_look)
+        return;
+    m_look = look;
+    setProperty("look", int(look));
+    style()->unpolish(this);
+    style()->polish(this);
+}
+
+void AgentBar::put()
+{
+    const QString shown = m_line->fontMetrics().elidedText(m_text, Qt::ElideRight, m_line->width());
+    m_line->setText(shown);
+    m_line->setToolTip(shown == m_text ? QString() : m_text);
+}
+
+void AgentBar::resizeEvent(QResizeEvent* event)
+{
+    QWidget::resizeEvent(event);
+    // The line has its new width only now
+    layout()->activate();
+    put();
+}
+
+void AgentBar::showMayChange(bool may)
+{
+    m_may->setChecked(may);
+}
+
+void AgentBar::offer(const QString& button)
+{
+    if (!button.isEmpty())
+        m_button->setText(button);
+    m_button->setVisible(!button.isEmpty());
+}
+
+AgentCard::AgentCard(QWidget* over)
+    : QWidget(over)
+    , m_scroll(new QScrollArea(this))
+    , m_page(new QWidget)
+    , m_question(plainLabel("agentQuestion", m_page))
+    , m_answer(plainLabel("agentAnswer", m_page))
+    , m_notice(plainLabel("agentNotice", m_page))
+{
+    setObjectName("agentCard");
+    setAttribute(Qt::WA_StyledBackground);
+    setStyleSheet("#agentCard { background-color: rgba(16, 20, 32, 225); border: 1px solid #53617e;"
+                  " border-radius: 8px; }"
+                  "QScrollArea, #agentPage { background: transparent; border: none; }"
+                  "QLabel { color: white; font-size: 15px; background: transparent; }"
+                  "#agentQuestion { color: #aebbd3; }"
+                  "#agentNotice { color: #ffcc80; font-size: 13px; }");
+    auto* column = new QVBoxLayout(m_page);
+    column->setContentsMargins(0, 0, 0, 0);
+    column->setSpacing(6);
+    for (auto* label : {m_question, m_answer, m_notice}) {
+        label->setWordWrap(true);
+        column->addWidget(label);
+    }
+    m_page->setObjectName("agentPage");
+    m_scroll->setWidget(m_page);
+    m_scroll->setWidgetResizable(true);
+    m_scroll->setFocusPolicy(Qt::NoFocus);
+    m_scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    auto* all = new QVBoxLayout(this);
+    all->setContentsMargins(kMargin, 10, kMargin, 10);
+    all->addWidget(m_scroll);
+    over->installEventFilter(this);
+    hide();
+}
+
+void AgentCard::show(const QString& question, const QString& answer, const QString& notice)
+{
+    const auto fill = [](QLabel* label, const QString& text) {
+        label->setText(text);
+        label->setVisible(!text.isEmpty());
+    };
+    fill(m_question, question);
+    fill(m_answer, answer.trimmed());
+    fill(m_notice, notice);
+    if (question.isEmpty() && answer.isEmpty() && notice.isEmpty()) {
+        hide();
+        return;
+    }
+    put();
+    if (!isVisible()) {
+        QWidget::show();
+        raise();
+    }
+    // What is written now is at the end
+    m_scroll->verticalScrollBar()->setValue(m_scroll->verticalScrollBar()->maximum());
+}
+
+void AgentCard::put()
+{
+    const QWidget* scene = parentWidget();
+    const int width = qMin(kWidest, scene->width() - 2 * kMargin);
+    const int inner = width - 2 * kMargin;
+    int height = 0;
+    for (auto* label : {m_question, m_answer, m_notice}) {
+        if (label->isHidden())
+            continue;
+        // Before it was shown once it has another font than the one it gets
+        label->ensurePolished();
+        height += label->heightForWidth(inner) + (height ? m_page->layout()->spacing() : 0);
+    }
+    const int most = scene->height() * 45 / 100;
+    const int needed = height + 20 + 2;
+    const bool scrolls = needed > most;
+    setAttribute(Qt::WA_TransparentForMouseEvents, !scrolls);
+    m_scroll->setVerticalScrollBarPolicy(scrolls ? Qt::ScrollBarAsNeeded : Qt::ScrollBarAlwaysOff);
+    const int tall = qMin(needed, most);
+    setGeometry((scene->width() - width) / 2, scene->height() - tall - kMargin, width, tall);
+    layout()->activate();
+    m_page->layout()->activate();
+}
+
+bool AgentCard::eventFilter(QObject* watched, QEvent* event)
+{
+    if (watched == parent() && event->type() == QEvent::Resize && isVisible())
+        put();
+    return QWidget::eventFilter(watched, event);
+}

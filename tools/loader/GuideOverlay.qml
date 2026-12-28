@@ -65,6 +65,12 @@ Rectangle {
             descr: "Toggle trace recording"
         }
         
+        ShortcutDescr {
+            visible: ClayLiveLoader.talkKey !== ""
+            keys: "Hold " + ClayLiveLoader.talkKey
+            descr: "Ask the agent; a tap ends its answer"
+        }
+
         Text {
             font.bold: true
             color: "#D69545"

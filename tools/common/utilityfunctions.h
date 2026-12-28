@@ -92,6 +92,13 @@ static constexpr const char* AS_ARG = "as";
 static constexpr const char* AS_ARG_DESCR =
                       "Your name in a session, instead of your login name.";
 
+static constexpr const char* AGENT_ARG = "agent";
+static constexpr const char* AGENT_ARG_DESCR =
+                      "Lets you talk to an agent about the sandbox: hold Option "
+                      "(Alt), ask, let go, and hear the answer. The file says in "
+                      "JSON where the agent's service and a speech service on "
+                      "this computer are, and which voice each language has.";
+
 static constexpr const char* LAB_SRC_ARG = "lab-src";
 static constexpr const char* LAB_SRC_ARG_DESCR =
                       "Loads Clayground.Lab from its source directory "

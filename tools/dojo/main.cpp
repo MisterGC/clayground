@@ -4,6 +4,7 @@
 #include "claydojo.h"
 #include "claystorage.h"
 #include "sessioncode.h"
+#include <agentsettings.h>
 #include <QTimer>
 #include <QGuiApplication>
 #include <QQmlApplicationEngine>
@@ -42,6 +43,16 @@ bool processCmdLineArgs(const QGuiApplication& app, ClayDojo& restarter)
     if (!sessionError.isEmpty()) {
         std::cerr << "ClayDojo: " << sessionError.toStdString() << std::endl;
         return false;
+    }
+    // Here, and not only in the loader it is handed on to, which would be
+    // started again and again (#166)
+    if (parser.isSet(AGENT_ARG)) {
+        QString error;
+        AgentSettings::read(parser.value(AGENT_ARG), &error);
+        if (!error.isEmpty()) {
+            std::cerr << "ClayDojo: " << error.toStdString() << std::endl;
+            return false;
+        }
     }
     // One code for as long as the dojo runs: a loader it starts again, after a
     // rebuild or a crash, takes the friends back in (#743)
