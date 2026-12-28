@@ -13,10 +13,11 @@
 //                 "tokenFile": "~/agent/token" },
 //     "speech": { "address": "http://127.0.0.1:8765",
 //                 "voices": { "de": "anna", "en": "ben" },
-//                 "hearModel": "whisper-1", "sayModel": "tts-1" }
+//                 "hearModel": "whisper-1", "sayModel": "tts-1" },
+//     "character": { "size": 165, "ahead": 270, "side": 90 }
 //   }
 //
-// "tokenFile" and the two models can be left out.
+// "tokenFile", the two models and "character" can be left out.
 struct AgentSettings
 {
     QUrl agent;
@@ -27,6 +28,12 @@ struct AgentSettings
     QMap<QString, QString> voices;
     QString hearModel = QStringLiteral("whisper-1");
     QString sayModel = QStringLiteral("tts-1");
+    // The character in the scene (#763), in the scene's units: how high it is, 0
+    // for a person or what fits the window, and where it stands from where people
+    // start, ahead of them and to their right
+    double characterSize = 0;
+    double characterAhead = 270;
+    double characterSide = 90;
     // How long until a service that is not there is looked for again. Not in the
     // file; another one for tests.
     int againMs = 3000;

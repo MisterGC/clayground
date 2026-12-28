@@ -631,6 +631,13 @@ void TestAgent::settingsThatCannotBeUsed_data()
     QTest::newRow("another word") << "{" + agent + "," + speech + R"(,"speach": {}})" << "does not know \"speach\"";
     QTest::newRow("another computer") << "{" + speech + R"(,"agent": {"address": "ws://192.168.1.2:1/x"}})"
                                       << "only a service on this computer";
+    QTest::newRow("a character") << "{" + agent + "," + speech + R"(,"character": {"size": 180, "side": -90}})" << "";
+    QTest::newRow("a character of letters") << "{" + agent + "," + speech + R"(,"character": {"size": "tall"}})"
+                                            << "a number for \"size\"";
+    QTest::newRow("a character of nothing") << "{" + agent + "," + speech + R"(,"character": {"size": 0}})"
+                                            << "a number for \"size\"";
+    QTest::newRow("a character with a name") << "{" + agent + "," + speech + R"(,"character": {"name": "Bo"}})"
+                                             << "does not know \"name\" in \"character\"";
     QTest::newRow("another scheme") << "{" + speech + R"(,"agent": {"address": "http://127.0.0.1:1/x"}})" << "ws://";
 }
 
@@ -644,6 +651,11 @@ void TestAgent::settingsThatCannotBeUsed()
     const auto settings = AgentSettings::read(file, &error);
     QCOMPARE(settings.isValid(), why.isEmpty());
     QVERIFY2(error.contains(why), qPrintable(error));
+    if (json.contains("180")) {
+        QCOMPARE(settings.characterSize, 180.);
+        QCOMPARE(settings.characterSide, -90.);
+        QCOMPARE(settings.characterAhead, 270.);
+    }
     if (!why.isEmpty())
         QVERIFY(error.startsWith("--agent: " + file));
     QVERIFY(!AgentSettings::read(m_dir->filePath("nowhere.json"), &error).isValid());

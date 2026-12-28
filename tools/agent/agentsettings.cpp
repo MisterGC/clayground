@@ -69,10 +69,12 @@ AgentSettings AgentSettings::read(const QString& path, QString* error)
     const QJsonObject all = document.object();
     const QJsonObject agent = all["agent"].toObject();
     const QJsonObject speech = all["speech"].toObject();
+    const QJsonObject character = all["character"].toObject();
     for (const QString& why : {
-             unknownKey(all, {"agent", "speech"}, {}),
+             unknownKey(all, {"agent", "speech", "character"}, {}),
              unknownKey(agent, {"address", "tokenFile"}, QStringLiteral(" in \"agent\"")),
              unknownKey(speech, {"address", "voices", "hearModel", "sayModel"}, QStringLiteral(" in \"speech\"")),
+             unknownKey(character, {"size", "ahead", "side"}, QStringLiteral(" in \"character\"")),
              wrongAddress(QUrl(agent["address"].toString()), QStringLiteral("ws"), QStringLiteral("agent")),
              wrongAddress(QUrl(speech["address"].toString()), QStringLiteral("http"), QStringLiteral("speech"))})
         if (!why.isEmpty())
@@ -88,6 +90,16 @@ AgentSettings AgentSettings::read(const QString& path, QString* error)
         out.tokenFile = QFileInfo(path).absoluteDir().filePath(out.tokenFile);
     out.hearModel = speech["hearModel"].toString(out.hearModel);
     out.sayModel = speech["sayModel"].toString(out.sayModel);
+    for (const auto& [key, to] : {std::pair{"size", &out.characterSize}, {"ahead", &out.characterAhead},
+                                  {"side", &out.characterSide}}) {
+        const QJsonValue value = character[QLatin1String(key)];
+        if (value.isUndefined())
+            continue;
+        if (!value.isDouble() || (to == &out.characterSize && value.toDouble() <= 0))
+            return refuse(QStringLiteral("needs a number for \"%1\" in \"character\", such as 165")
+                              .arg(QLatin1String(key)));
+        *to = value.toDouble();
+    }
     const QJsonObject voices = speech["voices"].toObject();
     for (auto it = voices.begin(); it != voices.end(); ++it)
         if (!it.value().toString().isEmpty())
