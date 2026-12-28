@@ -23,8 +23,10 @@ bool ScriptedAgent::listen()
             heard << QJsonDocument::fromJson(text.toUtf8()).object();
             emit came();
         });
-        send({{"type", "hello"}, {"protocol", protocol},
-              {"agent", QJsonObject{{"name", "test"}, {"model", "none"}, {"state", "ready"}}}});
+        QJsonObject agent{{"name", "test"}, {"model", "none"}, {"state", "ready"}};
+        if (canSearchWeb)
+            agent["canSearchWeb"] = *canSearchWeb;
+        send({{"type", "hello"}, {"protocol", protocol}, {"agent", agent}});
     });
     const bool ok = m_server->listen(QHostAddress::LocalHost, m_port);
     m_port = m_server->serverPort();

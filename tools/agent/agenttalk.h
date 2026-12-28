@@ -26,7 +26,8 @@ public:
         Hearing,        // the speech service turns the question into text
         Thinking,
         Writing,
-        Changing        // a file of the scene
+        Changing,       // a file of the scene
+        Searching       // the web
     };
     Q_ENUM(Phase)
 
@@ -57,6 +58,10 @@ public:
     // Off at first, and only this switches it
     void setMayChangeFiles(bool may);
     bool mayChangeFiles() const { return m_link.mayChangeFiles(); }
+    // So is this (#768), and it stays off with a service that cannot search
+    void setMaySearchWeb(bool may);
+    bool maySearchWeb() const { return m_link.maySearchWeb(); }
+    bool canSearchWeb() const { return m_link.canSearchWeb(); }
 
     Phase phase() const { return m_phase; }
     // Whether some of the answer is still to be turned into sound
@@ -68,7 +73,8 @@ public:
     // Which service is not there, and why; empty when both are
     QString missing() const;
 
-    static QString instructionsFor(const QString& sandbox);
+    // `searches` for an agent that can search the web
+    static QString instructionsFor(const QString& sandbox, bool searches = false);
     // A sentence as it is said: no marks of Markdown, in pieces that are not
     // too long
     static QStringList spoken(const QString& sentence);
@@ -81,6 +87,8 @@ signals:
     void hushed();
 
 private:
+    static QString instructions(const QString& sandbox, const QString& own, bool searches);
+    static QString ownInstructions(const QString& sandbox);
     void go(Phase phase);
     void understood(const SpeechService::Heard& heard, const QString& asker, const QJsonValue& pointsAt);
     void sayNext();

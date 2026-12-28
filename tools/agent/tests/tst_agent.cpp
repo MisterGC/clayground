@@ -59,6 +59,10 @@ private slots:
     void aNewQuestionWhileTheOldOneIsHeard();
     void anotherSandboxIsAnotherConversation();
     void theSwitchForFiles();
+    void theSwitchForTheWeb();
+    void aServiceThatCannotSearch_data();
+    void aServiceThatCannotSearch();
+    void anotherServiceThatCannotSearch();
     void anAgentThatCannotUseTheFolder();
     void aServiceThatIsNotThere();
     void theAgentGoesDuringAnAnswer();
@@ -343,6 +347,82 @@ void TestAgent::theSwitchForFiles()
     m_talk->setMayChangeFiles(false);
     QTRY_COMPARE(m_agent->heardOf("permit").size(), 2);
     QCOMPARE(m_agent->heardOf("permit").last()["mayChangeFiles"], QJsonValue(false));
+}
+
+void TestAgent::theSwitchForTheWeb()
+{
+    m_agent->canSearchWeb = true;
+    begin();
+    QVERIFY(m_talk->canSearchWeb());
+    QVERIFY(!m_talk->maySearchWeb());
+    const auto start = m_agent->heardOf("start").first();
+    QCOMPARE(start["maySearchWeb"], QJsonValue(false));
+    QVERIFY(start["instructions"].toString().contains("May search the web"));
+    m_talk->setMaySearchWeb(true);
+    askAndWait("How does it work?");
+    QCOMPARE(m_agent->heardOf("permit").size(), 1);
+    // Nothing is said about the files
+    QCOMPARE(m_agent->heardOf("permit").first(), QJsonObject({{"type", "permit"}, {"maySearchWeb", true}}));
+    QVERIFY(!m_talk->mayChangeFiles());
+    m_agent->state("searching");
+    QTRY_COMPARE(m_talk->phase(), AgentTalk::Searching);
+    m_agent->state("thinking");
+    QTRY_COMPARE(m_talk->phase(), AgentTalk::Thinking);
+    m_agent->end();
+    QTRY_COMPARE(m_talk->phase(), AgentTalk::Resting);
+    // It holds for another sandbox, and until it is switched off
+    m_talk->enter(m_dir->filePath("two/Sandbox.qml"));
+    QTRY_COMPARE(m_agent->heardOf("start").size(), 2);
+    QCOMPARE(m_agent->heardOf("start").last()["maySearchWeb"], QJsonValue(true));
+    m_talk->setMaySearchWeb(false);
+    QTRY_COMPARE(m_agent->heardOf("permit").size(), 2);
+    QCOMPARE(m_agent->heardOf("permit").last()["maySearchWeb"], QJsonValue(false));
+}
+
+void TestAgent::aServiceThatCannotSearch_data()
+{
+    QTest::addColumn<bool>("said");
+    QTest::newRow("says so") << true;
+    QTest::newRow("says nothing") << false;
+}
+
+void TestAgent::aServiceThatCannotSearch()
+{
+    QFETCH(bool, said);
+    if (said)
+        m_agent->canSearchWeb = false;
+    begin();
+    QVERIFY(!m_talk->canSearchWeb());
+    m_talk->setMaySearchWeb(true);
+    QVERIFY(!m_talk->maySearchWeb());
+    askAndWait();
+    QCOMPARE(m_agent->heardOf("permit").size(), 0);
+    const auto start = m_agent->heardOf("start").first();
+    QVERIFY(!start.contains("maySearchWeb"));
+    QVERIFY(!start["instructions"].toString().contains("web"));
+}
+
+void TestAgent::anotherServiceThatCannotSearch()
+{
+    m_agent->canSearchWeb = true;
+    begin();
+    m_talk->setMaySearchWeb(true);
+    QTRY_COMPARE(m_agent->heardOf("permit").size(), 1);
+    // The same one again: the switch is as it was
+    m_agent->close();
+    QTRY_VERIFY(!m_talk->missing().isEmpty());
+    QVERIFY(m_talk->maySearchWeb());
+    QVERIFY(m_agent->listen());
+    QTRY_COMPARE_WITH_TIMEOUT(m_agent->heardOf("start").size(), 2, 5000);
+    QCOMPARE(m_agent->heardOf("start").last()["maySearchWeb"], QJsonValue(true));
+    // And one that cannot: nothing is on that nobody sees
+    m_agent->close();
+    m_agent->canSearchWeb = false;
+    QTRY_VERIFY(!m_talk->missing().isEmpty());
+    QVERIFY(m_agent->listen());
+    QTRY_COMPARE_WITH_TIMEOUT(m_agent->heardOf("start").size(), 3, 5000);
+    QVERIFY(!m_agent->heardOf("start").last().contains("maySearchWeb"));
+    QVERIFY(!m_talk->maySearchWeb());
 }
 
 void TestAgent::anAgentThatCannotUseTheFolder()
