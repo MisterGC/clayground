@@ -161,7 +161,8 @@ they are there after the session and in the next one. The Dojo's log says where:
 ## Who can join, and what runs where
 
 What your friend sees is a program from your computer. It runs on theirs with
-their rights and could read their files, and so could every change you save.
+their rights and could read their files, and hear their microphone once they
+allowed that, and so could every change you save.
 That is why they are asked, by name, before anything is fetched. Join only
 somebody you trust, and share a code only with whom you mean.
 

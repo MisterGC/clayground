@@ -332,7 +332,8 @@ clay_app( my_room
 )
 ```
 
-The app asks for network access and nothing else. One that needs more names it,
+The app asks for network access and nothing else. `MICROPHONE "what for"` lets it
+ask for the microphone, on a Mac too. One that needs more names it,
 without the `android.permission.` in front: `ANDROID_PERMISSIONS
 CHANGE_WIFI_MULTICAST_STATE` lets others find a room it opens on the Wi-Fi. What
 takes more than a name, hand tracking for example, needs an
