@@ -47,6 +47,7 @@
 #include <QTemporaryDir>
 #include <QTest>
 #include <QTimer>
+#include <QVector3D>
 #include <QtEndian>
 #include <cstdio>
 #include <functional>
@@ -220,6 +221,7 @@ int headset(int argc, char** argv)
         now["actions"] = actions.value<QJSValue>().property("length").toInt();
         const auto* board = room() ? room()->property("agentBoard").value<QObject*>() : nullptr;
         now["board"] = board && board->property("visible").toBool();
+        now["boardX"] = board ? qRound(board->property("scenePosition").value<QVector3D>().x()) : 0;
         now["page"] = stage->property("page").toString();
         now["message"] = stage->property("message").toString();
         return now;
@@ -359,6 +361,8 @@ private slots:
     void aSaveCutsNothingOff();
     void onlyTheHostAsks();
     void aRefusalCanBeReadWhileTheAnswerGrows();
+    void theTextComesAlong();
+    void theTextGoesByItself();
     void theMarkStaysWithTheHeadset();
     void theAgentGoesAndTheSessionStays();
     void twoHeadsetsWithoutAnAgent_data();
@@ -695,6 +699,48 @@ void TestSessionAgent::aRefusalCanBeReadWhileTheAnswerGrows()
     QVERIFY(m_other->said("answer").size() > length + 20);
     // It is about that device, and nobody else reads it
     QCOMPARE(m_headset->said("notice"), "");
+}
+
+void TestSessionAgent::theTextComesAlong()
+{
+    host(WithAgent);
+    join("window");
+    mark("Quest 3");
+    TRY((*m_headset)["mine"].toBool());
+    askFromHeadset(1);
+    TRY((*m_headset)["board"].toBool());
+    QCOMPARE((*m_headset)["boardX"].toInt(), 0);
+    // It stands still to be read, also for a head that moves a little
+    m_headset->tell("locomotion.headPosition = Qt.vector3d(30, 160, 0)");
+    QTest::qWait(1600);
+    QCOMPARE((*m_headset)["boardX"].toInt(), 0);
+    m_headset->tell("locomotion.headPosition = Qt.vector3d(600, 160, 0)");
+    TRY((*m_headset)["boardX"].toInt() == 600);
+    QVERIFY((*m_headset)["board"].toBool());
+}
+
+void TestSessionAgent::theTextGoesByItself()
+{
+    host(WithAgent);
+    join("window");
+    mark("Quest 3");
+    TRY((*m_headset)["mine"].toBool());
+    askFromHeadset(1);
+    m_agent->sentence("That is a pump.");
+    m_agent->end();
+    TRY(m_headset->played() == 1 && m_other->played() == 1);
+    QElapsedTimer since;
+    since.start();
+    // Time to read it
+    while (since.elapsed() < AgentListener::kStaysMs - 3000) {
+        QTest::qWait(200);
+        QVERIFY2((*m_headset)["board"].toBool() && m_headset->said("answer") == "That is a pump."
+                     && m_other->said("answer") == "That is a pump.", qPrintable(trouble()));
+    }
+    QTRY_VERIFY2_WITH_TIMEOUT(!(*m_headset)["board"].toBool() && (*m_headset)["words"].toObject().isEmpty()
+                                  && (*m_other)["words"].toObject().isEmpty(), qPrintable(trouble()), 6000);
+    // The host has a button for that
+    QVERIFY(m_window->findChild<QLabel*>("agentAnswer")->isVisible());
 }
 
 void TestSessionAgent::theMarkStaysWithTheHeadset()
