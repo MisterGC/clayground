@@ -203,6 +203,15 @@ Model {
     property alias useToonShading: _material.useToonShading
 
     /*!
+        \qmlproperty real Box3D::glow
+        \brief How much of its own colour the box shows without any light, 0 to 1.
+
+        0 by default: a box in a scene without lights is black. It is added to
+        what the lights do and lights nothing else.
+    */
+    property alias glow: _material.glow
+
+    /*!
         \qmlproperty int Box3D::allEdges
         \readonly
         \brief Convenience constant for showing all edges.
@@ -235,6 +244,9 @@ Model {
             // Add basic lighting
             property real lighting: 1.0
             
+            // Of its own colour, without any light
+            property real glow: 0.0
+
             // Toon shading control
             // When true, applies cartoon-style lighting in the fragment shader
             property bool useToonShading: false

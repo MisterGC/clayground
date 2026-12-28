@@ -280,6 +280,7 @@ void MAIN()
     // have put under it - otherwise the head's border turns white where it runs
     // past an eye.
     BASE_COLOR = clayEdgeMix(c, skin, vUV, vFaceID, vBary);
+    EMISSIVE_COLOR = BASE_COLOR.rgb * glow;
 
     if (useToonShading) {
         METALNESS = 0.0;

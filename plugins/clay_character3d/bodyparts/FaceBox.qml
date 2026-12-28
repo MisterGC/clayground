@@ -76,6 +76,7 @@ Model {
     property alias edgeColor: _geometry.edgeColor
     property alias edgeMask: _geometry.edgeMask
     property alias useToonShading: _material.useToonShading
+    property alias glow: _material.glow
 
     readonly property int allEdges: Box3DGeometry.AllEdges
     readonly property int topEdges: Box3DGeometry.TopEdges
@@ -148,6 +149,7 @@ Model {
         CustomMaterial {
             id: _material
             property color baseColor: "red"
+            property real glow: 0.0
             property bool useToonShading: false
 
             vertexShader: "../face3d.vert"

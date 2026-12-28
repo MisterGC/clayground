@@ -1065,23 +1065,37 @@ BodyPartsGroup {
     */
     property real roundness: 0.0
 
+    /*!
+        \qmlproperty real Character::glow
+        \brief How much of its own colours the character shows without any light,
+               0 to 1. 0 by default.
+
+        For one that has to be seen in a scene whose lights are not made for it.
+
+        \sa Box3D::glow
+    */
+    property real glow: 0.0
+
     // Pushed down rather than bound, because the parts are built by Head, Arm
     // and Leg and threading a property through every one of the thirty-odd
     // boxes is thirty places to forget. Re-applied when the fingers arrive:
     // DetailedHand is loaded on demand and misses the pass that ran before it
     // existed, which shows up as one hard-edged hand on an otherwise round
     // character.
-    function _applyRoundness(node) {
+    function _applyLook(node) {
         for (const k of node.children) {
             if (k.bevel !== undefined)
                 k.bevel = _character.roundness
-            _character._applyRoundness(k)
+            if (k.glow !== undefined)
+                k.glow = _character.glow
+            _character._applyLook(k)
         }
     }
 
-    onRoundnessChanged: _character._applyRoundness(_character)
-    onDetailedHandsChanged: _character._applyRoundness(_character)
-    Component.onCompleted: _character._applyRoundness(_character)
+    onRoundnessChanged: _character._applyLook(_character)
+    onGlowChanged: _character._applyLook(_character)
+    onDetailedHandsChanged: _character._applyLook(_character)
+    Component.onCompleted: _character._applyLook(_character)
 
     /*!
         \qmlproperty real Character::detailThreshold
