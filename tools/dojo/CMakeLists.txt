@@ -25,6 +25,7 @@ PRIVATE
   claytoolscommon
   clayscene
   claysession
+  clayagent
   Qt::Core
   Qt::Quick
   Qt::QuickWidgets
@@ -36,4 +37,4 @@ PRIVATE
 # A sandbox can record (#760), and macOS asks with this text. The loader is a
 # program of its own.
 include(claymicrophone)
-clay_allow_microphone(${PROJECT_NAME} "A sandbox that runs in the Dojo can record what you say.")
+clay_allow_microphone(${PROJECT_NAME} "The Dojo records what you ask its agent, and a sandbox that runs in it can record what you say.")

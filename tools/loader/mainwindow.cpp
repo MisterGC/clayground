@@ -1,6 +1,7 @@
 // (c) Clayground Contributors - MIT License, see "LICENSE" file
 
 #include "mainwindow.h"
+#include "agentmode.h"
 #include "hotreloadcontainer.h"
 #include "clayliveloader.h"
 #include "clayinspector.h"
@@ -187,6 +188,8 @@ MainWindow::MainWindow(ClayLiveLoader* loader, QWidget *parent)
         startXr();
     if (m_liveLoader->shares() || m_liveLoader->joins())
         startSession();
+    if (m_liveLoader->agent().isValid())
+        startAgent();
 
     // Set initial sandbox or show alt message
     if (!m_liveLoader->altMessage().isEmpty() && m_liveLoader->altMessage() != "N/A") {
@@ -200,6 +203,8 @@ MainWindow::MainWindow(ClayLiveLoader* loader, QWidget *parent)
 
 MainWindow::~MainWindow()
 {
+    // Its microphone and its text go while there is a scene
+    delete m_agent;
     // Before the headset mode, whose engine and stage it uses
     if (m_liveLoader->joins())
         m_inspector->leaveSandbox();
@@ -333,6 +338,11 @@ void MainWindow::startSession()
                                 m_liveLoader, m_container, m_xr, centralWidget(), this);
     // Later: it is said from inside the network's own call
     connect(m_session, &SessionMode::reloadNeeded, this, &MainWindow::onRestarted, Qt::QueuedConnection);
+}
+
+void MainWindow::startAgent()
+{
+    m_agent = new AgentMode(m_liveLoader->agent(), m_liveLoader, m_container, centralWidget(), this);
 }
 
 void MainWindow::putLabSrcFirst(QQmlEngine* engine)

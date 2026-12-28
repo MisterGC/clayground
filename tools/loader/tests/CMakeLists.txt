@@ -48,6 +48,14 @@ add_executable(tst_annotations
     ../hotreloadcontainer.h
     ../mainwindow.cpp
     ../mainwindow.h
+    ../agentmode.cpp
+    ../agentmode.h
+    ../agentsound.cpp
+    ../agentsound.h
+    ../agentview.cpp
+    ../agentview.h
+    ../talkkey.cpp
+    ../talkkey.h
     ../retroeffect.cpp
     ../retroeffect.h
     ../notecard.cpp
@@ -79,6 +87,7 @@ target_link_libraries(tst_annotations PRIVATE
     claytoolscommon
     clayscene
     claysession
+    clayagent
     Qt6::Core
     Qt6::Test
     Qt6::Quick
@@ -117,6 +126,14 @@ if(NOT WIN32)
         ../hotreloadcontainer.h
         ../mainwindow.cpp
         ../mainwindow.h
+        ../agentmode.cpp
+        ../agentmode.h
+        ../agentsound.cpp
+        ../agentsound.h
+        ../agentview.cpp
+        ../agentview.h
+        ../talkkey.cpp
+        ../talkkey.h
         ../retroeffect.cpp
         ../retroeffect.h
         ../notecard.cpp
@@ -142,6 +159,7 @@ if(NOT WIN32)
         claytoolscommon
         clayscene
         claysession
+        clayagent
         Qt6::Core
         Qt6::Test
         Qt6::Quick

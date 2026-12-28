@@ -9,6 +9,14 @@ find_package(Qt6 REQUIRED COMPONENTS Core Quick QuickControls2 QuickWidgets Sql 
 add_executable(${PROJECT_NAME}
     main.cpp
     qmlres.qrc
+    agentmode.cpp
+    agentmode.h
+    agentsound.cpp
+    agentsound.h
+    agentview.cpp
+    agentview.h
+    talkkey.cpp
+    talkkey.h
     clayannotationstore.cpp
     clayannotationstore.h
     clayinspector.cpp
@@ -47,6 +55,7 @@ PRIVATE
   claytoolscommon
   clayscene
   claysession
+  clayagent
   Qt::Core
   Qt::Quick
   Qt::QuickControls2
@@ -57,7 +66,7 @@ PRIVATE
 
 # A sandbox can record (#760), and macOS asks with this text
 include(claymicrophone)
-clay_allow_microphone(${PROJECT_NAME} "A sandbox that runs in the Dojo can record what you say.")
+clay_allow_microphone(${PROJECT_NAME} "The Dojo records what you ask its agent, and a sandbox that runs in it can record what you say.")
 
 if(NOT EMSCRIPTEN AND BUILD_TESTING)
     add_subdirectory(tests)

@@ -63,6 +63,14 @@ void applyCliArgsToLoader(QCommandLineParser& parser, ClayLiveLoader& loader)
         loader.setShares(parser.isSet(SHARE_ARG));
         loader.setJoins(parser.isSet(JOIN_ARG));
         loader.setSessionName(parser.value(AS_ARG));
+        if (parser.isSet(AGENT_ARG)) {
+            QString error;
+            loader.setAgent(AgentSettings::read(parser.value(AGENT_ARG), &error));
+            if (!error.isEmpty()) {
+                fprintf(stderr, "%s\n", qPrintable(error));
+                ::exit(1);
+            }
+        }
 
         if (parser.isSet(LAB_SRC_ARG)) {
             QString error;
