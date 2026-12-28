@@ -242,6 +242,9 @@ int headset(int argc, char** argv)
         } else if (line.startsWith("raw ")) {
             // What a changed program could send
             joining.guest().sayAgent(QJsonDocument::fromJson(line.mid(4).toUtf8()).object().toVariantMap());
+        } else if (line.startsWith("scene ")) {
+            // Somebody uses a switch of the scene there
+            evaluate(scene.root(), line.mid(6));
         } else if (line.startsWith("note ")) {
             evaluate(joining.guest().notes(), line.mid(5));
         } else {
@@ -360,6 +363,8 @@ private slots:
     void theQuestionSaysWhatTheHeadsetPointsAt();
     void aSaveCutsNothingOff();
     void onlyTheHostAsks();
+    void theLanguageOfTheHeadsetsScene();
+    void everybodyReadsThatItSearches();
     void aRefusalCanBeReadWhileTheAnswerGrows();
     void theTextComesAlong();
     void theTextGoesByItself();
@@ -387,7 +392,11 @@ private:
     QString line() { return m_window->findChild<QLabel*>("agentLine")->text(); }
     AgentSound* sound() { return m_window->agent()->sound(); }
     int version() { return m_window->findChild<HotReloadContainer*>()->rootObject()->property("version").toInt(); }
-    void save(int version) { write(m_dir->filePath("room/Sandbox.qml"), QByteArray(kScene).replace("%1", QByteArray::number(version))); }
+    // `more` of its root's properties
+    void save(int version, const QByteArray& more = {})
+    {
+        write(m_dir->filePath("room/Sandbox.qml"), QByteArray(kScene).replace("%1", QByteArray::number(version) + "\n" + more));
+    }
 
     std::unique_ptr<QTemporaryDir> m_dir;
     std::unique_ptr<ScriptedAgent> m_agent;
@@ -665,6 +674,88 @@ void TestSessionAgent::onlyTheHostAsks()
     // The other one is marked: only one can be
     mark((*m_headset)["mine"].toBool() ? "Quest 3" : "Quest 3 (2)");
     TRY(!(*m_headset)["mine"].toBool() && (*m_other)["mine"].toBool());
+}
+
+void TestSessionAgent::theLanguageOfTheHeadsetsScene()
+{
+    const QByteArray german = "property string agentLanguage: \"de\"";
+    save(1, german);
+    host(WithAgent);
+    const auto shows = [&] { return button("agentLanguage")->text(); };
+    QCOMPARE(shows(), "Language: German");
+    join("headset");
+    mark("Quest 3");
+    TRY((*m_headset)["mine"].toBool() || (*m_other)["mine"].toBool());
+    if ((*m_other)["mine"].toBool())
+        std::swap(m_headset, m_other);
+
+    // Switched where the host stands, and not at the window
+    m_headset->tell("scene agentLanguage = 'en'");
+    TRY(shows() == "Language: English");
+    askFromHeadset(1);
+    QCOMPARE(m_speech->toldLanguage(), "en");
+    QVERIFY(m_agent->heardOf("ask").last()["text"].toString().endsWith("(Answer in English.)"));
+    TRY(m_other->said("question") == "What is this?");
+    m_agent->sentence("That is a pump.");
+    m_agent->end();
+    TRY(m_headset->played() == 1 && m_other->played() == 1);
+    QCOMPARE(m_speech->spoken.last()["voice"].toString(), "ben");
+
+    // The others have the same scene, and theirs is their own matter
+    m_other->tell("scene agentLanguage = 'nl'");
+    m_other->tell("raw {\"agent\":\"scene\",\"l\":\"nl\"}");
+    QTest::qWait(300);
+    QCOMPARE(shows(), "Language: English");
+
+    // Chosen at the window, and asked in the headset
+    auto actions = button("agentLanguage")->menu()->actions();
+    QCOMPARE(actions.first()->text(), "German");
+    actions.first()->trigger();
+    QTRY_COMPARE(shows(), "Language: German");
+    askFromHeadset(2);
+    QCOMPARE(m_speech->toldLanguage(), "de");
+    m_agent->sentence("Eine Pumpe.");
+    m_agent->end();
+    TRY(m_headset->played() == 2 && m_other->played() == 2);
+    QCOMPARE(m_speech->spoken.last()["voice"].toString(), "anna");
+
+    // A save: it begins in German again there, and nobody has switched it
+    actions = button("agentLanguage")->menu()->actions();
+    actions[1]->trigger();
+    QTRY_COMPARE(shows(), "Language: English");
+    save(2, german);
+    TRY((*m_headset)["version"].toInt() == 2 && (*m_other)["version"].toInt() == 2);
+    QTest::qWait(300);
+    QCOMPARE(shows(), "Language: English");
+
+    // The headset leaves, and the scene at the window is what is left
+    m_headset->tell("scene agentLanguage = 'nl'");
+    TRY(shows() == "Language: Dutch");
+    m_headset->tell("leaveAsked()");
+    TRY(shows() == "Language: German");
+}
+
+void TestSessionAgent::everybodyReadsThatItSearches()
+{
+    m_agent->canSearchWeb = true;
+    host(WithAgent);
+    join("window");
+    mark("Quest 3");
+    TRY((*m_headset)["mine"].toBool());
+    QVERIFY(button("agentMaySearch")->isVisible() && !button("agentMaySearch")->isChecked());
+    button("agentMaySearch")->click();
+    askFromHeadset(1);
+    // Before the question, so it counts for it
+    QCOMPARE(m_agent->heard[m_agent->heard.size() - 2],
+             QJsonObject({{"type", "permit"}, {"maySearchWeb", true}}));
+    m_agent->state("searching");
+    TRY(m_headset->said("doing") == "The agent searches the web ..." && m_other->said("doing") == "The agent searches the web ...");
+    TRY((*m_headset)["board"].toBool());
+    QCOMPARE(line(), "The agent searches the web ...");
+    m_agent->state("writing");
+    m_agent->sentence("From the web: it turns.");
+    m_agent->end();
+    TRY(m_headset->said("doing").isEmpty() && m_headset->said("answer") == "From the web: it turns.");
 }
 
 // It is then that somebody else tries the button, too
