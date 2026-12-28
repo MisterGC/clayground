@@ -5,6 +5,7 @@
 #include <QEvent>
 #include <QHBoxLayout>
 #include <QLabel>
+#include <QMenu>
 #include <QPushButton>
 #include <QScrollArea>
 #include <QScrollBar>
@@ -29,6 +30,9 @@ AgentBar::AgentBar(QWidget* parent)
     , m_line(plainLabel("agentLine", this))
     , m_may(new QPushButton(QStringLiteral("May change files"), this))
     , m_button(new QPushButton(this))
+    , m_headset(new QPushButton(this))
+    , m_headsets(new QMenu(m_headset))
+    , m_here(new QPushButton(QStringLiteral("Sound here"), this))
 {
     setObjectName("agentBar");
     setAttribute(Qt::WA_StyledBackground);
@@ -38,6 +42,7 @@ AgentBar::AgentBar(QWidget* parent)
                   "QLabel { color: #eaeaea; font-size: 13px; background: transparent; }"
                   "QPushButton { color: white; background-color: #2a3f6f; padding: 4px 12px;"
                   " border: 1px solid #53617e; border-radius: 4px; }"
+                  "#agentSoundHere:checked { background-color: #3d7bd9; }"
                   "#agentMayChange:checked { background-color: #ffb020; color: #101420; }");
     // A long line does not make the window wider
     m_line->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
@@ -47,10 +52,20 @@ AgentBar::AgentBar(QWidget* parent)
     // The keyboard belongs to the sandbox
     m_may->setFocusPolicy(Qt::NoFocus);
     m_button->setFocusPolicy(Qt::NoFocus);
+    m_headset->setObjectName("agentHeadset");
+    m_headset->setFocusPolicy(Qt::NoFocus);
+    m_headset->setMenu(m_headsets);
+    m_headset->hide();
+    m_here->setObjectName("agentSoundHere");
+    m_here->setFocusPolicy(Qt::NoFocus);
+    m_here->setCheckable(true);
+    m_here->hide();
     auto* row = new QHBoxLayout(this);
     row->setContentsMargins(10, 6, 10, 6);
     row->addWidget(m_line, 1);
     row->addWidget(m_button);
+    row->addWidget(m_headset);
+    row->addWidget(m_here);
     row->addWidget(m_may);
     // The place stays when it is not needed: a line that jumps is not read
     auto keep = m_button->sizePolicy();
@@ -61,6 +76,46 @@ AgentBar::AgentBar(QWidget* parent)
     m_button->hide();
     connect(m_may, &QPushButton::toggled, this, &AgentBar::mayChangeAsked);
     connect(m_button, &QPushButton::clicked, this, &AgentBar::pressed);
+    connect(m_here, &QPushButton::toggled, this, &AgentBar::soundHereAsked);
+}
+
+void AgentBar::offerHeadsets(const QList<AgentShare::Headset>& headsets)
+{
+    // It may be open, and an answer comes in many small pieces
+    if (headsets == m_offered)
+        return;
+    m_offered = headsets;
+    // Names come from other devices, and "&" would be a key to press
+    const auto plain = [](QString name) { return name.replace(u'&', QStringLiteral("&&")); };
+    QString mine;
+    m_headsets->clear();
+    const auto add = [this](const QString& text, const QString& node, bool checked) {
+        auto* action = m_headsets->addAction(text);
+        action->setCheckable(true);
+        action->setChecked(checked);
+        connect(action, &QAction::triggered, this, [this, node] { emit headsetPicked(node); });
+    };
+    for (const auto& one : headsets) {
+        add(plain(one.name), one.node, one.mine);
+        if (one.mine)
+            mine = plain(one.name);
+    }
+    add(QStringLiteral("None of them"), {}, mine.isEmpty());
+    m_headset->setText(mine.isEmpty() ? QStringLiteral("Which headset is mine?")
+                                      : QStringLiteral("My headset: %1").arg(mine));
+    m_headset->setVisible(!headsets.isEmpty());
+}
+
+void AgentBar::offerSoundHere(bool offered)
+{
+    if (!offered)
+        m_here->setChecked(false);
+    m_here->setVisible(offered);
+}
+
+bool AgentBar::soundHere() const
+{
+    return m_here->isChecked();
 }
 
 void AgentBar::say(const QString& text, Look look)

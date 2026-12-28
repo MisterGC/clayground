@@ -47,8 +47,9 @@ bool isModifier(int key)
 }
 } // namespace
 
-TalkKey::TalkKey(QObject* parent)
+TalkKey::TalkKey(QObject* parent, Reach reach)
     : QObject(parent)
+    , m_reach(reach)
 {
     // Before any window has it: which one has the keyboard does not matter
     qApp->installEventFilter(this);
@@ -81,7 +82,7 @@ bool TalkKey::eventFilter(QObject*, QEvent* event)
             m_alone = true;
             emit pressed();
         }
-        return true;
+        return m_reach == Takes;
     }
     case QEvent::KeyRelease: {
         const auto* key = static_cast<QKeyEvent*>(event);
@@ -91,11 +92,11 @@ bool TalkKey::eventFilter(QObject*, QEvent* event)
             return false;
         // Some systems repeat it while it is held
         if (key->isAutoRepeat())
-            return true;
+            return m_reach == Takes;
         m_down = false;
         if (std::exchange(m_alone, false))
             emit released();
-        return true;
+        return m_reach == Takes;
     }
     case QEvent::MouseButtonPress:
     case QEvent::MouseButtonDblClick:

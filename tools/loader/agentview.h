@@ -1,9 +1,12 @@
 // (c) Clayground Contributors - MIT License, see "LICENSE" file
 #pragma once
 
+#include <agentshare.h>
+
 #include <QWidget>
 
 class QLabel;
+class QMenu;
 class QPushButton;
 class QScrollArea;
 
@@ -22,10 +25,18 @@ public:
     void showMayChange(bool may);
     // The button that ends the answer, or takes its text away; none for ""
     void offer(const QString& button);
+    // In a session (#762): which of these is the headset of whoever sits here.
+    // Nothing for none.
+    void offerHeadsets(const QList<AgentShare::Headset>& headsets);
+    // The answer is heard in that headset, and here as well when they want it
+    void offerSoundHere(bool offered);
+    bool soundHere() const;
 
 signals:
     void mayChangeAsked(bool may);
     void pressed();
+    void headsetPicked(const QString& node);
+    void soundHereAsked(bool here);
 
 private:
     void put();
@@ -34,6 +45,10 @@ private:
     QLabel* m_line;
     QPushButton* m_may;
     QPushButton* m_button;
+    QPushButton* m_headset;
+    QMenu* m_headsets;
+    QList<AgentShare::Headset> m_offered;
+    QPushButton* m_here;
     QString m_text;
     int m_look = -1;
 };
