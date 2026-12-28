@@ -3,6 +3,7 @@
 
 #include "talkkey.h"
 
+#include <agentshare.h>
 #include <agentsound.h>
 #include <agenttalk.h>
 #include <pushtotalk.h>
@@ -64,4 +65,7 @@ private:
     QJsonValue m_pointedAt;     // when the key went down
     // How long the others still hear what they were sent
     QTimer m_elsewhere;
+    // With --xr --share they read it in the headset, where nothing puts it away
+    AgentWords m_words;
+    QTimer m_stays;
 };

@@ -93,7 +93,8 @@ void AgentBar::offerHeadsets(const QList<AgentShare::Headset>& headsets)
         auto* action = m_headsets->addAction(text);
         action->setCheckable(true);
         action->setChecked(checked);
-        connect(action, &QAction::triggered, this, [this, node] { emit headsetPicked(node); });
+        // Later: it makes this list anew, and with it this action
+        connect(action, &QAction::triggered, this, [this, node] { emit headsetPicked(node); }, Qt::QueuedConnection);
     };
     for (const auto& one : headsets) {
         add(plain(one.name), one.node, one.mine);
