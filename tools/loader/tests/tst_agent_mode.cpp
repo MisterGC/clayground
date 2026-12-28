@@ -80,6 +80,7 @@ private slots:
     void theSwitchForTheWeb();
     void theChoiceOfTheLanguage();
     void theChoiceFollowsTheScene();
+    void theLanguageOfAnotherSandbox();
     void aVoiceIsChangedWithoutANewStart();
     void aServiceThatIsNotThere();
     void silenceIsNotAsked();
@@ -651,6 +652,32 @@ void TestAgentMode::theChoiceFollowsTheScene()
     m_loader->restartSandbox(1);
     QTRY_COMPARE(root()->property("version").toInt(), 100);
     QTRY_COMPARE(shows(), "Language: as spoken");
+}
+
+void TestAgentMode::theLanguageOfAnotherSandbox()
+{
+    const auto scene = [&](const char* folder, const QByteArray& language) {
+        write(m_dir->filePath(QLatin1String(folder) + "/Sandbox.qml"),
+              "import QtQuick\nItem { property int version: 1; property string agentLanguage: \"" + language + "\" }\n");
+    };
+    const auto shows = [&] { return button("agentLanguage")->text(); };
+    scene("one", "de");
+    scene("two", "en");
+    start();
+    QTRY_COMPARE(shows(), "Language: German");
+    // Without a save, there and back
+    m_loader->restartSandbox(1);
+    QTRY_COMPARE(shows(), "Language: English");
+    QCOMPARE(root()->property("agentLanguage").toString(), "en");
+    m_loader->restartSandbox(0);
+    QTRY_COMPARE(shows(), "Language: German");
+    // What was chosen holds for the other one as well
+    choose("English");
+    QTRY_COMPARE(shows(), "Language: English");
+    m_loader->restartSandbox(1);
+    m_loader->restartSandbox(0);
+    QTRY_COMPARE(root()->property("agentLanguage").toString(), "de");
+    QCOMPARE(shows(), "Language: English");
 }
 
 void TestAgentMode::aVoiceIsChangedWithoutANewStart()
