@@ -2,10 +2,15 @@
 
 #include "claythings.h"
 
+#include <QJSValue>
 #include <QMatrix4x4>
 #include <QMetaProperty>
+#include <QPointF>
+#include <QQmlContext>
 #include <QQmlEngine>
+#include <QQmlExpression>
 #include <QQmlListReference>
+#include <QQuickItem>
 #include <QSet>
 #include <QVariant>
 #include <functional>
@@ -139,6 +144,48 @@ std::optional<QVector3D> middleOf(QObject* thing)
     if (box.any)
         return (box.low + box.high) / 2;
     return thing->property("scenePosition").value<QVector3D>();
+}
+
+std::optional<QVector3D> seenAt(QQuickItem* view, const QPointF& pixel, const QQmlEngine* engine)
+{
+    auto* context = view ? QQmlEngine::contextForObject(view) : nullptr;
+    if (!context)
+        return std::nullopt;
+    // Gathered in JS, as resolve3d() does: a list of objects from here is none of
+    // models for pickSubset. One without a material is there to be picked only.
+    QQmlExpression expression(context, view, QStringLiteral(
+        "(function(){"
+        "var out = [];"
+        "function walk(n, opacity){"
+        "  for (var i = 0; i < n.children.length && out.length < 20000; ++i) {"
+        "    var c = n.children[i];"
+        "    var o = opacity * (c.opacity === undefined ? 1 : c.opacity);"
+        "    if (!c.visible || o < 0.1) continue;"
+        "    if (c.materials !== undefined && c.materials.length > 0 && !c.instancing) out.push(c);"
+        "    walk(c, o);"
+        "  }"
+        "}"
+        "walk(scene, 1);"
+        "return out.length ? pickSubset(%1, %2, out).map("
+        "  function(r) { return [r.objectHit, r.scenePosition, r.distance]; }) : [];})()")
+        .arg(pixel.x()).arg(pixel.y()));
+    const auto listOf = [](const QVariant& value) {
+        return value.metaType() == QMetaType::fromType<QJSValue>() ? value.value<QJSValue>().toVariant().toList()
+                                                                   : value.toList();
+    };
+    std::optional<QVector3D> nearest;
+    double least = 0;
+    const auto hits = listOf(expression.evaluate());
+    for (const QVariant& hit : hits) {
+        const QVariantList met = listOf(hit);
+        const auto* thing = met.value(0).value<QObject*>();
+        const double distance = met.value(2).toDouble();
+        if (!thing || (qmlEngine(thing) && qmlEngine(thing) != engine) || (nearest && distance >= least))
+            continue;
+        least = distance;
+        nearest = met.value(1).value<QVector3D>();
+    }
+    return nearest;
 }
 
 QObject* cameraOf(QObject* view)

@@ -6,7 +6,9 @@
 #include <optional>
 
 class QObject;
+class QPointF;
 class QQmlEngine;
+class QQuickItem;
 
 namespace ClayScene {
 
@@ -35,5 +37,11 @@ std::optional<QVector3D> middleOf(QObject* thing);
 // What this View3D is seen through: its camera, or when it names none the first
 // one in its scene, as Qt does. Null without one.
 QObject* cameraOf(QObject* view);
+
+// Where the nearest thing is that is drawn in this pixel of the View3D (#763),
+// whether it is marked as pickable or not. pointedAt() says what somebody means
+// there, and takes what is marked first. Not seen are what `engine` did not make
+// and, as nothing can pick it, what is drawn as instances.
+std::optional<QVector3D> seenAt(QQuickItem* view, const QPointF& pixel, const QQmlEngine* engine);
 
 } // namespace ClayScene
