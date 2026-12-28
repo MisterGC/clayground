@@ -12,6 +12,7 @@
 #include <QTemporaryDir>
 #include <QWebSocketServer>
 #include <memory>
+#include <optional>
 
 class QTcpSocket;
 class QWebSocket;
@@ -36,6 +37,8 @@ public:
     QList<QJsonObject> heardOf(const QString& type) const;
     QByteArray authorization;
     int protocol = 1;
+    // Left out of the first message when it is not said, as an older service does
+    std::optional<bool> canSearchWeb;
 
     void send(const QJsonObject& message);
     // The usual beginning of an answer to the last question, and its end

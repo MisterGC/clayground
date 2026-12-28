@@ -6,6 +6,7 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QHash>
 #include <QRegularExpression>
 
 namespace {
@@ -14,6 +15,7 @@ const char* const kInstructions = R"(You talk with somebody who is looking at a 
 They speak to you, and your answer is read aloud to them, sentence by sentence, while you write it. So:
 
 - Answer in the language of the question.
+- Begin with a short sentence of about ten words that already answers. It is spoken once it is finished, and until then they hear nothing.
 - Answer in one to three short sentences. Say more only when you are asked for it.
 - Write what can be spoken: whole sentences in plain words. No Markdown, no lists, no code, no file names or line numbers unless they are asked for.
 - What they said was turned into text by a machine. When a word makes no sense, think of one that sounds like it.
@@ -25,6 +27,13 @@ About changes to the scene:
 - Change something only when they ask for it. Say in one short sentence what you are going to do, then do it, then say that it is done.
 - Make the smallest change that does it, and leave everything else as it is.
 - When you may not change files, say that the switch "May change files" under the scene allows it. When something is outside the folder, say that you cannot change it.
+)";
+
+const char* const kAboutTheWeb = R"(
+About searching the web:
+
+- You may search only while the switch "May search the web" under the scene is on. When a question needs it and you may not, say that this switch allows it.
+- Never put names, places, numbers or other text from the files of the scene into a search, unless they said it in the question.
 )";
 
 double seconds(const QElapsedTimer& since)
@@ -47,7 +56,8 @@ AgentTalk::AgentTalk(const AgentSettings& settings, QObject* parent)
     connect(&m_link, &AgentLink::stateCame, this, [this](const QString& id, const QString& state) {
         if (id != m_id)
             return;
-        go(state == QLatin1String("writing") ? Writing : state == QLatin1String("changing") ? Changing : Thinking);
+        static const QHash<QString, Phase> phases{{"writing", Writing}, {"changing", Changing}, {"searching", Searching}};
+        go(phases.value(state, Thinking));
     });
     connect(&m_link, &AgentLink::textCame, this, [this](const QString& id, const QString& text) {
         if (id != m_id)
@@ -90,23 +100,36 @@ void AgentTalk::enter(const QString& sandbox)
         forget();
     }
     m_sandbox = sandbox;
-    m_link.begin(instructionsFor(sandbox), QFileInfo(sandbox).absolutePath());
+    const QString own = ownInstructions(sandbox);
+    m_link.begin(instructions(sandbox, own, false), instructions(sandbox, own, true), QFileInfo(sandbox).absolutePath());
 }
 
-QString AgentTalk::instructionsFor(const QString& sandbox)
+QString AgentTalk::instructionsFor(const QString& sandbox, bool searches)
+{
+    return instructions(sandbox, ownInstructions(sandbox), searches);
+}
+
+QString AgentTalk::instructions(const QString& sandbox, const QString& own, bool searches)
 {
     QString out = QString::fromUtf8(kInstructions);
+    if (searches)
+        out += QString::fromUtf8(kAboutTheWeb);
     out += QStringLiteral("\nThe scene that is shown is the file %1.\n").arg(QFileInfo(sandbox).fileName());
+    return own.isEmpty() ? out : out + QStringLiteral("\nWhoever made the scene says about it:\n\n") + own;
+}
+
+QString AgentTalk::ownInstructions(const QString& sandbox)
+{
     QFile own(QFileInfo(sandbox).absoluteDir().filePath(QLatin1String(kOwnInstructions)));
     if (!own.open(QIODevice::ReadOnly))
-        return out;
+        return {};
     if (own.size() > kMostInstructions) {
         qWarning().noquote() << "agent:" << own.fileName() << "is longer than"
                              << kMostInstructions / 1024 << "KB and is not sent";
-        return out;
+        return {};
     }
     qInfo().noquote() << "agent: instructions of the scene from" << own.fileName();
-    return out + QStringLiteral("\nWhoever made the scene says about it:\n\n") + QString::fromUtf8(own.readAll());
+    return QString::fromUtf8(own.readAll());
 }
 
 void AgentTalk::setMayChangeFiles(bool may)
@@ -115,6 +138,15 @@ void AgentTalk::setMayChangeFiles(bool may)
         return;
     m_link.setMayChangeFiles(may);
     qInfo().noquote() << "agent:" << (may ? "may change files from the next question on" : "may not change files");
+    emit changed();
+}
+
+void AgentTalk::setMaySearchWeb(bool may)
+{
+    if (m_link.maySearchWeb() == may)
+        return;
+    m_link.setMaySearchWeb(may);
+    qInfo().noquote() << "agent:" << (maySearchWeb() ? "may search the web from the next question on" : "may not search the web");
     emit changed();
 }
 
