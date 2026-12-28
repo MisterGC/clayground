@@ -782,6 +782,74 @@ at most twice a second, and the first that opens takes over from where the
 clock is. `SoftSynth` and `Music` have outputs of their own and do not run
 on this clock.
 
+### Recording and playing speech
+
+`SpeechRecorder` records what somebody says while a button is held, and
+`SpeechPlayer` plays it, or any other voice:
+
+```qml
+SpeechRecorder {
+    id: recorder
+    onRecorded: (wav) => player.play(wav)
+    onFailed: (why) => console.log(why)
+}
+SpeechPlayer {
+    id: player
+    onFinished: (toTheEnd) => console.log(toTheEnd ? "played" : "not to the end")
+}
+MouseArea {
+    onPressed: recorder.start()
+    onReleased: recorder.stop()
+}
+```
+
+- **The microphone is open only from `start()` to `stop()`** or `cancel()`,
+  which forgets the recording. It is closed after `maxDuration`, a minute by
+  default, and when the app is no longer in front. `SpeechState.recording` is
+  true while any `SpeechRecorder` in the process records, and an `XrScene`
+  shows it by itself.
+- **The first `start()` may only ask** for the permission. It records
+  nothing then: the question takes the hand off the button. `permission` is
+  `"undecided"`, `"granted"` or `"denied"`, and an app that was denied runs on.
+- **A recording is a WAV in memory**: 16 kHz, one channel, 16 bit, some 32 KB a
+  second. Nothing writes it to a file. `loudness` and `peak` say in dBFS how
+  loud it was, `level` while it records.
+- **`SpeechPlayer` plays bytes or a file**, `play(wav)` or `source` and `play()`,
+  one at a time. It follows `SoundMixer.voiceVolume`.
+- **With the device's volume at 0 a voice plays to its end and nobody hears it.**
+  On Android `SpeechState.deviceVolume` says how loud the device is set, 0 to 1, and
+  `silenced` that it is at 0; elsewhere it is -1, not known.
+
+Both write what they did to the log:
+
+```
+speech: recorded 2.4 s in 2.5 s from Built-in Microphone, loudness -27 dBFS, peak -9 dBFS, device volume 53 %
+speech: played 2.4 s to its end, device volume 53 %
+```
+
+An app has to say what it wants the microphone for, in its `clay_app()` call;
+macOS shows the sentence in its question, and on Android the app may ask then:
+
+```cmake
+clay_app( my_app
+    MICROPHONE "It records your question while you hold the button."
+    ...
+)
+```
+
+A sandbox in the Dojo needs no such line: `claydojo` has a text of its own.
+
+For a test, or where nobody speaks, `CLAY_MICROPHONE_FILE=question.wav` puts a
+file in the microphone's place: it is heard from its start at its own pace, silence
+follows, and nobody is asked. Together with `CLAY_SOUND_MUTE=1` a whole
+question and answer runs without a microphone and without a sound.
+
+`examples/xr-voice` is a small scene with both, for a window and a Quest 3.
+
+> **Status.** Run on a Mac with a file in place of the microphone. Nobody has
+> spoken into it or heard it yet, on a Mac or in a headset. It does nothing in a
+> browser, and iOS apps have no text for the question.
+
 ### Echo and reverb per bus
 
 Every bus has an echo and a small reverb, both off by default; a bus with

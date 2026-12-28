@@ -57,6 +57,11 @@ set(CPP_SRC
     src/bus_effect_objects.cpp src/bus_effect_objects.h
     src/sound.cpp src/sound.h
     src/music.cpp src/music.h
+    src/speech_format.cpp src/speech_format.h
+    src/microphone.cpp src/microphone.h
+    src/speech_state.cpp src/speech_state.h
+    src/speech_recorder.cpp src/speech_recorder.h
+    src/speech_player.cpp src/speech_player.h
     src/chiptracker.cpp src/chiptracker.h
     src/chipmood.cpp src/chipmood.h)
 
