@@ -5,8 +5,9 @@ permalink: /docs/manual/agent/
 ---
 
 While a sandbox runs in the Dojo you hold a key, ask something about it, let go and
-hear the answer. If you allow it, the agent changes the sandbox's files, and the
-scene shows the change as after any save of yours.
+hear the answer. In a 3D scene a character stands for the agent: it looks at you while you
+speak, thinks, and points at what it talks about. If you allow it, the agent changes the
+sandbox's files, and the scene shows the change as after any save of yours.
 
 > **Status.** Tried with recorded questions in German and English, a real speech
 > service and a scripted agent. Nobody has spoken to it yet.
@@ -42,6 +43,7 @@ is as it always was: it looks at no key and connects to nothing.
 | `agent.tokenFile` | A file with the token it asks for; a path that is not absolute starts at the settings file. Leave it out for a service without one |
 | `speech.address` | The speech service |
 | `speech.voices` | The voice for each language, by the language's code. Its names are the service's |
+| `character.size`, `character.ahead`, `character.side` | Optional: how high the [character](#the-character-in-the-scene) is, and how far ahead and to the right of where people start it stands, in the scene's units: 165, 270 and 90 for a person. A negative `side` is to the left |
 | `speech.hearModel`, `speech.sayModel` | The models to ask for, `whisper-1` and `tts-1` when left out. Many local services ignore them |
 
 Both addresses have to be of this computer, because your voice and the token go there
@@ -76,6 +78,43 @@ The line under the scene says what goes on.
   instance.
 
 A question is a minute long at most.
+
+## The character in the scene
+
+While the agent's service is connected, a character stands in every sandbox that has a 3D view.
+Your sandbox needs nothing for it and does not know of it. Without the service nobody is there,
+and in a sandbox without a 3D view the answer is text and voice alone.
+
+> **Status.** Looked at in the Dojo's window, with scripted answers, in Clayground's examples and
+> labs. Nobody has seen it in a headset yet.
+
+| It | shows it by |
+|---|---|
+| listens | looking at you and nodding, with green bars moving over its head |
+| thinks | looking up and away, with three blue dots over its head. It begins when you let go |
+| speaks | moving its mouth and its hands, or pointing |
+| changes the scene | turning to the thing and working, with an amber wheel over its head |
+
+- **It points at things by their name.** The Dojo tells the agent every `objectName` in the 3D
+  scene, up to 200, and the agent marks the one it means in its answer. The character stretches
+  out its arm when that sentence begins, and a blue beam goes from its finger to the thing. The mark
+  is neither shown nor spoken. What you pointed at yourself it can show without a name. So it pays to
+  give names to what people will talk about.
+- **The text stands over its head**, and moves there with your view. While the character is not
+  in the picture, the text is at the lower edge of the scene.
+- **The voice comes from where it stands**: from the left or the right, and a little quieter from
+  far off.
+- **Where it stands.** A person of 165 units, to the right of where people start and a little
+  ahead, or to the left when something is there. In a window a scene can have any size, so when a
+  person would not be seen there it gets the size that fits and stands at the edge of the picture,
+  clear of the panels. If you have turned away when you ask, it comes into the picture. With
+  `character.size` in the settings it has that size and keeps its place.
+- **After a save** it is still there and goes on with what it did. It is no part of the scene: it
+  adds no light, no pointer meets it, and you can walk through it. It casts a shadow where your
+  lights do.
+
+What the character cannot know: a scene that draws many things as one, as instances for example,
+hides behind them what stands there, and none of them has a name of its own.
 
 ## What it may change
 
@@ -148,7 +187,7 @@ seconds:
 | `type` | Fields | Meaning |
 |---|---|---|
 | `start` | `instructions`, `folder`, `mayChangeFiles` | A new conversation that knows nothing of the one before. `folder` is absolute |
-| `ask` | `id`, `text`, `asker`, `pointsAt` | A question. The `id` is new for every question. It can come right after `start`. `pointsAt` is what they point at, an object with `name`, `kind` (its type) and `source` (the file it is in), each left out when it is not known. An empty object is something that nothing is known of; without `pointsAt` they point at nothing |
+| `ask` | `id`, `text`, `asker`, `pointsAt` | A question. The `id` is new for every question. It can come right after `start`. `pointsAt` is what they point at, an object with `name`, `kind` (its type) and `source` (the file it is in), each left out when it is not known. An empty object is something that nothing is known of; without `pointsAt` they point at nothing. The text can end in a line of its own in square brackets with the names in the scene, the first time and whenever they are others |
 | `stop` | `id` | The answer to this question is not wanted any more. The conversation goes on |
 | `permit` | `mayChangeFiles` | From the next question on; the conversation goes on |
 
@@ -161,7 +200,7 @@ seconds:
 | `closed` | `message` | There is no conversation, or no longer. The Dojo sends a new `start` before the next question |
 | `state` | `id`, `state` | What the agent does: `thinking`, `writing`, or `changing` a file |
 | `text` | `id`, `text` | A piece of the answer, which can end within a word. All of them in their order are the answer |
-| `sentence` | `id`, `text` | A whole sentence of what came as `text`, to be spoken at once |
+| `sentence` | `id`, `text` | A whole sentence of what came as `text`, to be spoken at once. A name in double square brackets, in `text` and here, is what the character points at with this sentence; the instructions tell the agent so |
 | `changed` | `id`, `path` | A file was changed |
 | `end` | `id`, `result`, `message` | The question is over: `answered`, `stopped`, or `failed`, and `message` says why |
 | `error` | `message` | A message could not be used |

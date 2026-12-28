@@ -62,8 +62,8 @@ without a computer. Type the code on its board with a controller. A on the right
 controller brings the board back, to leave.
 
 It has to be the same version of Clayground as the other one's Dojo, so install it
-again after an update. That includes the changes that brought the pointers, the notes and the
-agent: an app or a Dojo from before says when joining that the two do not fit together.
+again after an update. That includes the changes that brought the pointers, the notes, the
+agent and its character: an app or a Dojo from before says when joining that the two do not fit together.
 
 ### With you in the headset
 
@@ -183,8 +183,12 @@ answer, each from their own device, and reads the question and the answer.
   "paint this red" is understood. It counts what the beam is on when you let go, or when you began
   if it is on nothing then.
 - **A short press of B** stops the answer for everybody.
-- **The text** stands below your line of sight in a headset, and comes along when you walk on. It
-  goes 15 seconds after the answer has ended.
+- **Everybody sees the agent's [character](../agent/#the-character-in-the-scene)** at the same
+  place, beside where people start. It looks at your eyes while you speak, and thinks from the moment
+  you let go of B. Each of you hears its voice from where it stands.
+- **The text** stands over the character's head. From more than some 6 m away it stands below your
+  line of sight instead and comes along when you walk on, and so does what is said about your headset
+  alone. It goes 15 seconds after the answer has ended.
 - **At your computer** you can still ask with the key. The answer is heard there only while no
   headset is marked, so you do not hear it twice; *Sound here* switches it on again.
 - **Whether it may change files** is switched under the scene, as without a session. What it
@@ -194,8 +198,8 @@ Only you can ask, because it is your agent. Somebody else who presses B is told 
 microphone stays closed. The mark holds until you take it away, the headset leaves, or your Dojo
 starts again.
 
-Without `--agent`, or while one of its services is not there, a session is as it always was:
-nothing about an agent shows, and B does nothing.
+Without `--agent`, or while the agent's service is not there, a session is as it always was:
+nothing about an agent shows, no character is there, and B does nothing.
 
 ## Who can join, and what runs where
 
