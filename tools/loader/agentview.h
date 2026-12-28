@@ -3,16 +3,18 @@
 
 #include <agentshare.h>
 
+#include <QStringList>
 #include <QWidget>
 
+class QActionGroup;
 class QLabel;
 class QMenu;
 class QPushButton;
 class QScrollArea;
 
-// The line under the scene for a talk with the agent (#761): what goes on, the
-// switch for changing files, and the way to stop. Always one line high, so the
-// scene keeps its size.
+// The line under the scene for a talk with the agent (#761): what goes on and the
+// way to stop, and below it what can be chosen: the language, and what the agent
+// may do. Its height is always the same, so the scene keeps its size.
 class AgentBar : public QWidget
 {
     Q_OBJECT
@@ -23,6 +25,10 @@ public:
     explicit AgentBar(QWidget* parent = nullptr);
     void say(const QString& text, Look look);
     void showMayChange(bool may);
+    // Not there with a service that cannot search (#768)
+    void showMaySearch(bool offered, bool may);
+    // These and "as spoken"; `chosen` is the code of one, or empty
+    void offerLanguages(const QStringList& languages, const QString& chosen);
     // The button that ends the answer, or takes its text away; none for ""
     void offer(const QString& button);
     // In a session (#762): which of these is the headset of whoever sits here.
@@ -34,6 +40,10 @@ public:
 
 signals:
     void mayChangeAsked(bool may);
+    void maySearchAsked(bool may);
+    // Before the list of them is seen
+    void languagesOpened();
+    void languagePicked(const QString& language);
     void pressed();
     void headsetPicked(const QString& node);
     void soundHereAsked(bool here);
@@ -44,6 +54,12 @@ private:
 
     QLabel* m_line;
     QPushButton* m_may;
+    QPushButton* m_search;
+    QPushButton* m_language;
+    QMenu* m_languages;
+    QActionGroup* m_oneLanguage;
+    QStringList m_offeredLanguages;
+    QString m_chosen;
     QPushButton* m_button;
     QPushButton* m_headset;
     QMenu* m_headsets;
