@@ -24,6 +24,7 @@
 #include <QApplication>
 #include <QCursor>
 #include <QDir>
+#include <QElapsedTimer>
 #include <QFile>
 #include <QFileInfo>
 #include <QJSValue>
@@ -357,6 +358,7 @@ private slots:
     void theQuestionSaysWhatTheHeadsetPointsAt();
     void aSaveCutsNothingOff();
     void onlyTheHostAsks();
+    void aRefusalCanBeReadWhileTheAnswerGrows();
     void theMarkStaysWithTheHeadset();
     void theAgentGoesAndTheSessionStays();
     void twoHeadsetsWithoutAnAgent_data();
@@ -659,6 +661,40 @@ void TestSessionAgent::onlyTheHostAsks()
     // The other one is marked: only one can be
     mark((*m_headset)["mine"].toBool() ? "Quest 3" : "Quest 3 (2)");
     TRY(!(*m_headset)["mine"].toBool() && (*m_other)["mine"].toBool());
+}
+
+// It is then that somebody else tries the button, too
+void TestSessionAgent::aRefusalCanBeReadWhileTheAnswerGrows()
+{
+    host(WithAgent);
+    join("headset");
+    mark("Quest 3");
+    TRY((*m_headset)["mine"].toBool() || (*m_other)["mine"].toBool());
+    if ((*m_other)["mine"].toBool())
+        std::swap(m_headset, m_other);
+    askFromHeadset(1);
+    m_agent->state("writing");
+    QTimer writes;
+    int words = 0;
+    connect(&writes, &QTimer::timeout, this, [&] {
+        ++words;
+        m_agent->send({{"type", "text"}, {"id", m_agent->id()}, {"text", "word "}});
+    });
+    writes.start(200);
+    TRY(!m_other->said("answer").isEmpty());
+    m_other->tell("_askPressed(true)");
+    TRY(m_other->said("notice") == "Only Anna can ask the agent.");
+    const auto length = m_other->said("answer").size();
+    m_other->tell("_askPressed(false)");
+    QElapsedTimer since;
+    since.start();
+    while (since.elapsed() < 2000) {
+        QTest::qWait(50);
+        QCOMPARE(m_other->said("notice"), "Only Anna can ask the agent.");
+    }
+    QVERIFY(m_other->said("answer").size() > length + 20);
+    // It is about that device, and nobody else reads it
+    QCOMPARE(m_headset->said("notice"), "");
 }
 
 void TestSessionAgent::theMarkStaysWithTheHeadset()

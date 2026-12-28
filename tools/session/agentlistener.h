@@ -28,6 +28,8 @@ class AgentListener : public QObject
 public:
     // The text goes by itself: a headset has nothing to put it away with
     static constexpr int kStaysMs = 15000;
+    // What was said about this device alone, whatever the answer does meanwhile
+    static constexpr int kNoticeMs = 10000;
 
     explicit AgentListener(GuestSession* guest, QObject* parent = nullptr);
     ~AgentListener() override;
@@ -74,6 +76,7 @@ private:
     QString m_notice;           // from here
     bool m_away = false;        // the card has been there long enough
     QTimer m_stays;
+    QTimer m_noticeStays;
     int m_asks = 0;
     AgentPieces::Joiner m_piece{AgentPieces::kMostSound};
 };

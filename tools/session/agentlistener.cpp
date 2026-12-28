@@ -17,9 +17,11 @@ AgentListener::AgentListener(GuestSession* guest, QObject* parent)
     m_stays.setInterval(kStaysMs);
     connect(&m_stays, &QTimer::timeout, this, [this] {
         m_away = true;
-        m_notice.clear();
         show();
     });
+    m_noticeStays.setSingleShot(true);
+    m_noticeStays.setInterval(kNoticeMs);
+    connect(&m_noticeStays, &QTimer::timeout, this, [this] { tellHere({}); });
     connect(m_guest, &GuestSession::agentSaid, this, &AgentListener::hear);
     connect(m_guest, &Session::changed, this, [this] {
         if (m_guest->phase() == GuestSession::Inside)
@@ -58,7 +60,7 @@ void AgentListener::setAgent(bool on, bool mine, const QString& why)
         connect(m_talk.get(), &PushToTalk::tapped, this, [this](bool failed) {
             if (failed && m_card.over)
                 return;
-            m_notice.clear();
+            tellHere({});
             m_guest->sayAgent({{"agent", "tap"}});
         });
     }
@@ -91,8 +93,6 @@ void AgentListener::hear(const QVariantMap& message)
         m_card = AgentWords::fromMap(message);
         m_away = false;
         m_stays.stop();
-        if (!m_card.over)
-            m_notice.clear();
         show();
     } else if (what == QLatin1String("sound")) {
         if (!m_piece.take(message))
@@ -124,6 +124,7 @@ void AgentListener::hold()
         return;
     }
     m_pointedAt = m_pointsAt ? m_pointsAt() : QJsonValue();
+    tellHere({});
     m_talk->hold(true);
 }
 
@@ -158,7 +159,10 @@ void AgentListener::ask(const QByteArray& wav)
 void AgentListener::tellHere(const QString& notice)
 {
     m_notice = notice;
-    m_stays.stop();
+    if (notice.isEmpty())
+        m_noticeStays.stop();
+    else
+        m_noticeStays.start();
     show();
 }
 
@@ -171,7 +175,7 @@ void AgentListener::show()
     const bool over = m_card.over && !(m_sound && m_sound->playing());
     if (!over)
         m_stays.stop();
-    else if (!card.isEmpty() && !m_stays.isActive())
+    else if (!m_away && !m_card.isEmpty() && !m_stays.isActive())
         m_stays.start();
 }
 
@@ -179,6 +183,7 @@ void AgentListener::forget()
 {
     m_card = {};
     m_notice.clear();
+    m_noticeStays.stop();
     m_piece.clear();
     m_stays.stop();
     if (m_sound)
