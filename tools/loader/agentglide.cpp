@@ -11,6 +11,10 @@ namespace {
 constexpr float kArrives = 0.55f;
 constexpr float kStarts = 0.13f;
 
+// Before their eyes already, in radians. AgentPlace::besideThem() takes either side
+// for the next place then.
+constexpr float kAhead = 0.06f;
+
 struct Around { float far = 0, angle = 0; };    // the angle from the way they look, right is positive
 
 QVector3D aheadOf(float yaw) { return {-std::sin(yaw), 0, -std::cos(yaw)}; }
@@ -29,6 +33,7 @@ void AgentGlide::go(const AgentPlace& to, const AgentLook& who)
         m_speed = {};
     m_to = to;
     m_who = who;
+    m_behind.reset();
 }
 
 AgentPlace AgentGlide::step(const AgentPlace& now, const QVector3D& eyes, float seconds)
@@ -39,11 +44,14 @@ AgentPlace AgentGlide::step(const AgentPlace& now, const QVector3D& eyes, float 
     const float yaw = m_who.yaw();
     const Around here = around(eyes, yaw, now.at), there = around(eyes, yaw, to.at);
 
-    // From the one side of them to the other it goes behind them
+    // From the one side of them to the other it goes behind them. When they look
+    // straight at it, it is no way around them to step aside.
+    if (!m_behind)
+        m_behind = here.angle * there.angle < 0 && std::abs(here.angle) > kAhead;
     float turn = there.angle - here.angle;
-    if (here.angle > 0 && there.angle < 0)
+    if (*m_behind && here.angle > 0 && there.angle < 0)
         turn += float(2 * M_PI);
-    else if (here.angle < 0 && there.angle > 0)
+    else if (*m_behind && here.angle < 0 && there.angle > 0)
         turn -= float(2 * M_PI);
     const float angle = yaw - here.angle;   // the way from them to it, as a yaw
     QVector3D want = aheadOf(angle) * (there.far - here.far) + rightOf(angle) * (turn * here.far);

@@ -1267,6 +1267,14 @@ void TestAgentMode::itGoesAroundThem_data()
     QTest::newRow("from very far") << QVector3D(300, 0, 5000) << right << still;
     QTest::newRow("they come towards it") << QVector3D(120, 0, 500) << right << QVector3D(20, 0, 100);
     QTest::newRow("a step down") << QVector3D(80, 90, 500) << right << still;
+    // They look straight at it, a hair to the one side or the other
+    const float hair = 500 * std::tan(qDegreesToRadians(1.f));
+    QTest::newRow("before them, a hair left, to the right") << QVector3D(-hair, 0, -500) << right << still;
+    QTest::newRow("before them, a hair right, to the right") << QVector3D(hair, 0, -500) << right << still;
+    QTest::newRow("before them, a hair left, to the left") << QVector3D(-hair, 0, -500) << left << still;
+    QTest::newRow("before them, a hair right, to the left") << QVector3D(hair, 0, -500) << left << still;
+    // And they step aside while it goes
+    QTest::newRow("before them, and they step aside") << QVector3D(hair, 0, -900) << right << QVector3D(60, 0, 0);
 }
 
 // Not through them, and not through what they look at, which is ahead of them
@@ -1288,17 +1296,22 @@ void TestAgentMode::itGoesAroundThem()
         glide.go(there, who(eyes, yaw));
         QVERIFY(glide.isOn());
         const float dt = 0.04f;
-        float nearest = 1e6, narrowest = 180, fastest = 0, hardest = 0, seconds = 0;
+        const bool before = std::abs(from.x()) < 20 && from.z() < 0;
+        float nearest = 1e6, narrowest = 180, fastest = 0, hardest = 0, seconds = 0, around = 0;
+        std::optional<float> angle;
         QVector3D speed;
         for (; glide.isOn() && seconds < 20; seconds += dt) {
-            const QVector3D before = now.at;
+            const QVector3D was = now.at;
             if (seconds < 2)
                 eyes += turn * walks * dt;
             now = glide.step(now, eyes, dt);
             const QVector3D way = turn.conjugated() * (now.at - QVector3D(eyes.x(), 0, eyes.z()));
             nearest = qMin(nearest, float(std::hypot(way.x(), way.z())));
             narrowest = qMin(narrowest, float(qRadiansToDegrees(std::abs(std::atan2(way.x(), -way.z())))));
-            const QVector3D is = (now.at - before) / dt;
+            const float is_at = float(qRadiansToDegrees(std::atan2(way.x(), -way.z())));
+            around += turned(angle.value_or(is_at), is_at);
+            angle = is_at;
+            const QVector3D is = (now.at - was) / dt;
             fastest = qMax(fastest, is.length());
             hardest = qMax(hardest, glide.isOn() ? (is - speed).length() : 0);
             speed = is;
@@ -1316,7 +1329,10 @@ void TestAgentMode::itGoesAroundThem()
         // Where it belongs may be nearer to that, when they have moved
         const QVector3D end = turn.conjugated() * (there.at - eyes);
         const float aside = float(qRadiansToDegrees(std::abs(std::atan2(end.x(), -end.z()))));
-        QVERIFY2(narrowest > qMin(15.f, aside - 1), qPrintable(said));
+        if (before)
+            QVERIFY2(std::abs(around) < 60, qPrintable(said + QStringLiteral(", %1 degrees around them").arg(around)));
+        else
+            QVERIFY2(narrowest > qMin(15.f, aside - 1), qPrintable(said));
         // No jerk
         QVERIFY2(hardest < qMax(80.f, fastest * 0.4f), qPrintable(said));
     }

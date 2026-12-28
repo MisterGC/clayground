@@ -8,7 +8,8 @@
 #include <optional>
 
 // The way the character takes when it comes along (#771): around who asks, never
-// through them, and never through what they look at. It gets going and slows down.
+// through them, and never through what they look at, unless it stands there
+// already. It gets going and slows down.
 class AgentGlide
 {
 public:
@@ -26,4 +27,7 @@ private:
     std::optional<AgentPlace> m_to;
     AgentLook m_who;
     QVector3D m_speed;
+    // Whether the way leads behind them. Decided when it sets off: they may step
+    // aside meanwhile, and it does not turn round for that.
+    std::optional<bool> m_behind;
 };
