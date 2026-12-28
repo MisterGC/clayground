@@ -334,6 +334,10 @@ macro(clay_app CLAY_APP_NAME)
         # nothing could be stored on the device (#673).
         find_package(Qt6 REQUIRED COMPONENTS Sql)
         target_link_libraries(${PROJECT_NAME} PRIVATE Qt6::Sql)
+        # The same holds for what plays a sound file, Music and a
+        # character's speech: Qt Multimedia finds it by name at run time (#760).
+        find_package(Qt6 REQUIRED COMPONENTS Multimedia)
+        target_link_libraries(${PROJECT_NAME} PRIVATE Qt6::Multimedia)
 
         if(CLAY_APP_QUEST)
             # Meta's store asks for target level 34 and recommends 32 as the
