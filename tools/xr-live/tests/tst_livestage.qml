@@ -64,6 +64,15 @@ Item {
             verify(s._sky === own, "an empty stage has its own again");
         }
 
+        // A sandbox may play what the headset's own sign does not hear of (#760)
+        function test_the_volume_of_the_headset_is_told() {
+            const s = makeStage();
+            s._speechSign.silenced = true;
+            verify(!s._speechSign.visible, "nobody is there yet");
+            s._tracking = true;
+            verify(s._speechSign.visible);
+        }
+
         // What somebody joins a session with (#743)
         function click(board, name) {
             const button = findChild(board, name);
@@ -136,9 +145,8 @@ Item {
             s._tracking = true;
             s.page = "ask";
             s.pageTitle = "Join " + "W".repeat(30) + "?";
-            s.pageText = ("This is another session than before, %1's: %2, 500 files, 50.0 MB.\n\nIt is a program from %1's computer. "
-                + "On this device it runs with your rights: it could read your files. So could every change "
-                + "%1 saves while you are in the session. Join only somebody you trust.")
+            s.pageText = ("This is another session than before, %1's: %2, 500 files, 50.0 MB.\n\nIt is %1's program and runs "
+                + "with your rights: it could read your files and, once you allow it, hear the microphone. So could every change %1 saves. Join only somebody you trust.")
                 .arg("Anna Lena Beispielname").arg("examples/xr-hall/Sandbox.qml");
             const board = s.joinPage.board;
             const text = findChild(board, "text");

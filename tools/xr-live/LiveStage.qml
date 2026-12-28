@@ -12,6 +12,9 @@ XrStage {
 
     // Closing it in the headset ends the app, as with any other
     quitOnSessionEnd: true
+    // A sandbox may play a sound file or a character's speech, of which the
+    // headset's own sign knows nothing (#760)
+    tellsVolume: true
 
     // What there is to say, empty for nothing. Set by main.cpp.
     property string message: ""

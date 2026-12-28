@@ -899,9 +899,8 @@ QString GuestSession::question() const
     return (m_other ? QStringLiteral("This is another session than before, %1's: %2.\n\n")
                     : QStringLiteral("This is %1's session: %2.\n\n")).arg(m_host, m_what)
         + QStringLiteral(
-        "It is a program from %1's computer. On this device it runs with your rights: it could read your "
-        "files. So could every change %1 saves while you are in the session. Join only somebody you "
-        "trust.").arg(m_host);
+        "It is %1's program and runs with your rights: it could read your files and, once you allow it, "
+        "hear the microphone. So could every change %1 saves. Join only somebody you trust.").arg(m_host);
 }
 
 void GuestSession::agree()
