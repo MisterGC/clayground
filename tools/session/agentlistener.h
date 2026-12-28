@@ -39,6 +39,10 @@ public:
     // What to call the button in what is said about it
     void setButton(const QString& name) { m_button = name; }
 
+    // The language of the scene that is shown here (#768). The host hears it from
+    // their own headset only.
+    void sceneSays(const QString& language, bool switched);
+
     // Whether the host's agent can be asked, and whether from here
     bool isThere() const { return m_on; }
     bool isMine() const { return m_mine; }
@@ -69,6 +73,7 @@ private:
     std::function<QJsonValue()> m_pointsAt;
     QJsonValue m_pointedAt;     // when the button went down
     QString m_button;
+    QString m_language;         // of the scene here
     bool m_on = false;
     bool m_mine = false;
     QString m_why;

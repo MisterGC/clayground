@@ -66,6 +66,9 @@ private:
 //     voice {id, z, at, d, on}     a piece of a recording; `on` is what they
 //                                  point at, with the first one
 //     tap                          the answer is not wanted any more
+//     scene {l, s}                 the language the scene there has, and whether
+//                                  it was switched to it just now; from the
+//                                  headset of the host alone (#768)
 //   host to guest
 //     is {on, mine, why}           whether it can be asked, whether this is the
 //                                  headset of the host, and why it cannot
@@ -119,6 +122,8 @@ signals:
     // From the host's headset
     void asked(const QByteArray& wav, const QJsonValue& pointsAt);
     void tapped();
+    // The language of the scene in it, whenever that headset says it
+    void sceneSaid(const QString& language, bool switched);
 
 private:
     struct Guest
