@@ -2,6 +2,7 @@
 #pragma once
 
 #include <agentlistener.h>
+#include <scenelanguage.h>
 #include <session.h>
 
 #include <QObject>
@@ -44,5 +45,6 @@ private:
     LiveScene* m_scene = nullptr;
     GuestSession m_guest;
     AgentListener m_agent;
+    SceneLanguage m_language;
     QString m_shown;
 };

@@ -72,10 +72,19 @@ void AgentListener::setAgent(bool on, bool mine, const QString& why)
     m_why = why;
     if (m_talk && (!on || !mine) && m_sound->recording())
         m_talk->breakOff();
-    if (isNew)
+    if (isNew) {
         tellHere(QStringLiteral("This is %1's headset now. Hold %2, speak and let go to ask the agent. What you say "
                                 "goes to %1's computer.").arg(m_guest->hostName(), m_button));
+        sceneSays(m_language, false);
+    }
     emit changed();
+}
+
+void AgentListener::sceneSays(const QString& language, bool switched)
+{
+    m_language = language;
+    if (m_mine)
+        m_guest->sayAgent({{"agent", "scene"}, {"l", language}, {"s", switched}});
 }
 
 void AgentListener::hear(const QVariantMap& message)

@@ -22,6 +22,7 @@ Joining::Joining(QObject* stage, QQmlEngine* engine, LiveScene* scene, const QSt
         if (m_agent.isThere() || m_agent.isMine())
             QMetaObject::invokeMethod(m_stage, "listenForAsk");
     });
+    connect(&m_language, &SceneLanguage::said, &m_agent, &AgentListener::sceneSays);
     if (m_stage->metaObject()->indexOfSignal("askTurned(bool)") >= 0)
         connect(m_stage, SIGNAL(askTurned(bool)), this, SLOT(askHeld(bool)));
 
@@ -39,6 +40,7 @@ Joining::Joining(QObject* stage, QQmlEngine* engine, LiveScene* scene, const QSt
         // The scene that has just gone may have taken the button with it
         if (m_agent.isThere() || m_agent.isMine())
             QMetaObject::invokeMethod(m_stage, "listenForAsk");
+        m_language.of(m_scene->root());
         m_guest.shown(folder);
     });
     connect(m_scene, &LiveScene::failed, this, [this](const QString& why) {

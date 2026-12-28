@@ -29,6 +29,8 @@ add_library (${PROJECT_NAME} STATIC
     pushtotalk.h
     sandboxshare.cpp
     sandboxshare.h
+    scenelanguage.cpp
+    scenelanguage.h
     session.cpp
     session.h
     sessioncarrier.cpp
