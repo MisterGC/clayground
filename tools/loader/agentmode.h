@@ -9,12 +9,15 @@
 
 #include <QJsonValue>
 #include <QObject>
+#include <QTimer>
 
 class AgentBar;
 class AgentCard;
 class ClayLiveLoader;
+class HostSession;
 class HotReloadContainer;
 class QWidget;
+class XrMode;
 
 // --agent (#761): whoever sits at this window holds a key, asks something about
 // the sandbox and hears the answer.
@@ -27,15 +30,21 @@ class AgentMode : public QObject
     Q_OBJECT
 
 public:
-    // The line goes into the layout of `window`, the text over `container`
+    // The line goes into the layout of `window`, the text over `container`.
+    // `xr` is null without --xr, `host` without --share. In a session everybody
+    // hears the answer, and one headset can be marked to ask from (#762).
     AgentMode(const AgentSettings& settings, ClayLiveLoader* loader, HotReloadContainer* container,
-              QWidget* window, QObject* parent = nullptr);
+              XrMode* xr, HostSession* host, QWidget* window, QObject* parent = nullptr);
 
     AgentTalk* talk() { return &m_talk; }
     AgentSound* sound() { return &m_sound; }
 
 private:
-    void ask(const QByteArray& wav);
+    void share();
+    void ask(const QByteArray& wav, const QJsonValue& pointsAt);
+    void hear(const QByteArray& wav);
+    // Whether the answer is to be heard from this computer
+    bool soundHere() const;
     QJsonValue pointsAt() const;
     // Ends the answer; and when there is none, takes the text away
     void end();
@@ -44,6 +53,8 @@ private:
 
     ClayLiveLoader* m_loader;
     HotReloadContainer* m_container;
+    XrMode* m_xr;
+    HostSession* m_host;
     AgentTalk m_talk;
     AgentSound m_sound;
     PushToTalk m_button;
@@ -51,4 +62,6 @@ private:
     AgentBar* m_bar;
     AgentCard* m_card;
     QJsonValue m_pointedAt;     // when the key went down
+    // How long the others still hear what they were sent
+    QTimer m_elsewhere;
 };

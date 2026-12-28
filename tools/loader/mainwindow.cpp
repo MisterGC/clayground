@@ -8,6 +8,7 @@
 #include "clayannotationstore.h"
 #include "claycontrols.h"
 #include "sessionmode.h"
+#include <session.h>
 #include "xrmode.h"
 #include <QQuickWidget>
 #include <QQmlContext>
@@ -342,7 +343,8 @@ void MainWindow::startSession()
 
 void MainWindow::startAgent()
 {
-    m_agent = new AgentMode(m_liveLoader->agent(), m_liveLoader, m_container, centralWidget(), this);
+    m_agent = new AgentMode(m_liveLoader->agent(), m_liveLoader, m_container, m_xr,
+                            m_session ? m_session->host() : nullptr, centralWidget(), this);
 }
 
 void MainWindow::putLabSrcFirst(QQmlEngine* engine)

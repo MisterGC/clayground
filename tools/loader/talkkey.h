@@ -12,7 +12,8 @@ class QKeyEvent;
 // else, a letter such as @ or a drag without the grid, whichever of the two came
 // first, and that goes to the sandbox as ever.
 //
-// Made only with --agent. Without it nothing looks at the keys.
+// Made only with --agent, and for somebody who joined a session with an agent in
+// it. Without that nothing looks at the keys.
 class TalkKey : public QObject
 {
     Q_OBJECT
@@ -23,7 +24,10 @@ public:
     static constexpr Qt::KeyboardModifier kModifier = Qt::AltModifier;
     static QString name();
 
-    explicit TalkKey(QObject* parent = nullptr);
+    // Looks on: the sandbox gets the key as well, for whoever is only told that
+    // they cannot ask
+    enum Reach { Takes, LooksOn };
+    explicit TalkKey(QObject* parent = nullptr, Reach reach = Takes);
 
     bool eventFilter(QObject* watched, QEvent* event) override;
 
@@ -38,7 +42,8 @@ private:
     void note(const QKeyEvent& key, bool down);
     bool somethingIsHeld(const QKeyEvent& key) const;
 
-    bool m_down = false;        // taken from the sandbox
+    Reach m_reach;
+    bool m_down = false;        // and the sandbox does not know of it
     bool m_alone = false;
     QSet<quint32> m_held;       // the other keys that are down
 };

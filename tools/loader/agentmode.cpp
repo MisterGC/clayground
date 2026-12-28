@@ -4,7 +4,9 @@
 #include "agentview.h"
 #include "clayliveloader.h"
 #include "hotreloadcontainer.h"
+#include "xrmode.h"
 
+#include <agentlistener.h>
 #include <clayanchor.h>
 #include <session.h>
 
@@ -13,12 +15,28 @@
 #include <QLayout>
 #include <QQuickItem>
 #include <QQuickWidget>
+#include <QtEndian>
+
+namespace {
+// How long a sound plays, from the header of its WAV. By its own length: a
+// service that writes while it speaks does not know that one yet.
+int lengthMs(const QByteArray& wav)
+{
+    constexpr qsizetype kHeader = 44;
+    if (wav.size() <= kHeader || !wav.startsWith("RIFF"))
+        return 0;
+    const auto perSecond = qFromLittleEndian<quint32>(wav.constData() + 28);
+    return perSecond ? int(1000 * qint64(wav.size() - kHeader) / perSecond) : 0;
+}
+} // namespace
 
 AgentMode::AgentMode(const AgentSettings& settings, ClayLiveLoader* loader, HotReloadContainer* container,
-                     QWidget* window, QObject* parent)
+                     XrMode* xr, HostSession* host, QWidget* window, QObject* parent)
     : QObject(parent)
     , m_loader(loader)
     , m_container(container)
+    , m_xr(xr)
+    , m_host(host)
     , m_talk(settings)
     , m_button(&m_sound)
     , m_bar(new AgentBar(window))
@@ -33,7 +51,11 @@ AgentMode::AgentMode(const AgentSettings& settings, ClayLiveLoader* loader, HotR
     });
     connect(&m_key, &TalkKey::released, &m_button, &PushToTalk::letGo);
     connect(&m_key, &TalkKey::broken, &m_button, &PushToTalk::breakOff);
-    connect(&m_button, &PushToTalk::spoken, this, &AgentMode::ask);
+    connect(&m_button, &PushToTalk::spoken, this, [this](const QByteArray& wav) {
+        // What it is on at the end of the question, else at its beginning
+        const QJsonValue now = pointsAt();
+        ask(wav, now.isNull() ? m_pointedAt : now);
+    });
     connect(&m_button, &PushToTalk::silent, this, [this] {
         m_talk.stop();
         m_talk.forget();
@@ -50,8 +72,15 @@ AgentMode::AgentMode(const AgentSettings& settings, ClayLiveLoader* loader, HotR
     connect(&m_sound, &AgentSound::failed, this, [this](const QString& why) {
         m_talk.tell(QString(why.left(1).toUpper() + why.mid(1)));
     });
-    connect(&m_talk, &AgentTalk::sound, &m_sound, &AgentSound::play);
-    connect(&m_talk, &AgentTalk::hushed, &m_sound, &AgentSound::hush);
+    m_elsewhere.setSingleShot(true);
+    connect(&m_elsewhere, &QTimer::timeout, this, &AgentMode::tell);
+    connect(&m_talk, &AgentTalk::sound, this, &AgentMode::hear);
+    connect(&m_talk, &AgentTalk::hushed, this, [this] {
+        m_elsewhere.stop();
+        m_sound.hush();
+        if (m_host)
+            m_host->agent().hush();
+    });
     connect(&m_talk, &AgentTalk::changed, this, &AgentMode::tell);
 
     connect(m_bar, &AgentBar::mayChangeAsked, &m_talk, &AgentTalk::setMayChangeFiles);
@@ -62,21 +91,64 @@ AgentMode::AgentMode(const AgentSettings& settings, ClayLiveLoader* loader, HotR
     // The scene that a save puts there is over the text
     connect(container, &HotReloadContainer::loadingFinished, m_card, &QWidget::raise);
     enter();
+    if (m_host)
+        share();
     m_talk.open();
     tell();
 }
 
-void AgentMode::ask(const QByteArray& wav)
+void AgentMode::share()
+{
+    AgentShare& agent = m_host->agent();
+    connect(m_bar, &AgentBar::headsetPicked, &agent, &AgentShare::setMine);
+    connect(m_bar, &AgentBar::soundHereAsked, this, [this] {
+        if (!soundHere())
+            m_sound.hush();
+    });
+    connect(&agent, &AgentShare::headsetsChanged, this, [this] {
+        m_bar->offerSoundHere(m_host->agent().hasMine());
+        if (!soundHere())
+            m_sound.hush();
+        tell();
+    });
+    connect(&agent, &AgentShare::asked, this, [this](const QByteArray& wav, const QJsonValue& pointsAt) {
+        const QString missing = m_talk.missing();
+        if (missing.isEmpty())
+            ask(wav, pointsAt);
+        else
+            m_talk.tell(missing);
+    });
+    connect(&agent, &AgentShare::tapped, this, &AgentMode::end);
+}
+
+// Whoever shares the scene, wherever they asked
+void AgentMode::ask(const QByteArray& wav, const QJsonValue& pointsAt)
 {
     const QString name = m_loader->sessionName();
-    // What it is on at the end of the question, else at its beginning
-    const QJsonValue now = pointsAt();
-    m_talk.ask(wav, name.isEmpty() ? Session::ownName() : name, now.isNull() ? m_pointedAt : now);
+    m_talk.ask(wav, name.isEmpty() ? Session::ownName() : name, pointsAt);
+}
+
+void AgentMode::hear(const QByteArray& wav)
+{
+    if (soundHere())
+        m_sound.play(wav);
+    if (!m_host)
+        return;
+    m_host->agent().play(wav);
+    m_elsewhere.start(qMax(0, m_elsewhere.remainingTime()) + lengthMs(wav));
+}
+
+// They hear it where they are: in their headset once one is marked
+bool AgentMode::soundHere() const
+{
+    return !m_host || !m_host->agent().hasMine() || m_bar->soundHere();
 }
 
 // What the mouse is on. Not when something else is over the scene there.
 QJsonValue AgentMode::pointsAt() const
 {
+    if (m_xr && m_xr->inHeadset())
+        return pointedByLaser(m_xr->stage());
     const QPoint place = QCursor::pos();
     auto* scene = qobject_cast<QQuickWidget*>(QApplication::widgetAt(place));
     if (!scene || !scene->rootObject() || scene->rootObject() != m_container->rootObject())
@@ -86,7 +158,8 @@ QJsonValue AgentMode::pointsAt() const
 
 bool AgentMode::answers() const
 {
-    return m_talk.phase() != AgentTalk::Resting || m_talk.makesSound() || m_sound.playing();
+    return m_talk.phase() != AgentTalk::Resting || m_talk.makesSound() || m_sound.playing()
+        || (m_host && m_elsewhere.isActive());
 }
 
 void AgentMode::end()
@@ -100,18 +173,25 @@ void AgentMode::end()
 void AgentMode::tell()
 {
     const QString missing = m_talk.missing();
+    // For everybody, wherever they read it
+    QString doing;
+    if (m_talk.phase() == AgentTalk::Hearing)
+        doing = QStringLiteral("Turning what was said into text ...");
+    else if (m_talk.phase() == AgentTalk::Thinking)
+        doing = QStringLiteral("The agent thinks ...");
+    else if (m_talk.phase() == AgentTalk::Changing)
+        doing = QStringLiteral("The agent changes the scene ...");
+    const bool own = m_host && m_host->agent().hasMine();
     if (m_sound.recording())
         m_bar->say(QStringLiteral("\u25CF Recording. Let go to ask"), AgentBar::Recording);
     else if (!missing.isEmpty())
         m_bar->say(missing, AgentBar::Trouble);
-    else if (m_talk.phase() == AgentTalk::Hearing)
-        m_bar->say(QStringLiteral("Turning what you said into text ..."), AgentBar::Plain);
-    else if (m_talk.phase() == AgentTalk::Thinking)
-        m_bar->say(QStringLiteral("The agent thinks ..."), AgentBar::Plain);
-    else if (m_talk.phase() == AgentTalk::Changing)
-        m_bar->say(QStringLiteral("The agent changes the scene ..."), AgentBar::Plain);
+    else if (!doing.isEmpty())
+        m_bar->say(doing, AgentBar::Plain);
     else if (answers())
         m_bar->say(QStringLiteral("The agent answers. Tap %1 to stop it").arg(TalkKey::name()), AgentBar::Plain);
+    else if (own)
+        m_bar->say(QStringLiteral("Ask the agent from your headset, or hold %1 here").arg(TalkKey::name()), AgentBar::Plain);
     else
         m_bar->say(QStringLiteral("Hold %1 and ask the agent something").arg(TalkKey::name()), AgentBar::Plain);
     m_bar->showMayChange(m_talk.mayChangeFiles());
@@ -119,4 +199,13 @@ void AgentMode::tell()
     const bool text = !m_talk.question().isEmpty() || !m_talk.notice().isEmpty();
     m_bar->offer(answers() ? QStringLiteral("Stop") : text ? QStringLiteral("Hide text") : QString());
     m_card->show(m_talk.question(), m_talk.answer(), m_talk.notice());
+    if (!m_host)
+        return;
+    AgentShare& agent = m_host->agent();
+    // Nobody marks one for an agent that is not there
+    m_bar->offerHeadsets(missing.isEmpty() || own ? agent.headsets() : QList<AgentShare::Headset>());
+    const AgentWords words{doing, m_talk.question(), m_talk.answer().trimmed(), m_talk.notice(), !answers()};
+    m_host->setAgentWords(words);
+    agent.show(words);
+    agent.setAgent(missing.isEmpty(), missing);
 }
