@@ -79,6 +79,9 @@ public:
     QString answer() const { return m_answer; }
     // What went wrong with it, or what else there is to say
     QString notice() const { return m_notice; }
+    // What is wrong with the settings file, for whoever starts the Dojo with it.
+    // It goes once the file is in order.
+    QString settingsNotice() const { return m_settingsNotice; }
     // Which service is not there, and why; empty when both are
     QString missing() const;
 
@@ -113,6 +116,7 @@ private:
     QString m_question;
     QString m_answer;
     QString m_notice;
+    QString m_settingsNotice;
     QString m_chosen;
     QString m_language;         // of the question, or of the last one that had a voice
     QQueue<QString> m_toSay;

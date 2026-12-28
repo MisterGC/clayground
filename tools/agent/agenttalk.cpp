@@ -146,9 +146,9 @@ void AgentTalk::readVoices()
 {
     const auto before = m_settings.voices;
     const QString error = m_settings.readVoicesAgain();
-    if (!error.isEmpty())
-        tell(QStringLiteral("The voices stay as they were. %1").arg(error));
-    else if (m_settings.voices != before)
+    const QString said = std::exchange(m_settingsNotice, error.isEmpty()
+        ? QString() : QStringLiteral("The voices stay as they were. %1").arg(error));
+    if (m_settings.voices != before || m_settingsNotice != said)
         emit changed();
 }
 
@@ -213,6 +213,7 @@ void AgentTalk::forget()
     m_question.clear();
     m_answer.clear();
     m_notice.clear();
+    m_settingsNotice.clear();
     emit changed();
 }
 
