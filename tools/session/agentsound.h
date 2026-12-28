@@ -9,9 +9,10 @@
 
 class QQmlEngine;
 
-// The microphone and the loudspeaker of this computer for a talk with the agent
+// The microphone and the loudspeaker of this device for a talk with the agent
 // (#761): SpeechRecorder and SpeechPlayer of Clayground.Sound, in an engine
-// that no reload replaces.
+// that no reload replaces. The Dojo has one, and Clayground Live in a session
+// (#762).
 class AgentSound : public QObject
 {
     Q_OBJECT

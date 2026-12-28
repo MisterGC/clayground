@@ -50,8 +50,6 @@ add_executable(tst_annotations
     ../mainwindow.h
     ../agentmode.cpp
     ../agentmode.h
-    ../agentsound.cpp
-    ../agentsound.h
     ../agentview.cpp
     ../agentview.h
     ../talkkey.cpp
@@ -128,8 +126,6 @@ if(NOT WIN32)
         ../mainwindow.h
         ../agentmode.cpp
         ../agentmode.h
-        ../agentsound.cpp
-        ../agentsound.h
         ../agentview.cpp
         ../agentview.h
         ../talkkey.cpp
@@ -197,8 +193,6 @@ if(NOT WIN32 AND TARGET clayagent_scripted)
         tst_agent_mode.cpp
         ../agentmode.cpp
         ../agentmode.h
-        ../agentsound.cpp
-        ../agentsound.h
         ../agentview.cpp
         ../agentview.h
         ../clayannotationstore.cpp
