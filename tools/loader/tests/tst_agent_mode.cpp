@@ -13,6 +13,7 @@
 #include "scriptedservices.h"
 
 #include <QApplication>
+#include <QCursor>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -61,6 +62,7 @@ private slots:
     void cleanup();
 
     void aQuestionAndItsAnswer();
+    void theQuestionSaysWhatTheMouseIsOn();
     void anotherKeyWithItIsNoQuestion();
     void aMouseButtonWithItIsNoQuestion();
     void theKeyDuringADragIsNoQuestion();
@@ -210,6 +212,55 @@ void TestAgentMode::aQuestionAndItsAnswer()
     QCOMPARE(shown("agentAnswer"), "That is a pump. It is off.");
     // And the scene has heard nothing of the key
     QCOMPARE(told(), "");
+}
+
+void TestAgentMode::theQuestionSaysWhatTheMouseIsOn()
+{
+    write(m_dir->filePath("one/Sandbox.qml"), R"(import QtQuick
+Item {
+    property int version: 1
+    function told() { return "" }
+    Item { objectName: "pump_2"; width: 100; height: 100; Rectangle { anchors.fill: parent; color: "green" } }
+    Rectangle { x: 200; width: 100; height: 100; color: "gray" }
+}
+)");
+    start();
+    QTRY_VERIFY(line().startsWith("Hold "));
+    auto* scene = m_window->findChild<HotReloadContainer*>()->findChild<QQuickWidget*>();
+    const auto pointAt = [&](int x, int y) { QCursor::setPos(scene->mapToGlobal(QPoint(x, y))); };
+    const auto told = [&] { return m_agent->heardOf("ask").last().value("pointsAt"); };
+
+    pointAt(50, 50);
+    holdAndLetGo();
+    QTRY_COMPARE(m_agent->heardOf("ask").size(), 1);
+    QCOMPARE(told(), QJsonValue(QJsonObject{{"name", "pump_2"}, {"kind", "Item"}, {"source", "Sandbox.qml"}}));
+
+    // One without a name
+    pointAt(250, 50);
+    holdAndLetGo();
+    QTRY_COMPARE(m_agent->heardOf("ask").size(), 2);
+    QCOMPARE(told(), QJsonValue(QJsonObject{{"kind", "Rectangle"}, {"source", "Sandbox.qml"}}));
+
+    // Nothing is there
+    pointAt(150, 200);
+    holdAndLetGo();
+    QTRY_COMPARE(m_agent->heardOf("ask").size(), 3);
+    QVERIFY(told().isUndefined());
+
+    // The mouse went away while they spoke
+    pointAt(50, 50);
+    press(TalkKey::kKey);
+    QTest::qWait(400);
+    pointAt(150, 200);
+    release(TalkKey::kKey);
+    QTRY_COMPARE(m_agent->heardOf("ask").size(), 4);
+    QCOMPARE(told()["name"].toString(), "pump_2");
+
+    // Over the line below the scene it is on nothing of the scene
+    QCursor::setPos(m_window->findChild<QLabel*>("agentLine")->mapToGlobal(QPoint(5, 5)));
+    holdAndLetGo();
+    QTRY_COMPARE(m_agent->heardOf("ask").size(), 5);
+    QVERIFY(told().isUndefined());
 }
 
 void TestAgentMode::anotherKeyWithItIsNoQuestion()

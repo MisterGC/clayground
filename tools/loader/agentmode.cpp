@@ -5,14 +5,20 @@
 #include "clayliveloader.h"
 #include "hotreloadcontainer.h"
 
+#include <clayanchor.h>
 #include <session.h>
 
+#include <QApplication>
+#include <QCursor>
 #include <QLayout>
+#include <QQuickItem>
+#include <QQuickWidget>
 
 AgentMode::AgentMode(const AgentSettings& settings, ClayLiveLoader* loader, HotReloadContainer* container,
                      QWidget* window, QObject* parent)
     : QObject(parent)
     , m_loader(loader)
+    , m_container(container)
     , m_talk(settings)
     , m_button(&m_sound)
     , m_bar(new AgentBar(window))
@@ -21,7 +27,10 @@ AgentMode::AgentMode(const AgentSettings& settings, ClayLiveLoader* loader, HotR
     window->layout()->addWidget(m_bar);
 
     // Without a service the line says which one, and nobody would hear it
-    connect(&m_key, &TalkKey::pressed, this, [this] { m_button.hold(m_talk.missing().isEmpty()); });
+    connect(&m_key, &TalkKey::pressed, this, [this] {
+        m_pointedAt = pointsAt();
+        m_button.hold(m_talk.missing().isEmpty());
+    });
     connect(&m_key, &TalkKey::released, &m_button, &PushToTalk::letGo);
     connect(&m_key, &TalkKey::broken, &m_button, &PushToTalk::breakOff);
     connect(&m_button, &PushToTalk::spoken, this, &AgentMode::ask);
@@ -60,7 +69,19 @@ AgentMode::AgentMode(const AgentSettings& settings, ClayLiveLoader* loader, HotR
 void AgentMode::ask(const QByteArray& wav)
 {
     const QString name = m_loader->sessionName();
-    m_talk.ask(wav, name.isEmpty() ? Session::ownName() : name);
+    // What it is on at the end of the question, else at its beginning
+    const QJsonValue now = pointsAt();
+    m_talk.ask(wav, name.isEmpty() ? Session::ownName() : name, now.isNull() ? m_pointedAt : now);
+}
+
+// What the mouse is on. Not when something else is over the scene there.
+QJsonValue AgentMode::pointsAt() const
+{
+    const QPoint place = QCursor::pos();
+    auto* scene = qobject_cast<QQuickWidget*>(QApplication::widgetAt(place));
+    if (!scene || !scene->rootObject() || scene->rootObject() != m_container->rootObject())
+        return {};
+    return ClayScene::pointedAt(scene->rootObject(), scene->mapFromGlobal(QPointF(place)));
 }
 
 bool AgentMode::answers() const
