@@ -55,6 +55,15 @@ public:
     // Something about a question that was never asked
     void tell(const QString& notice);
 
+    // The language they talk in, by its code, or empty for as spoken (#768). It
+    // counts from the next question on.
+    void setLanguage(const QString& language);
+    QString language() const { return m_chosen; }
+    // Those there is a voice for
+    QStringList languages() const { return m_settings.voices.keys(); }
+    // As the settings file has them now. Each question does it as well.
+    void readVoices();
+
     // Off at first, and only this switches it
     void setMayChangeFiles(bool may);
     bool mayChangeFiles() const { return m_link.mayChangeFiles(); }
@@ -90,7 +99,8 @@ private:
     static QString instructions(const QString& sandbox, const QString& own, bool searches);
     static QString ownInstructions(const QString& sandbox);
     void go(Phase phase);
-    void understood(const SpeechService::Heard& heard, const QString& asker, const QJsonValue& pointsAt);
+    void understood(const SpeechService::Heard& heard, const QString& language, const QString& asker,
+                    const QJsonValue& pointsAt);
     void sayNext();
     QString voice() const;
 
@@ -103,7 +113,8 @@ private:
     QString m_question;
     QString m_answer;
     QString m_notice;
-    QString m_language;         // of the last question that had a voice
+    QString m_chosen;
+    QString m_language;         // of the question, or of the last one that had a voice
     QQueue<QString> m_toSay;
     bool m_saying = false;
     bool m_silent = false;      // the rest of this answer has no sound

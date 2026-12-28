@@ -106,7 +106,7 @@ void SpeechService::drop()
         reply->abort();
 }
 
-void SpeechService::hear(const QByteArray& wav, std::function<void(const Heard&)> then)
+void SpeechService::hear(const QByteArray& wav, const QString& language, std::function<void(const Heard&)> then)
 {
     auto* form = new QHttpMultiPart(QHttpMultiPart::FormDataType);
     const auto field = [form](const char* name, const QByteArray& value) {
@@ -124,6 +124,8 @@ void SpeechService::hear(const QByteArray& wav, std::function<void(const Heard&)
     field("model", m_settings.hearModel.toUtf8());
     // The one form that says the language, too
     field("response_format", "verbose_json");
+    if (!language.isEmpty())
+        field("language", language.toUtf8());
     auto* reply = m_network.post(request(QStringLiteral("/v1/audio/transcriptions")), form);
     form->setParent(reply);
     await(reply, [then](const QByteArray& body, const QString& error) {
