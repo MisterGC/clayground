@@ -55,6 +55,10 @@ PRIVATE
   Qt::Qml
 )
 
+# A sandbox can record (#760), and macOS asks with this text
+include(claymicrophone)
+clay_allow_microphone(${PROJECT_NAME} "A sandbox that runs in the Dojo can record what you say.")
+
 if(NOT EMSCRIPTEN AND BUILD_TESTING)
     add_subdirectory(tests)
 endif()
