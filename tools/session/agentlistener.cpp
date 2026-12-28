@@ -26,6 +26,12 @@ AgentListener::AgentListener(GuestSession* guest, QObject* parent)
             return;
         // What has come of the answer is still played, and nothing more is asked
         setAgent(false, false, {});
+        if (!m_card.over) {
+            // Nobody will say how it goes on
+            m_card.over = true;
+            m_card.doing.clear();
+            show();
+        }
         if (m_guest->phase() == GuestSession::Entering)
             forget();
     });

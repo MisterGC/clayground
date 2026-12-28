@@ -684,11 +684,17 @@ void TestSessionAgent::theMarkStaysWithTheHeadset()
     mark("Quest 3");
     TRY((*m_headset)["mine"].toBool());
 
-    // "End session", and nothing of the headsets is left at the window
+    // "End session" in the middle of a question, and nothing of the headsets is
+    // left at the window
+    askFromHeadset(1);
+    TRY(m_headset->said("doing").contains("thinks") && m_other->said("doing").contains("thinks"));
     button("sessionLeave")->click();
     QTRY_VERIFY(!button("agentHeadset")->isVisible());
     QVERIFY(!button("agentSoundHere")->isVisible());
     TRY(!(*m_headset)["agent"].toBool() && !(*m_other)["agent"].toBool());
+    // Nobody goes on reading that it thinks
+    TRY(m_headset->said("doing").isEmpty() && m_other->said("doing").isEmpty());
+    QCOMPARE(m_headset->said("question"), "What is this?");
 }
 
 void TestSessionAgent::theAgentGoesAndTheSessionStays()
