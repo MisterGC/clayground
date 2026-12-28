@@ -2,12 +2,15 @@
 #pragma once
 
 #include <QObject>
+#include <QSet>
 #include <QString>
 
-// The key somebody holds to talk to the agent (#761). It never reaches the
+class QKeyEvent;
+
+// The key somebody holds to talk to the agent (#761). It does not reach the
 // sandbox. Held together with another key or a mouse button it means something
-// else, a letter such as @ or a drag without the grid, and that goes to the
-// sandbox as ever.
+// else, a letter such as @ or a drag without the grid, whichever of the two came
+// first, and that goes to the sandbox as ever.
 //
 // Made only with --agent. Without it nothing looks at the keys.
 class TalkKey : public QObject
@@ -32,7 +35,10 @@ signals:
 
 private:
     void breakOff();
+    void note(const QKeyEvent& key, bool down);
+    bool somethingIsHeld(const QKeyEvent& key) const;
 
     bool m_down = false;        // taken from the sandbox
     bool m_alone = false;
+    QSet<quint32> m_held;       // the other keys that are down
 };

@@ -47,31 +47,30 @@ AgentMode::AgentMode(const AgentSettings& settings, ClayLiveLoader* loader, HotR
 
 void AgentMode::hold()
 {
-    if (!m_talk.missing().isEmpty()) {
-        // The line says which one, and nobody would hear it
+    m_held.start();
+    m_failed = false;
+    // The line says which one, and nobody would hear it
+    if (!m_talk.missing().isEmpty())
         return;
-    }
     // It would be in the recording. It goes on when the key was for something
     // else.
     m_sound.setQuiet(true);
-    m_held.start();
-    m_sound.record();
+    m_failed = !m_sound.record();
 }
 
 void AgentMode::letGo()
 {
-    if (!m_sound.recording()) {
-        // It ended by itself after its longest time, and is asked already
-        m_sound.setQuiet(false);
-        return;
-    }
     if (m_held.elapsed() < kShortestMs) {
+        // Also when nothing was recorded, for want of a service or a microphone.
+        // But why there is none has to stay, to be read.
         m_sound.cancel();
-        end();
-    } else {
+        if (!m_failed || answers())
+            end();
+    } else if (m_sound.recording()) {
         m_talk.stop();
         m_sound.finish();
     }
+    // Else it ended by itself after its longest time, and is asked already
     m_sound.setQuiet(false);
 }
 
