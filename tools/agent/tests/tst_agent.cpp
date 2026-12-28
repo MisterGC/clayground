@@ -7,6 +7,7 @@
 #include "agentmarks.h"
 #include "agentsettings.h"
 #include "agenttalk.h"
+#include "languagechoice.h"
 #include "scriptedservices.h"
 
 #include <QFile>
@@ -55,11 +56,23 @@ private slots:
     void languages_data();
     void languages();
     void aShortQuestionKeepsTheVoice();
+    void aChosenLanguage_data();
+    void aChosenLanguage();
+    void theLanguageIsOneOfTheQuestion();
+    void aChosenLanguageWithoutAVoice();
+    void theVoicesAreReadAgain();
+    void theChoiceIsKept();
+    void theChoiceFollowsTheScene();
+    void theHeadsetsSceneCountsMore();
     void stopEndsSoundAndText();
     void aNewQuestionStopsTheOldOne();
     void aNewQuestionWhileTheOldOneIsHeard();
     void anotherSandboxIsAnotherConversation();
     void theSwitchForFiles();
+    void theSwitchForTheWeb();
+    void aServiceThatCannotSearch_data();
+    void aServiceThatCannotSearch();
+    void anotherServiceThatCannotSearch();
     void anAgentThatCannotUseTheFolder();
     void aServiceThatIsNotThere();
     void theAgentGoesDuringAnAnswer();
@@ -237,6 +250,182 @@ void TestAgent::aShortQuestionKeepsTheVoice()
     QCOMPARE(m_speech->spoken.first()["voice"].toString(), "anna");
 }
 
+void TestAgent::aChosenLanguage_data()
+{
+    QTest::addColumn<QString>("chosen");
+    QTest::addColumn<QString>("heard");
+    QTest::addColumn<QString>("question");
+    QTest::addColumn<QString>("asked");
+    QTest::addColumn<QString>("voice");
+    // The service hears the other language in it, and it changes nothing
+    QTest::newRow("German") << "de" << "en" << "Was macht der Impeller?"
+                            << "Was macht der Impeller?\n\n(Answer in German.)" << "anna";
+    QTest::newRow("English") << "en" << "de" << "What is a Kugelhahn?"
+                             << "What is a Kugelhahn?\n\n(Answer in English.)" << "ben";
+    QTest::newRow("as spoken") << "" << "de" << "Was ist das?" << "Was ist das?" << "anna";
+}
+
+void TestAgent::aChosenLanguage()
+{
+    QFETCH(QString, chosen);
+    QFETCH(QString, heard);
+    QFETCH(QString, question);
+    begin();
+    m_talk->setLanguage(chosen);
+    m_speech->language = heard;
+    askAndWait(question);
+    QCOMPARE(m_speech->toldLanguage(), chosen);
+    QTEST(m_agent->heardOf("ask").first()["text"].toString(), "asked");
+    // What they read is what they said
+    QCOMPARE(m_talk->question(), question);
+    m_agent->sentence("So.");
+    QTRY_COMPARE(m_sounds->size(), 1);
+    QTEST(m_speech->spoken.first()["voice"].toString(), "voice");
+}
+
+void TestAgent::theLanguageIsOneOfTheQuestion()
+{
+    begin();
+    m_talk->setLanguage("de");
+    askAndWait("Was ist das?");
+    // Chosen while the answer comes: it goes on as it began
+    m_talk->setLanguage("en");
+    m_agent->sentence("Eine Pumpe.");
+    QTRY_COMPARE(m_sounds->size(), 1);
+    QCOMPARE(m_speech->spoken.last()["voice"].toString(), "anna");
+    askAndWait("And that?");
+    m_agent->sentence("A valve.");
+    QTRY_COMPARE(m_sounds->size(), 2);
+    QCOMPARE(m_speech->toldLanguage(), "en");
+    QCOMPARE(m_speech->spoken.last()["voice"].toString(), "ben");
+    // And the conversation is the same
+    QCOMPARE(m_agent->heardOf("start").size(), 1);
+}
+
+void TestAgent::aChosenLanguageWithoutAVoice()
+{
+    begin();
+    m_talk->setLanguage("fr");
+    askAndWait("Bonjour");
+    QCOMPARE(m_speech->toldLanguage(), "fr");
+    QVERIFY(m_agent->heardOf("ask").first()["text"].toString().endsWith("(Answer in French.)"));
+    m_agent->sentence("Bonjour.");
+    QTRY_COMPARE(m_sounds->size(), 1);
+    QCOMPARE(m_speech->spoken.first()["voice"].toString(), "ben");
+}
+
+void TestAgent::theVoicesAreReadAgain()
+{
+    begin();
+    QCOMPARE(m_talk->languages(), QStringList({"de", "en"}));
+    const auto voiceOf = [&](const QString& language) {
+        m_speech->language = language;
+        const auto before = m_sounds->size();
+        askAndWait();
+        m_agent->sentence("So.");
+        [&] { QTRY_COMPARE(m_sounds->size(), before + 1); }();
+        return m_speech->spoken.last()["voice"].toString();
+    };
+    QCOMPARE(voiceOf("en"), "ben");
+    const QString file = settingsFile(*m_dir, m_agent->port(), m_speech->port(),
+                                      {{"de", "anna"}, {"en", "cleo"}, {"nl", "dirk"}});
+    QCOMPARE(voiceOf("en"), "cleo");
+    QCOMPARE(voiceOf("nl"), "dirk");
+    QCOMPARE(m_talk->languages(), QStringList({"de", "en", "nl"}));
+    QCOMPARE(m_agent->heardOf("start").size(), 1);
+
+    // Half written: it is said, and the question is answered all the same
+    write(file, "{ \"speech\": ");
+    QCOMPARE(voiceOf("en"), "cleo");
+    QVERIFY2(m_talk->settingsNotice().startsWith("The voices stay as they were. ")
+                 && m_talk->settingsNotice().contains("agent.json"), qPrintable(m_talk->settingsNotice()));
+    QCOMPARE(m_talk->notice(), "");
+    settingsFile(*m_dir, m_agent->port(), m_speech->port());
+    m_talk->readVoices();
+    QCOMPARE(m_talk->settingsNotice(), "");
+    QCOMPARE(voiceOf("en"), "ben");
+}
+
+void TestAgent::theChoiceIsKept()
+{
+    const QString folder = m_dir->path();
+    {
+        LanguageChoice choice(folder);
+        QCOMPARE(choice.language(), "");
+        QSignalSpy changed(&choice, &LanguageChoice::changed);
+        choice.choose("de");
+        QCOMPARE(choice.language(), "de");
+        QCOMPARE(changed.size(), 1);
+    }
+    {
+        LanguageChoice choice(folder);
+        QCOMPARE(choice.language(), "de");
+        choice.choose({});
+    }
+    // As spoken is a choice as well: the scene's language does not replace it
+    LanguageChoice choice(folder);
+    choice.sceneSays(LanguageChoice::Window, "de", false);
+    QCOMPARE(choice.language(), "");
+}
+
+void TestAgent::theChoiceFollowsTheScene()
+{
+    const QString folder = m_dir->path();
+    LanguageChoice choice(folder);
+    const auto loaded = [&](const char* language) { choice.sceneSays(LanguageChoice::Window, language, false); };
+    const auto switched = [&](const char* language) { choice.sceneSays(LanguageChoice::Window, language, true); };
+    // Nobody chose, so it is the scene's
+    loaded("de-DE");
+    QCOMPARE(choice.language(), "de");
+    switched("en");
+    QCOMPARE(choice.language(), "en");
+    // A save, after which it begins in its first language again
+    loaded("de");
+    QCOMPARE(choice.language(), "de");
+    // The same with a choice: that one stays, until the scene is switched
+    switched("en");
+    choice.choose("en");
+    loaded("de");
+    QCOMPARE(choice.language(), "en");
+    switched("en");
+    switched("de");
+    QCOMPARE(choice.language(), "de");
+    // That is not kept: the next start is the scene's again
+    QCOMPARE(LanguageChoice(folder).language(), "");
+    choice.leftScene();
+    QCOMPARE(choice.language(), "");
+
+    QTest::ignoreMessage(QtWarningMsg, QRegularExpression("the scene's language \\?\\?\\? is none"));
+    choice.choose("en");
+    switched("???");
+    QCOMPARE(choice.language(), "en");
+}
+
+void TestAgent::theHeadsetsSceneCountsMore()
+{
+    LanguageChoice choice(m_dir->path());
+    choice.sceneSays(LanguageChoice::Window, "de", false);
+    choice.sceneSays(LanguageChoice::Headset, "en", false);
+    QCOMPARE(choice.language(), "en");
+    // A save, which both load
+    choice.sceneSays(LanguageChoice::Window, "de", false);
+    QCOMPARE(choice.language(), "en");
+    choice.sceneSays(LanguageChoice::Headset, "en", false);
+    QCOMPARE(choice.language(), "en");
+    // Switched at the window, and in the headset
+    choice.sceneSays(LanguageChoice::Window, "nl", true);
+    QCOMPARE(choice.language(), "nl");
+    choice.choose("en");
+    choice.sceneSays(LanguageChoice::Headset, "de", true);
+    QCOMPARE(choice.language(), "de");
+    // It is taken off, and comes back
+    choice.left(LanguageChoice::Headset);
+    QCOMPARE(choice.language(), "nl");
+    choice.choose("de");
+    choice.sceneSays(LanguageChoice::Headset, "en", false);
+    QCOMPARE(choice.language(), "de");
+}
+
 void TestAgent::stopEndsSoundAndText()
 {
     begin();
@@ -348,6 +537,82 @@ void TestAgent::theSwitchForFiles()
     m_talk->setMayChangeFiles(false);
     QTRY_COMPARE(m_agent->heardOf("permit").size(), 2);
     QCOMPARE(m_agent->heardOf("permit").last()["mayChangeFiles"], QJsonValue(false));
+}
+
+void TestAgent::theSwitchForTheWeb()
+{
+    m_agent->canSearchWeb = true;
+    begin();
+    QVERIFY(m_talk->canSearchWeb());
+    QVERIFY(!m_talk->maySearchWeb());
+    const auto start = m_agent->heardOf("start").first();
+    QCOMPARE(start["maySearchWeb"], QJsonValue(false));
+    QVERIFY(start["instructions"].toString().contains("May search the web"));
+    m_talk->setMaySearchWeb(true);
+    askAndWait("How does it work?");
+    QCOMPARE(m_agent->heardOf("permit").size(), 1);
+    // Nothing is said about the files
+    QCOMPARE(m_agent->heardOf("permit").first(), QJsonObject({{"type", "permit"}, {"maySearchWeb", true}}));
+    QVERIFY(!m_talk->mayChangeFiles());
+    m_agent->state("searching");
+    QTRY_COMPARE(m_talk->phase(), AgentTalk::Searching);
+    m_agent->state("thinking");
+    QTRY_COMPARE(m_talk->phase(), AgentTalk::Thinking);
+    m_agent->end();
+    QTRY_COMPARE(m_talk->phase(), AgentTalk::Resting);
+    // It holds for another sandbox, and until it is switched off
+    m_talk->enter(m_dir->filePath("two/Sandbox.qml"));
+    QTRY_COMPARE(m_agent->heardOf("start").size(), 2);
+    QCOMPARE(m_agent->heardOf("start").last()["maySearchWeb"], QJsonValue(true));
+    m_talk->setMaySearchWeb(false);
+    QTRY_COMPARE(m_agent->heardOf("permit").size(), 2);
+    QCOMPARE(m_agent->heardOf("permit").last()["maySearchWeb"], QJsonValue(false));
+}
+
+void TestAgent::aServiceThatCannotSearch_data()
+{
+    QTest::addColumn<bool>("said");
+    QTest::newRow("says so") << true;
+    QTest::newRow("says nothing") << false;
+}
+
+void TestAgent::aServiceThatCannotSearch()
+{
+    QFETCH(bool, said);
+    if (said)
+        m_agent->canSearchWeb = false;
+    begin();
+    QVERIFY(!m_talk->canSearchWeb());
+    m_talk->setMaySearchWeb(true);
+    QVERIFY(!m_talk->maySearchWeb());
+    askAndWait();
+    QCOMPARE(m_agent->heardOf("permit").size(), 0);
+    const auto start = m_agent->heardOf("start").first();
+    QVERIFY(!start.contains("maySearchWeb"));
+    QVERIFY(!start["instructions"].toString().contains("web"));
+}
+
+void TestAgent::anotherServiceThatCannotSearch()
+{
+    m_agent->canSearchWeb = true;
+    begin();
+    m_talk->setMaySearchWeb(true);
+    QTRY_COMPARE(m_agent->heardOf("permit").size(), 1);
+    // The same one again: the switch is as it was
+    m_agent->close();
+    QTRY_VERIFY(!m_talk->missing().isEmpty());
+    QVERIFY(m_talk->maySearchWeb());
+    QVERIFY(m_agent->listen());
+    QTRY_COMPARE_WITH_TIMEOUT(m_agent->heardOf("start").size(), 2, 5000);
+    QCOMPARE(m_agent->heardOf("start").last()["maySearchWeb"], QJsonValue(true));
+    // And one that cannot: nothing is on that nobody sees
+    m_agent->close();
+    m_agent->canSearchWeb = false;
+    QTRY_VERIFY(!m_talk->missing().isEmpty());
+    QVERIFY(m_agent->listen());
+    QTRY_COMPARE_WITH_TIMEOUT(m_agent->heardOf("start").size(), 3, 5000);
+    QVERIFY(!m_agent->heardOf("start").last().contains("maySearchWeb"));
+    QVERIFY(!m_talk->maySearchWeb());
 }
 
 void TestAgent::anAgentThatCannotUseTheFolder()

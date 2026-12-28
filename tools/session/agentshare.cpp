@@ -12,6 +12,7 @@ namespace {
 constexpr int kMostQuestion = 1000;
 constexpr int kMostAnswer = 3000;
 constexpr int kMostLine = 300;
+constexpr int kMostLanguage = 40;
 // An answer grows with every few letters, and nobody reads that fast
 constexpr int kSoonMs = 100;
 
@@ -288,6 +289,11 @@ void AgentShare::hear(const QString& node, const QVariantMap& message)
     if (what == QLatin1String("speaks")) {
         if (node == mine())
             setAsks(message.value("on").toBool() ? Speaks : Nothing);
+        return;
+    }
+    if (what == QLatin1String("scene")) {
+        if (node == mine())
+            emit sceneSaid(NoteTalk::words(message.value("l").toString(), kMostLanguage), message.value("s").toBool());
         return;
     }
     if (what != QLatin1String("voice") && what != QLatin1String("tap"))

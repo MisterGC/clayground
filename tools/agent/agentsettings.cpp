@@ -81,6 +81,7 @@ AgentSettings AgentSettings::read(const QString& path, QString* error)
             return refuse(why);
 
     AgentSettings out;
+    out.file = QFileInfo(path).absoluteFilePath();
     out.agent = QUrl(agent["address"].toString());
     out.speech = QUrl(speech["address"].toString());
     out.tokenFile = agent["tokenFile"].toString();
@@ -108,4 +109,13 @@ AgentSettings AgentSettings::read(const QString& path, QString* error)
         return refuse(QStringLiteral("needs \"voices\" in \"speech\", one for each language, such as "
                                      "{ \"de\": \"anna\", \"en\": \"ben\" }"));
     return out;
+}
+
+QString AgentSettings::readVoicesAgain()
+{
+    QString error;
+    const AgentSettings now = read(file, &error);
+    if (now.isValid())
+        voices = now.voices;
+    return error;
 }

@@ -9,6 +9,7 @@
 #include "livesource.h"
 #include "notetalk.h"
 #include "sandboxshare.h"
+#include "scenelanguage.h"
 #include "sessioncarrier.h"
 #include "sessioncode.h"
 
@@ -20,6 +21,8 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QProcess>
+#include <QQmlComponent>
+#include <QQmlEngine>
 #include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QTest>
@@ -89,6 +92,7 @@ private slots:
     void piecesThatDoNotFitAreNoSound();
     void aSessionWithoutAnAgentSaysNothingOfOne();
     void onlyTheHostsHeadsetIsHeard();
+    void aSceneSaysItsLanguage();
     void aHeadsetThatComesBackIsStillTheHosts();
     void whatIsNoPoseIsNotShown_data();
     void whatIsNoPoseIsNotShown();
@@ -802,6 +806,10 @@ void TestSession::onlyTheHostsHeadsetIsHeard()
     });
     connect(&share, &AgentShare::asked, this, [&](const QByteArray& wav, const QJsonValue& at) { asked << wav; on << at; });
     connect(&share, &AgentShare::tapped, this, [&] { ++taps; });
+    QStringList languages;
+    connect(&share, &AgentShare::sceneSaid, this, [&](const QString& language, bool switched) {
+        languages << language + (switched ? " switched" : "");
+    });
     const QByteArray wav = wavOf(70'000);
     const auto speak = [&](const char* node, const QByteArray& what, const QVariant& at = {}) {
         auto pieces = AgentPieces::cut("voice", 1, what);
@@ -848,6 +856,12 @@ void TestSession::onlyTheHostsHeadsetIsHeard()
     QVERIFY(on.last().isNull());
     share.hear("b", {{"agent", "tap"}});
     QCOMPARE(taps, 1);
+    // The language of its scene, too, and of nobody else's (#768)
+    for (const char* node : {"a", "b", "w"})
+        share.hear(node, {{"agent", "scene"}, {"l", QLatin1String(node)}, {"s", true}});
+    share.hear("b", {{"agent", "scene"}, {"l", QString(1000, 'x')}});
+    share.hear("b", {{"agent", "scene"}});
+    QCOMPARE(languages, QStringList({"b switched", QString(40, 'x'), ""}));
     // What is no recording goes no further
     speak("b", QByteArray(5000, 'x'));
     speak("b", wavOf(AgentPieces::kMostVoice + 1));
@@ -860,6 +874,37 @@ void TestSession::onlyTheHostsHeadsetIsHeard()
     share.hear("a", rest[1]);
     share.hear("a", rest[2]);
     QCOMPARE(asked.size(), 3);
+}
+
+void TestSession::aSceneSaysItsLanguage()
+{
+    QQmlEngine engine;
+    const auto scene = [&](const QByteArray& property) {
+        QQmlComponent component(&engine);
+        component.setData("import QtQml\nQtObject { " + property + " }", {});
+        return std::unique_ptr<QObject>(component.create());
+    };
+    SceneLanguage language;
+    QStringList said;
+    connect(&language, &SceneLanguage::said, this, [&](const QString& one, bool switched) {
+        said << one + (switched ? " switched" : "");
+    });
+    language.of(nullptr);
+    QCOMPARE(said, QStringList());
+    auto one = scene("property bool german: true; property string agentLanguage: german ? 'de' : 'en'");
+    QVERIFY(one);
+    language.of(one.get());
+    one->setProperty("german", false);
+    QCOMPARE(said, QStringList({"de", "en switched"}));
+    // The one before is not heard any more
+    const auto two = scene("readonly property string agentLanguage: 'nl'");
+    language.of(two.get());
+    one->setProperty("german", true);
+    one.reset();
+    QCOMPARE(said, QStringList({"de", "en switched", "nl"}));
+    const auto silent = scene("");
+    language.of(silent.get());
+    QCOMPARE(said, QStringList({"de", "en switched", "nl", ""}));
 }
 
 void TestSession::aHeadsetThatComesBackIsStillTheHosts()

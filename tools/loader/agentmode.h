@@ -7,7 +7,9 @@
 #include <agentshare.h>
 #include <agentsound.h>
 #include <agenttalk.h>
+#include <languagechoice.h>
 #include <pushtotalk.h>
+#include <scenelanguage.h>
 
 #include <QJsonValue>
 #include <QObject>
@@ -64,6 +66,8 @@ private:
     XrMode* m_xr;
     HostSession* m_host;
     AgentTalk m_talk;
+    LanguageChoice m_language;
+    SceneLanguage m_scene;
     AgentSound m_sound;
     AgentFigure m_figure;
     AgentPresence* m_presence;

@@ -2,6 +2,9 @@
 
 #include "agentview.h"
 
+#include <languagechoice.h>
+
+#include <QActionGroup>
 #include <QEvent>
 #include <QHBoxLayout>
 #include <QLabel>
@@ -31,6 +34,10 @@ AgentBar::AgentBar(QWidget* parent)
     : QWidget(parent)
     , m_line(plainLabel("agentLine", this))
     , m_may(new QPushButton(QStringLiteral("May change files"), this))
+    , m_search(new QPushButton(QStringLiteral("May search the web"), this))
+    , m_language(new QPushButton(this))
+    , m_languages(new QMenu(m_language))
+    , m_oneLanguage(new QActionGroup(this))
     , m_button(new QPushButton(this))
     , m_headset(new QPushButton(this))
     , m_headsets(new QMenu(m_headset))
@@ -45,11 +52,18 @@ AgentBar::AgentBar(QWidget* parent)
                   "QPushButton { color: white; background-color: #2a3f6f; padding: 4px 12px;"
                   " border: 1px solid #53617e; border-radius: 4px; }"
                   "#agentSoundHere:checked { background-color: #3d7bd9; }"
-                  "#agentMayChange:checked { background-color: #ffb020; color: #101420; }");
+                  "#agentMayChange:checked, #agentMaySearch:checked { background-color: #ffb020; color: #101420; }");
     // A long line does not make the window wider
     m_line->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
     m_may->setObjectName("agentMayChange");
     m_may->setCheckable(true);
+    m_search->setObjectName("agentMaySearch");
+    m_search->setCheckable(true);
+    m_search->setFocusPolicy(Qt::NoFocus);
+    m_search->hide();
+    m_language->setObjectName("agentLanguage");
+    m_language->setFocusPolicy(Qt::NoFocus);
+    m_language->setMenu(m_languages);
     m_button->setObjectName("agentStop");
     // The keyboard belongs to the sandbox
     m_may->setFocusPolicy(Qt::NoFocus);
@@ -62,13 +76,21 @@ AgentBar::AgentBar(QWidget* parent)
     m_here->setFocusPolicy(Qt::NoFocus);
     m_here->setCheckable(true);
     m_here->hide();
-    auto* row = new QHBoxLayout(this);
-    row->setContentsMargins(10, 6, 10, 6);
+    auto* rows = new QVBoxLayout(this);
+    rows->setContentsMargins(10, 6, 10, 6);
+    rows->setSpacing(4);
+    auto* row = new QHBoxLayout;
     row->addWidget(m_line, 1);
     row->addWidget(m_button);
+    rows->addLayout(row);
+    row = new QHBoxLayout;
+    row->addWidget(m_language);
     row->addWidget(m_headset);
     row->addWidget(m_here);
+    row->addStretch(1);
+    row->addWidget(m_search);
     row->addWidget(m_may);
+    rows->addLayout(row);
     // The place stays when it is not needed: a line that jumps is not read
     auto keep = m_button->sizePolicy();
     keep.setRetainSizeWhenHidden(true);
@@ -77,6 +99,8 @@ AgentBar::AgentBar(QWidget* parent)
     m_button->setFixedWidth(m_button->sizeHint().width());
     m_button->hide();
     connect(m_may, &QPushButton::toggled, this, &AgentBar::mayChangeAsked);
+    connect(m_search, &QPushButton::toggled, this, &AgentBar::maySearchAsked);
+    connect(m_languages, &QMenu::aboutToShow, this, &AgentBar::languagesOpened);
     connect(m_button, &QPushButton::clicked, this, &AgentBar::pressed);
     connect(m_here, &QPushButton::toggled, this, &AgentBar::soundHereAsked);
 }
@@ -151,6 +175,37 @@ void AgentBar::resizeEvent(QResizeEvent* event)
 void AgentBar::showMayChange(bool may)
 {
     m_may->setChecked(may);
+}
+
+void AgentBar::showMaySearch(bool offered, bool may)
+{
+    m_search->setChecked(may);
+    m_search->setVisible(offered);
+}
+
+void AgentBar::offerLanguages(const QStringList& languages, const QString& chosen)
+{
+    if (languages == m_offeredLanguages && chosen == m_chosen && !m_languages->isEmpty())
+        return;
+    m_offeredLanguages = languages;
+    m_chosen = chosen;
+    m_languages->clear();
+    const auto add = [this](const QString& text, const QString& language) {
+        auto* action = m_languages->addAction(text);
+        action->setCheckable(true);
+        action->setChecked(language == m_chosen);
+        m_oneLanguage->addAction(action);
+        // Later, as with the headsets above
+        connect(action, &QAction::triggered, this, [this, language] { emit languagePicked(language); }, Qt::QueuedConnection);
+    };
+    for (const QString& one : languages)
+        add(LanguageChoice::nameOf(one), one);
+    // One that the scene has and nobody has a voice for
+    if (!chosen.isEmpty() && !languages.contains(chosen))
+        add(LanguageChoice::nameOf(chosen), chosen);
+    add(QStringLiteral("As spoken"), {});
+    m_language->setText(chosen.isEmpty() ? QStringLiteral("Language: as spoken")
+                                         : QStringLiteral("Language: %1").arg(LanguageChoice::nameOf(chosen)));
 }
 
 void AgentBar::offer(const QString& button)

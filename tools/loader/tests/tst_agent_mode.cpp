@@ -21,6 +21,7 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QLabel>
+#include <QMenu>
 #include <QPointer>
 #include <QPushButton>
 #include <QQmlListReference>
@@ -100,6 +101,11 @@ private slots:
     void aSaveTouchesNeitherSoundNorText();
     void anotherSandboxIsAnotherConversation();
     void theSwitchForFiles();
+    void theSwitchForTheWeb();
+    void theChoiceOfTheLanguage();
+    void theChoiceFollowsTheScene();
+    void theLanguageOfAnotherSandbox();
+    void aVoiceIsChangedWithoutANewStart();
     void aServiceThatIsNotThere();
     void silenceIsNotAsked();
     void withoutTheOptionNothingIsThere();
@@ -143,6 +149,23 @@ private:
         auto* found = m_window->findChild<QLabel*>(label);
         return found->isVisible() ? found->text() : QString();
     }
+    // What the list of the languages has, and which one is chosen
+    QStringList languages()
+    {
+        QStringList out;
+        const auto actions = button("agentLanguage")->menu()->actions();
+        for (const auto* action : actions)
+            out << (action->isChecked() ? "*" : "") + action->text();
+        return out;
+    }
+    void choose(const QString& language)
+    {
+        const auto actions = button("agentLanguage")->menu()->actions();
+        for (auto* action : actions)
+            if (action->text() == language)
+                return action->trigger();
+        QFAIL(qPrintable("no " + language));
+    }
     QPushButton* button(const char* name) { return m_window->findChild<QPushButton*>(name); }
     QObject* root() { return m_window->findChild<HotReloadContainer*>()->rootObject(); }
     QString told()
@@ -165,6 +188,8 @@ void TestAgentMode::init()
     m_dir = std::make_unique<QTemporaryDir>();
     write(m_dir->filePath("spoken.wav"), toneWav(3000));
     qputenv("CLAY_MICROPHONE_FILE", m_dir->filePath("spoken.wav").toUtf8());
+    // Where the choice of the language is kept
+    qputenv("CLAY_STORAGE_DIR", m_dir->filePath("store").toUtf8());
     write(m_dir->filePath("one/Sandbox.qml"), QByteArray(kSandbox).replace("%1", "1"));
     write(m_dir->filePath("two/Sandbox.qml"), QByteArray(kSandbox).replace("%1", "100"));
     m_agent = std::make_unique<ScriptedAgent>();
@@ -569,6 +594,156 @@ void TestAgentMode::theSwitchForFiles()
     QTRY_COMPARE(m_agent->heardOf("permit").size(), 1);
     QCOMPARE(m_agent->heardOf("permit").first()["mayChangeFiles"], QJsonValue(true));
     QCOMPARE(m_agent->heardOf("start").size(), 1);
+}
+
+void TestAgentMode::theSwitchForTheWeb()
+{
+    // The usual service of these tests cannot search
+    start();
+    QTRY_VERIFY(line().startsWith("Hold "));
+    QVERIFY(!button("agentMaySearch")->isVisible());
+    m_window.reset();
+    m_loader.reset();
+    m_agent->canSearchWeb = true;
+    start();
+    auto* may = button("agentMaySearch");
+    QTRY_VERIFY(may->isVisible());
+    QVERIFY(!may->isChecked());
+    may->click();
+    QVERIFY(may->isChecked());
+    QVERIFY(!button("agentMayChange")->isChecked());
+    QTRY_COMPARE(m_agent->heardOf("permit").size(), 1);
+    QCOMPARE(m_agent->heardOf("permit").first()["maySearchWeb"], QJsonValue(true));
+    holdAndLetGo();
+    QTRY_COMPARE(m_agent->heardOf("ask").size(), 1);
+    m_agent->state("searching");
+    QTRY_COMPARE(line(), "The agent searches the web ...");
+    if (qEnvironmentVariableIsSet("CLAY_AGENT_PICTURES"))
+        m_window->grab().save(qEnvironmentVariable("CLAY_AGENT_PICTURES") + "/web.png");
+    m_agent->state("writing");
+    QTRY_VERIFY(line().startsWith("The agent answers"));
+    // Off again at the next start
+    m_window.reset();
+    m_loader.reset();
+    start();
+    QTRY_VERIFY(button("agentMaySearch")->isVisible());
+    QVERIFY(!button("agentMaySearch")->isChecked());
+}
+
+void TestAgentMode::theChoiceOfTheLanguage()
+{
+    start();
+    QTRY_VERIFY(line().startsWith("Hold "));
+    QVERIFY(button("agentLanguage")->isVisible());
+    QCOMPARE(button("agentLanguage")->text(), "Language: as spoken");
+    QCOMPARE(languages(), QStringList({"German", "English", "*As spoken"}));
+    holdAndLetGo();
+    QTRY_COMPARE(m_agent->heardOf("ask").size(), 1);
+    QCOMPARE(m_speech->toldLanguage(), "");
+
+    choose("German");
+    QTRY_COMPARE(button("agentLanguage")->text(), "Language: German");
+    QCOMPARE(languages(), QStringList({"*German", "English", "As spoken"}));
+    // The same one again stays chosen
+    choose("German");
+    QTest::qWait(20);
+    QCOMPARE(languages(), QStringList({"*German", "English", "As spoken"}));
+    m_speech->text = "Was macht der Impeller?";
+    m_speech->language = "en";
+    holdAndLetGo();
+    QTRY_COMPARE(m_agent->heardOf("ask").size(), 2);
+    QCOMPARE(m_speech->toldLanguage(), "de");
+    QVERIFY(m_agent->heardOf("ask").last()["text"].toString().endsWith("(Answer in German.)"));
+    QCOMPARE(shown("agentQuestion"), "Was macht der Impeller?");
+    m_agent->sentence("Er dreht sich.");
+    QTRY_COMPARE(m_speech->spoken.size(), 1);
+    QCOMPARE(m_speech->spoken.last()["voice"].toString(), "anna");
+
+    m_window.reset();
+    m_loader.reset();
+    start();
+    QCOMPARE(button("agentLanguage")->text(), "Language: German");
+    choose("As spoken");
+    QTRY_COMPARE(button("agentLanguage")->text(), "Language: as spoken");
+}
+
+void TestAgentMode::theChoiceFollowsTheScene()
+{
+    const auto scene = [&](int version) {
+        write(m_dir->filePath("one/Sandbox.qml"), "import QtQuick\nItem { property int version: "
+              + QByteArray::number(version) + "; property bool german: true\n"
+              "property string agentLanguage: german ? \"de\" : \"en\" }\n");
+    };
+    const auto shows = [&] { return button("agentLanguage")->text(); };
+    scene(1);
+    start();
+    QTRY_COMPARE(shows(), "Language: German");
+    QTRY_VERIFY(line().startsWith("Hold "));
+    root()->setProperty("german", false);
+    QCOMPARE(shows(), "Language: English");
+    holdAndLetGo();
+    QTRY_COMPARE(m_agent->heardOf("ask").size(), 1);
+    QCOMPARE(m_speech->toldLanguage(), "en");
+    root()->setProperty("german", true);
+    QCOMPARE(shows(), "Language: German");
+
+    // Chosen here, and a save does not take it back, though the scene begins in
+    // German again
+    root()->setProperty("german", false);
+    choose("English");
+    QTRY_COMPARE(shows(), "Language: English");
+    scene(2);
+    QTRY_COMPARE(root()->property("version").toInt(), 2);
+    QTest::qWait(50);
+    QCOMPARE(shows(), "Language: English");
+    root()->setProperty("german", false);
+    root()->setProperty("german", true);
+    QCOMPARE(shows(), "Language: German");
+
+    // The other sandbox says nothing
+    m_loader->restartSandbox(1);
+    QTRY_COMPARE(root()->property("version").toInt(), 100);
+    QTRY_COMPARE(shows(), "Language: as spoken");
+}
+
+void TestAgentMode::theLanguageOfAnotherSandbox()
+{
+    const auto scene = [&](const char* folder, const QByteArray& language) {
+        write(m_dir->filePath(QLatin1String(folder) + "/Sandbox.qml"),
+              "import QtQuick\nItem { property int version: 1; property string agentLanguage: \"" + language + "\" }\n");
+    };
+    const auto shows = [&] { return button("agentLanguage")->text(); };
+    scene("one", "de");
+    scene("two", "en");
+    start();
+    QTRY_COMPARE(shows(), "Language: German");
+    // Without a save, there and back
+    m_loader->restartSandbox(1);
+    QTRY_COMPARE(shows(), "Language: English");
+    QCOMPARE(root()->property("agentLanguage").toString(), "en");
+    m_loader->restartSandbox(0);
+    QTRY_COMPARE(shows(), "Language: German");
+    // What was chosen holds for the other one as well
+    choose("English");
+    QTRY_COMPARE(shows(), "Language: English");
+    m_loader->restartSandbox(1);
+    m_loader->restartSandbox(0);
+    QTRY_COMPARE(root()->property("agentLanguage").toString(), "de");
+    QCOMPARE(shows(), "Language: English");
+}
+
+void TestAgentMode::aVoiceIsChangedWithoutANewStart()
+{
+    start();
+    QTRY_VERIFY(line().startsWith("Hold "));
+    settingsFile(*m_dir, m_agent->port(), m_speech->port(), {{"de", "anna"}, {"en", "cleo"}, {"nl", "dirk"}});
+    emit button("agentLanguage")->menu()->aboutToShow();
+    QCOMPARE(languages(), QStringList({"German", "English", "Dutch", "*As spoken"}));
+    holdAndLetGo();
+    QTRY_COMPARE(m_agent->heardOf("ask").size(), 1);
+    m_agent->sentence("So.");
+    QTRY_COMPARE(m_speech->spoken.size(), 1);
+    QCOMPARE(m_speech->spoken.last()["voice"].toString(), "cleo");
 }
 
 void TestAgentMode::aServiceThatIsNotThere()

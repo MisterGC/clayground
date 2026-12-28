@@ -23,6 +23,8 @@ add_library (${PROJECT_NAME} STATIC
     agentsettings.h
     agenttalk.cpp
     agenttalk.h
+    languagechoice.cpp
+    languagechoice.h
     speechservice.cpp
     speechservice.h
 )

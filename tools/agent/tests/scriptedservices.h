@@ -12,6 +12,7 @@
 #include <QTemporaryDir>
 #include <QWebSocketServer>
 #include <memory>
+#include <optional>
 
 class QTcpSocket;
 class QWebSocket;
@@ -36,6 +37,8 @@ public:
     QList<QJsonObject> heardOf(const QString& type) const;
     QByteArray authorization;
     int protocol = 1;
+    // Left out of the first message when it is not said, as an older service does
+    std::optional<bool> canSearchWeb;
 
     void send(const QJsonObject& message);
     // The usual beginning of an answer to the last question, and its end
@@ -81,6 +84,8 @@ public:
     QList<QByteArray> recordings;
     QList<QJsonObject> spoken;
     QStringList sentences() const;
+    // The language the last recording was said to be in; empty when nothing was
+    QString toldLanguage() const;
 
 private:
     void read(QTcpSocket* socket);
@@ -97,5 +102,6 @@ private:
 QByteArray toneWav(int ms);
 
 // The file --agent names, for these two
-QString settingsFile(const QTemporaryDir& dir, quint16 agent, quint16 speech);
+QString settingsFile(const QTemporaryDir& dir, quint16 agent, quint16 speech,
+                     const QJsonObject& voices = {{"de", "anna"}, {"en", "ben"}});
 constexpr const char* kToken = "a-token-of-the-test";

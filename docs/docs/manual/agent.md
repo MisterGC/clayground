@@ -42,11 +42,11 @@ is as it always was: it looks at no key and connects to nothing.
 | `agent.address` | The agent's service |
 | `agent.tokenFile` | A file with the token it asks for; a path that is not absolute starts at the settings file. Leave it out for a service without one |
 | `speech.address` | The speech service |
-| `speech.voices` | The voice for each language, by the language's code. Its names are the service's |
+| `speech.voices` | The voice for each language, by the language's code. Its names are the service's. The file is read again with every question, so another voice is heard from the next one on |
 | `character.size`, `character.ahead`, `character.side` | Optional: how high the [character](#the-character-in-the-scene) is, and how far ahead and to the right of where people start it stands, in the scene's units: 165, 270 and 90 for a person. A negative `side` is to the left |
 | `speech.hearModel`, `speech.sayModel` | The models to ask for, `whisper-1` and `tts-1` when left out. Many local services ignore them |
 
-Both addresses have to be of this computer, because your voice and the token go there
+Changes to anything but the voices need a new start of the Dojo. Both addresses have to be of this computer, because your voice and the token go there
 without encryption. The Dojo needs a Qt with *Qt WebSockets*; without that module it
 builds, and `--agent` says what is missing.
 
@@ -69,9 +69,6 @@ The line under the scene says what goes on.
   understood. It is the thing under the mouse when you let go, or when you began if there is
   nothing then. A thing without an `objectName` is told by its type and the file it is in, so
   give names to what people will talk about.
-- **The language** of the question decides the voice. When a short question is taken for a
-  language without a voice, the voice of the question before is used, and at first the
-  English one.
 - **A save** changes nothing about the answer: its sound and its text go on, and so does
   the conversation. The agent remembers what was said until you open another sandbox, which
   begins a new conversation, or the Dojo starts its loader again, after a rebuilt plugin for
@@ -117,6 +114,38 @@ and in a sandbox without a 3D view the answer is text and voice alone.
 What the character cannot know: a scene that draws many things as one, as instances for example,
 hides behind them what stands there, and none of them has a name of its own.
 
+## The language
+
+*Language* under the scene has every language with a voice in your settings, and *As spoken*.
+
+- **With a language chosen**, what you say is understood in it, the agent is told to answer in
+  it, and its voice reads the answer. A word of another language in your question changes
+  nothing about that. For a language that has no voice, which only a scene can bring in, the
+  English one is used.
+- **As spoken**, the speech service finds out the language of each question, and that decides
+  the voice. When a short question is taken for a language without a voice, the voice of the
+  question before is used, and at first the English one. It is so until you choose.
+- **What you choose** holds from the next question on, and at the next start of the Dojo.
+
+**A scene with a language of its own** can tell it. Give the root of the sandbox a property
+`agentLanguage` with the code of the language, bound to whatever switches its texts:
+
+```qml
+Item {
+    property bool german: true
+    property string agentLanguage: german ? "de" : "en"
+}
+```
+
+In a [lab](../building-a-lab/) that is `property string agentLanguage: LabLang.lang`. Then:
+
+- As long as you have chosen nothing, the language of the scene is the one you talk in.
+- When the scene is switched to another language, *Language* goes along, also when you had
+  chosen one. That is not kept for the next start.
+- When you choose one after that, yours counts until the scene is switched again. A save after
+  which the scene begins in its first language is no switch.
+- What you chose earlier also holds for a scene that begins in another language.
+
 ## What it may change
 
 *May change files* in the line under the scene is off when the Dojo starts. Switched on it is
@@ -126,6 +155,20 @@ With each conversation the Dojo tells the service the folder of the sandbox and 
 agent may change files there. It is the service that has to keep the agent to it; the Dojo
 cannot. Read what your service says about that before you switch it on, and keep the folder
 in git.
+
+## Searching the web
+
+*May search the web* is there when the agent's service says that it can search. It is off when
+the Dojo starts and amber while it is on, and it holds from your next question on. While the
+agent searches, the line under the scene says so.
+
+- **A search leaves your computer.** Its words go to whoever runs the search and the model.
+- **The agent is told not to put anything from the scene's files into a search**, unless you said
+  it in your question. That is an instruction to a model and no guarantee, and the Dojo does not
+  see what is searched for. When nothing of a scene may leave your computer that way, leave the
+  switch off.
+- **What it finds was written by strangers.** With *May change files* on as well, such a text could
+  talk the agent into a change. So keep the folder in git.
 
 ## What the scene says about itself
 
@@ -180,17 +223,20 @@ the HTTP status 401, and a second program with 409. Otherwise it speaks first, w
 seconds:
 
 ```json
-{"type":"hello","protocol":1,"agent":{"name":"my-agent","model":"some-model"}}
+{"type":"hello","protocol":1,"agent":{"name":"my-agent","model":"some-model","canSearchWeb":true}}
 ```
+
+`canSearchWeb` says whether the agent can search the web when it is allowed to. Without the
+field it cannot, and the Dojo offers no switch for it.
 
 **From the Dojo:**
 
 | `type` | Fields | Meaning |
 |---|---|---|
-| `start` | `instructions`, `folder`, `mayChangeFiles` | A new conversation that knows nothing of the one before. `folder` is absolute |
-| `ask` | `id`, `text`, `asker`, `pointsAt` | A question. The `id` is new for every question. It can come right after `start`. `pointsAt` is what they point at, an object with `name`, `kind` (its type) and `source` (the file it is in), each left out when it is not known. An empty object is something that nothing is known of; without `pointsAt` they point at nothing. The text can end in a line of its own in square brackets with the names in the scene, the first time and whenever they are others |
+| `start` | `instructions`, `folder`, `mayChangeFiles`, `maySearchWeb` | A new conversation that knows nothing of the one before. `folder` is absolute. `maySearchWeb` is there only for an agent that can search |
+| `ask` | `id`, `text`, `asker`, `pointsAt` | A question. The `id` is new for every question. It can come right after `start`. `pointsAt` is what they point at, an object with `name`, `kind` (its type) and `source` (the file it is in), each left out when it is not known. An empty object is something that nothing is known of; without `pointsAt` they point at nothing. With a language chosen, an empty line and a line such as `(Answer in German.)` follow the question in `text`. After that `text` can end in a line of its own in square brackets with the names in the scene, the first time and whenever they are others |
 | `stop` | `id` | The answer to this question is not wanted any more. The conversation goes on |
-| `permit` | `mayChangeFiles` | From the next question on; the conversation goes on |
+| `permit` | `mayChangeFiles` or `maySearchWeb` | From the next question on; the conversation goes on. The one that is left out stays as it is |
 
 **From the service:**
 
@@ -199,7 +245,7 @@ seconds:
 | `started` | `mayChangeFiles`, `filesUsable`, `message` | The conversation is there. With `filesUsable` false the agent cannot use the folder, and `message` says why |
 | `permitted` | the same | The answer to `permit` |
 | `closed` | `message` | There is no conversation, or no longer. The Dojo sends a new `start` before the next question |
-| `state` | `id`, `state` | What the agent does: `thinking`, `writing`, or `changing` a file |
+| `state` | `id`, `state` | What the agent does: `thinking`, `writing`, `changing` a file, or `searching` the web |
 | `text` | `id`, `text` | A piece of the answer, which can end within a word. All of them in their order are the answer |
 | `sentence` | `id`, `text` | A whole sentence of what came as `text`, to be spoken at once. A name in double square brackets, in `text` and here, is what the character points at with this sentence; the instructions tell the agent so |
 | `changed` | `id`, `path` | A file was changed |
@@ -227,8 +273,8 @@ connects again and sends `start`, and never asks a question a second time. A mes
 Two calls that many such programs have, below `speech.address`:
 
 - `POST /v1/audio/transcriptions`: a form with `file` (a WAV of 16 kHz and one channel),
-  `model`, and `response_format` = `verbose_json`. The answer is JSON with `text` and
-  `language`, as a code or an English word.
+  `model`, and `response_format` = `verbose_json`. With a language chosen there is `language` as
+  well, its code. The answer is JSON with `text` and `language`, as a code or an English word.
 - `POST /v1/audio/speech`: JSON with `model`, `voice`, `input` and `response_format` = `wav`.
   The answer is the sound. A piece of text has up to 400 letters, and the next one is asked for
   when the last one is there.

@@ -35,11 +35,17 @@ public:
     // Why not, for a person to read
     QString why() const { return m_why; }
 
-    // A new conversation, which knows nothing of the one before
-    void begin(const QString& instructions, const QString& folder);
+    // A new conversation, which knows nothing of the one before. An agent that
+    // can search the web is told the second instructions instead.
+    void begin(const QString& instructions, const QString& searching, const QString& folder);
     // From the next question on, and the conversation goes on
     void setMayChangeFiles(bool may);
     bool mayChangeFiles() const { return m_may; }
+    // The same for the web (#768). Never with a service that cannot search it;
+    // one that has gone counts as it was.
+    void setMaySearchWeb(bool may);
+    bool maySearchWeb() const { return m_maySearch; }
+    bool canSearchWeb() const { return m_canSearch; }
 
     // The id of the question. Only while the service is there. `pointsAt` is
     // null for nothing, else an object with `name`, `kind` and `source`, each
@@ -51,7 +57,7 @@ public:
 
 signals:
     void changed();
-    // "thinking", "writing" or "changing"
+    // "thinking", "writing", "changing" or "searching"
     void stateCame(const QString& id, const QString& state);
     void textCame(const QString& id, const QString& text);
     void sentenceCame(const QString& id, const QString& sentence);
@@ -74,8 +80,11 @@ private:
     bool m_there = false;
     QString m_why;
     QString m_instructions;
+    QString m_searching;
     QString m_folder;
     bool m_may = false;
+    bool m_canSearch = false;
+    bool m_maySearch = false;
     bool m_wanted = false;      // a conversation, as soon as the service is there
     bool m_talks = false;       // there is one, or it was asked for
     int m_count = 0;

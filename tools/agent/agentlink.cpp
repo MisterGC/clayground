@@ -26,9 +26,10 @@ AgentLink::AgentLink(const AgentSettings& settings, QObject* parent)
     });
 }
 
-void AgentLink::begin(const QString& instructions, const QString& folder)
+void AgentLink::begin(const QString& instructions, const QString& searching, const QString& folder)
 {
     m_instructions = instructions;
+    m_searching = searching;
     m_folder = folder;
     m_wanted = true;
     if (m_there)
@@ -39,7 +40,11 @@ void AgentLink::start()
 {
     m_talks = true;
     m_told.clear();
-    send({{"type", "start"}, {"instructions", m_instructions}, {"folder", m_folder}, {"mayChangeFiles", m_may}});
+    QJsonObject message{{"type", "start"}, {"instructions", m_canSearch ? m_searching : m_instructions},
+                        {"folder", m_folder}, {"mayChangeFiles", m_may}};
+    if (m_canSearch)
+        message.insert("maySearchWeb", m_maySearch);
+    send(message);
 }
 
 void AgentLink::setMayChangeFiles(bool may)
@@ -50,6 +55,15 @@ void AgentLink::setMayChangeFiles(bool may)
     // Without a conversation the next start says it
     if (m_there && m_talks)
         send({{"type", "permit"}, {"mayChangeFiles", may}});
+}
+
+void AgentLink::setMaySearchWeb(bool may)
+{
+    if (m_maySearch == may || !m_canSearch)
+        return;
+    m_maySearch = may;
+    if (m_there && m_talks)
+        send({{"type", "permit"}, {"maySearchWeb", may}});
 }
 
 QString AgentLink::ask(const QString& text, const QString& asker, const QJsonValue& pointsAt,
@@ -105,6 +119,9 @@ void AgentLink::hear(const QString& message)
         m_there = true;
         m_why.clear();
         const QJsonObject agent = said["agent"].toObject();
+        m_canSearch = agent["canSearchWeb"].toBool();
+        // It may be another service than before
+        m_maySearch = m_maySearch && m_canSearch;
         qInfo().noquote() << "agent: connected to" << agent["name"].toString() << agent["model"].toString();
         if (m_wanted)
             start();

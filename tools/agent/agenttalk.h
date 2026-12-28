@@ -26,7 +26,8 @@ public:
         Hearing,        // the speech service turns the question into text
         Thinking,
         Writing,
-        Changing        // a file of the scene
+        Changing,       // a file of the scene
+        Searching       // the web
     };
     Q_ENUM(Phase)
 
@@ -56,9 +57,22 @@ public:
     // Something about a question that was never asked
     void tell(const QString& notice);
 
+    // The language they talk in, by its code, or empty for as spoken (#768). It
+    // counts from the next question on.
+    void setLanguage(const QString& language);
+    QString language() const { return m_chosen; }
+    // Those there is a voice for
+    QStringList languages() const { return m_settings.voices.keys(); }
+    // As the settings file has them now. Each question does it as well.
+    void readVoices();
+
     // Off at first, and only this switches it
     void setMayChangeFiles(bool may);
     bool mayChangeFiles() const { return m_link.mayChangeFiles(); }
+    // So is this (#768), and it stays off with a service that cannot search
+    void setMaySearchWeb(bool may);
+    bool maySearchWeb() const { return m_link.maySearchWeb(); }
+    bool canSearchWeb() const { return m_link.canSearchWeb(); }
 
     Phase phase() const { return m_phase; }
     // Whether some of the answer is still to be turned into sound
@@ -68,10 +82,14 @@ public:
     // What went wrong with it, or what else there is to say
     QString notice() const { return m_notice; }
     bool agentIsThere() const { return m_link.isThere(); }
+    // What is wrong with the settings file, for whoever starts the Dojo with it.
+    // It goes once the file is in order.
+    QString settingsNotice() const { return m_settingsNotice; }
     // Which service is not there, and why; empty when both are
     QString missing() const;
 
-    static QString instructionsFor(const QString& sandbox);
+    // `searches` for an agent that can search the web
+    static QString instructionsFor(const QString& sandbox, bool searches = false);
     // A sentence as it is said: no marks of Markdown, in pieces that are not
     // too long
     static QStringList spoken(const QString& sentence);
@@ -85,8 +103,11 @@ signals:
     void hushed();
 
 private:
+    static QString instructions(const QString& sandbox, const QString& own, bool searches);
+    static QString ownInstructions(const QString& sandbox);
     void go(Phase phase);
-    void understood(const SpeechService::Heard& heard, const QString& asker, const QJsonValue& pointsAt);
+    void understood(const SpeechService::Heard& heard, const QString& language, const QString& asker,
+                    const QJsonValue& pointsAt);
     void sayNext();
     QString voice() const;
 
@@ -100,7 +121,9 @@ private:
     QString m_answer;
     QString m_written;          // the same with its marks
     QString m_notice;
-    QString m_language;         // of the last question that had a voice
+    QString m_settingsNotice;
+    QString m_chosen;
+    QString m_language;         // of the question, or of the last one that had a voice
     struct Piece { QString text; QString pointsTo; };
     QQueue<Piece> m_toSay;
     QString m_pointsTo;         // marked, and nothing is said about it yet

@@ -10,6 +10,7 @@
 #include <agentlistener.h>
 #include <agentmarks.h>
 #include <clayanchor.h>
+#include <claystorage.h>
 #include <session.h>
 
 #include <QApplication>
@@ -26,6 +27,7 @@ AgentMode::AgentMode(const AgentSettings& settings, ClayLiveLoader* loader, HotR
     , m_xr(xr)
     , m_host(host)
     , m_talk(settings)
+    , m_language(qEnvironmentVariable(ClayScene::StorageDirEnvVar))
     , m_button(&m_sound)
     , m_bar(new AgentBar(window))
     , m_card(new AgentCard(container))
@@ -91,7 +93,20 @@ AgentMode::AgentMode(const AgentSettings& settings, ClayLiveLoader* loader, HotR
     connect(&m_talk, &AgentTalk::changed, this, &AgentMode::tell);
 
     connect(m_bar, &AgentBar::mayChangeAsked, &m_talk, &AgentTalk::setMayChangeFiles);
+    connect(m_bar, &AgentBar::maySearchAsked, &m_talk, &AgentTalk::setMaySearchWeb);
     connect(m_bar, &AgentBar::pressed, this, &AgentMode::end);
+
+    connect(m_bar, &AgentBar::languagesOpened, &m_talk, &AgentTalk::readVoices);
+    connect(m_bar, &AgentBar::languagePicked, &m_language, &LanguageChoice::choose);
+    connect(&m_language, &LanguageChoice::changed, this, [this] { m_talk.setLanguage(m_language.language()); });
+    connect(&m_scene, &SceneLanguage::said, this, [this](const QString& language, bool switched) {
+        m_language.sceneSays(LanguageChoice::Window, language, switched);
+    });
+    // Before the other one is loaded, which says its own while that goes on
+    connect(container, &HotReloadContainer::sourceChanged, &m_language, &LanguageChoice::leftScene);
+    // By then the state it carries over a save is back
+    connect(container, &HotReloadContainer::loadSucceeded, this, [this] { m_scene.of(m_container->rootObject()); });
+    m_talk.setLanguage(m_language.language());
 
     const auto enter = [this] { m_talk.enter(m_loader->sandboxUrl().toLocalFile()); };
     connect(m_loader, &ClayLiveLoader::sandboxUrlChanged, this, enter);
@@ -109,6 +124,9 @@ void AgentMode::share()
 {
     AgentShare& agent = m_host->agent();
     connect(m_bar, &AgentBar::headsetPicked, &agent, &AgentShare::setMine);
+    connect(&agent, &AgentShare::sceneSaid, this, [this](const QString& language, bool switched) {
+        m_language.sceneSays(LanguageChoice::Headset, language, switched);
+    });
     connect(m_bar, &AgentBar::soundHereAsked, this, [this] {
         if (!soundHere())
             m_sound.hush();
@@ -119,6 +137,8 @@ void AgentMode::share()
             m_sound.hush();
         if (!m_host->agent().headsets().isEmpty())
             m_presence->beAPerson();
+        if (!m_host->agent().hasMine())
+            m_language.left(LanguageChoice::Headset);
         tell();
     });
     connect(&agent, &AgentShare::asksChanged, this, [this] {
@@ -251,6 +271,8 @@ void AgentMode::tell()
         doing = QStringLiteral("The agent thinks ...");
     else if (m_talk.phase() == AgentTalk::Changing)
         doing = QStringLiteral("The agent changes the scene ...");
+    else if (m_talk.phase() == AgentTalk::Searching)
+        doing = QStringLiteral("The agent searches the web ...");
     const bool own = m_host && m_host->agent().hasMine();
     if (m_sound.recording())
         m_bar->say(QStringLiteral("\u25CF Recording. Let go to ask"), AgentBar::Recording);
@@ -265,10 +287,15 @@ void AgentMode::tell()
     else
         m_bar->say(QStringLiteral("Hold %1 and ask the agent something").arg(TalkKey::name()), AgentBar::Plain);
     m_bar->showMayChange(m_talk.mayChangeFiles());
+    m_bar->showMaySearch(m_talk.canSearchWeb(), m_talk.maySearchWeb());
+    m_bar->offerLanguages(m_talk.languages(), m_talk.language());
 
-    const bool text = !m_talk.question().isEmpty() || !m_talk.notice().isEmpty();
+    // What concerns the settings is for whoever sits here
+    QStringList notices{m_talk.notice(), m_talk.settingsNotice()};
+    notices.removeAll({});
+    const bool text = !m_talk.question().isEmpty() || !notices.isEmpty();
     m_bar->offer(answers() ? QStringLiteral("Stop") : text ? QStringLiteral("Hide text") : QString());
-    m_card->show(m_talk.question(), m_talk.answer(), m_talk.notice());
+    m_card->show(m_talk.question(), m_talk.answer(), notices.join(u'\n'));
     tellFigure();
     const AgentWords words{doing, m_talk.question(), m_talk.answer().trimmed(), m_talk.notice(), !answers()};
     const bool news = !(words == m_words);
