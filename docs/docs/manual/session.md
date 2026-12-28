@@ -187,8 +187,12 @@ answer, each from their own device, and reads the question and the answer.
   goes 15 seconds after the answer has ended.
 - **At your computer** you can still ask with the key. The answer is heard there only while no
   headset is marked, so you do not hear it twice; *Sound here* switches it on again.
-- **Whether it may change files** is switched under the scene, as without a session. What it
-  changes shows for everybody like any save of yours.
+- **Whether it may change files or search the web** is switched under the scene, as without a
+  session. What it changes shows for everybody like any save of yours, and while it searches,
+  everybody reads that it does.
+- **The language** you talk in is chosen there as well. A scene that
+  [tells its language](../agent/#the-language) does it from your headset, too: switch the scene to
+  German there, and you ask in German. What the others do with theirs changes nothing.
 
 Only you can ask, because it is your agent. Somebody else who presses B is told so, and their
 microphone stays closed. The mark holds until you take it away, the headset leaves, or your Dojo
