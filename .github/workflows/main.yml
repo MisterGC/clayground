@@ -409,7 +409,7 @@ jobs:
       env:
         CCACHE_COMPILERCHECK: content
         CCACHE_BASEDIR: ${{ github.workspace }}
-      run: cmake --build build --target xr_room xr_cad xr_meet xr_hall xr_live
+      run: cmake --build build --target xr_room xr_cad xr_meet xr_hall xr_voice xr_live
 
     # A refused download is tried again after a while; any other failure is one
     - name: Package
@@ -419,7 +419,7 @@ jobs:
         CCACHE_BASEDIR: ${{ github.workspace }}
       run: |
         for wait in 60 180 0; do
-          if cmake --build build --target xr_room_make_apk xr_cad_make_apk xr_meet_make_apk xr_hall_make_apk xr_live_make_apk 2>&1 | tee package.log; then
+          if cmake --build build --target xr_room_make_apk xr_cad_make_apk xr_meet_make_apk xr_hall_make_apk xr_voice_make_apk xr_live_make_apk 2>&1 | tee package.log; then
             break
           fi
           grep -Eq "Could not (GET|HEAD|download|resolve)|status code (429|5[0-9][0-9])|Connection reset|timed out" package.log || exit 1
@@ -434,6 +434,17 @@ jobs:
         unzip -l build/examples/xr-meet/android-build/xr_meet.apk > content.txt
         for name in mbedtls libdatachannel libjuice usrsctp plog; do
           grep -q "assets/licenses/$name.txt" content.txt || { echo "no licence text of $name"; exit 1; }
+        done
+
+    # Qt finds what plays a sound file by its name at run time, so a package
+    # without it builds and is silent (#760)
+    - name: Check that the Packages Can Play and Record
+      run: |
+        for app in examples/xr-voice/android-build/xr_voice tools/xr-live/android-build/xr_live; do
+          unzip -l "build/$app.apk" > content.txt
+          grep -q "libplugins_multimedia_ffmpegmediaplugin" content.txt || { echo "$app has no playback plugin"; exit 1; }
+          "$ANDROID_SDK_ROOT"/build-tools/*/aapt2 dump permissions "build/$app.apk" > content.txt
+          grep -q "android.permission.RECORD_AUDIO" content.txt || { echo "$app cannot ask for the microphone"; exit 1; }
         done
 
     - name: Save Gradle's Downloads
