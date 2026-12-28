@@ -260,6 +260,7 @@ if(NOT WIN32 AND TARGET clayagent_scripted)
     set_tests_properties(loader_agent_render PROPERTIES
         LABELS "integration;render;tools/agent"
         ENVIRONMENT "CLAY_SOUND_MUTE=1;QT_DISABLE_SHADER_DISK_CACHE=1"
+        PROCESSORS 2
         TIMEOUT 120
     )
     set_tests_properties(loader_agent PROPERTIES
