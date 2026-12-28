@@ -9,8 +9,8 @@ hear the answer. In a 3D scene a character stands for the agent: it looks at you
 speak, thinks, and points at what it talks about. If you allow it, the agent changes the
 sandbox's files, and the scene shows the change as after any save of yours.
 
-> **Status.** Tried with recorded questions in German and English, a real speech
-> service and a scripted agent. Nobody has spoken to it yet.
+> **Status.** One person has talked to an agent this way, from a Quest 3 in a shared
+> session. Everything else was run with recorded questions and scripted services.
 
 The agent and the speech are two programs of your own that run on your computer.
 Clayground brings neither along; any program that understands the calls
@@ -82,8 +82,8 @@ While the agent's service is connected, a character stands in every sandbox that
 Your sandbox needs nothing for it and does not know of it. Without the service nobody is there,
 and in a sandbox without a 3D view the answer is text and voice alone.
 
-> **Status.** Looked at in the Dojo's window, with scripted answers, in Clayground's examples and
-> labs. Nobody has seen it in a headset yet.
+> **Status.** One person has seen it in a Quest 3. How it turns and points since then, and that it
+> comes along, was run with scripted answers and not seen in a headset yet.
 
 | It | shows it by |
 |---|---|

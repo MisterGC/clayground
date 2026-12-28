@@ -170,8 +170,8 @@ answer, each from their own device, and reads the question and the answer.
 ./build/bin/claydojo --share --agent agent.json --sbx examples/xr-hall/Sandbox.qml
 ```
 
-> **Status.** Run with one Dojo and two guests as programs on one Mac, recorded questions and
-> scripted services. Nobody has asked from a headset yet.
+> **Status.** One person has asked from a Quest 3 and heard the answer. With two guests it was run
+> as programs on one Mac, with recorded questions and scripted services.
 
 - **Say which headset is yours.** Join with it like anybody else. Then press *Which headset is
   mine?* in the line under the scene and pick it. That headset says that it is yours now. If it is
