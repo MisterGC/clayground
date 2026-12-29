@@ -531,6 +531,9 @@ void TestSession::join(const QString& code)
     m_loader->setJoins(true);
     m_loader->setSessionName("Ben");
     m_window = std::make_unique<MainWindow>(m_loader.get());
+    // By itself it is a third of the screen: on a small one a beam in the
+    // picture is thinner than a pixel
+    m_window->resize(900, 640);
     m_window->show();
     part<QLineEdit>("sessionCode")->setText(code);
     press("sessionYes");
