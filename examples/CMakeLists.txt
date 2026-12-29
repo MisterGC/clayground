@@ -17,8 +17,8 @@ if (NOT (EMSCRIPTEN OR IOS))
     add_subdirectory (topdown)
 endif()
 
-# A room, a CAD file, a meeting and a hall for a VR headset; there only where
-# Clayground.Xr is (#672, #674, #702, #736)
+# A room, a CAD file, a meeting, a hall and a voice for a VR headset; there only
+# where Clayground.Xr is (#672, #674, #702, #736, #760)
 if (TARGET ClayXr)
     add_subdirectory (xr-cad)
     add_subdirectory (xr-hall)
@@ -26,6 +26,7 @@ if (TARGET ClayXr)
         add_subdirectory (xr-meet)
     endif()
     add_subdirectory (xr-room)
+    add_subdirectory (xr-voice)
 endif()
 
 # pluginlive requires desktop features

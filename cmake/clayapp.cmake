@@ -30,6 +30,11 @@ include(CMakeParseArguments)
 #                 by the names without "android.permission.":
 #                 CHANGE_WIFI_MULTICAST_STATE for LanRooms, for example. Not
 #                 with ANDROID_DIR, whose manifest is the app's own.
+#   MICROPHONE  - The app may ask for the microphone, for SpeechRecorder of
+#                 Clayground.Sound: a sentence that says what for. macOS shows
+#                 it in its question. On Android the app may then ask; not with
+#                 ANDROID_DIR, whose manifest is the app's own. Nothing is
+#                 recorded, and nobody asked, until the app starts to.
 #   QUEST       - Builds the Android app for Meta's Quest headsets: their VR
 #                 manifest, target level 34. Does nothing on other platforms.
 #                 tools/quest-run/quest-run <name> then builds it, installs it
@@ -72,7 +77,7 @@ macro(clay_app CLAY_APP_NAME)
 
     # Argument Parsing
     set (_clay_app_options QUEST DEVELOPMENT)
-    set (oneValueArgs STYLE VERSION CUSTOM_MAIN APP_ID APP_NAME)
+    set (oneValueArgs STYLE VERSION CUSTOM_MAIN APP_ID APP_NAME MICROPHONE)
     set (multiValueArgs
             SOURCES
             LINK_LIBS
@@ -181,6 +186,9 @@ macro(clay_app CLAY_APP_NAME)
         # released.
         qt_add_ios_ffmpeg_libraries(${PROJECT_NAME})
         set_target_properties(${PROJECT_NAME} PROPERTIES MACOSX_BUNDLE TRUE)
+        if(CLAY_APP_MICROPHONE)
+            clay_allow_microphone(${PROJECT_NAME} "${CLAY_APP_MICROPHONE}")
+        endif()
     endif()
 
     target_compile_definitions(${PROJECT_NAME}
@@ -258,6 +266,10 @@ macro(clay_app CLAY_APP_NAME)
 
     elseif(ANDROID)
 
+        if(CLAY_APP_MICROPHONE)
+            list(APPEND CLAY_APP_ANDROID_PERMISSIONS RECORD_AUDIO)
+        endif()
+
         # The Gradle files and, for an ordinary app, the manifest come from
         # the Qt kit the app is built with: a copy kept here went stale with
         # the first Qt that changed its own (#672). What a package source
@@ -334,6 +346,10 @@ macro(clay_app CLAY_APP_NAME)
         # nothing could be stored on the device (#673).
         find_package(Qt6 REQUIRED COMPONENTS Sql)
         target_link_libraries(${PROJECT_NAME} PRIVATE Qt6::Sql)
+        # The same holds for what plays a sound file, Music, SpeechPlayer and a
+        # character's speech: Qt Multimedia finds it by name at run time (#760).
+        find_package(Qt6 REQUIRED COMPONENTS Multimedia)
+        target_link_libraries(${PROJECT_NAME} PRIVATE Qt6::Multimedia)
 
         if(CLAY_APP_QUEST)
             # Meta's store asks for target level 34 and recommends 32 as the
@@ -421,3 +437,5 @@ endmacro()
 
 # clay_app_package(): an opt-in package target for an app built with clay_app
 include(clayapppackage)
+# MICROPHONE
+include(claymicrophone)

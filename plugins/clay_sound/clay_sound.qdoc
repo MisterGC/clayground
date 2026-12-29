@@ -13,6 +13,9 @@
     \li \l SampleInstrument - PCM sample playback with loop points and root note
     \li \l SongPlayer - Plays a \c .song.json pattern file against instruments
     \li \l SfxPlayer - Plays a \c .sfx.json effect recipe, with variation, live or rendered offline
+    \li \l SpeechRecorder - Records what somebody says while a button is held
+    \li \l SpeechPlayer - Plays a voice and says whether it came to its end
+    \li \l SpeechState - Whether something records or plays speech, and the volume of the device
     \li \l SoundMixer - The volume, echo and reverb of each bus: sound effects, music, voices
     \endlist
 
@@ -701,6 +704,176 @@
     reload the previous recipe keeps playing.
 
     \sa SynthInstrument, SampleInstrument, SongPlayer
+*/
+
+/*!
+    \qmltype SpeechRecorder
+    \inqmlmodule Clayground.Sound
+    \brief Records what somebody says while a button is held.
+
+    The recording is a WAV in memory, 16 kHz, one channel, 16 bit. The
+    microphone is open from \l start() to \l stop() or \l cancel() and at no
+    other time, and one recorder in a process has it at a time.
+
+    \qml
+    SpeechRecorder {
+        id: recorder
+        onRecorded: (wav) => player.play(wav)
+    }
+    SpeechPlayer { id: player }
+    MouseArea {
+        onPressed: recorder.start()
+        onReleased: recorder.stop()
+    }
+    \endqml
+
+    The app needs \c MICROPHONE in its \c clay_app() call. A recording is
+    dropped when the app is no longer in front, as the button is let go
+    elsewhere then. In a browser nothing is recorded yet.
+
+    \section1 Properties
+
+    \qmlproperty bool SpeechRecorder::recording
+    \readonly
+    True while the microphone is open.
+
+    \qmlproperty string SpeechRecorder::permission
+    \readonly
+    \c "undecided", \c "granted" or \c "denied".
+
+    \qmlproperty real SpeechRecorder::level
+    \readonly
+    How loud it is right now, 0 to 1; 0 while nothing is recorded.
+
+    \qmlproperty int SpeechRecorder::duration
+    \readonly
+    Milliseconds recorded, of the last recording once it is over.
+
+    \qmlproperty int SpeechRecorder::maxDuration
+    The longest a recording gets, in milliseconds, default 60000. It ends then
+    as with \l stop().
+
+    \qmlproperty ArrayBuffer SpeechRecorder::wav
+    \readonly
+    The last recording, a WAV file.
+
+    \qmlproperty real SpeechRecorder::loudness
+    \readonly
+    How loud the last recording was on average, in dBFS: 0 is the loudest there
+    can be, -100 stands for silence.
+
+    \qmlproperty real SpeechRecorder::peak
+    \readonly
+    Its loudest sample, in dBFS.
+
+    \qmlproperty string SpeechRecorder::error
+    \readonly
+    Why nothing was recorded; empty once it records.
+
+    \section1 Methods
+
+    \qmlmethod bool SpeechRecorder::start()
+    Opens the microphone. Returns false when it does not record now: it asks
+    for the permission first, and the next start() records, or \l error says
+    what is wrong.
+
+    \qmlmethod void SpeechRecorder::stop()
+    Closes the microphone and emits \l recorded().
+
+    \qmlmethod void SpeechRecorder::cancel()
+    Closes the microphone and forgets the recording.
+
+    \qmlmethod void SpeechRecorder::askPermission()
+    Asks for the permission without recording, unless it is granted already.
+
+    \section1 Signals
+
+    \qmlsignal SpeechRecorder::recorded(ArrayBuffer wav)
+    A recording is there.
+
+    \qmlsignal SpeechRecorder::failed(string why)
+    Nothing was recorded, or the microphone went away meanwhile.
+
+    \sa SpeechPlayer, SpeechState
+*/
+
+/*!
+    \qmltype SpeechPlayer
+    \inqmlmodule Clayground.Sound
+    \brief Plays a voice, one at a time, and says whether it came to its end.
+
+    For a sound that is there as bytes, a recording or an answer from the
+    network, or as a file. It follows \l {SoundMixer::voiceVolume}{SoundMixer.voiceVolume}.
+    In a browser nothing is played yet.
+
+    \section1 Properties
+
+    \qmlproperty url SpeechPlayer::source
+    The file \l play() plays.
+
+    \qmlproperty real SpeechPlayer::volume
+    0 to 1, default 1.
+
+    \qmlproperty bool SpeechPlayer::playing
+    \readonly
+    True from play() to finished().
+
+    \qmlproperty string SpeechPlayer::error
+    \readonly
+    Why the last sound was not played; empty otherwise.
+
+    \section1 Methods
+
+    \qmlmethod void SpeechPlayer::play()
+    Plays \l source from its start. What played before is stopped.
+
+    \qmlmethod void SpeechPlayer::play(ArrayBuffer sound)
+    Plays a sound held in memory, a WAV for example.
+
+    \qmlmethod void SpeechPlayer::stop()
+    Stops it.
+
+    \section1 Signals
+
+    \qmlsignal SpeechPlayer::finished(bool toTheEnd)
+    Emitted once for every play(). \a toTheEnd is false when it was stopped or
+    could not be played, or when another play() took its place. A handler may
+    start the next sound; it should look at \a toTheEnd first. When a sound was
+    replaced, the one that replaced it is played and not the handler's. It is true also when nobody heard it, see
+    \c silenced of \l SpeechState.
+
+    \sa SpeechRecorder, Music
+*/
+
+/*!
+    \qmltype SpeechState
+    \inqmlmodule Clayground.Sound
+    \brief Whether something in the process records or plays speech, and how
+    loud the device is set.
+
+    A singleton, the same for every QML engine in the process. For whoever has
+    to show that the microphone is open, whichever recorder opened it.
+
+    \section1 Properties
+
+    \qmlproperty bool SpeechState::recording
+    \readonly
+    True while a \l SpeechRecorder has the microphone open.
+
+    \qmlproperty bool SpeechState::playing
+    \readonly
+    True while a \l SpeechPlayer plays.
+
+    \qmlproperty real SpeechState::deviceVolume
+    \readonly
+    The volume of the device, 0 to 1, at most a second old; -1 where it is not
+    known, which is everywhere but on Android.
+
+    \qmlproperty bool SpeechState::silenced
+    \readonly
+    True while \l deviceVolume is 0: what plays is not heard.
+
+    \sa SpeechRecorder, SpeechPlayer
 */
 
 /*!

@@ -132,6 +132,31 @@ another button: [XR Plugin](../../plugins/xr/#a-laser-pointer).
 
 > **Status.** Used on a Quest 3, in a session with a Mac.
 
+## Your voice
+
+`examples/xr-voice` records what you say while you hold B on the right
+controller, and plays it to you when you let go. A plays a sound file.
+
+```bash
+tools/quest-run/quest-run xr_voice                              # an app of its own
+tools/quest-run/quest-run --sbx examples/xr-voice/Sandbox.qml   # in Clayground Live
+./build/bin/clayliveloader --sbx examples/xr-voice/Sandbox.qml  # on the Mac: hold the space bar
+```
+
+- **The first press asks.** The headset wants to know whether the app may use the
+  microphone; the next press records. If you say no, everything else works.
+- **You see that it records**: a red dot and the word *Recording* at the lower edge
+  of your view, in every `XrScene`, while a `SpeechRecorder` has the microphone open.
+- **With the headset's volume at 0** a voice plays and you hear nothing. A line in the
+  same place says so.
+- **The log**, which `quest-run` prints, has a line for each recording and each
+  playback: how long, how loud, whether it reached its end, and the headset's volume.
+
+For a scene of your own see [Sound Plugin](../../plugins/sound/#recording-and-playing-speech).
+
+> **Status.** Built for the Quest and run in a window with a file in place of the
+> microphone. Nobody has tried it in a headset yet.
+
 ## Leaving notes in a scene
 
 Something is too low, a part is missing, a label is wrong: point at the place and
@@ -328,7 +353,7 @@ In this order, the quickest first:
    show, the comfort settings included.
 4. **The build for the Quest.** `tools/quest-run/quest-run xr_room --build-only`
    builds and signs the app and needs no headset. Clayground's CI builds the
-   three examples for Android too; it does not start them.
+   VR examples for Android too; it does not start them.
 
 None of these tells you whether moving feels right, whether the picture is right
 for both eyes, or how fast the Quest draws it. For the first, `xr-room` has a
@@ -489,7 +514,8 @@ installed on the headset, which has to be in
 - **Other headsets.** Nothing has been tried on any but the Quest 3.
 - **AI on the Quest.** `Clayground.Ai` is left out of Android builds.
 - **Talking to each other.** Two people in one scene see each other's head and
-  hands; nothing carries their voices.
+  hands; nothing carries their voices. An app can record and play
+  [speech](#your-voice), and sends it nowhere by itself.
 - **The monitor before Qt 6.11.** The panel does not offer it there, and a
   stored *Monitor* is the still grid.
 - **`ClayWorld3d` in an app for the headset.** It has a window of its own, and

@@ -12,6 +12,7 @@ clay_app(xr_live
     APP_NAME "Clayground Live"
     # For a sandbox that is found on the Wi-Fi with LanRooms
     ANDROID_PERMISSIONS CHANGE_WIFI_MULTICAST_STATE
+    MICROPHONE "A sandbox you look at can record what you say."
     QUEST
     DEVELOPMENT
 

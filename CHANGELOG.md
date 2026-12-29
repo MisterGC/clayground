@@ -5,6 +5,21 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions are
 calendar-style (`VERSION` at the repository root). Releases up to 2026.7 are
 described on their [GitHub release pages](https://github.com/MisterGC/clayground/releases).
 
+## [Unreleased]
+
+### Added
+
+- **An app can record what you say and play a voice, on a Mac and in a Quest 3.** `SpeechRecorder` from `Clayground.Sound` records while a button is held, and `SpeechPlayer` plays the recording or any other voice. The microphone is open only while it records, and in the headset a red dot shows it. The system asks you the first time; if you say no, the rest of the app works. An app names its reason with `MICROPHONE` in its `clay_app()` call. The new example `xr-voice` plays back what you said. It was built for the Quest and run with a file in place of the microphone; nobody has spoken into it yet. ([#760](https://github.com/MisterGC/clayground/issues/760))
+- **An app says when the headset's volume is at 0.** A voice then plays to its end and nobody hears it. `XrScene` shows a line about it while a `SpeechPlayer` plays, and `SpeechState.deviceVolume` has the number on Android. ([#760](https://github.com/MisterGC/clayground/issues/760))
+
+### Changed
+
+- **Clayground Live can ask for the microphone.** A scene you look at in it can record you once you have allowed that, so the question before you join somebody's session now says so. ([#760](https://github.com/MisterGC/clayground/issues/760))
+
+### Fixed
+
+- **Android packages carry the part of Qt that plays sound files.** It was missing, so `Music` and a character's recorded speech had nothing to play with. An app grows by about 18 MB. Nobody has listened on a device yet. ([#760](https://github.com/MisterGC/clayground/issues/760))
+
 ## [2026.16] - 2026-12-27
 
 You can walk through a 3D scene in a Meta Quest 3, change its code while you

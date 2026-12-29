@@ -8,6 +8,7 @@
 import QtQuick
 import QtQuick3D
 import QtTest
+import Clayground.Sound
 import Clayground.Xr
 
 Item {
@@ -53,6 +54,9 @@ Item {
     Component { id: noPieces; InstanceList {} }
     Component { id: boardComponent; Node {} }
 
+    // Hears a file, CMakeLists.txt names it: no microphone is opened
+    Component { id: recorderComponent; SpeechRecorder {} }
+
     TestCase {
         name: "XrScene"
 
@@ -68,6 +72,45 @@ Item {
             verify(!s.tracking);
         }
 
+        // #760
+        function test_whoever_records_the_headset_shows_it() {
+            const s = createTemporaryObject(sceneComponent, holder);
+            const sign = s._speechSign;
+            compare(sign.parent, s.head, "it goes where the head looks");
+            verify(!sign.visible);
+            const recorder = createTemporaryObject(recorderComponent, holder);
+            verify(recorder.start(), recorder.error);
+            verify(sign.visible && sign.recording, "nothing in the app has to do anything for it");
+            compare(sign.text, "Recording");
+            tryVerify(() => recorder.level > 0);
+            recorder.stop();
+            verify(!sign.visible);
+            verify(recorder.wav.byteLength > 44);
+        }
+        function test_a_volume_of_zero_is_told() {
+            const s = createTemporaryObject(sceneComponent, holder);
+            const sign = s._speechSign;
+            compare(sign.silenced, false, "where the volume is not known nothing is said");
+            sign.stay = 100;
+            sign.silenced = true;
+            verify(!sign.visible, "an app without a voice has nothing to tell");
+            s._tracking = true;
+            verify(!sign.visible);
+            sign.playing = true;
+            verify(sign.visible);
+            verify(sign.text.indexOf("volume") > 0, sign.text);
+            sign.playing = false;
+            verify(sign.visible, "long enough to be read");
+            tryVerify(() => !sign.visible);
+            s.tellsVolume = true;
+            verify(sign.visible, "and without a voice where the app asks for it");
+            tryVerify(() => !sign.visible);
+            sign.silenced = false;
+            sign.silenced = true;
+            verify(sign.visible, "on every turn down to it");
+            sign.silenced = false;
+            verify(!sign.visible, "gone with the first step up");
+        }
         function test_default_movement() {
             const s = createTemporaryObject(sceneComponent, holder);
             compare(s.locomotion.walkSpeed, 1.0);

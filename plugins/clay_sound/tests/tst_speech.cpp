@@ -1,0 +1,526 @@
+// (c) Clayground Contributors - MIT License, see "LICENSE" file
+//
+// SpeechRecorder and SpeechPlayer (#760) without a microphone and without a
+// sound: a made-up microphone, a WAV file spoken in its place, and playback at
+// volume 0 (CLAY_SOUND_MUTE).
+
+#include "engine/pcm_buffer.h"
+#include "microphone.h"
+#include "speech_format.h"
+#include "speech_player.h"
+#include "speech_recorder.h"
+#include "speech_state.h"
+
+#include <QAudioOutput>
+#include <QGuiApplication>
+#include <QMediaPlayer>
+#include <QTemporaryDir>
+#include <QtMath>
+#include <QtTest/QtTest>
+
+#include <cmath>
+#include <utility>
+
+using namespace clay::sound;
+
+namespace {
+
+QByteArray tone(double hz, double seconds, int rate, double loud = 0.5)
+{
+    QByteArray bytes(qsizetype(seconds * rate) * 2, '\0');
+    auto *out = reinterpret_cast<qint16 *>(bytes.data());
+    for (qsizetype i = 0; i < bytes.size() / 2; ++i)
+        out[i] = qint16(std::lround(loud * 32767 * std::sin(2 * M_PI * hz * double(i) / rate)));
+    return bytes;
+}
+
+// How much of a tone there is, as its amplitude, away from the ends
+double amount(const QByteArray &speech, double hz)
+{
+    const auto *at = reinterpret_cast<const qint16 *>(speech.constData());
+    const qsizetype first = 800, last = speech.size() / 2 - 800;
+    double re = 0, im = 0;
+    for (qsizetype i = first; i < last; ++i) {
+        re += at[i] / 32767.0 * std::cos(2 * M_PI * hz * double(i) / SPEECH_RATE);
+        im += at[i] / 32767.0 * std::sin(2 * M_PI * hz * double(i) / SPEECH_RATE);
+    }
+    return 2 * std::hypot(re, im) / double(last - first);
+}
+
+// Hands over what the test says, when it says so
+class MadeUp : public Microphone
+{
+public:
+    static inline MadeUp *last = nullptr;
+    static inline Permission allowed = Permission::Granted;
+    static inline Permission answer = Permission::Granted;
+    static inline bool works = true;
+
+    MadeUp() { last = this; }
+    Permission permission() const override { return allowed; }
+    void ask() override { ++asked; }
+    void answerNow() { allowed = answer; emit permissionAnswered(); }
+    bool open() override
+    {
+        why_ = QStringLiteral("made up not to open");
+        isOpen = works;
+        return works;
+    }
+    QByteArray read() override { return std::exchange(waiting, {}); }
+    void close() override { isOpen = false; }
+    QAudioFormat format() const override { return speechFormat(); }
+    QString name() const override { return QStringLiteral("made up"); }
+    void say(const QByteArray &bytes) { waiting += bytes; emit arrived(); }
+    void breakDown() { why_ = QStringLiteral("unplugged"); emit lost(); }
+
+    int asked = 0;
+    bool isOpen = false;
+    QByteArray waiting;
+};
+
+} // namespace
+
+class SpeechTest : public QObject
+{
+    Q_OBJECT
+
+private slots:
+    void initTestCase();
+    void init();
+    void aToneStaysWhatItIs_data();
+    void aToneStaysWhatItIs();
+    void whatDoesNotFitIsNotHeardAsAnotherTone();
+    void aWavIsReadBack();
+    void loudnessIsMeasured();
+
+    void recordsWhileItIsHeld();
+    void cancelForgets();
+    void asksOnceAndRecordsOnTheNextPress();
+    void withoutThePermissionItSaysSo();
+    void aMicrophoneThatFailsIsClosed();
+    void oneRecorderAtATime();
+    void endsByItselfAfterTheLongestTime();
+    void leavingTheAppClosesIt();
+    void aRecorderThatGoesClosesIt();
+    void silenceIsLogged();
+    void aFileSpeaksInstead();
+
+    void playsToTheEnd();
+    void whatWasStoppedDidNotEnd();
+    void whatCannotBePlayedSaysWhy();
+    void aNewSoundStopsTheOldOne();
+    void aQueueAndANewSoundEndOnceEach();
+    void stopFromPlayingChangedLeavesNothing();
+    void stopWhileOneSoundReplacesAnother();
+    void aHandlerThatAlwaysPlaysIsNotAskedForever();
+    void aVolumeOfZeroIsTold();
+};
+
+void SpeechTest::initTestCase()
+{
+    qputenv("CLAY_SOUND_MUTE", "1");
+}
+
+void SpeechTest::init()
+{
+    MadeUp::allowed = MadeUp::answer = Microphone::Permission::Granted;
+    MadeUp::works = true;
+    Microphone::setMaker([] { return std::make_unique<MadeUp>(); });
+    SpeechHub::instance().setVolumeReader({});
+    QVERIFY(!SpeechHub::instance().recording());
+    QVERIFY(!SpeechHub::instance().playing());
+}
+
+void SpeechTest::aToneStaysWhatItIs_data()
+{
+    QTest::addColumn<int>("rate");
+    QTest::addColumn<int>("channels");
+    QTest::newRow("as it is") << 16000 << 1;
+    QTest::newRow("48 kHz, two channels") << 48000 << 2;
+    QTest::newRow("44.1 kHz") << 44100 << 1;
+    QTest::newRow("8 kHz") << 8000 << 1;
+}
+
+void SpeechTest::aToneStaysWhatItIs()
+{
+    QFETCH(int, rate);
+    QFETCH(int, channels);
+    QAudioFormat format = speechFormat();
+    format.setSampleRate(rate);
+    format.setChannelCount(channels);
+    const QByteArray one = tone(1000, 1.0, rate);
+    QByteArray all;
+    for (qsizetype i = 0; i < one.size(); i += 2)
+        for (int c = 0; c < channels; ++c)
+            all += one.mid(i, 2);
+    const QByteArray speech = toSpeech(all, format);
+    QVERIFY2(qAbs(speech.size() / 2 - SPEECH_RATE) <= 1, qPrintable(QString::number(speech.size() / 2)));
+    const double heard = amount(speech, 1000);
+    QVERIFY2(qAbs(heard - 0.5) < 0.01, qPrintable(QString::number(heard)));
+}
+
+void SpeechTest::whatDoesNotFitIsNotHeardAsAnotherTone()
+{
+    // 11 kHz would come back as 5 kHz
+    QAudioFormat format = speechFormat();
+    format.setSampleRate(48000);
+    const QByteArray speech = toSpeech(tone(11000, 1.0, 48000), format);
+    const double heard = amount(speech, 5000);
+    QVERIFY2(heard < 0.005, qPrintable(QString::number(heard)));
+}
+
+void SpeechTest::aWavIsReadBack()
+{
+    const QByteArray wav = speechWav(tone(500, 0.25, SPEECH_RATE));
+    const auto read = PcmBuffer::loadWavFromBytes(reinterpret_cast<const std::uint8_t *>(wav.constData()),
+                                                  size_t(wav.size()));
+    QVERIFY(read);
+    QCOMPARE(read->sampleRate, SPEECH_RATE);
+    QCOMPARE(read->samples.size(), size_t(4000));
+}
+
+void SpeechTest::loudnessIsMeasured()
+{
+    const Loudness half = loudnessOf(tone(1000, 1.0, SPEECH_RATE, 0.5));
+    QVERIFY(qAbs(half.peak + 6.0) < 0.1);
+    QVERIFY(qAbs(half.average + 9.0) < 0.1);
+    QCOMPARE(loudnessOf(QByteArray(3200, '\0')).peak, -100.0);
+    QCOMPARE(loudnessOf({}).average, -100.0);
+}
+
+void SpeechTest::recordsWhileItIsHeld()
+{
+    SpeechRecorder recorder;
+    QSignalSpy recorded(&recorder, &SpeechRecorder::recorded);
+    MadeUp *mic = MadeUp::last;
+    QVERIFY2(!mic->isOpen, "nothing listens before start()");
+    QTest::ignoreMessage(QtInfoMsg, QRegularExpression(
+        "^speech: recorded 1\\.0 s in \\d+\\.\\d s from made up, loudness -9 dBFS, peak -6 dBFS, "
+        "device volume not known$"));
+    QVERIFY(recorder.start());
+    QVERIFY(recorder.recording() && mic->isOpen && SpeechHub::instance().recording());
+    mic->say(tone(1000, 0.75, SPEECH_RATE));
+    QVERIFY(qAbs(recorder.level() - 0.5) < 0.01);
+    QCOMPARE(recorder.duration(), 750);
+    mic->waiting = tone(1000, 0.25, SPEECH_RATE);     // not told of yet
+    recorder.stop();
+    QVERIFY(!recorder.recording() && !mic->isOpen && !SpeechHub::instance().recording());
+    QCOMPARE(recorded.count(), 1);
+    QCOMPARE(recorded.at(0).at(0).toByteArray().size(), 44 + 32000);
+    QCOMPARE(recorder.wav().size(), 44 + 32000);
+    QCOMPARE(recorder.level(), 0.0);
+    recorder.stop();
+    QCOMPARE(recorded.count(), 1);
+}
+
+void SpeechTest::cancelForgets()
+{
+    SpeechRecorder recorder;
+    QSignalSpy recorded(&recorder, &SpeechRecorder::recorded);
+    QVERIFY(recorder.start());
+    MadeUp::last->say(tone(1000, 0.5, SPEECH_RATE));
+    recorder.cancel();
+    QVERIFY(!recorder.recording() && !MadeUp::last->isOpen);
+    QCOMPARE(recorded.count(), 0);
+    QVERIFY(recorder.wav().isEmpty());
+}
+
+void SpeechTest::asksOnceAndRecordsOnTheNextPress()
+{
+    MadeUp::allowed = Microphone::Permission::Undecided;
+    SpeechRecorder recorder;
+    QSignalSpy told(&recorder, &SpeechRecorder::permissionChanged);
+    QCOMPARE(recorder.permission(), "undecided");
+    QCOMPARE(MadeUp::last->asked, 0);
+    QVERIFY(!recorder.start());
+    QVERIFY(!recorder.start());
+    QCOMPARE(MadeUp::last->asked, 1);
+    MadeUp::last->answerNow();
+    QCOMPARE(told.count(), 1);
+    QCOMPARE(recorder.permission(), "granted");
+    QVERIFY2(!recorder.recording() && !MadeUp::last->isOpen, "the answer alone records nothing");
+    QVERIFY(recorder.start());
+    recorder.cancel();
+}
+
+void SpeechTest::withoutThePermissionItSaysSo()
+{
+    MadeUp::allowed = Microphone::Permission::Undecided;
+    MadeUp::answer = Microphone::Permission::Denied;
+    SpeechRecorder recorder;
+    QSignalSpy failed(&recorder, &SpeechRecorder::failed);
+    QVERIFY(!recorder.start());
+    MadeUp::last->answerNow();
+    QCOMPARE(recorder.permission(), "denied");
+    QVERIFY(recorder.error().contains("not allowed"));
+    QVERIFY(!recorder.start());
+    QCOMPARE(failed.count(), 1);
+    QVERIFY(!MadeUp::last->isOpen);
+}
+
+void SpeechTest::aMicrophoneThatFailsIsClosed()
+{
+    SpeechRecorder recorder;
+    QSignalSpy failed(&recorder, &SpeechRecorder::failed);
+    MadeUp::works = false;
+    QVERIFY(!recorder.start());
+    QCOMPARE(recorder.error(), "made up not to open");
+    QVERIFY(!SpeechHub::instance().recording());
+    MadeUp::works = true;
+    QVERIFY(recorder.start());
+    QCOMPARE(recorder.error(), "");
+    MadeUp::last->breakDown();
+    QVERIFY(!recorder.recording() && !MadeUp::last->isOpen && !SpeechHub::instance().recording());
+    QCOMPARE(failed.count(), 2);
+    QCOMPARE(recorder.error(), "unplugged");
+    // Nothing arrived at all
+    QVERIFY(recorder.start());
+    recorder.stop();
+    QCOMPARE(failed.count(), 3);
+}
+
+void SpeechTest::oneRecorderAtATime()
+{
+    SpeechRecorder one, two;
+    QVERIFY(one.start());
+    QVERIFY(!two.start());
+    QVERIFY(two.error().contains("something else"));
+    two.stop();
+    QVERIFY2(SpeechHub::instance().recording(), "the other one goes on");
+    one.cancel();
+    QVERIFY(two.start());
+    two.cancel();
+}
+
+void SpeechTest::endsByItselfAfterTheLongestTime()
+{
+    SpeechRecorder recorder;
+    recorder.setMaxDuration(100);
+    QSignalSpy recorded(&recorder, &SpeechRecorder::recorded);
+    QVERIFY(recorder.start());
+    MadeUp::last->say(tone(1000, 0.1, SPEECH_RATE));
+    QTRY_COMPARE(recorded.count(), 1);
+    QVERIFY(!MadeUp::last->isOpen);
+}
+
+void SpeechTest::leavingTheAppClosesIt()
+{
+    SpeechRecorder recorder;
+    QSignalSpy recorded(&recorder, &SpeechRecorder::recorded);
+    QVERIFY(recorder.start());
+    MadeUp::last->say(tone(1000, 0.1, SPEECH_RATE));
+    emit qGuiApp->applicationStateChanged(Qt::ApplicationInactive);
+    QVERIFY(!recorder.recording() && !MadeUp::last->isOpen);
+    QCOMPARE(recorded.count(), 0);
+}
+
+void SpeechTest::aRecorderThatGoesClosesIt()
+{
+    auto recorder = std::make_unique<SpeechRecorder>();
+    QVERIFY(recorder->start());
+    recorder.reset();
+    QVERIFY(!SpeechHub::instance().recording());
+}
+
+void SpeechTest::silenceIsLogged()
+{
+    SpeechRecorder recorder;
+    QVERIFY(recorder.start());
+    MadeUp::last->say(QByteArray(3200, '\0'));
+    QTest::ignoreMessage(QtWarningMsg, "speech: the recording is silence and nothing else");
+    recorder.stop();
+    QCOMPARE(recorder.peak(), -100.0);
+}
+
+void SpeechTest::aFileSpeaksInstead()
+{
+    QTemporaryDir folder;
+    QFile file(folder.filePath("question.wav"));
+    QVERIFY(file.open(QIODevice::WriteOnly));
+    file.write(speechWav(tone(700, 0.2, SPEECH_RATE)));
+    file.close();
+    Microphone::setMaker({});
+    qputenv("CLAY_MICROPHONE_FILE", file.fileName().toUtf8());
+    SpeechRecorder recorder;
+    QCOMPARE(recorder.permission(), "granted");
+    QVERIFY(recorder.start());
+    QTRY_VERIFY(recorder.duration() > 300);
+    recorder.stop();
+    QVERIFY(qAbs(recorder.peak() + 6.0) < 0.2);
+    QVERIFY(amount(recorder.wav().mid(44, 6400), 700) > 0.45);
+
+    qputenv("CLAY_MICROPHONE_FILE", "/nowhere.wav");
+    SpeechRecorder without;
+    QVERIFY(!without.start());
+    QVERIFY(without.error().contains("/nowhere.wav"));
+    qunsetenv("CLAY_MICROPHONE_FILE");
+}
+
+void SpeechTest::playsToTheEnd()
+{
+    SpeechPlayer player;
+    QSignalSpy finished(&player, &SpeechPlayer::finished);
+    QTest::ignoreMessage(QtInfoMsg, "speech: played 0.3 s to its end, device volume not known");
+    player.play(speechWav(tone(440, 0.3, SPEECH_RATE)));
+    QVERIFY(player.playing() && SpeechHub::instance().playing());
+    QCOMPARE(player.findChild<QAudioOutput *>()->volume(), 0.0f);
+    QTRY_COMPARE(finished.count(), 1);
+    QCOMPARE(finished.at(0).at(0).toBool(), true);
+    QVERIFY(!player.playing() && !SpeechHub::instance().playing());
+    QCOMPARE(player.error(), "");
+
+    // A file, and the same player once more
+    player.setSource(QUrl::fromLocalFile(CLAY_SOUND_DEMO_WAV));
+    player.play();
+    QTRY_COMPARE(finished.count(), 2);
+    QCOMPARE(finished.at(1).at(0).toBool(), true);
+}
+
+void SpeechTest::whatWasStoppedDidNotEnd()
+{
+    SpeechPlayer player;
+    QSignalSpy finished(&player, &SpeechPlayer::finished);
+    player.play(speechWav(tone(440, 2.0, SPEECH_RATE)));
+    QTest::qWait(100);
+    QTest::ignoreMessage(QtInfoMsg, QRegularExpression("^speech: playback stopped after "));
+    player.stop();
+    QCOMPARE(finished.count(), 1);
+    QCOMPARE(finished.at(0).at(0).toBool(), false);
+    player.stop();
+    QTest::qWait(50);
+    QCOMPARE(finished.count(), 1);
+}
+
+void SpeechTest::whatCannotBePlayedSaysWhy()
+{
+    SpeechPlayer player;
+    QSignalSpy finished(&player, &SpeechPlayer::finished);
+    player.play();
+    QCOMPARE(finished.count(), 0);
+    QTRY_COMPARE(finished.count(), 1);
+    QVERIFY(player.error().contains("nothing to play"));
+    player.setSource(QUrl::fromLocalFile("/nowhere.wav"));
+    player.play();
+    QTRY_COMPARE(finished.count(), 2);
+    QVERIFY(!player.error().isEmpty());
+    player.play(QByteArray("this is no sound"));
+    QTRY_COMPARE(finished.count(), 3);
+    QVERIFY(!player.error().isEmpty());
+    for (const auto &end : finished)
+        QCOMPARE(end.at(0).toBool(), false);
+    player.play(speechWav(tone(440, 0.1, SPEECH_RATE)));
+    QCOMPARE(player.error(), "");
+    QTRY_COMPARE(finished.count(), 4);
+    QVERIFY(!SpeechHub::instance().playing());
+}
+
+void SpeechTest::aNewSoundStopsTheOldOne()
+{
+    SpeechPlayer player;
+    QSignalSpy finished(&player, &SpeechPlayer::finished);
+    player.play(speechWav(tone(440, 3.0, SPEECH_RATE)));
+    player.play(speechWav(tone(440, 0.2, SPEECH_RATE)));
+    QCOMPARE(finished.count(), 1);
+    QTRY_COMPARE_WITH_TIMEOUT(finished.count(), 2, 2500);
+    QCOMPARE(finished.at(0).at(0).toBool(), false);
+    QCOMPARE(finished.at(1).at(0).toBool(), true);
+}
+
+void SpeechTest::aQueueAndANewSoundEndOnceEach()
+{
+    SpeechPlayer player;
+    QSignalSpy finished(&player, &SpeechPlayer::finished);
+    bool queued = true;
+    connect(&player, &SpeechPlayer::finished, this, [&] {
+        if (std::exchange(queued, false))
+            player.play(speechWav(tone(440, 3.0, SPEECH_RATE)));
+    });
+    player.play(speechWav(tone(440, 3.0, SPEECH_RATE)));
+    QTest::qWait(50);
+    // The one asked for last is the one that plays: 0.2 s, not 3
+    player.play(speechWav(tone(440, 0.2, SPEECH_RATE)));
+    QVERIFY(player.playing());
+    QCOMPARE(player.findChildren<QMediaPlayer *>(Qt::FindDirectChildrenOnly).size(), 2);    // the old one is on its way out
+    QTRY_VERIFY_WITH_TIMEOUT(!player.playing(), 2000);
+    QCOMPARE(finished.count(), 3);
+    QCOMPARE(finished.at(0).at(0).toBool(), false);
+    QCOMPARE(finished.at(1).at(0).toBool(), false);
+    QCOMPARE(finished.at(2).at(0).toBool(), true);
+    QVERIFY(!SpeechHub::instance().playing());
+    QTest::qWait(50);
+    QCOMPARE(finished.count(), 3);
+    QVERIFY(player.findChildren<QMediaPlayer *>(Qt::FindDirectChildrenOnly).isEmpty());
+}
+
+void SpeechTest::stopFromPlayingChangedLeavesNothing()
+{
+    SpeechPlayer player;
+    QSignalSpy finished(&player, &SpeechPlayer::finished);
+    connect(&player, &SpeechPlayer::playingChanged, this, [&] {
+        if (player.playing()) player.stop();
+    });
+    player.play(speechWav(tone(440, 0.2, SPEECH_RATE)));
+    QVERIFY(!player.playing() && !SpeechHub::instance().playing());
+    QTest::qWait(400);
+    QCOMPARE(finished.count(), 1);
+    QCOMPARE(finished.at(0).at(0).toBool(), false);
+    QVERIFY(!player.playing() && !SpeechHub::instance().playing());
+    QVERIFY(player.findChildren<QMediaPlayer *>(Qt::FindDirectChildrenOnly).isEmpty());
+}
+
+void SpeechTest::stopWhileOneSoundReplacesAnother()
+{
+    SpeechPlayer player;
+    QSignalSpy finished(&player, &SpeechPlayer::finished);
+    bool first = true;
+    connect(&player, &SpeechPlayer::finished, this, [&] {
+        if (std::exchange(first, false)) player.stop();
+    });
+    player.play(speechWav(tone(440, 2.0, SPEECH_RATE)));
+    player.play(speechWav(tone(440, 2.0, SPEECH_RATE)));
+    QCOMPARE(finished.count(), 2);
+    QVERIFY(!player.playing() && !SpeechHub::instance().playing());
+}
+
+void SpeechTest::aHandlerThatAlwaysPlaysIsNotAskedForever()
+{
+    SpeechPlayer player;
+    bool on = true;
+    connect(&player, &SpeechPlayer::finished, this, [&] {
+        if (on) player.play(speechWav(tone(440, 2.0, SPEECH_RATE)));
+    });
+    player.play(speechWav(tone(440, 2.0, SPEECH_RATE)));
+    QTest::ignoreMessage(QtWarningMsg, "speech: a handler of finished plays a sound each time one was "
+                                       "replaced; it should do so only when toTheEnd is true");
+    player.play(speechWav(tone(440, 2.0, SPEECH_RATE)));
+    QVERIFY(player.playing());
+    on = false;
+    player.stop();
+    QVERIFY(!player.playing() && !SpeechHub::instance().playing());
+}
+
+void SpeechTest::aVolumeOfZeroIsTold()
+{
+    qreal loud = 0.4;
+    auto &hub = SpeechHub::instance();
+    hub.setVolumeReader([&loud] { return loud; });
+    SpeechState state;
+    QCOMPARE(state.deviceVolume(), 0.4);
+    QVERIFY(!state.silenced());
+    QSignalSpy changed(&state, &SpeechState::deviceVolumeChanged);
+    loud = 0.0;
+    QTRY_COMPARE_WITH_TIMEOUT(changed.count(), 1, 3000);
+    QVERIFY(state.silenced());
+
+    SpeechPlayer player;
+    QSignalSpy finished(&player, &SpeechPlayer::finished);
+    QTest::ignoreMessage(QtInfoMsg, "speech: played 0.2 s to its end, device volume 0 %");
+    QTest::ignoreMessage(QtWarningMsg, "speech: the volume of the device is at 0, so nobody heard it");
+    player.play(speechWav(tone(440, 0.2, SPEECH_RATE)));
+    QTRY_COMPARE(finished.count(), 1);
+    hub.setVolumeReader({});
+    QCOMPARE(state.deviceVolume(), -1.0);
+}
+
+QTEST_MAIN(SpeechTest)
+#include "tst_speech.moc"
