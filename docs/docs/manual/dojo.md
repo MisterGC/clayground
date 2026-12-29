@@ -81,6 +81,9 @@ ShaderEffect {
 }
 ```
 
+The shaders of a `CustomMaterial` in a 3D scene are left alone: they have a
+`MAIN()` instead of a `main()`, and Qt compiles them itself when it draws.
+
 A shader that does not compile does not reload silently into an effect that
 stopped drawing: qsb's message, with file and line, shows up in the Dojo and
 in the inspector log. The targets are the ones `qt_add_shaders()` uses by
