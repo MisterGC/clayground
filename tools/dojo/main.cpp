@@ -2,6 +2,7 @@
 
 #include "utilityfunctions.h"
 #include "claydojo.h"
+#include "claylifeline.h"
 #include "claystorage.h"
 #include "clayutf8.h"
 #include "sessioncode.h"
@@ -86,6 +87,7 @@ bool processCmdLineArgs(const QGuiApplication& app, ClayDojo& restarter)
 int main(int argc, char *argv[])
 {
     ClayUtf8::setUp();
+    ClayLifeline::hold();
 
     // Fallback path for GPU timestamp collection; inherited by the spawned
     // clayliveloader child so QQuick3DRenderStats can report GPU times.

@@ -1,6 +1,7 @@
 // (c) Clayground Contributors - MIT License, see "LICENSE" file
 
 #include "claydojo.h"
+#include <claylifeline.h>
 #include <clayutf8.h>
 #include <utilityfunctions.h>
 
@@ -196,6 +197,7 @@ void ClayDojo::run()
             }
             sbx_.reset(new QProcess());
             auto& p = *sbx_.get();
+            ClayLifeline::tie(p);
             connect(&p, &QProcess::readyReadStandardError, this, &ClayDojo::onSbxOutput);
             // Both channels. QCommandLineParser writes its usage text to
             // stdout, so a child rejecting its arguments used to explain the

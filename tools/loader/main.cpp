@@ -4,6 +4,7 @@
 #include "clayliveloader.h"
 #include "clayinspector.h"
 #include "mainwindow.h"
+#include <claylifeline.h>
 #include <clayutf8.h>
 #include <QApplication>
 #include <QCommandLineParser>
@@ -133,6 +134,7 @@ ClayLiveLoader* MsgHandlerWrapper::theLoader = nullptr;
 int main(int argc, char *argv[])
 {
     ClayUtf8::setUp();
+    ClayLifeline::follow();
 
     // Ensure that we don't use any cache for the QML files
     // as it is one of the main purposes of the live loader
