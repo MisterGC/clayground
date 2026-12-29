@@ -147,6 +147,7 @@ private slots:
     void whenItComesAlong_data();
     void whenItComesAlong();
     void itComesToRest();
+    void whoWalksHasItBeforeThem();
     void itGoesAroundThem_data();
     void itGoesAroundThem();
     void itTurnsBackBehindThem();
@@ -189,6 +190,9 @@ private:
     // Never two things at once, whatever it is asked to do
     void checkMoments() const;
     QList<Moment> m_moments;
+    struct Person;
+    // All of them at once, each with a character of their own, for so many seconds
+    void goOn(const std::vector<std::unique_ptr<Person>>& people, float length);
     void start(bool agent = true);
     void press(int key, Qt::KeyboardModifiers modifiers = {});
     void release(int key, Qt::KeyboardModifiers modifiers = {});
@@ -1544,36 +1548,105 @@ void TestAgentMode::whenItComesAlong()
     QVERIFY2(comes < 0 ? when < 0 : std::abs(when - comes) < 0.8, qPrintable(QString::number(when)));
 }
 
+// Somebody in a headset. They stand at the start for a moment, and then the seconds
+// begin.
+struct TestAgentMode::Person
+{
+    QString name;
+    std::function<float(float)> yaw;    // degrees
+    std::function<QVector3D(float)> eyes;
+    std::optional<float> wall;          // across everything, at this z
+    AgentPlace::Wishes wishes;
+    bool before = false;                // they have it before them at the end
+    float quietFrom = 10;               // from this second on it does not move
+
+    std::unique_ptr<AgentFigure> figure;
+    std::unique_ptr<AgentPresence> presence;
+    QVector3D was;
+    float path = 0, lastMoved = 0;
+    int begun = 0;
+    bool goes = false;
+
+    QString said() const
+    {
+        return QStringLiteral("%1: moved until %2 s, %3 m, set off %4 times").arg(name).arg(lastMoved).arg(path / 100).arg(begun);
+    }
+    bool hasItBefore(float seconds) const
+    {
+        return presence->place()->isBefore(who(eyes(seconds), yaw(seconds)), {}, wishes);
+    }
+};
+
+void TestAgentMode::goOn(const std::vector<std::unique_ptr<Person>>& people, float length)
+{
+    auto* container = m_window->findChild<HotReloadContainer*>();
+    // Longer than this function: the characters go on until their people do
+    auto since = std::make_shared<QElapsedTimer>();
+    const auto seconds = [since] { return since->isValid() ? float(since->elapsed()) / 1000 : -1; };
+    for (const auto& one : people) {
+        Person* person = one.get();
+        person->figure = std::make_unique<AgentFigure>();
+        person->presence = std::make_unique<AgentPresence>(*person->figure, container, nullptr, nullptr);
+        person->presence->setAsker([person, seconds] {
+            const float s = seconds();
+            AgentPresence::Asker out;
+            out.inHeadset = true;
+            out.who = "one";
+            out.look = s < 0 ? who({0, 160, 400}, 0) : who(person->eyes(s), person->yaw(s));
+            return out;
+        });
+        person->presence->setMeets([person](const QVector3D& from, const QVector3D& way, float most) -> std::optional<QVector3D> {
+            std::optional<QVector3D> out;
+            for (const float far : {way.y() < 0 && from.y() > 0 ? -from.y() / way.y() : -1,
+                                    person->wall && way.z() < 0 && from.z() > *person->wall ? (*person->wall - from.z()) / way.z() : -1})
+                if (far > 0 && far <= most) {
+                    most = far;
+                    out = from + way * far;
+                }
+            return out;
+        });
+        person->presence->findPlaces({125, person->wishes.ahead, person->wishes.side});
+    }
+    QTRY_VERIFY(std::all_of(people.begin(), people.end(), [](const auto& one) { return one->presence->place().has_value(); }));
+    QTest::qWait(500);
+    for (const auto& one : people)
+        one->was = one->presence->place()->at;
+    since->start();
+    while (seconds() < length) {
+        QTest::qWait(20);
+        for (const auto& one : people) {
+            const QVector3D at = one->presence->place()->at;
+            if (const float step = (at - one->was).length(); step > 0.01f) {
+                one->path += step;
+                one->lastMoved = seconds();
+            }
+            one->was = at;
+            if (one->presence->glides() && !one->goes)
+                ++one->begun;
+            one->goes = one->presence->glides();
+        }
+    }
+}
+
+static QString wrongOnes(const QStringList& wrong, size_t all)
+{
+    return QStringLiteral("%1 of %2 wrong:\n").arg(wrong.size()).arg(all) + wrong.mid(0, 12).join('\n');
+}
+
 // However they move their head, near a wall and in a room, on the way and after it:
-// it has an end, and then turning is nothing. Many people side by side, each with a
-// character of their own that really goes, as this takes the time it takes.
+// it has an end, and then turning is nothing. Many people side by side, as this takes
+// the time it takes.
 void TestAgentMode::itComesToRest()
 {
     startIn3D();
-    struct Person
-    {
-        QString name;
-        std::function<float(float)> yaw;    // degrees, by the seconds since they jumped
-        QVector3D eyes;
-        std::optional<float> wall;          // they look at it, so far ahead of where they are
-        AgentPlace::Wishes wishes;
-        bool before = false;                // they have it before them at the end
-        float quietFrom = 10;               // from this second on it does not move
-
-        std::unique_ptr<AgentFigure> figure;
-        std::unique_ptr<AgentPresence> presence;
-        QVector3D was;
-        float path = 0, lastMoved = 0;
-        int begun = 0;
-        bool goes = false;
-    };
     std::vector<std::unique_ptr<Person>> people;
     const auto add = [&](const QString& name, float far, std::optional<float> wall, const std::function<float(float)>& yaw) {
         auto person = std::make_unique<Person>();
         person->name = name;
         person->yaw = yaw;
-        person->eyes = {0, 160, 400 - far};
-        person->wall = wall;
+        person->eyes = [far](float) { return QVector3D(0, 160, 400 - far); };
+        if (wall)
+            person->wall = 400 - far - *wall;
         people.push_back(std::move(person));
         return people.back().get();
     };
@@ -1608,69 +1681,89 @@ void TestAgentMode::itComesToRest()
             person->quietFrom = 7;
         }
 
-    auto* container = m_window->findChild<HotReloadContainer*>();
-    std::optional<QElapsedTimer> since;
-    const auto seconds = [&] { return since ? float(since->elapsed()) / 1000 : -1; };
-    for (const auto& one : people) {
-        Person* person = one.get();
-        person->figure = std::make_unique<AgentFigure>();
-        person->presence = std::make_unique<AgentPresence>(*person->figure, container, nullptr, nullptr);
-        person->presence->setAsker([person, seconds] {
-            const float s = seconds();
-            AgentPresence::Asker out;
-            out.inHeadset = true;
-            out.who = "one";
-            // At the start until they jump
-            out.look = s < 0 ? who({0, 160, 400}, 0) : who(person->eyes, person->yaw(s));
-            return out;
-        });
-        person->presence->setMeets([person](const QVector3D& from, const QVector3D& way, float length) -> std::optional<QVector3D> {
-            std::optional<QVector3D> out;
-            const float wall = person->wall ? person->eyes.z() - *person->wall : 0;
-            for (const float far : {way.y() < 0 && from.y() > 0 ? -from.y() / way.y() : -1,
-                                    person->wall && way.z() < 0 && from.z() > wall ? (wall - from.z()) / way.z() : -1})
-                if (far > 0 && far <= length) {
-                    length = far;
-                    out = from + way * far;
-                }
-            return out;
-        });
-        person->presence->findPlaces({125, person->wishes.ahead, person->wishes.side});
-    }
-    QTRY_VERIFY(std::all_of(people.begin(), people.end(), [](const auto& one) { return one->presence->place().has_value(); }));
-    QTest::qWait(500);
-    for (const auto& one : people)
-        one->was = one->presence->place()->at;
-    since.emplace();
-    since->start();
-    while (seconds() < 18) {
-        QTest::qWait(20);
-        for (const auto& one : people) {
-            const QVector3D at = one->presence->place()->at;
-            if (const float step = (at - one->was).length(); step > 0.01f) {
-                one->path += step;
-                one->lastMoved = seconds();
-            }
-            one->was = at;
-            if (one->presence->glides() && !one->goes)
-                ++one->begun;
-            one->goes = one->presence->glides();
-        }
-    }
+    goOn(people, 18);
     QStringList wrong;
     for (const auto& one : people) {
-        const AgentLook look = who(one->eyes, one->yaw(seconds()));
-        const QString said = QStringLiteral("%1: moved until %2 s, %3 m, set off %4 times").arg(one->name).arg(one->lastMoved)
-                                 .arg(one->path / 100).arg(one->begun);
         if (one->lastMoved > one->quietFrom || one->begun < 1 || one->begun > 2)
-            wrong << said;
-        else if (one->before && !one->presence->place()->isBefore(look, {}, one->wishes))
-            wrong << said + ", and it is not before them";
+            wrong << one->said();
+        else if (one->before && !one->hasItBefore(18))
+            wrong << one->said() + ", and it is not before them";
     }
-    // The figures go before those who place them
-    for (const auto& one : people)
-        one->presence.reset();
-    QVERIFY2(wrong.isEmpty(), qPrintable(QStringLiteral("%1 of %2 wrong:\n").arg(wrong.size()).arg(people.size()) + wrong.mid(0, 12).join('\n')));
+    QVERIFY2(wrong.isEmpty(), qPrintable(wrongOnes(wrong, people.size())));
+}
+
+// Who walks on and stops has it before them, however far that was: on a straight way,
+// around a corner, and with one teleport after the other
+void TestAgentMode::whoWalksHasItBeforeThem()
+{
+    startIn3D();
+    std::vector<std::unique_ptr<Person>> people;
+    // From the start along these points, each after so many seconds, looking where
+    // they go to
+    struct Stop { float s; QVector3D at; };
+    const auto add = [&](const QString& name, const QList<Stop>& way, bool jumps) {
+        auto person = std::make_unique<Person>();
+        person->name = name;
+        person->before = true;
+        const auto part = [way](float s) {
+            qsizetype i = 1;
+            while (i + 1 < way.size() && way[i].s <= s)
+                ++i;
+            return i;
+        };
+        person->eyes = [=](float s) {
+            const auto& a = way[part(s) - 1];
+            const auto& b = way[part(s)];
+            if (jumps)
+                return s < b.s ? a.at : b.at;
+            return a.at + (b.at - a.at) * qBound(0.f, (s - a.s) / (b.s - a.s), 1.f);
+        };
+        person->yaw = [=](float s) {
+            const QVector3D to = way[part(s)].at - way[part(s) - 1].at;
+            return qRadiansToDegrees(std::atan2(-to.x(), -to.z()));
+        };
+        people.push_back(std::move(person));
+    };
+    const QVector3D start(0, 160, 400);
+    const auto towards = [](float degrees) {
+        const float to = qDegreesToRadians(degrees);
+        return QVector3D(-std::sin(to), 0, -std::cos(to));
+    };
+    for (const float speed : {80.f, 110.f, 140.f})
+        for (float far = 300; far <= 1500; far += 25)
+            add(QStringLiteral("%1 m straight on at %2 m/s").arg(far / 100).arg(speed / 100),
+                {{0, start}, {far / speed, start + towards(0) * far}}, false);
+    // Far enough after the corner to be another place: who goes back for two metres
+    // is still at the one before
+    for (const float speed : {80.f, 110.f, 140.f})
+        for (const float first : {300.f, 500.f, 700.f})
+            for (const float then : {400.f, 600.f, 800.f})
+                for (const float corner : {45.f, 90.f, 135.f, -45.f, -90.f, -135.f}) {
+                    const QVector3D there = start + towards(0) * first;
+                    add(QStringLiteral("%1 m, around a corner of %2 and %3 m at %4 m/s").arg(first / 100).arg(corner).arg(then / 100).arg(speed / 100),
+                        {{0, start}, {first / speed, there}, {(first + then) / speed, there + towards(corner) * then}}, false);
+                }
+    for (const int jumps : {2, 3, 4})
+        for (const float far : {200.f, 350.f, 500.f})
+            for (const float each : {0.6f, 1.2f, 2.f}) {
+                QList<Stop> way{{0, start}};
+                for (int i = 1; i <= jumps; ++i)
+                    way << Stop{i * each, start + towards(0) * (far * float(i))};
+                add(QStringLiteral("%1 teleports of %2 m, one every %3 s").arg(jumps).arg(far / 100).arg(each), way, true);
+            }
+
+    // The longest walk takes 19 s
+    goOn(people, 30);
+    QStringList wrong;
+    for (const auto& one : people) {
+        if (one->lastMoved > 29)
+            wrong << one->said();
+        else if (!one->hasItBefore(30)) {
+            const QVector3D off = one->presence->place()->at - one->eyes(30);
+            wrong << one->said() + QStringLiteral(", and it is not before them, %1 cm off").arg(std::hypot(off.x(), off.z()));
+        }
+    }
+    QVERIFY2(wrong.isEmpty(), qPrintable(wrongOnes(wrong, people.size())));
 }
 
 void TestAgentMode::itGoesAroundThem_data()

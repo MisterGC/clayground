@@ -63,8 +63,6 @@ struct AgentPlace
     static float anotherPlace(const Wishes& wishes);
     // Whether they have left it behind
     bool isLeftBy(const AgentLook& who, const Wishes& wishes) const;
-    // Whether it is so near to them that it would be in their way
-    bool isUpon(const AgentLook& who, const Wishes& wishes) const;
     // Whether they have it before them
     bool isBefore(const AgentLook& who, const Scene& scene, const Wishes& wishes) const;
     // Whether all of it is in the picture and large enough to be read, and

@@ -32,8 +32,8 @@ constexpr int kStepMs = 40;
 constexpr int kLookMs = 100;
 // Who has turned so far, in radians, looks at something else now
 constexpr float kTurned = 0.7f;
-// So often it aims anew for who moves and does not go to another place. That it has
-// an end is worth more than the best place.
+// So often it goes once more for that. That it has an end is worth more than the
+// best place.
 constexpr int kMostAims = 1;
 
 // What a ray meets in this window. The result's class is private to Qt, its
@@ -259,27 +259,21 @@ void AgentPresence::follow()
     if (!asker.look)
         return;
     if (m_glide.isOn()) {
-        // They go on to another place: then it belongs somewhere else. Not when they
-        // turn or take a step: near a wall there can be one place on the left and one
-        // on the right, and it would run to and fro for as long as they move. Only
-        // when they step to where it is going.
-        const AgentLook was = m_glide.who();
-        const float apart = (was.eyes - asker.look->eyes).length();
-        const bool elsewhere = apart > AgentPlace::anotherPlace(m_wishes);
-        if (elsewhere)
-            m_aims = 0;
-        if (asker.inHeadset && (elsewhere || (m_aims < kMostAims && m_glide.to().isUpon(*asker.look, m_wishes)))) {
-            ++m_aims;
+        // They go on: then it belongs somewhere else, or they would walk up to where
+        // it is going. Not when they turn: near a wall there can be one place on the
+        // left and one on the right, and it would run to and fro for as long as they
+        // move their head.
+        if (asker.inHeadset && (m_glide.who().eyes - asker.look->eyes).length() > m_place->size * 0.8f)
             if (const auto place = placeBeside(*asker.look))
                 m_glide.go(*place, *asker.look);
-        }
+        const AgentLook was = m_glide.who();
         m_place = m_glide.step(*m_place, asker.look->eyes, qMin(0.2f, float(m_lastStep.restart()) / 1000));
         if (!m_glide.isOn()) {
             // Who looks around where they arrive may have it behind them now. Then it
             // goes once more. After that it stands, whatever they do before they go to
             // another place.
             const float turned = std::abs(std::remainder(was.yaw() - asker.look->yaw(), float(2 * M_PI)));
-            const auto place = asker.inHeadset && m_aims < kMostAims && (turned > kTurned || apart > m_place->size * 0.8f)
+            const auto place = asker.inHeadset && m_aims < kMostAims && turned > kTurned
                     && !m_place->isBefore(*asker.look, {}, m_wishes) ? placeBeside(*asker.look) : std::nullopt;
             if (place) {
                 ++m_aims;

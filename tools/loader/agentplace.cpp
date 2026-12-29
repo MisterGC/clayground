@@ -197,8 +197,6 @@ namespace {
 constexpr float kLeft = 1.7f;
 // 2.5 m with what is usual
 constexpr float kElsewhere = 1.07f;
-// A metre, and the nearest place it looks for is farther
-constexpr float kUpon = 0.45f;
 // Beside the way they look, in degrees: at the edge of what is seen in a headset
 constexpr float kBeside = 48;
 
@@ -226,11 +224,6 @@ float AgentPlace::anotherPlace(const Wishes& wishes)
 bool AgentPlace::isLeftBy(const AgentLook& who, const Wishes& wishes) const
 {
     return across(who, at) > distance(wishes) * kLeft;
-}
-
-bool AgentPlace::isUpon(const AgentLook& who, const Wishes& wishes) const
-{
-    return across(who, at) < distance(wishes) * kUpon;
 }
 
 bool AgentPlace::isBefore(const AgentLook& who, const Scene& scene, const Wishes& wishes) const
