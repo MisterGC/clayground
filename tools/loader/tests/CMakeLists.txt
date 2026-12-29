@@ -201,8 +201,9 @@ endif()
 
 # --- Talking to an agent (#761) at the real window, with a sandbox that is
 # loaded again: scripted services, a file in place of the microphone, playback at
-# volume 0. In bin/, for Clayground.Sound; not on Windows, as above (#192) ---
-if(NOT WIN32 AND TARGET clayagent_scripted)
+# volume 0. In bin/, for Clayground.Sound: the module's libraries are there, and
+# Windows looks for them beside the program (#785) ---
+if(TARGET clayagent_scripted)
     add_executable(tst_agent_mode
         tst_agent_mode.cpp
         ../agentmode.cpp
