@@ -35,6 +35,30 @@ Dojo is the primary development tool for Clayground projects. It monitors your s
 | `--as <name>` | Your name in such a session, instead of your login name |
 | `--agent <file>` | Ask an agent about the sandbox by voice and hear its answer; the file says where the two services for it are, see [Talking to an Agent]({{ site.baseurl }}/docs/manual/agent/) |
 
+## Starting and Stopping It from a Script
+
+The Dojo runs your sandbox in a second program, `clayliveloader`. That one ends
+within five seconds after the Dojo, also when the Dojo is killed or crashes, so
+a script only has to end the Dojo:
+
+```bash
+# macOS, Linux
+./build/bin/claydojo --sbx Sandbox.qml &
+dojo=$!
+# ...
+kill $dojo; wait $dojo      # exit code 0
+```
+
+```powershell
+# Windows
+$dojo = Start-Process .\claydojo.exe -ArgumentList "--sbx", "Sandbox.qml" -PassThru
+# ...
+taskkill /PID $dojo.Id      # closes its window, exit code 0
+```
+
+`Ctrl+C` in the terminal it runs in does the same on macOS and Linux. On
+Windows every program a sandbox starts ends with the Dojo as well.
+
 ## Keyboard Shortcuts
 
 | Shortcut | Action |
