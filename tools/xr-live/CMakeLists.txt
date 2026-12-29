@@ -48,8 +48,9 @@ clay_app(xr_live
 )
 
 # The copy and the scene, against a stand-in for the Mac and the headset. It
-# imports the built modules, which the tests on Windows cannot yet (#192).
-if(BUILD_TESTING AND NOT (ANDROID OR WIN32))
+# imports the built modules, and lies in bin/ as their libraries do, which is
+# where Windows looks for them (#785).
+if(BUILD_TESTING AND NOT ANDROID)
     find_package(Qt6 REQUIRED COMPONENTS Test)
     add_executable(tst_xr_live
         tests/tst_xrlive.cpp
