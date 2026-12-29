@@ -632,6 +632,20 @@ if(Python3_FOUND)
         TIMEOUT 120
     )
 
+    # Git changes to a branch without one of the sandbox's folders and back
+    # while the loader watches it: Windows deletes no folder that is held open
+    # without sharing it (#785).
+    add_test(NAME loader_git_switch
+        COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/reload/run_git_switch_test.py
+                --loader $<TARGET_FILE:clayliveloader>
+    )
+    set_tests_properties(loader_git_switch PROPERTIES
+        LABELS "inspector;integration"
+        ENVIRONMENT "QT_QPA_PLATFORM=offscreen;CLAY_SOUND_MUTE=1;QT_DISABLE_SHADER_DISK_CACHE=1"
+        SKIP_RETURN_CODE 77
+        TIMEOUT 180
+    )
+
     # A reload opens no file outside the sandbox's folder and the store (#783).
     add_test(NAME loader_reload_files
         COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/reload/run_reload_files_test.py
