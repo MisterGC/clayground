@@ -41,6 +41,23 @@ PRIVATE
 include(claymicrophone)
 clay_allow_microphone(${PROJECT_NAME} "The Dojo records what you ask its agent, and a sandbox that runs in it can record what you say.")
 
+# The Dojo for a Windows computer without Qt and a compiler (#786):
+#   cmake --build build --target claydojo_package
+# .github/workflows/dojo-package.yml builds it and runs it on such a computer.
+# MyPlugin is an example's.
+if(WIN32)
+    include(clayapppackage)
+    configure_file(package/README.txt.in ${CMAKE_CURRENT_BINARY_DIR}/README.txt @ONLY)
+    clay_app_package(${PROJECT_NAME}
+        NAME ClaygroundDojo
+        PROGRAMS clayliveloader
+        QT_TOOLS qsb
+        QML_DIRS package . ../loader ../session
+        WITHOUT MyPlugin
+        FILES ${CMAKE_CURRENT_BINARY_DIR}/README.txt
+        LICENSES)
+endif()
+
 if(NOT EMSCRIPTEN AND BUILD_TESTING)
     add_subdirectory(tests)
 endif()
