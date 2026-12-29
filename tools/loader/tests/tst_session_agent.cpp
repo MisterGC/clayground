@@ -397,6 +397,8 @@ private slots:
     void itComesAlongWhileTheAnswerGoesOn();
     void theyLookAroundWhereTheyArrive();
     void theyTurnRoundBeforeAWall();
+    void theyLookAtAMachineOnAWall_data();
+    void theyLookAtAMachineOnAWall();
     void twoHeadsetsWithoutAnAgent_data();
     void twoHeadsetsWithoutAnAgent();
 
@@ -1255,6 +1257,64 @@ void TestSessionAgent::theyLookAroundWhereTheyArrive()
     }
 }
 
+// A floor, and a wall across everything
+static AgentPresence::Meets aWallAt(float z)
+{
+    return [z](const QVector3D& from, const QVector3D& way, float length) -> std::optional<QVector3D> {
+        std::optional<QVector3D> out;
+        for (const float far : {way.y() < 0 && from.y() > 0 ? -from.y() / way.y() : -1, way.z() < 0 && from.z() > z ? (z - from.z()) / way.z() : -1})
+            if (far > 0 && far <= length) {
+                length = far;
+                out = from + way * far;
+            }
+        return out;
+    };
+}
+
+void TestSessionAgent::theyLookAtAMachineOnAWall_data()
+{
+    QTest::addColumn<int>("turn");
+    QTest::newRow("a little") << 10;
+    QTest::newRow("from one side of it to the other") << 25;
+}
+
+// So near that there is hardly a place beside them, and their head goes to and fro:
+// the character comes, and then it stands
+void TestSessionAgent::theyLookAtAMachineOnAWall()
+{
+    QFETCH(int, turn);
+    host(WithAgent);
+    auto* own = m_window->agent()->figure();
+    auto* presence = m_window->agent()->presence();
+    presence->setMeets(aWallAt(-860));
+    join("headset");
+    mark("Quest 3");
+    TRY((*m_headset)["mine"].toBool() || (*m_other)["mine"].toBool());
+    if ((*m_other)["mine"].toBool())
+        std::swap(m_headset, m_other);
+    TRY(own->at() == QVector3D(80, 0, 80));
+    m_headset->tell("head.eulerRotation = Qt.vector3d(0, " + QByteArray::number(turn) + ", 0)");
+    m_headset->tell("locomotion.headPosition = Qt.vector3d(0, 160, -1000)");
+    TRY(presence->glides());
+    QElapsedTimer all, still, head;
+    all.start();
+    still.start();
+    head.start();
+    int side = 1;
+    while (still.elapsed() < 5000 && all.elapsed() < 16000) {
+        if (presence->glides())
+            still.restart();
+        if (head.elapsed() > 1300) {
+            head.restart();
+            side = -side;
+            m_headset->tell("head.eulerRotation = Qt.vector3d(0, " + QByteArray::number(side * turn) + ", 0)");
+        }
+        QTest::qWait(20);
+    }
+    QVERIFY2(still.elapsed() >= 5000 && all.elapsed() - still.elapsed() < 10000,
+             qPrintable(QStringLiteral("still for %1 of %2 ms").arg(still.elapsed()).arg(all.elapsed())));
+}
+
 // They look at the wall, and there is no place for it. Then they turn round, and
 // there is a room.
 void TestSessionAgent::theyTurnRoundBeforeAWall()
@@ -1262,16 +1322,7 @@ void TestSessionAgent::theyTurnRoundBeforeAWall()
     host(WithAgent);
     auto* own = m_window->agent()->figure();
     auto* presence = m_window->agent()->presence();
-    // A floor, and a wall across everything at z -760
-    presence->setMeets([](const QVector3D& from, const QVector3D& way, float length) -> std::optional<QVector3D> {
-        std::optional<QVector3D> out;
-        for (const float far : {way.y() < 0 && from.y() > 0 ? -from.y() / way.y() : -1, way.z() < 0 && from.z() > -760 ? (-760 - from.z()) / way.z() : -1})
-            if (far > 0 && far <= length) {
-                length = far;
-                out = from + way * far;
-            }
-        return out;
-    });
+    presence->setMeets(aWallAt(-760));
     join("headset");
     mark("Quest 3");
     TRY((*m_headset)["mine"].toBool() || (*m_other)["mine"].toBool());

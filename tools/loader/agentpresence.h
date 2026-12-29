@@ -112,6 +112,7 @@ private:
     QElapsedTimer m_since;      // for m_stay
     // Where they were and how they looked when there was no place for it beside them
     std::optional<AgentLook> m_noPlace;
+    int m_aims = 0;             // anew, since they came to where they are
     // The camera of its first load, before anybody moved it
     struct Camera { QVector3D eye; float yaw = 0; };
     std::optional<Camera> m_start;

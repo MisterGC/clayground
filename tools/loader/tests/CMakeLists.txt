@@ -328,7 +328,8 @@ if(NOT WIN32 AND TARGET clayagent_scripted AND TARGET ClayXr)
         theMarkStaysWithTheHeadset theAgentGoesAndTheSessionStays)
     add_test(NAME loader_session_agent_character COMMAND tst_session_agent everybodySeesOneCharacter itComesAlongWithWhoAsks
         itComesAlongWhileTheAnswerGoesOn)
-    add_test(NAME loader_session_agent_place COMMAND tst_session_agent theyLookAroundWhereTheyArrive theyTurnRoundBeforeAWall)
+    add_test(NAME loader_session_agent_place COMMAND tst_session_agent theyLookAroundWhereTheyArrive theyTurnRoundBeforeAWall
+        theyLookAtAMachineOnAWall)
     add_test(NAME loader_session_agent_choices COMMAND tst_session_agent
         theLanguageOfTheHeadsetsScene theSceneIsSwitchedFromTheHeadset theSettingsFileIsAMatterOfTheHost everybodyReadsThatItSearches)
     add_test(NAME loader_session_agent_text COMMAND tst_session_agent

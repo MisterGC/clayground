@@ -29,7 +29,8 @@ private:
     std::optional<AgentPlace> m_to;
     AgentLook m_who;
     QVector3D m_speed;
-    // Whether the way leads behind them. Decided when it sets off: they may step
-    // aside meanwhile, and it does not turn round for that.
-    std::optional<bool> m_behind;
+    // How far around them it still has to go, in radians, right is positive. Which
+    // way round is decided when it sets off and not at each step: they sway, and it
+    // would turn back and forth and never arrive.
+    std::optional<float> m_around;
 };
