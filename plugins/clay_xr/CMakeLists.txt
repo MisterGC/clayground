@@ -97,72 +97,73 @@ if(BUILD_TESTING)
     set_property(TEST xr_stillscreen_opengl APPEND PROPERTY ENVIRONMENT "QSG_RHI_BACKEND=opengl")
 
     # What XrStage takes over from a window is drawn in its place (#700). It
-    # imports the built modules, which the tests on Windows cannot yet (#192).
-    if(NOT WIN32)
-        add_executable(tst_xr_handover tests/tst_handover.cpp)
-        set_target_properties(tst_xr_handover PROPERTIES AUTOMOC ON)
-        target_compile_definitions(tst_xr_handover PRIVATE
-            QML_IMPORT_DIR="${CMAKE_BINARY_DIR}/bin/qml")
-        target_link_libraries(tst_xr_handover PRIVATE
-            Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick Qt6::Test
-        )
-        add_dependencies(tst_xr_handover clay_qml_modules)
-        add_test(NAME xr_handover COMMAND tst_xr_handover)
-        set_tests_properties(xr_handover PROPERTIES
+    # imports the built modules, and lies in bin/ as their libraries do, which is
+    # where Windows looks for them (#785).
+    add_executable(tst_xr_handover tests/tst_handover.cpp)
+    set_target_properties(tst_xr_handover PROPERTIES AUTOMOC ON)
+    target_compile_definitions(tst_xr_handover PRIVATE
+        QML_IMPORT_DIR="${CMAKE_BINARY_DIR}/bin/qml")
+    target_link_libraries(tst_xr_handover PRIVATE
+        Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick Qt6::Test
+    )
+    add_dependencies(tst_xr_handover clay_qml_modules)
+    add_test(NAME xr_handover COMMAND tst_xr_handover)
+    set_tests_properties(xr_handover PROPERTIES
+        LABELS "xr;render"
+        ENVIRONMENT "QT_DISABLE_SHADER_DISK_CACHE=1;XR_RUNTIME_JSON=${CMAKE_CURRENT_BINARY_DIR}/no-runtime.json;XR_LOADER_DEBUG=none")
+
+    # The marks and texts of notes (#735), which need the built modules, too
+    add_executable(tst_xr_notemarks tests/tst_notemarks.cpp)
+    set_target_properties(tst_xr_notemarks PROPERTIES AUTOMOC ON)
+    target_compile_definitions(tst_xr_notemarks PRIVATE
+        QML_IMPORT_DIR="${CMAKE_BINARY_DIR}/bin/qml")
+    target_link_libraries(tst_xr_notemarks PRIVATE
+        Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick Qt6::Test
+    )
+    add_dependencies(tst_xr_notemarks clay_qml_modules)
+    foreach(_api native opengl)
+        add_test(NAME xr_notemarks_${_api} COMMAND tst_xr_notemarks)
+        set_tests_properties(xr_notemarks_${_api} PROPERTIES
             LABELS "xr;render"
             ENVIRONMENT "QT_DISABLE_SHADER_DISK_CACHE=1;XR_RUNTIME_JSON=${CMAKE_CURRENT_BINARY_DIR}/no-runtime.json;XR_LOADER_DEBUG=none")
+    endforeach()
+    set_property(TEST xr_notemarks_opengl APPEND PROPERTY ENVIRONMENT "QSG_RHI_BACKEND=opengl")
 
-        # The marks and texts of notes (#735), which need the built modules, too
-        add_executable(tst_xr_notemarks tests/tst_notemarks.cpp)
-        set_target_properties(tst_xr_notemarks PROPERTIES AUTOMOC ON)
-        target_compile_definitions(tst_xr_notemarks PRIVATE
-            QML_IMPORT_DIR="${CMAKE_BINARY_DIR}/bin/qml")
-        target_link_libraries(tst_xr_notemarks PRIVATE
-            Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick Qt6::Test
-        )
-        add_dependencies(tst_xr_notemarks clay_qml_modules)
-        foreach(_api native opengl)
-            add_test(NAME xr_notemarks_${_api} COMMAND tst_xr_notemarks)
-            set_tests_properties(xr_notemarks_${_api} PROPERTIES
-                LABELS "xr;render"
-                ENVIRONMENT "QT_DISABLE_SHADER_DISK_CACHE=1;XR_RUNTIME_JSON=${CMAKE_CURRENT_BINARY_DIR}/no-runtime.json;XR_LOADER_DEBUG=none")
-        endforeach()
-        set_property(TEST xr_notemarks_opengl APPEND PROPERTY ENVIRONMENT "QSG_RHI_BACKEND=opengl")
+    # What shows that the microphone is open (#760), also through a wall
+    add_executable(tst_xr_speechsign tests/tst_speechsign.cpp)
+    set_target_properties(tst_xr_speechsign PROPERTIES AUTOMOC ON)
+    target_compile_definitions(tst_xr_speechsign PRIVATE
+        QML_IMPORT_DIR="${CMAKE_BINARY_DIR}/bin/qml")
+    target_link_libraries(tst_xr_speechsign PRIVATE
+        Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick Qt6::Test
+    )
+    add_dependencies(tst_xr_speechsign clay_qml_modules)
+    foreach(_api native opengl)
+        add_test(NAME xr_speechsign_${_api} COMMAND tst_xr_speechsign)
+        set_tests_properties(xr_speechsign_${_api} PROPERTIES
+            LABELS "xr;render"
+            ENVIRONMENT "QT_DISABLE_SHADER_DISK_CACHE=1;XR_RUNTIME_JSON=${CMAKE_CURRENT_BINARY_DIR}/no-runtime.json;XR_LOADER_DEBUG=none")
+    endforeach()
+    set_property(TEST xr_speechsign_opengl APPEND PROPERTY ENVIRONMENT "QSG_RHI_BACKEND=opengl")
 
-        # What shows that the microphone is open (#760), also through a wall
-        add_executable(tst_xr_speechsign tests/tst_speechsign.cpp)
-        set_target_properties(tst_xr_speechsign PROPERTIES AUTOMOC ON)
-        target_compile_definitions(tst_xr_speechsign PRIVATE
-            QML_IMPORT_DIR="${CMAKE_BINARY_DIR}/bin/qml")
-        target_link_libraries(tst_xr_speechsign PRIVATE
-            Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick Qt6::Test
-        )
-        add_dependencies(tst_xr_speechsign clay_qml_modules)
-        foreach(_api native opengl)
-            add_test(NAME xr_speechsign_${_api} COMMAND tst_xr_speechsign)
-            set_tests_properties(xr_speechsign_${_api} PROPERTIES
-                LABELS "xr;render"
-                ENVIRONMENT "QT_DISABLE_SHADER_DISK_CACHE=1;XR_RUNTIME_JSON=${CMAKE_CURRENT_BINARY_DIR}/no-runtime.json;XR_LOADER_DEBUG=none")
-        endforeach()
-        set_property(TEST xr_speechsign_opengl APPEND PROPERTY ENVIRONMENT "QSG_RHI_BACKEND=opengl")
-
-        # What becomes of a colour a shader writes for a headset (#736). It reads
-        # the picture back through Qt's own graphics layer.
-        find_package(Qt6 REQUIRED COMPONENTS GuiPrivate)
-        add_executable(tst_xr_encoding tests/tst_encoding.cpp)
-        set_target_properties(tst_xr_encoding PROPERTIES AUTOMOC ON)
-        target_compile_definitions(tst_xr_encoding PRIVATE
-            QML_IMPORT_DIR="${CMAKE_BINARY_DIR}/bin/qml")
-        target_link_libraries(tst_xr_encoding PRIVATE
-            Qt6::Core Qt6::Gui Qt6::GuiPrivate Qt6::Qml Qt6::Quick Qt6::Test
-        )
-        add_dependencies(tst_xr_encoding clay_qml_modules)
-        foreach(_api native opengl)
-            add_test(NAME xr_encoding_${_api} COMMAND tst_xr_encoding)
-            set_tests_properties(xr_encoding_${_api} PROPERTIES
-                LABELS "xr;render"
-                ENVIRONMENT "QT_DISABLE_SHADER_DISK_CACHE=1;XR_RUNTIME_JSON=${CMAKE_CURRENT_BINARY_DIR}/no-runtime.json;XR_LOADER_DEBUG=none")
-        endforeach()
-        set_property(TEST xr_encoding_opengl APPEND PROPERTY ENVIRONMENT "QSG_RHI_BACKEND=opengl")
-    endif()
+    # What becomes of a colour a shader writes for a headset (#736). It reads
+    # the picture back through Qt's own graphics layer. With Windows' own
+    # Direct3D it only checks its scene and skips the rest: it hands over a
+    # texture of the kinds a headset runtime gives, OpenGL's and Metal's (#785).
+    find_package(Qt6 REQUIRED COMPONENTS GuiPrivate)
+    add_executable(tst_xr_encoding tests/tst_encoding.cpp)
+    set_target_properties(tst_xr_encoding PROPERTIES AUTOMOC ON)
+    target_compile_definitions(tst_xr_encoding PRIVATE
+        QML_IMPORT_DIR="${CMAKE_BINARY_DIR}/bin/qml")
+    target_link_libraries(tst_xr_encoding PRIVATE
+        Qt6::Core Qt6::Gui Qt6::GuiPrivate Qt6::Qml Qt6::Quick Qt6::Test
+    )
+    add_dependencies(tst_xr_encoding clay_qml_modules)
+    foreach(_api native opengl)
+        add_test(NAME xr_encoding_${_api} COMMAND tst_xr_encoding)
+        set_tests_properties(xr_encoding_${_api} PROPERTIES
+            LABELS "xr;render"
+            ENVIRONMENT "QT_DISABLE_SHADER_DISK_CACHE=1;XR_RUNTIME_JSON=${CMAKE_CURRENT_BINARY_DIR}/no-runtime.json;XR_LOADER_DEBUG=none")
+    endforeach()
+    set_property(TEST xr_encoding_opengl APPEND PROPERTY ENVIRONMENT "QSG_RHI_BACKEND=opengl")
 endif()

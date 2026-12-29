@@ -48,7 +48,9 @@ Item {
 )";
 
 bool isDot(const QColor &c) { return c.red() > 200 && c.green() < 90 && c.blue() < 90; }
-bool isLetter(const QColor &c) { return c.red() > 200 && c.green() > 200 && c.blue() > 200; }
+// The strokes are thinner than a pixel, and on a screen without a Mac's density few
+// of them are quite white
+bool isLetter(const QColor &c) { return c.red() > 170 && c.green() > 170 && c.blue() > 170; }
 
 } // namespace
 
@@ -163,7 +165,8 @@ void TestSpeechSign::theVolumeIsReadWithoutADot()
     set("playing", true);
     const QImage image = grab("volume");
     QCOMPARE(count(image, isDot), 0);
-    QVERIFY(count(image, isLetter) > 150);
+    const int letters = count(image, isLetter);
+    QVERIFY2(letters > 150, qPrintable(QString::number(letters)));
 }
 
 int main(int argc, char *argv[])

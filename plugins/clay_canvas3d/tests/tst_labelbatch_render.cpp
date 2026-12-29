@@ -21,6 +21,7 @@
 #include <QTemporaryDir>
 #include <QTest>
 #include <QtMath>
+#include <rhi/qrhi.h>
 #include <cmath>
 
 namespace {
@@ -130,7 +131,9 @@ bool isNear(QRgb c, int r, int g, int b)
 // Letters that let half of the light through, over a plate that does, before blue
 bool isTextOverPlate(QRgb c) { return isNear(c, 128, 191, 191); }
 bool isPlateOverPlate(QRgb c) { return isNear(c, 0, 192, 64); }
-bool isTextBehindGlass(QRgb c) { return isNear(c, 255, 128, 128); }
+// Whatever isText() counts, halfway to red: the same pixels at the rim of a letter,
+// which are more of them the fewer pixels a screen has
+bool isTextBehindGlass(QRgb c) { return qRed(c) > 224 && qGreen(c) > 96 && qBlue(c) > 96; }
 bool isPlateBehindGlass(QRgb c) { return isNear(c, 128, 128, 0); }
 bool isSecondText(QRgb c) { return qRed(c) > 150 && qGreen(c) < 90; }
 
@@ -183,6 +186,16 @@ void TestLabelBatch::initTestCase()
     QVERIFY(file.open(QIODevice::WriteOnly));
     file.write(kScene);
     file.close();
+
+    // All labels are instances of one model. The OpenGL of a computer without a
+    // graphics card, as GitHub's for Windows, cannot draw them
+    show(false);
+    m_view->grabWindow();
+    const auto *rhi = static_cast<QRhi *>(m_view->rendererInterface()->getResource(m_view, QSGRendererInterface::RhiResource));
+    QVERIFY(rhi);
+    if (!rhi->isFeatureSupported(QRhi::Instancing))
+        QSKIP(qPrintable(QStringLiteral("%1 on %2 draws no instances, which labels are")
+                             .arg(QString::fromLatin1(rhi->backendName()), QString::fromUtf8(rhi->driverInfo().deviceName))));
 }
 
 void TestLabelBatch::init() { show(false); }
