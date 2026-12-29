@@ -12,6 +12,12 @@
 #   TOOL       macdeployqt, windeployqt, or qmake (Linux)
 #   QT_BINS, QT_LIBS, QT_PLUGINS   the Qt the app is built with
 #   LINUXDEPLOY  linuxdeploy, if not on PATH
+# and for Windows only, each |-separated:
+#   PROGRAMS   more executables of the build; QT_TOOLS names of Qt's
+#   WITHOUT    modules that stay out, by their target's name
+#   FILES      files for the package's folder
+#   LICENSE_TEXTS  "<name>=<file>" of the libraries built in; with PYTHON, the
+#              interpreter for licenses.py, and QT_SBOM, Qt's parts lists
 #
 # The deploy tools leave gaps a player's machine shows at once; each repair
 # below names the gap it closes. They were found by starting packages on
@@ -21,6 +27,9 @@ cmake_minimum_required(VERSION 3.20)
 
 string(REPLACE "|" ";" SCAN_DIRS "${SCAN_DIRS}")
 string(REPLACE "|" ";" SEARCH_DIRS "${SEARCH_DIRS}")
+foreach(list PROGRAMS QT_TOOLS WITHOUT FILES LICENSE_TEXTS)
+    string(REPLACE "|" ";" ${list} "${${list}}")
+endforeach()
 file(MAKE_DIRECTORY "${OUT_DIR}")
 
 function(_clay_run)
@@ -155,28 +164,55 @@ elseif(PLATFORM STREQUAL "windows")
     # The app, Clayground's libraries and theirs (libdatachannel, ggml ...)
     # beside it, Clayground's QML modules in qml\ where clay_app's main looks
     # for them. The build's other executables stay out.
-    file(COPY "${EXE}" DESTINATION "${pkg}")
+    set(own ${EXE} ${PROGRAMS})
+    set(tools "")
+    foreach(t ${QT_TOOLS})
+        list(APPEND tools "${QT_BINS}/${t}.exe")
+    endforeach()
+    file(COPY ${own} ${tools} DESTINATION "${pkg}")
     file(GLOB dlls "${BIN_DIR}/*.dll")
     file(COPY ${dlls} DESTINATION "${pkg}")
     file(COPY "${QML_DIR}/" DESTINATION "${pkg}/qml")
+
+    # Modules of examples lie among Clayground's in bin/qml. A module's library
+    # is named after its target, the plugin that loads it "<target>plugin"
+    foreach(m ${WITHOUT})
+        file(REMOVE "${pkg}/${m}.dll")
+        file(GLOB_RECURSE plugins "${pkg}/qml/${m}plugin.dll")
+        foreach(p ${plugins})
+            get_filename_component(d "${p}" DIRECTORY)
+            message(STATUS "clay_app_package: leaving out ${d}")
+            file(REMOVE_RECURSE "${d}")
+        endforeach()
+    endforeach()
+
+    # Every program in the package, for the tools that look at each
+    set(exes "")
+    foreach(e ${own} ${tools})
+        get_filename_component(n "${e}" NAME)
+        list(APPEND exes "${pkg}/${n}")
+    endforeach()
 
     # Qt and the Qt QML modules the app and Clayground import. Clayground's
     # libraries are named too: the app does not link them, so only that way
     # the Qt they link (Multimedia and its FFmpeg, Widgets, Concurrent) comes
     # along. The compiler runtime is copied below, as DLLs and not as an
     # installer to run first.
-    get_filename_component(exe_name "${EXE}" NAME)
     file(GLOB clay_dlls "${pkg}/Clay*.dll")
     set(args --dir "${pkg}" --qmlimport "${pkg}/qml" --no-translations
              --no-compiler-runtime)
     foreach(d ${SCAN_DIRS})
         list(APPEND args --qmldir "${d}")
     endforeach()
-    _clay_run("${TOOL}" ${args} "${pkg}/${exe_name}" ${clay_dlls})
+    _clay_run("${TOOL}" ${args} ${exes} ${clay_dlls})
 
     _clay_drop_sql_drivers("${pkg}/sqldrivers" qsqlite.dll)
-    # Qt's headless platform, for the app's start check (see macOS)
+    # Qt's headless platform, for the app's start check (see macOS); and the one
+    # that draws without a screen, for a program that is run by another
     file(COPY "${QT_PLUGINS}/platforms/qminimal.dll" DESTINATION "${pkg}/platforms")
+    if(PROGRAMS)
+        file(COPY "${QT_PLUGINS}/platforms/qoffscreen.dll" DESTINATION "${pkg}/platforms")
+    endif()
 
     # What the package's binaries import and windeployqt did not bring: the
     # OpenSSL libdatachannel links, the compiler runtime, ggml's OpenMP.
@@ -199,7 +235,7 @@ elseif(PLATFORM STREQUAL "windows")
     function(_clay_imports dirs resolved unresolved)
         file(GLOB_RECURSE libs "${pkg}/*.dll")
         file(GET_RUNTIME_DEPENDENCIES
-            EXECUTABLES "${pkg}/${exe_name}"
+            EXECUTABLES ${exes}
             LIBRARIES ${libs}
             DIRECTORIES ${dirs}
             PRE_EXCLUDE_REGEXES "^api-ms-" "^ext-ms-"
@@ -255,6 +291,22 @@ elseif(PLATFORM STREQUAL "windows")
     message(STATUS "clay_app_package: ${bad} imports from outside the package")
     if(bad GREATER 0)
         message(FATAL_ERROR "clay_app_package: the package would load DLLs from outside itself")
+    endif()
+
+    if(FILES)
+        file(COPY ${FILES} DESTINATION "${pkg}")
+    endif()
+    if(PYTHON)
+        set(args --package "${pkg}" --qt-sbom "${QT_SBOM}")
+        foreach(e ${own})
+            get_filename_component(n "${e}" NAME)
+            list(APPEND args --app "${n}")
+        endforeach()
+        foreach(t ${LICENSE_TEXTS})
+            string(REPLACE "=" "|" t "${t}")
+            list(APPEND args --text "${t}")
+        endforeach()
+        _clay_run("${PYTHON}" "${CMAKE_CURRENT_LIST_DIR}/licenses.py" ${args})
     endif()
 
     _clay_run("${CMAKE_COMMAND}" -E chdir "${OUT_DIR}"
