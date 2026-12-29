@@ -29,6 +29,9 @@ described on their [GitHub release pages](https://github.com/MisterGC/clayground
 ### Fixed
 
 - **Android packages carry the part of Qt that plays sound files.** It was missing, so `Music` and a character's recorded speech had nothing to play with. An app grows by about 18 MB. Nobody has listened on a device yet. ([#760](https://github.com/MisterGC/clayground/issues/760))
+- **The Dojo can compile a scene's shaders on a computer without Qt.** It takes the program for it, `qsb`, from the folder it lies in itself, if there is one, and only then looks in a Qt installation. When `qsb` cannot be started, the message says that; it spoke of a timeout before. ([#783](https://github.com/MisterGC/clayground/issues/783))
+- **On Windows a scene can lie in a folder with an umlaut in its path.** Its SVG pictures were missing, and the log showed other letters in the path. ([#783](https://github.com/MisterGC/clayground/issues/783))
+- **A reload no longer writes to a database under `/tmp`.** Nothing read it, and on Windows there is usually no such folder. ([#783](https://github.com/MisterGC/clayground/issues/783))
 
 ## [2026.16] - 2026-12-27
 

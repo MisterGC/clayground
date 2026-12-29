@@ -98,8 +98,10 @@ qt_add_shaders(my_game "my_game_shaders" PREFIX "/"
     FILES src/shaders/floor.frag)
 ```
 
-Keep `*.qsb` out of version control — they are build output. Set `CLAY_QSB`
-to use a `qsb` other than the one shipped with your Qt.
+Keep `*.qsb` out of version control — they are build output. The `qsb` that
+compiles them is looked for beside the Dojo's own program first and then in the
+Qt it was built with, so a copied Dojo needs no Qt installation for it. Set
+`CLAY_QSB` to use another one.
 
 ## Files Outside the Sandbox's Folder
 

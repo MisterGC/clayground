@@ -9,7 +9,6 @@
 #include <QFileSystemWatcher>
 #include <QObject>
 #include <QSet>
-#include <QSqlDatabase>
 #include <QTimer>
 #include <QUrl>
 
@@ -96,10 +95,7 @@ private slots:
 private:
     void addDynImportDir(const QString& path);
     void setSbxUrl(const QUrl &url);
-    void clearCache();
     bool isQmlPlugin(const QString &path) const;
-    void storeValue(const QString& key, const QString& value);
-    void storeErrors(const QString& errors);
     bool restartIfDifferentSbx(const QString &path);
     // True for a path under no sandbox's folder: in a watched directory or
     // beside a .dwg
@@ -129,7 +125,6 @@ private:
     QString ignoreFile_;
     QVector<QUrl> allSbxs_;
     int sbxIdx_ = USE_NONE_SBX_IDX;
-    QSqlDatabase statsDb_;
     QTimer reload_;
     QString altMessage_;
     QString instanceName_;

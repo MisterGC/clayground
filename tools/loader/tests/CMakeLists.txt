@@ -100,7 +100,6 @@ target_link_libraries(tst_annotations PRIVATE
     Qt6::Qml
     Qt6::QuickControls2
     Qt6::QuickWidgets
-    Qt6::Sql
     Qt6::Widgets
 )
 
@@ -178,7 +177,6 @@ if(NOT WIN32)
         Qt6::Qml
         Qt6::QuickControls2
         Qt6::QuickWidgets
-        Qt6::Sql
         Qt6::Widgets
     )
     add_dependencies(tst_loader_session clayliveloader clay_qml_modules)
@@ -262,7 +260,6 @@ if(NOT WIN32 AND TARGET clayagent_scripted)
         Qt6::Qml
         Qt6::QuickControls2
         Qt6::QuickWidgets
-        Qt6::Sql
         Qt6::Widgets
     )
     add_dependencies(tst_agent_mode clay_qml_modules)
@@ -317,7 +314,6 @@ if(NOT WIN32 AND TARGET clayagent_scripted AND TARGET ClayXr)
         Qt6::Qml
         Qt6::QuickControls2
         Qt6::QuickWidgets
-        Qt6::Sql
         Qt6::Widgets
     )
     add_dependencies(tst_session_agent clay_qml_modules)
@@ -631,6 +627,30 @@ if(Python3_FOUND)
     )
     set_tests_properties(loader_watch_reload PROPERTIES
         LABELS "inspector;integration"
+        ENVIRONMENT "QT_QPA_PLATFORM=offscreen;CLAY_SOUND_MUTE=1;QT_DISABLE_SHADER_DISK_CACHE=1"
+        TIMEOUT 120
+    )
+
+    # A reload opens no file outside the sandbox's folder and the store (#783).
+    add_test(NAME loader_reload_files
+        COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/reload/run_reload_files_test.py
+                --loader $<TARGET_FILE:clayliveloader>
+    )
+    set_tests_properties(loader_reload_files PROPERTIES
+        LABELS "inspector;integration"
+        ENVIRONMENT "QT_QPA_PLATFORM=offscreen;CLAY_SOUND_MUTE=1;QT_DISABLE_SHADER_DISK_CACHE=1"
+        TIMEOUT 120
+    )
+
+    # A sandbox in a folder with an umlaut in its path loads, shows its SVG
+    # pictures, and the log of the loader and of the dojo has the path (#783).
+    # Windows is where it did none of the last two.
+    add_test(NAME loader_umlaut_path
+        COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/reload/run_umlaut_path_test.py
+                --loader $<TARGET_FILE:clayliveloader> --dojo $<TARGET_FILE:claydojo>
+    )
+    set_tests_properties(loader_umlaut_path PROPERTIES
+        LABELS "inspector;integration;tools/dojo;plugins/clay_svg"
         ENVIRONMENT "QT_QPA_PLATFORM=offscreen;CLAY_SOUND_MUTE=1;QT_DISABLE_SHADER_DISK_CACHE=1"
         TIMEOUT 120
     )

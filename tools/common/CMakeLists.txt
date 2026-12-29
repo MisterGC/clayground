@@ -9,6 +9,7 @@ add_library (${PROJECT_NAME} STATIC
     claydwgconverter.cpp
     clayfilesysobserver.cpp
     clayshaderbaker.cpp
+    clayutf8.cpp
     dojoignore.cpp
     utilityfunctions.cpp
 )

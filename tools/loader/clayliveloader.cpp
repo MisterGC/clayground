@@ -3,6 +3,7 @@
 #include "clayliveloader.h"
 #include "talkkey.h"
 #include <clayshaderbaker.h>
+#include <clayutf8.h>
 #include <utilityfunctions.h>
 
 #include <QDebug>
@@ -10,15 +11,11 @@
 #include <QFileInfo>
 #include <QGuiApplication>
 #include <QLibrary>
-#include <QSqlDriver>
-#include <QSqlError>
-#include <QSqlQuery>
 #include <QThread>
 
 ClayLiveLoader::ClayLiveLoader(QObject *parent)
     : QObject(parent),
       dwg_(qEnvironmentVariable(ClayDwgConverter::SETTING)),
-      statsDb_(QSqlDatabase::addDatabase("QSQLITE")),
       reload_(this),
       altMessage_("N/A")
 {
@@ -47,8 +44,6 @@ ClayLiveLoader::ClayLiveLoader(QObject *parent)
     });
     if (!dwg_.command().isEmpty())
         qInfo().noquote() << "DWG converter:" << dwg_.command();
-
-    clearCache();
 }
 
 ClayLiveLoader::~ClayLiveLoader()
@@ -121,32 +116,6 @@ void ClayLiveLoader::restartSandbox(uint8_t sbxIdx)
     setSbxIndex(sbxIdx);
 }
 
-void ClayLiveLoader::storeValue(const QString &key, const QString &value)
-{
-    if (!statsDb_.isOpen())
-    {
-        auto const theDbName = "/tmp/claystats.db";
-        statsDb_.setDatabaseName(theDbName);
-        if (!statsDb_.open()) {
-            qCritical() << statsDb_.lastError() << "Cannot open database:" << theDbName;
-            return;
-        }
-        QSqlQuery crtTable("CREATE TABLE IF NOT EXISTS items (k string primary key, v string)", statsDb_);
-        if (crtTable.lastError().text().size()>1) qCritical() << crtTable.lastError();
-    }
-    QSqlQuery insItem(statsDb_);
-    insItem.prepare("INSERT OR REPLACE INTO items VALUES(:k,:v)");
-    insItem.bindValue(":k", key);
-    insItem.bindValue(":v", value);
-    insItem.exec();
-    if (insItem.lastError().text().size()>1) qCritical() << insItem.lastError();
-}
-
-void ClayLiveLoader::storeErrors(const QString& errors)
-{
-    storeValue("errors", errors);
-}
-
 void ClayLiveLoader::addSandboxes(const QStringList &sbxFiles)
 {
     for (auto const& sbx: sbxFiles)
@@ -154,12 +123,13 @@ void ClayLiveLoader::addSandboxes(const QStringList &sbxFiles)
         QFileInfo sbxTest(sbx);
         if (!sbxTest.exists())
         {
-            qInfo() << "\n\nSandbox file" << sbx << "doesn't exist.\n";
+            qInfo().noquote() << "\n\nSandbox file" << sbx << "doesn't exist.\n";
             continue;
         }
         else
         {
-            qInfo() << "\n\nAdd Sandbox: " << sbx;
+            // Not quoted: that doubles the backslashes of a Windows path
+            qInfo().noquote() << "\n\nAdd Sandbox: " << sbx;
             auto const dir = sbxTest.absoluteDir().absolutePath();
             reloadIgnoreFor(dir);
             bakeShaders(dir);
@@ -312,9 +282,6 @@ void ClayLiveLoader::onTimeToRestart()
 {
     qInfo() << "Reloading sandbox...";
     
-    // Clear cache first
-    clearCache();
-    
     // Increment restart counter
     numRestarts_++;
     
@@ -434,14 +401,6 @@ void ClayLiveLoader::onFileRemoved(const QString &path)
     if (isQmlPlugin(path)) QGuiApplication::quit();
 }
 
-
-void ClayLiveLoader::clearCache()
-{
-    // In the new architecture, cache clearing is handled by HotReloadContainer
-    // This method is kept for compatibility but does minimal work
-    storeErrors("");
-}
-
 QUrl ClayLiveLoader::sandboxUrl() const
 {
     return sbxIdx_ >= 0 ? allSbxs_[sbxIdx_] : QUrl();
@@ -464,7 +423,7 @@ void ClayLiveLoader::showOnly(const QString& sbxFile)
     if (!sbxFile.isEmpty()) {
         allSbxs_ << QUrl::fromLocalFile(sbxFile);
         sbxIdx_ = 0;
-        qputenv("CLAYGROUND_SBX_DIR", sandboxDir().toUtf8());
+        ClayUtf8::setEnvironment("CLAYGROUND_SBX_DIR", sandboxDir());
         dwg_.setOutputDir(QDir(sandboxDir()).filePath(".clay/cad"));
     }
     emit sandboxesChanged();
@@ -483,7 +442,7 @@ void ClayLiveLoader::setSbxIndex(int sbxIdx)
         sbxIdx_ = sbxIdx;
         auto sbxDir = QFileInfo(sandboxDir());
         if (sbxDir.exists()) addDynImportDir(sandboxDir());
-        qputenv("CLAYGROUND_SBX_DIR", sandboxDir().toUtf8());
+        ClayUtf8::setEnvironment("CLAYGROUND_SBX_DIR", sandboxDir());
         dwg_.setOutputDir(QDir(sandboxDir()).filePath(".clay/cad"));
         
         // Explicitly watch the sandbox file

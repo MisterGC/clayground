@@ -3,6 +3,7 @@
 #include "utilityfunctions.h"
 #include "claydojo.h"
 #include "claystorage.h"
+#include "clayutf8.h"
 #include "sessioncode.h"
 #include <agentsettings.h>
 #include <QTimer>
@@ -14,7 +15,6 @@
 #include <QCoreApplication>
 #include <QDebug>
 #include <QCommandLineParser>
-#include <iostream>
 
 // Returns false when the command line is unusable. The dojo forwards its own
 // arguments verbatim to clayliveloader, so anything it accepts here but does
@@ -29,19 +29,17 @@ bool processCmdLineArgs(const QGuiApplication& app, ClayDojo& restarter)
 
     auto const stray = parser.positionalArguments();
     if (!stray.isEmpty()) {
-        std::cerr << "ClayDojo: unexpected argument '"
-                  << stray.first().toStdString() << "'." << std::endl;
+        ClayUtf8::printErr("ClayDojo: unexpected argument '" + stray.first() + "'.");
         if (stray.first().endsWith(".qml", Qt::CaseInsensitive))
-            std::cerr << "ClayDojo: a sandbox is registered with --"
-                      << SBX_ARG << " " << stray.first().toStdString()
-                      << std::endl;
-        std::cerr << parser.helpText().toStdString();
+            ClayUtf8::printErr(QString("ClayDojo: a sandbox is registered with --")
+                               + SBX_ARG + " " + stray.first());
+        ClayUtf8::printErr(parser.helpText());
         return false;
     }
 
     auto const sessionError = sessionArgsError(parser);
     if (!sessionError.isEmpty()) {
-        std::cerr << "ClayDojo: " << sessionError.toStdString() << std::endl;
+        ClayUtf8::printErr("ClayDojo: " + sessionError);
         return false;
     }
     // Here, and not only in the loader it is handed on to, which would be
@@ -50,7 +48,7 @@ bool processCmdLineArgs(const QGuiApplication& app, ClayDojo& restarter)
         QString error;
         AgentSettings::read(parser.value(AGENT_ARG), &error);
         if (!error.isEmpty()) {
-            std::cerr << "ClayDojo: " << error.toStdString() << std::endl;
+            ClayUtf8::printErr("ClayDojo: " + error);
             return false;
         }
     }
@@ -77,8 +75,7 @@ bool processCmdLineArgs(const QGuiApplication& app, ClayDojo& restarter)
             // would supervise nothing and write no dojo.json - invisible from
             // the outside. Say it here instead.
             if (!restarter.addSandboxDir(sbx)) {
-                std::cerr << "ClayDojo: sandbox file not found: "
-                          << sbx.toStdString() << std::endl;
+                ClayUtf8::printErr("ClayDojo: sandbox file not found: " + sbx);
                 return false;
             }
         }
@@ -88,6 +85,8 @@ bool processCmdLineArgs(const QGuiApplication& app, ClayDojo& restarter)
 
 int main(int argc, char *argv[])
 {
+    ClayUtf8::setUp();
+
     // Fallback path for GPU timestamp collection; inherited by the spawned
     // clayliveloader child so QQuick3DRenderStats can report GPU times.
     qputenv("QSG_RHI_PROFILE", "1");

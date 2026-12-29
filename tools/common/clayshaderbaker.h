@@ -28,8 +28,9 @@ public:
     // True for the shader stages a sandbox may bake (.frag, .vert).
     static bool isShaderSource(const QString& path);
 
-    // The qsb executable: $CLAY_QSB when set, else the one shipped with the
-    // Qt the tool runs against. Empty when none can be found.
+    // The qsb executable: $CLAY_QSB when set, else one beside the running
+    // program, as in a package, else the one shipped with the Qt the tool
+    // runs against. Empty when none can be found.
     static QString qsbTool();
 
     // Bake one source into <source>.qsb. On failure `error` carries qsb's

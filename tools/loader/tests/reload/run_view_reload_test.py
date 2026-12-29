@@ -75,7 +75,7 @@ class Loader:
 
     def state(self):
         try:
-            with open(os.path.join(self.inspect, "state.json")) as f:
+            with open(os.path.join(self.inspect, "state.json"), encoding="utf-8") as f:
                 s = json.load(f)
         except (OSError, ValueError):
             return None
@@ -91,7 +91,7 @@ class Loader:
         end = time.time() + self.args.timeout
         while time.time() < end:
             try:
-                with open(os.path.join(self.inspect, "response.json")) as f:
+                with open(os.path.join(self.inspect, "response.json"), encoding="utf-8") as f:
                     resp = json.load(f)
                 if resp.get("requestId") == req["id"]:
                     return resp
@@ -120,7 +120,7 @@ class Loader:
 
     def events(self):
         try:
-            with open(os.path.join(self.inspect, "events.jsonl")) as f:
+            with open(os.path.join(self.inspect, "events.jsonl"), encoding="utf-8") as f:
                 return [json.loads(line) for line in f if line.strip()]
         except (OSError, ValueError):
             return []
@@ -139,7 +139,7 @@ class Loader:
         self.log.close()
 
     def tail(self):
-        with open(self.log_path, errors="replace") as f:
+        with open(self.log_path, encoding="utf-8", errors="replace") as f:
             return f.read().splitlines()[-30:]
 
 
