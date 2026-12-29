@@ -76,14 +76,19 @@ def run(test, package, more):
     for n in range(1, tries + 1):
         work = tempfile.mkdtemp(prefix="clay-package-")
         began = time.time()
-        try:
-            done = subprocess.run(command_on(package, test["command"])[0] + more, env=environment(props, work), cwd=work,
-                                  stdout=subprocess.PIPE, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
-                                  timeout=props.get("TIMEOUT", 300), encoding="utf-8", errors="replace")
-            code, said = done.returncode, done.stdout
-        except subprocess.TimeoutExpired as e:
-            text = e.stdout or ""
-            code, said = "time limit", text if isinstance(text, str) else text.decode("utf-8", "replace")
+        # Into a file: a program the test started keeps a pipe open when the test
+        # is ended at its time limit, and on Windows that would be waited for
+        output = os.path.join(work, "output.txt")
+        with open(output, "wb") as out:
+            try:
+                code = subprocess.run(command_on(package, test["command"])[0] + more,
+                                      env=environment(props, work), cwd=work, stdout=out,
+                                      stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
+                                      timeout=props.get("TIMEOUT", 300)).returncode
+            except subprocess.TimeoutExpired:
+                code = "time limit"
+        with open(output, encoding="utf-8", errors="replace") as out:
+            said = out.read()
         shutil.rmtree(work, ignore_errors=True)
         took = time.time() - began
         if code == 0:

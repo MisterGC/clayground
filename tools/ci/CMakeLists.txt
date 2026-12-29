@@ -22,4 +22,10 @@ if(Python3_FOUND)
         COMMAND ${Python3_EXECUTABLE}
                 ${CMAKE_CURRENT_SOURCE_DIR}/tests/run_package_licenses_tests.py)
     set_tests_properties(ci_package_licenses PROPERTIES LABELS "tools;unit" TIMEOUT 30)
+
+    # run_on_package.py, which says whether the packaged Dojo is good (#786)
+    add_test(NAME ci_run_on_package
+        COMMAND ${Python3_EXECUTABLE}
+                ${CMAKE_CURRENT_SOURCE_DIR}/tests/run_run_on_package_tests.py)
+    set_tests_properties(ci_run_on_package PROPERTIES LABELS "tools;unit" TIMEOUT 60)
 endif()
