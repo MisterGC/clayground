@@ -40,6 +40,8 @@ Item {
         function test_the_trigger_operates_and_does_so_after_a_change() {
             ignoreWarning(new RegExp("XrScene: not shown in a headset"));
             const stage = createTemporaryObject(stageComponent, top);
+            // Qt 6.10 crashes on a ray where there is no VR session
+            stage.locomotion.castRay = () => ({ hit: false });
             stage._tracking = true;
             const first = sandboxComponent.createObject(top);
             const room = first.room;
