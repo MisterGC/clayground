@@ -16,4 +16,10 @@ if(Python3_FOUND)
         COMMAND ${Python3_EXECUTABLE}
                 ${CMAKE_CURRENT_SOURCE_DIR}/tests/run_qt_cve_check_tests.py)
     set_tests_properties(ci_qt_cve_check PROPERTIES LABELS "tools;unit" TIMEOUT 30)
+
+    # cmake/clay_app/licenses.py, the licence texts of a Windows package (#786)
+    add_test(NAME ci_package_licenses
+        COMMAND ${Python3_EXECUTABLE}
+                ${CMAKE_CURRENT_SOURCE_DIR}/tests/run_package_licenses_tests.py)
+    set_tests_properties(ci_package_licenses PROPERTIES LABELS "tools;unit" TIMEOUT 30)
 endif()
