@@ -1,0 +1,182 @@
+name: Dojo Package
+
+# The Dojo for a Windows computer without Qt and a compiler (#786): one zip with
+# the Dojo, the live loader, qsb and all Clayground modules. Fresh runners that
+# never had Qt then run the suite's tests of reloading and of several players on
+# it, and show a scene with it.
+#
+# The zip is a workflow artifact only; this workflow never creates, tags or
+# publishes a release.
+on:
+  # A change to the packaging, to what the Dojo is made of or to what bin/qml
+  # holds runs it - on a branch before any PR covers it
+  push:
+    paths: &paths
+      - 'CMakeLists.txt'
+      - 'VERSION'
+      - 'cmake/clayapppackage.cmake'
+      - 'cmake/clayplugin.cmake'
+      - 'cmake/clay_app/package.cmake'
+      - 'cmake/clay_app/licenses**'
+      - 'plugins/**/CMakeLists.txt'
+      - 'tools/agent/**'
+      - 'tools/ci/run_on_package.py'
+      - 'tools/common/**'
+      - 'tools/dojo/**'
+      - 'tools/loader/**'
+      - 'tools/scene/**'
+      - 'tools/session/**'
+      - '.github/workflows/dojo-package.yml'
+  pull_request:
+    branches: [ main, 'release/**' ]
+    paths: *paths
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # The Qt the CI workflow (main.yml) builds with, Qt WebSockets included:
+  # without it the Dojo builds, and --agent is refused
+  QT_VERSION: '6.11.3'
+  QT_MODULES: 'qtmultimedia qtquick3d qtquick3dphysics qtquicktimeline qtshadertools qt5compat qtimageformats qtwebsockets'
+  # Why aqtinstall comes from this commit, and until when: main.yml
+  AQT_SOURCE_WINDOWS: 'git+https://github.com/miurahr/aqtinstall.git@8c3695d4a4e1ceabf6a74dc6c79681656dc6b74b'
+  ZIP: ClaygroundDojo-windows-x64.zip
+
+jobs:
+  package:
+    name: package
+    runs-on: windows-2022
+
+    steps:
+    - name: Checkout
+      uses: actions/checkout@v7
+      with:
+        submodules: 'recursive'
+
+    - name: Install Qt
+      uses: jurplel/install-qt-action@v4
+      with:
+        version: ${{ env.QT_VERSION }}
+        host: windows
+        target: desktop
+        arch: win64_msvc2022_64
+        modules: ${{ env.QT_MODULES }}
+        aqtsource: ${{ env.AQT_SOURCE_WINDOWS }}
+        cache: true
+
+    - name: Install Windows Dependencies
+      run: choco install ninja -y
+      shell: cmd
+
+    - name: Setup MSVC
+      uses: ilammy/msvc-dev-cmd@v1
+
+    - name: Setup compiler cache
+      uses: hendrikmuhs/ccache-action@v1.2
+      with:
+        variant: sccache
+        key: windows-2022-dojo-package
+        max-size: 1G
+
+    # With the tests, though none is built: the runners below take from CTest
+    # what to run
+    - name: Configure CMake
+      shell: bash
+      run: |
+        cmake -B build -GNinja -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON \
+          -DCMAKE_C_COMPILER=cl -DCMAKE_CXX_COMPILER=cl \
+          -DCMAKE_C_COMPILER_LAUNCHER=sccache -DCMAKE_CXX_COMPILER_LAUNCHER=sccache .
+
+    - name: Package
+      run: cmake --build build --target claydojo_package
+      env:
+        CL: /MP
+
+    - name: What is in it
+      shell: bash
+      run: |
+        cd build/package
+        cat ClaygroundDojo/licenses/README.txt
+        ls -l "$ZIP"
+        echo "programs:"
+        (cd ClaygroundDojo && ls *.exe) | tee programs.txt
+        diff programs.txt <(printf 'claydojo.exe\nclayliveloader.exe\nqsb.exe\n')
+        echo "modules:"
+        ls ClaygroundDojo/qml/Clayground | tee modules.txt
+        # All that were built, but for the example's
+        diff modules.txt <(ls ../bin/qml/Clayground | grep -vx MyPlugin)
+
+    - name: What the tests run
+      shell: bash
+      run: ctest --test-dir build --show-only=json-v1 > build/package/tests.json
+
+    - name: Upload the package
+      uses: actions/upload-artifact@v7
+      with:
+        name: ${{ env.ZIP }}
+        path: build/package/${{ env.ZIP }}
+        if-no-files-found: error
+        retention-days: 30
+
+    - name: Upload what the tests run
+      uses: actions/upload-artifact@v7
+      with:
+        name: tests.json
+        path: build/package/tests.json
+        if-no-files-found: error
+        retention-days: 7
+
+  # The computer of somebody who only unpacks it: a fresh runner, no Qt
+  # installed
+  run:
+    name: ${{ matrix.name }}
+    needs: package
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Every test of the loader that is a script: reloading, and what
+          # belongs to it
+          - name: reloading
+            tests: "-R ^loader_ --jobs 4 --also loader_view_reload=--packaged"
+          - name: several players
+            tests: "-R ^network_sync_gym$"
+          - name: scene, shader, agent
+            tests: "-R ^dojo_scene$ --also dojo_scene=--modules --also dojo_scene=$GITHUB_WORKSPACE/tools/dojo/package/SceneModules.qml"
+    runs-on: windows-2022
+
+    steps:
+    - name: Checkout
+      uses: actions/checkout@v7
+
+    - name: Download the package
+      uses: actions/download-artifact@v8
+      with:
+        name: ${{ env.ZIP }}
+        path: ${{ runner.temp }}/download
+
+    - name: Download what the tests run
+      uses: actions/download-artifact@v8
+      with:
+        name: tests.json
+        path: ${{ runner.temp }}/download
+
+    - name: No Qt on this machine
+      shell: pwsh
+      run: |
+        if (Get-Command qmake, qtpaths, windeployqt, qsb -ErrorAction SilentlyContinue) { exit 1 }
+        Write-Output "no Qt found"
+        exit 0
+
+    - name: Unpack
+      shell: pwsh
+      run: Expand-Archive "$env:RUNNER_TEMP\download\$env:ZIP" "$env:RUNNER_TEMP\dojo"
+
+    - name: Run
+      shell: bash
+      run: |
+        python tools/ci/run_on_package.py --tests "$RUNNER_TEMP/download/tests.json" \
+          --package "$RUNNER_TEMP/dojo/ClaygroundDojo" ${{ matrix.tests }}
