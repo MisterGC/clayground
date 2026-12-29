@@ -2,8 +2,10 @@
 
 #include "utilityfunctions.h"
 #include "claydojo.h"
+#include "claylifeline.h"
 #include "claystorage.h"
 #include "clayutf8.h"
+#include "quitonsignal.h"
 #include "sessioncode.h"
 #include <agentsettings.h>
 #include <QTimer>
@@ -86,6 +88,7 @@ bool processCmdLineArgs(const QGuiApplication& app, ClayDojo& restarter)
 int main(int argc, char *argv[])
 {
     ClayUtf8::setUp();
+    ClayLifeline::hold();
 
     // Fallback path for GPU timestamp collection; inherited by the spawned
     // clayliveloader child so QQuick3DRenderStats can report GPU times.
@@ -94,6 +97,7 @@ int main(int argc, char *argv[])
     QGuiApplication app(argc, argv);
     QGuiApplication::setApplicationName("ClayDojo");
     QGuiApplication::setApplicationVersion(CLAY_DOJO_VERSION);
+    quitOnSignal();
 
     // Declared before the engine so it outlives it: the engine's QML binds to
     // it until the engine is gone, and a dojo destroyed first turned every
