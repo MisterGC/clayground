@@ -26,9 +26,10 @@ on:
 # configure, used to leave the newest - nearly empty - cache, and the next
 # run started from that. PR runs restore their base branch's.
 #
-# The desktop tests run in four shards per platform, each on a runner of its
+# The desktop tests run in five shards per platform, each on a runner of its
 # own: the two net gyms take over two minutes each, too long next to
-# everything else on four cores, and the rest takes two minutes on Windows.
+# everything else on four cores, and so do the tests of a shared scene, which
+# run one after the other (#787).
 # The shards' test selections partition the suite - every test runs in
 # exactly one of them.
 
@@ -74,7 +75,8 @@ jobs:
       matrix:
         platform: [ linux, windows ]
         # A net gym shard builds only what the gym runs, the loader and the
-        # plugins; the rest of the suite runs in two halves, by test number
+        # plugins, the sessions' shard its tests and what they start; the rest
+        # of the suite runs in two halves, by test number
         shard:
           - name: net gym
             build: --target clayliveloader clay_qml_modules
@@ -82,12 +84,17 @@ jobs:
           - name: cloud net gym
             build: --target clayliveloader clay_qml_modules
             ctest: "-R '^network_sync_gym_cloud$'"
+          # Each of them starts several programs that talk to each other and are
+          # held against the clock, so there is no --parallel here
+          - name: sessions
+            build: --target tst_loader_session tst_session_agent
+            ctest: "-R '^loader_session'"
           - name: suite 1
             build: ''
-            ctest: "-E '^network_sync_gym(_cloud)?$' -I 1,,2 --parallel 4"
+            ctest: "-E '^(network_sync_gym(_cloud)?$|loader_session)' -I 1,,2 --parallel 4"
           - name: suite 2
             build: ''
-            ctest: "-E '^network_sync_gym(_cloud)?$' -I 2,,2 --parallel 4"
+            ctest: "-E '^(network_sync_gym(_cloud)?$|loader_session)' -I 2,,2 --parallel 4"
         include:
           - platform: linux
             os: ubuntu-latest
