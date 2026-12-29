@@ -2,6 +2,7 @@
 
 #include "clayshaderbaker.h"
 
+#include <QCoreApplication>
 #include <QDirIterator>
 #include <QFileInfo>
 #include <QLibraryInfo>
@@ -21,11 +22,15 @@ QString ClayShaderBaker::qsbTool()
 #else
     auto const exe = QStringLiteral("qsb");
 #endif
-    // Qt ships qsb in bin/; some distributions move tools to libexec/.
-    for (auto const loc: {QLibraryInfo::BinariesPath,
-                          QLibraryInfo::LibraryExecutablesPath}) {
-        auto const candidate = QLibraryInfo::path(loc) + "/" + exe;
-        if (QFileInfo(candidate).isExecutable()) return candidate;
+    // Beside the program first: a packaged Dojo brings its qsb along, and there
+    // is no Qt installation to look in (#783). Then in Qt, which ships qsb in
+    // bin/; some distributions move tools to libexec/.
+    for (auto const& dir: {QCoreApplication::applicationDirPath(),
+                           QLibraryInfo::path(QLibraryInfo::BinariesPath),
+                           QLibraryInfo::path(QLibraryInfo::LibraryExecutablesPath)}) {
+        QFileInfo const candidate(dir + "/" + exe);
+        if (candidate.isFile() && candidate.isExecutable())
+            return candidate.filePath();
     }
     return {};
 }
@@ -35,13 +40,20 @@ bool ClayShaderBaker::bake(const QString& source, QString* error)
     auto const tool = qsbTool();
     if (tool.isEmpty()) {
         if (error) *error = QStringLiteral(
-            "cannot bake %1: no qsb found next to Qt (set CLAY_QSB)").arg(source);
+            "cannot bake %1: no qsb found beside this program or in Qt (set CLAY_QSB)").arg(source);
         return false;
     }
     QProcess p;
     p.setProcessChannelMode(QProcess::MergedChannels);
     p.start(tool, {"--glsl", "100 es,120,150,300 es", "--hlsl", "50", "--msl", "12",
                    "-o", source + ".qsb", source});
+    // Apart from the timeout below: waitForFinished() is false for both, and a
+    // tool that is missing or no program at all never ran
+    if (!p.waitForStarted()) {
+        if (error) *error = QStringLiteral("cannot bake %1: cannot start %2: %3")
+                .arg(source, tool, p.errorString());
+        return false;
+    }
     // A shader compiles in well under a second; the ceiling only guards
     // against a hung tool blocking the reload forever.
     if (!p.waitForFinished(20000)) {
