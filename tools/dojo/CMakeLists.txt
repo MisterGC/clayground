@@ -40,3 +40,7 @@ PRIVATE
 # program of its own.
 include(claymicrophone)
 clay_allow_microphone(${PROJECT_NAME} "The Dojo records what you ask its agent, and a sandbox that runs in it can record what you say.")
+
+if(NOT EMSCRIPTEN AND BUILD_TESTING)
+    add_subdirectory(tests)
+endif()
