@@ -217,7 +217,8 @@ Item {
             const ball = find(tower, "Ball");
             tryVerify(() => ball.position.y < 100, 5000);
             wait(1500);
-            verify(ball.position.y > 10, "it is still there: " + ball.position.y);
+            // Not in one picture alone: as it bounces it can be in the floor for one
+            tryVerify(() => ball.position.y > 10, 1000);
             tower.destroy();
             wait(0);
         }
@@ -302,8 +303,9 @@ Item {
             hands.move("mouse", from.plus(Qt.vector3d(150, 60, 0)), ahead);
             tryVerify(() => block.position.y > at.y + 50 && block.position.x > at.x + 140, 5000);
             hands.letGo("mouse");
-            tryVerify(() => block.position.y < 17, 5000);
-            verify(block.position.x > at.x + 100 && block.position.y > 14, String(block.position));
+            // Both at once: where it lands it can be in the floor for a picture
+            tryVerify(() => block.position.y > 14 && block.position.y < 17, 5000);
+            verify(block.position.x > at.x + 100, String(block.position));
             tower.destroy();
             wait(0);
         }
