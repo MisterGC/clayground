@@ -14,6 +14,7 @@
 #include "mainwindow.h"
 #include "scriptedservices.h"
 
+#include <clayanchor.h>
 #include <claythings.h>
 
 #include <QApplication>
@@ -26,6 +27,11 @@
 #include <QMenu>
 #include <QPointer>
 #include <QPushButton>
+#include <QJSValue>
+#include <QJsonObject>
+#include <QQmlContext>
+#include <QQmlEngine>
+#include <QQmlExpression>
 #include <QQmlListReference>
 #include <QQuickItem>
 #include <QQuickWidget>
@@ -117,8 +123,11 @@ private slots:
     void aCharacterStandsInAScene();
     void whatItDoesIsTold();
     void itPointsAtWhatTheAnswerMarks();
+    void itPointsWhereTheyPointed();
+    void itsArmGoesThere();
     void oneAfterTheOther_data();
     void oneAfterTheOther();
+    void aLastShortWordIsShownAsWell();
     void aStoppedAnswerAndANewQuestion();
     void aSaveLeavesItWhereItIs();
     void withoutTheServiceNobodyStandsThere();
@@ -934,6 +943,91 @@ void TestAgentMode::itPointsAtWhatTheAnswerMarks()
     QVERIFY(!character->property("points").toBool());
 }
 
+// Whatever the agent calls it: "this", its name, or that of the whole it is a part of
+void TestAgentMode::itPointsWhereTheyPointed()
+{
+    write(m_dir->filePath("one/Sandbox.qml"), QByteArray(kScene).replace("%1", "1").replace(
+        "Node { objectName: \"door\";",
+        "Node { objectName: \"pipe\"; x: -900 }\n"
+        "Model { source: \"#Cube\"; objectName: \"pipe\"; x: 500; z: 300; Model { source: \"#Cube\"; objectName: \"flange\"; x: 100 } }\n"
+        "Node { objectName: \"door\";"));
+    start();
+    QTRY_VERIFY(line().startsWith("Hold "));
+    QTRY_VERIFY(figure()->character());
+    const QVector3D spot(612, 33, 300);
+    m_speech->toneMs = 500;
+    int asks = 0;
+    const auto showsFor = [&](const QJsonValue& pointed, const QString& sentence) {
+        emit m_window->agent()->talk()->hushed();
+        [&] { QTRY_VERIFY(!figure()->pointsTo().canConvert<QVector3D>()); }();
+        QMetaObject::invokeMethod(m_window->agent(), "askAbout", Q_ARG(QByteArray, toneWav(500)), Q_ARG(QJsonValue, pointed));
+        ++asks;
+        [&] { QTRY_COMPARE(m_agent->heardOf("ask").size(), asks); }();
+        m_agent->sentence(sentence);
+        m_agent->end();
+        [&] { QTRY_VERIFY(figure()->pointsTo().canConvert<QVector3D>()); }();
+        return pointsTo();
+    };
+    const auto pointed = [&](const char* name, const QVector3D& at) {
+        return ClayScene::withPlace(QJsonObject{{"name", name}, {"kind", "Node"}}, at);
+    };
+    QCOMPARE(showsFor(pointed("pipe", spot), "[[this]] A pipe."), spot);
+    QCOMPARE(showsFor(pointed("pipe", spot), "[[pipe]] A pipe."), spot);
+    // The agent is not told the spot, only the thing
+    QVERIFY(!m_agent->heardOf("ask").last()["pointsAt"].toObject().contains("at"));
+    // A part, and the answer is about the whole
+    QCOMPARE(showsFor(pointed("flange", QVector3D(600, 0, 300)), "[[pipe]] That belongs to a pipe."), QVector3D(600, 0, 300));
+    // Something else than they pointed at: the one of its name that is nearest to
+    // them, at 0 160 400
+    QCOMPARE(showsFor(pointed("door", QVector3D(310, 90, -200)), "[[pipe]] Look at the pipe."), QVector3D(500, 0, 300));
+    QCOMPARE(showsFor({}, "[[pipe]] There is a pipe."), QVector3D(500, 0, 300));
+}
+
+// To every side, however it is turned before, and high and low: the finger and the
+// beam go to the place itself
+void TestAgentMode::itsArmGoesThere()
+{
+    startIn3D();
+    auto* character = figure()->character();
+    character->setProperty("holdMs", 250);
+    character->setProperty("listenerMs", 100);
+    const QVector3D feet = figure()->at();
+    const auto places = [&](const QString& what) {
+        QQmlExpression expression(QQmlEngine::contextForObject(character), character, what);
+        const QVariantList all = expression.evaluate().value<QJSValue>().toVariant().toList();
+        QList<QVector3D> out;
+        for (const QVariant& one : all)
+            out << one.value<QVector3D>();
+        return out;
+    };
+    int side = 0;
+    // In an order that turns it far and near, to the left and to the right
+    for (const int degrees : {0, 170, -170, 90, -90, 45, 180, -45, 135, -135}) {
+        const float at = qDegreesToRadians(float(degrees)), far = side % 2 ? 900 : 180, high = side % 3 * 90;
+        const QVector3D place = feet + QVector3D(std::sin(at) * far, high, std::cos(at) * far);
+        ++side;
+        figure()->hush();
+        QTRY_COMPARE_WITH_TIMEOUT(character->property("step").toString(), "", 4000);
+        figure()->say(toneWav(1500), place);
+        QTRY_VERIFY_WITH_TIMEOUT(character->property("points").toBool(), 5000);
+        QTest::qWait(100);
+        const auto all = places("[(body.gestureHand === 'left' ? body.leftArm : body.rightArm).upperArm.scenePosition,"
+                                " (body.gestureHand === 'left' ? body.leftArm : body.rightArm).hand.mapPositionToScene("
+                                "(body.gestureHand === 'left' ? body.leftArm : body.rightArm).indexTip),"
+                                " pointer.mapPositionToScene(Qt.vector3d(0, 0, 0)),"
+                                " pointer.mapPositionToScene(Qt.vector3d(0, 0, -pointer._long))]");
+        QCOMPARE(all.size(), 4);
+        const auto off = [](const QVector3D& a, const QVector3D& b) {
+            return qRadiansToDegrees(std::acos(qBound(-1.f, QVector3D::dotProduct(a.normalized(), b.normalized()), 1.f)));
+        };
+        const float arm = off(all[1] - all[0], place - all[0]);
+        const QString said = QStringLiteral("to %1 degrees, %2 far, %3 high: the arm is %4 degrees off, the beam ends %5 away")
+                                 .arg(degrees).arg(far).arg(high).arg(arm).arg((all[3] - place).length());
+        QVERIFY2(arm < 12, qPrintable(said));
+        QVERIFY2((all[3] - place).length() < 0.5f && (all[2] - all[1]).length() < 2, qPrintable(said));
+    }
+}
+
 static float turned(float from, float to)
 {
     return float(std::remainder(double(to - from), 360.0));
@@ -1073,6 +1167,25 @@ void TestAgentMode::oneAfterTheOther()
     QCOMPARE(m_moments.last().gesture, "");
     if (ms > 1000)
         QVERIFY(std::any_of(m_moments.cbegin(), m_moments.cend(), [](const Moment& now) { return now.gesture == "talk"; }));
+}
+
+// It comes when it has just turned back, and is over before it may turn again
+void TestAgentMode::aLastShortWordIsShownAsWell()
+{
+    startIn3D();
+    const auto step = [&] { return figure()->character()->property("step").toString(); };
+    m_speech->toneMs = 2500;
+    holdAndLetGo();
+    QTRY_COMPARE(m_agent->heardOf("ask").size(), 1);
+    m_agent->sentence("[[pump_2]] That is a pump, and it is an old one.");
+    QTRY_COMPARE(step(), "points");
+    QTRY_COMPARE_WITH_TIMEOUT(step(), "", 5000);
+    m_speech->toneMs = 200;
+    m_agent->sentence("[[door]] There.");
+    m_agent->end();
+    QTRY_COMPARE_WITH_TIMEOUT(step(), "points", 6000);
+    QCOMPARE(pointsTo(), QVector3D(300, 0, -200));
+    QTRY_COMPARE_WITH_TIMEOUT(step(), "", 5000);
 }
 
 void TestAgentMode::aStoppedAnswerAndANewQuestion()

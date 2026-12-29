@@ -387,7 +387,15 @@ QStringList AgentPresence::things() const
     return ClayScene::thingNames(scene(), m_container->engine());
 }
 
-std::optional<QVector3D> AgentPresence::find(const QString& name) const
+std::optional<QVector3D> AgentPresence::find(const QString& name, const std::optional<QVector3D>& asked) const
 {
-    return ClayScene::middleOf(ClayScene::thingNamed(scene(), m_container->engine(), name));
+    const auto nearest = [&](const QVector3D& to) { return ClayScene::nearestOn(scene(), m_container->engine(), name, to); };
+    const Asker asker = m_asker ? m_asker() : Asker();
+    const QVector3D from = asker.look ? asker.look->eyes : m_place ? m_place->at + QVector3D(0, m_place->size, 0) : QVector3D();
+    // They may have pointed at a part of it. Not to the hair: what the beam meets
+    // can be a little apart from what is drawn.
+    if (asked)
+        if (const auto there = nearest(*asked); there && (*there - *asked).length() < (*asked - from).length() * 0.02f)
+            return asked;
+    return nearest(from);
 }

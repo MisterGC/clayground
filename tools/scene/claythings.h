@@ -27,12 +27,11 @@ constexpr int kMostNameLetters = 100;
 constexpr int kMostLettersOfNames = 4000;
 QStringList thingNames(QObject* scene, const QQmlEngine* engine);
 
-// The first one with this name, or null
-QObject* thingNamed(QObject* scene, const QQmlEngine* engine, const QString& name);
-
-// The middle of all that is drawn of it, in the scene; where it is when it
-// draws nothing. Nothing for what is not in a 3D scene.
-std::optional<QVector3D> middleOf(QObject* thing);
+// The place on all things with this name that is nearest to `to` (#771), as
+// several can have one name and one can be a pipe through a whole hall, whose
+// middle is in the air. On the surface where a thing has a geometry of its own,
+// else on the box around each of its models. What draws nothing is where it is.
+std::optional<QVector3D> nearestOn(QObject* scene, const QQmlEngine* engine, const QString& name, const QVector3D& to);
 
 // What this View3D is seen through: its camera, or when it names none the first
 // one in its scene, as Qt does. Null without one.

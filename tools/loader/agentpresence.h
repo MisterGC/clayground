@@ -62,7 +62,9 @@ public:
 
     // What has a name in the scene, and where one of them is
     QStringList things() const;
-    std::optional<QVector3D> find(const QString& name) const;
+    // `asked` is the spot they pointed at with their question: it is shown when it
+    // is on such a thing (#771). Else the nearest place on one.
+    std::optional<QVector3D> find(const QString& name, const std::optional<QVector3D>& asked = {}) const;
 
 signals:
     void placed();

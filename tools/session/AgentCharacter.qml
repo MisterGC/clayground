@@ -276,12 +276,14 @@ Node {
     property real _looked: 0
     function _address(seconds) {
         if (step !== "") return;
+        // Also when it says nothing any more: a last short word about another thing
+        // is shown as well
+        if (_isFacing() && _lowers <= 0) _faces += seconds * 1000;
         if (doing === resting || !figure.sees || !_isFacing()) {
             if (_talks || _looksAt) _rest();
             return;
         }
         if (_lowers > 0) return;
-        _faces += seconds * 1000;
         _looked += seconds * 1000;
         if (doing !== listening && doing !== speaking) return;
         // Who asks may walk meanwhile

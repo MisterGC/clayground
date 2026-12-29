@@ -46,6 +46,9 @@ public:
     // The character in the scene (#763)
     AgentFigure* figure() { return &m_figure; }
 
+    // For the tests: a question as it comes from a headset
+    Q_INVOKABLE void askAbout(const QByteArray& wav, const QJsonValue& pointsAt) { ask(wav, pointsAt); }
+
 private:
     void share();
     void ask(const QByteArray& wav, const QJsonValue& pointsAt);
@@ -85,6 +88,7 @@ private:
     QTimer m_stays;
     // Where the last question pointed, for an answer about "this"
     std::optional<QVector3D> m_asked;
+    QString m_askedName;
     bool m_fromHeadset = false;     // the last question, or the one that is spoken
     bool m_hasMine = false;
     bool m_heard = false;           // some of this answer

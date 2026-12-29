@@ -170,6 +170,7 @@ void AgentMode::ask(const QByteArray& wav, const QJsonValue& pointsAt)
     // The place is for the character and not for the service
     QJsonValue thing = pointsAt;
     m_asked = ClayScene::takePlace(thing);
+    m_askedName = thing["name"].toString();
     m_talk.setThings(m_presence->things());
     m_talk.ask(wav, name.isEmpty() ? Session::ownName() : name, thing);
 }
@@ -177,12 +178,14 @@ void AgentMode::ask(const QByteArray& wav, const QJsonValue& pointsAt)
 void AgentMode::hear(const QByteArray& wav, const QString& pointsTo)
 {
     m_heard = true;
-    // Where it is now: a save or the scene itself may have moved it
+    // What they pointed at themselves is shown where they did, whichever way the
+    // agent calls it: others can have the same name, and it can be long (#771)
     std::optional<QVector3D> place;
-    if (pointsTo == QLatin1String(AgentMarks::kThis))
+    if (pointsTo == QLatin1String(AgentMarks::kThis) || (!pointsTo.isEmpty() && pointsTo == m_askedName))
         place = m_asked;
+    // Else where it is now: a save or the scene itself may have moved it
     if (!place && !pointsTo.isEmpty())
-        place = m_presence->find(pointsTo);
+        place = m_presence->find(pointsTo, m_asked);
     m_figure.say(wav, place);
     if (soundHere())
         m_sound.play(wav);

@@ -14,7 +14,13 @@
 #include <QQuickItem>
 #include <QSet>
 #include <QVariant>
+#include <cstring>
 #include <functional>
+#include <limits>
+
+#ifdef CLAY_SCENE_QUICK3D
+#include <QtQuick3D/qquick3dgeometry.h>
+#endif
 
 namespace ClayScene {
 namespace {
@@ -56,44 +62,145 @@ bool canBeTold(const QString& name)
     return true;
 }
 
-// The box around a model, as its corners in the scene
-struct Box
-{
-    QVector3D low, high;
-    bool any = false;
-
-    void take(const QVector3D& corner)
-    {
-        for (int i = 0; i < 3; ++i) {
-            low[i] = any ? qMin(low[i], corner[i]) : corner[i];
-            high[i] = any ? qMax(high[i], corner[i]) : corner[i];
-        }
-        any = true;
-    }
-};
-
-void addModel(Box& box, QObject* node)
+// Of a model, in its own coordinates. Low and high are the same before it was
+// drawn once: it has no size then, but it is somewhere.
+struct Bounds { QVector3D low, high; };
+std::optional<Bounds> boundsOf(QObject* node)
 {
     // One model that is drawn at many places says nothing about where
     if (node->property("instancing").value<QObject*>())
-        return;
+        return std::nullopt;
     const QVariant bounds = node->property("bounds");
     const QMetaObject* meta = bounds.metaType().metaObject();
     if (!meta || meta->indexOfProperty("minimum") < 0)
-        return;
+        return std::nullopt;
     const auto read = [&](const char* name) {
         return meta->property(meta->indexOfProperty(name)).readOnGadget(bounds.constData()).value<QVector3D>();
     };
     const QVector3D low = read("minimum"), high = read("maximum");
-    // It has no size before it was drawn once, but it is somewhere
-    if (!(high.x() >= low.x() && high.y() >= low.y() && high.z() >= low.z()) || high == low) {
-        box.take(node->property("scenePosition").value<QVector3D>());
-        return;
+    if (!(high.x() >= low.x() && high.y() >= low.y() && high.z() >= low.z()))
+        return Bounds();
+    return Bounds{low, high};
+}
+
+// The nearest there was so far
+struct Nearest
+{
+    QVector3D to;
+    std::optional<QVector3D> at;
+    float far = std::numeric_limits<float>::max();
+
+    void take(const QVector3D& place)
+    {
+        const float here = (place - to).lengthSquared();
+        if (here >= far)
+            return;
+        far = here;
+        at = place;
     }
+    // Of a triangle, by which of its corners, edges or its face is nearest
+    void take(const QVector3D& a, const QVector3D& b, const QVector3D& c)
+    {
+        const QVector3D ab = b - a, ac = c - a, ap = to - a, bp = to - b, cp = to - c;
+        const auto dot = [](const QVector3D& u, const QVector3D& v) { return QVector3D::dotProduct(u, v); };
+        const float d1 = dot(ab, ap), d2 = dot(ac, ap), d3 = dot(ab, bp), d4 = dot(ac, bp), d5 = dot(ab, cp), d6 = dot(ac, cp);
+        const float va = d3 * d6 - d5 * d4, vb = d5 * d2 - d1 * d6, vc = d1 * d4 - d3 * d2;
+        if (d1 <= 0 && d2 <= 0)
+            take(a);
+        else if (d3 >= 0 && d4 <= d3)
+            take(b);
+        else if (d6 >= 0 && d5 <= d6)
+            take(c);
+        else if (vc <= 0 && d1 >= 0 && d3 <= 0)
+            take(a + ab * (d1 / (d1 - d3)));
+        else if (vb <= 0 && d2 >= 0 && d6 <= 0)
+            take(a + ac * (d2 / (d2 - d6)));
+        else if (va <= 0 && d4 >= d3 && d5 >= d6)
+            take(b + (c - b) * ((d4 - d3) / ((d4 - d3) + (d5 - d6))));
+        else if (va + vb + vc > 0)
+            take(a + ab * (vb / (va + vb + vc)) + ac * (vc / (va + vb + vc)));
+    }
+};
+
+// By the triangles of a geometry that was made in the scene, a ProceduralMesh for
+// instance. False for a mesh from a file and for what is no triangles.
+bool takeSurface(Nearest& nearest, QObject* node, const QMatrix4x4& transform)
+{
+#ifdef CLAY_SCENE_QUICK3D
+    const auto* geometry = qobject_cast<QQuick3DGeometry*>(node->property("geometry").value<QObject*>());
+    if (!geometry || geometry->primitiveType() != QQuick3DGeometry::PrimitiveType::Triangles)
+        return false;
+    using Attribute = QQuick3DGeometry::Attribute;
+    int at = -1;
+    auto kind = Attribute::U32Type;
+    for (int i = 0; i < geometry->attributeCount(); ++i) {
+        const auto attribute = geometry->attribute(i);
+        if (attribute.semantic == Attribute::PositionSemantic && attribute.componentType == Attribute::F32Type)
+            at = attribute.offset;
+        else if (attribute.semantic == Attribute::IndexSemantic)
+            kind = attribute.componentType;
+    }
+    const QByteArray corners = geometry->vertexData(), indexes = geometry->indexData();
+    const qsizetype stride = geometry->stride();
+    if (at < 0 || stride < at + 12)
+        return false;
+    const qsizetype count = corners.size() / stride;
+    const qsizetype size = kind == Attribute::U16Type ? 2 : 4;
+    const qsizetype all = indexes.isEmpty() ? count : indexes.size() / size;
+    const auto corner = [&](qsizetype i) -> std::optional<QVector3D> {
+        quint32 index = quint32(i);
+        if (!indexes.isEmpty()) {
+            quint16 brief = 0;
+            if (size == 2) {
+                std::memcpy(&brief, indexes.constData() + i * 2, 2);
+                index = brief;
+            } else {
+                std::memcpy(&index, indexes.constData() + i * 4, 4);
+            }
+        }
+        if (qsizetype(index) >= count)
+            return std::nullopt;
+        float xyz[3];
+        std::memcpy(xyz, corners.constData() + qsizetype(index) * stride + at, sizeof xyz);
+        return transform.map(QVector3D(xyz[0], xyz[1], xyz[2]));
+    };
+    bool any = false;
+    for (qsizetype i = 0; i + 2 < all; i += 3) {
+        const auto a = corner(i), b = corner(i + 1), c = corner(i + 2);
+        if (!a || !b || !c)
+            continue;
+        nearest.take(*a, *b, *c);
+        any = true;
+    }
+    return any;
+#else
+    Q_UNUSED(nearest)
+    Q_UNUSED(node)
+    Q_UNUSED(transform)
+    return false;
+#endif
+}
+
+void takeModel(Nearest& nearest, QObject* node)
+{
+    const auto bounds = boundsOf(node);
+    if (!bounds)
+        return;
     const auto transform = node->property("sceneTransform").value<QMatrix4x4>();
-    for (int i = 0; i < 8; ++i)
-        box.take(transform.map(QVector3D((i & 1) ? high.x() : low.x(), (i & 2) ? high.y() : low.y(),
-                                         (i & 4) ? high.z() : low.z())));
+    if (takeSurface(nearest, node, transform))
+        return;
+    // Its box as it is turned: from its middle as far to each side as it goes
+    const QVector3D half = (bounds->high - bounds->low) / 2;
+    QVector3D at = transform.map(bounds->low + half);
+    const QVector3D way = nearest.to - at;
+    for (int i = 0; i < 3; ++i) {
+        QVector3D side;
+        side[i] = half[i];
+        const QVector3D along = transform.mapVector(side);
+        if (const float length = along.lengthSquared(); length > 0)
+            at += along * qBound(-1.f, QVector3D::dotProduct(way, along) / length, 1.f);
+    }
+    nearest.take(at);
 }
 
 } // namespace
@@ -119,32 +226,25 @@ QStringList thingNames(QObject* scene, const QQmlEngine* engine)
     return out;
 }
 
-QObject* thingNamed(QObject* scene, const QQmlEngine* engine, const QString& name)
+std::optional<QVector3D> nearestOn(QObject* scene, const QQmlEngine* engine, const QString& name, const QVector3D& to)
 {
-    QObject* found = nullptr;
+    Nearest nearest{to};
     if (!scene || name.isEmpty())
-        return found;
-    walkNodes(scene, [&](QObject* node) { return isPart(node, engine); }, [&](QObject* node) {
-        if (node->objectName() == name)
-            found = node;
-        return !found;
-    });
-    return found;
-}
-
-std::optional<QVector3D> middleOf(QObject* thing)
-{
-    if (!thing || thing->metaObject()->indexOfProperty("scenePosition") < 0)
         return std::nullopt;
-    Box box;
-    addModel(box, thing);
-    walkNodes(thing, [](QObject* node) { return node->property("visible").toBool(); }, [&](QObject* node) {
-        addModel(box, node);
+    const auto isIn = [&](QObject* node) { return isPart(node, engine); };
+    walkNodes(scene, isIn, [&](QObject* node) {
+        if (node->objectName() != name)
+            return true;
+        Nearest here{to};
+        takeModel(here, node);
+        walkNodes(node, isIn, [&](QObject* part) {
+            takeModel(here, part);
+            return true;
+        });
+        nearest.take(here.at.value_or(node->property("scenePosition").value<QVector3D>()));
         return true;
     });
-    if (box.any)
-        return (box.low + box.high) / 2;
-    return thing->property("scenePosition").value<QVector3D>();
+    return nearest.at;
 }
 
 std::optional<QVector3D> seenAt(QQuickItem* view, const QPointF& pixel, const QQmlEngine* engine)
