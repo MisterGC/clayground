@@ -45,6 +45,7 @@ public:
     AgentSound* sound() { return &m_sound; }
     // The character in the scene (#763)
     AgentFigure* figure() { return &m_figure; }
+    AgentPresence* presence() { return m_presence; }
 
     // For the tests: a question as it comes from a headset
     Q_INVOKABLE void askAbout(const QByteArray& wav, const QJsonValue& pointsAt) { ask(wav, pointsAt); }

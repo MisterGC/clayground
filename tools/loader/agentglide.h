@@ -17,6 +17,8 @@ public:
     void go(const AgentPlace& to, const AgentLook& who);
     void stop() { m_to.reset(); }
     bool isOn() const { return m_to.has_value(); }
+    // Where it goes, while it is on
+    const AgentPlace& to() const { return *m_to; }
     // Whom it goes to, as they were when it was decided
     const AgentLook& who() const { return m_who; }
 

@@ -253,13 +253,17 @@ void AgentPresence::follow()
     if (!asker.look)
         return;
     if (m_glide.isOn()) {
-        // They go on: then it belongs somewhere else
-        if (asker.inHeadset && (m_glide.who().eyes - asker.look->eyes).length() > m_place->size * 0.8f)
-            if (const auto place = m_place->besideThem(*asker.look, here(), m_wishes))
+        // They go on, or look around where they have arrived: then it belongs
+        // somewhere else. By where it goes, so that a glance changes nothing.
+        if (asker.inHeadset && ((m_glide.who().eyes - asker.look->eyes).length() > m_place->size * 0.8f
+                                || !m_glide.to().isBefore(*asker.look, {}, m_wishes)))
+            if (const auto place = placeBeside(*asker.look))
                 m_glide.go(*place, *asker.look);
         m_place = m_glide.step(*m_place, asker.look->eyes, qMin(0.2f, float(m_lastStep.restart()) / 1000));
         if (!m_glide.isOn()) {
-            m_stay.settle(asker.look->eyes);
+            // Else it is not done yet
+            if (!asker.inHeadset || m_place->isBefore(*asker.look, {}, m_wishes))
+                m_stay.settle(asker.look->eyes);
             m_follows.setInterval(kLookMs);
         }
         emit moved();
@@ -276,13 +280,20 @@ void AgentPresence::follow()
                       [&] { return m_place->isBefore(*asker.look, here(), m_wishes); })
         || asker.shows)
         return;
-    // Not again and again for the same answer
-    if (m_noPlace && (*m_noPlace - eyes).length() < m_place->size * 0.4f)
-        return;
-    const auto place = m_place->besideThem(*asker.look, here(), m_wishes);
-    m_noPlace = place ? std::nullopt : std::optional(eyes);
-    if (place)
+    if (const auto place = placeBeside(*asker.look))
         go(*place, *asker.look);
+}
+
+std::optional<AgentPlace> AgentPresence::placeBeside(const AgentLook& who)
+{
+    // Not again and again for the same answer. Who looks at a wall and turns round
+    // has a room before them.
+    if (m_noPlace && (m_noPlace->eyes - who.eyes).length() < m_place->size * 0.4f
+        && std::abs(std::remainder(m_noPlace->yaw() - who.yaw(), float(2 * M_PI))) < 0.3f)
+        return std::nullopt;
+    const auto place = m_place->besideThem(who, here(), m_wishes);
+    m_noPlace = place ? std::nullopt : std::optional(who);
+    return place;
 }
 
 void AgentPresence::go(const AgentPlace& place, const AgentLook& who)
@@ -342,6 +353,11 @@ AgentPlace::Scene AgentPresence::onStage() const
 
 AgentPlace::Scene AgentPresence::here() const
 {
+    if (m_meets) {
+        AgentPlace::Scene scene;
+        scene.meets = m_meets;
+        return scene;
+    }
     if (m_xr && m_xr->inHeadset())
         return onStage();
     auto* shown = view();

@@ -55,6 +55,9 @@ public:
     };
     void setAsker(const std::function<Asker()>& asker) { m_asker = asker; }
     bool glides() const { return m_glide.isOn(); }
+    // For the tests, where nothing is drawn: what a ray meets, as in AgentPlace::Scene
+    using Meets = decltype(AgentPlace::Scene::meets);
+    void setMeets(const Meets& meets) { m_meets = meets; }
     // In the sandbox that is shown; nothing while it is looked for, and in one
     // without a 3D view
     std::optional<AgentPlace> place() const { return m_place; }
@@ -78,6 +81,7 @@ private:
     void begin();
     void look();
     void follow();
+    std::optional<AgentPlace> placeBeside(const AgentLook& who);
     AgentPlace::Scene askable(QQuickItem* shown) const;
     AgentPlace::Scene onStage() const;
     AgentPlace::Scene here() const;
@@ -99,14 +103,15 @@ private:
     std::optional<AgentPlace> m_place;
     int m_arrival = 0;
     std::function<Asker()> m_asker;
+    Meets m_meets;
     AgentGlide m_glide;
     QTimer m_follows;
     QElapsedTimer m_lastStep;
     AgentStay m_stay;
     QString m_who;
     QElapsedTimer m_since;      // for m_stay
-    // Where they were when there was no place for it beside them
-    std::optional<QVector3D> m_noPlace;
+    // Where they were and how they looked when there was no place for it beside them
+    std::optional<AgentLook> m_noPlace;
     // The camera of its first load, before anybody moved it
     struct Camera { QVector3D eye; float yaw = 0; };
     std::optional<Camera> m_start;

@@ -395,6 +395,8 @@ private slots:
     void everybodySeesOneCharacter();
     void itComesAlongWithWhoAsks();
     void itComesAlongWhileTheAnswerGoesOn();
+    void theyLookAroundWhereTheyArrive();
+    void theyTurnRoundBeforeAWall();
     void twoHeadsetsWithoutAnAgent_data();
     void twoHeadsetsWithoutAnAgent();
 
@@ -1207,6 +1209,87 @@ void TestSessionAgent::itComesAlongWhileTheAnswerGoesOn()
     QVERIFY(own->speaks());
     QCOMPARE(step(), "");
     m_agent->end();
+}
+
+// While it is on its way they turn, and it comes to where they look then
+void TestSessionAgent::theyLookAroundWhereTheyArrive()
+{
+    host(WithAgent);
+    auto* own = m_window->agent()->figure();
+    auto* presence = m_window->agent()->presence();
+    join("headset");
+    mark("Quest 3");
+    TRY((*m_headset)["mine"].toBool() || (*m_other)["mine"].toBool());
+    if ((*m_other)["mine"].toBool())
+        std::swap(m_headset, m_other);
+    TRY(own->at() == QVector3D(80, 0, 80));
+    float z = 0;
+    for (const float turn : {90.f, -90.f, 180.f}) {
+        // From where they looked to: each time they go on, looking along -z
+        m_headset->tell("head.eulerRotation = Qt.vector3d(0, 0, 0)");
+        z -= 800;
+        m_headset->tell("locomotion.headPosition = Qt.vector3d(0, 160, " + QByteArray::number(z) + ")");
+        TRY(presence->glides());
+        QTest::qWait(500);
+        QVERIFY(presence->glides());
+        m_headset->tell("head.eulerRotation = Qt.vector3d(0, " + QByteArray::number(turn) + ", 0)");
+        // Until it has come to rest, and not for a moment only
+        QElapsedTimer still, all;
+        still.start();
+        all.start();
+        while (still.elapsed() < 2000 && all.elapsed() < 20000) {
+            if (presence->glides())
+                still.restart();
+            QTest::qWait(20);
+        }
+        QVERIFY(!presence->glides());
+        const AgentLook look{QVector3D(0, 160, 300 + z), QQuaternion::fromEulerAngles(0, turn, 0)};
+        AgentPlace place;
+        place.at = own->pose().at;
+        const QVector3D way = look.gaze.conjugated() * (place.at - QVector3D(0, 0, 300 + z));
+        QVERIFY2(place.isBefore(look, {}, {}), qPrintable(QStringLiteral("turned by %1, it is %2 to the right of them and %3 ahead")
+                                                              .arg(turn).arg(way.x()).arg(-way.z())));
+        // The same for everybody
+        const auto there = [&](Guest& guest) { return (AgentPoses::place(guest["at"].toVariant()).value_or(QVector3D()) - place.at).length() < 1; };
+        TRY(there(*m_headset) && there(*m_other));
+    }
+}
+
+// They look at the wall, and there is no place for it. Then they turn round, and
+// there is a room.
+void TestSessionAgent::theyTurnRoundBeforeAWall()
+{
+    host(WithAgent);
+    auto* own = m_window->agent()->figure();
+    auto* presence = m_window->agent()->presence();
+    // A floor, and a wall across everything at z -760
+    presence->setMeets([](const QVector3D& from, const QVector3D& way, float length) -> std::optional<QVector3D> {
+        std::optional<QVector3D> out;
+        for (const float far : {way.y() < 0 && from.y() > 0 ? -from.y() / way.y() : -1, way.z() < 0 && from.z() > -760 ? (-760 - from.z()) / way.z() : -1})
+            if (far > 0 && far <= length) {
+                length = far;
+                out = from + way * far;
+            }
+        return out;
+    });
+    join("headset");
+    mark("Quest 3");
+    TRY((*m_headset)["mine"].toBool() || (*m_other)["mine"].toBool());
+    if ((*m_other)["mine"].toBool())
+        std::swap(m_headset, m_other);
+    const QVector3D start(80, 0, 80);
+    TRY(own->at() == start);
+    // 60 before the wall
+    m_headset->tell("locomotion.headPosition = Qt.vector3d(0, 160, -1000)");
+    QTest::qWait(3000);
+    QCOMPARE(own->pose().at, start);
+    m_headset->tell("head.eulerRotation = Qt.vector3d(0, 180, 0)");
+    TRY(presence->glides());
+    TRY(!presence->glides());
+    AgentPlace place;
+    place.at = own->pose().at;
+    const AgentLook look{QVector3D(0, 160, -700), QQuaternion::fromEulerAngles(0, 180, 0)};
+    QVERIFY2(place.isBefore(look, {}, {}) && place.at.y() == 0, qPrintable(QDebug::toString(place.at)));
 }
 
 void TestSessionAgent::twoHeadsetsWithoutAnAgent_data()
