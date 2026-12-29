@@ -8,6 +8,7 @@
 #include <QSaveFile>
 #include <QStandardPaths>
 #include <QString>
+#include <QThread>
 #include <QUrl>
 #include <QVariantMap>
 
@@ -61,9 +62,26 @@ inline bool write(const QString &path, const QString &text)
 {
     if (!QDir().mkpath(QFileInfo(path).absolutePath()))
         return false;
-    // Written beside it and put in its place once it is complete
-    QSaveFile file(path);
-    return file.open(QIODevice::WriteOnly) && file.write(text.toUtf8()) >= 0 && file.commit();
+    // Windows puts no file in the place of one that somebody has open, be it a
+    // virus scanner for a moment: that note was gone from the file until the
+    // next one (#787). So it tries again there, for a fifth of a second at most.
+#ifdef Q_OS_WIN
+    constexpr int tries = 20;
+#else
+    constexpr int tries = 1;
+#endif
+    const QByteArray content = text.toUtf8();
+    for (int left = tries; left > 0; --left) {
+        // Written beside it and put in its place once it is complete
+        QSaveFile file(path);
+        if (!file.open(QIODevice::WriteOnly) || file.write(content) < 0)
+            return false;
+        if (file.commit())
+            return true;
+        if (left > 1)
+            QThread::msleep(10);
+    }
+    return false;
 }
 
 inline QString setAside(const QString &path, const QString &as)
