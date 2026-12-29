@@ -195,6 +195,8 @@ AgentPlace AgentPlace::besideTheStart(const Start& start, const Scene& scene, co
 namespace {
 // In parts of how far it stands from them
 constexpr float kLeft = 1.7f;
+// 2.5 m with what is usual
+constexpr float kElsewhere = 1.07f;
 // Beside the way they look, in degrees: at the edge of what is seen in a headset
 constexpr float kBeside = 48;
 
@@ -213,6 +215,11 @@ float across(const AgentLook& who, const QVector3D& at)
     return float(std::hypot(at.x() - who.eyes.x(), at.z() - who.eyes.z()));
 }
 } // namespace
+
+float AgentPlace::anotherPlace(const Wishes& wishes)
+{
+    return distance(wishes) * kElsewhere;
+}
 
 bool AgentPlace::isLeftBy(const AgentLook& who, const Wishes& wishes) const
 {

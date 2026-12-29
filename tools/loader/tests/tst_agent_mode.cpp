@@ -8,6 +8,7 @@
 #include "agentglide.h"
 #include "agentmode.h"
 #include "agentplace.h"
+#include "agentstay.h"
 #include "agentview.h"
 #include "clayliveloader.h"
 #include "hotreloadcontainer.h"
@@ -40,6 +41,7 @@
 #include <QTemporaryDir>
 #include <QTest>
 #include <QVector2D>
+#include <QVector4D>
 #include <QtMath>
 #include <cmath>
 #include <memory>
@@ -138,8 +140,11 @@ private slots:
     void itStandsWhereTheyStand_data();
     void itStandsWhereTheyStand();
     void itDoesNotStandOnATableThatIsNotMarked();
+    void whenItComesAlong_data();
+    void whenItComesAlong();
     void itGoesAroundThem_data();
     void itGoesAroundThem();
+    void itTurnsBackBehindThem();
     void atTheEdgeOfThePicture_data();
     void atTheEdgeOfThePicture();
     void whatIsNotMarkedIsInTheWayAsWell_data();
@@ -1482,6 +1487,56 @@ void TestAgentMode::itDoesNotStandOnATableThatIsNotMarked()
     }
 }
 
+void TestAgentMode::whenItComesAlong_data()
+{
+    // Where they are, x and z, at these seconds, in a straight line between; how
+    // many degrees they look aside from the way they looked at first; and whether
+    // it comes, and at about which second
+    QTest::addColumn<QList<QVector4D>>("way");
+    QTest::addColumn<double>("comes");
+    using Way = QList<QVector4D>;
+    const double never = -1;
+    QTest::newRow("they stand") << Way{{0, 0, 0, 0}, {20, 0, 0, 0}} << never;
+    QTest::newRow("they turn all the way round") << Way{{0, 0, 0, 0}, {5, 0, 0, 180}, {15, 0, 0, 180}, {20, 0, 0, 360}} << never;
+    QTest::newRow("they lean over something and turn") << Way{{0, 0, 0, 0}, {1, 50, -40, 90}, {15, 50, -40, 120}} << never;
+    QTest::newRow("two steps, and they look the other way") << Way{{0, 0, 0, 0}, {2, -150, 60, 180}, {20, -150, 60, 180}} << never;
+    QTest::newRow("around a table and back") << Way{{0, 0, 0, 0}, {3, -200, 0, 90}, {6, -200, 100, 180}, {9, 0, 0, 0}, {15, 0, 0, 90}} << never;
+    QTest::newRow("away for half a second") << Way{{0, 0, 0, 0}, {1, 0, 270, 0}, {1.4f, 0, 270, 0}, {2, 0, 0, 0}, {9, 0, 0, 0}} << never;
+    // Three metres off, with it behind them: once they stand there
+    QTest::newRow("to another place, away from it") << Way{{0, 0, 0, 0}, {3, -300, 0, 90}, {20, -300, 0, 90}} << 3.7;
+    // The same way, and they look back at it: they are at home there, and turning
+    // there is nothing
+    QTest::newRow("to another place, and they see it") << Way{{0, 0, 0, 0}, {3, -180, -200, -90}, {8, -180, -200, -90}, {9, -180, -200, 90}, {20, -180, -200, 90}} << never;
+    // Far on it does not wait until they stand: from 398 it is far behind
+    QTest::newRow("they walk on and on") << Way{{0, 0, 0, 0}, {20, 0, 2000, 180}} << 3.2;
+    QTest::newRow("a jump, as with a stick") << Way{{0, 0, 0, 0}, {2, 0, 0, 0}, {2.01f, 0, 1200, 0}, {9, 0, 1200, 0}} << 2.8;
+    // Little by little counts as well
+    QTest::newRow("step by step") << Way{{0, 0, 0, 90}, {2, -100, 0, 90}, {6, -100, 0, 90}, {8, -200, 0, 90}, {12, -200, 0, 90}, {14, -300, 0, 90}, {22, -300, 0, 90}} << 14.0;
+}
+
+void TestAgentMode::whenItComesAlong()
+{
+    QFETCH(QList<QVector4D>, way);
+    QFETCH(double, comes);
+    AgentPlace place;
+    place.at = {80, 0, -220};
+    AgentStay stay;
+    double when = -1;
+    for (int ms = 0; ms <= way.last().x() * 1000 && when < 0; ms += 100) {
+        const float s = ms / 1000.f;
+        qsizetype i = 1;
+        while (i + 1 < way.size() && way[i].x() < s)
+            ++i;
+        const QVector4D a = way[i - 1], b = way[i];
+        const QVector4D now = a + (b - a) * qBound(0.f, (s - a.x()) / (b.x() - a.x()), 1.f);
+        // The head goes up and down, and nobody is quite still
+        const auto look = who({now.y() + 6 * std::sin(s * 3), 150 + 30 * std::sin(s), now.z() + 6 * std::cos(s * 2)}, now.w());
+        if (stay.comes(look.eyes, ms, AgentPlace::anotherPlace({}), place.isLeftBy(look, {}), [&] { return place.isBefore(look, {}, {}); }))
+            when = s;
+    }
+    QVERIFY2(comes < 0 ? when < 0 : std::abs(when - comes) < 0.8, qPrintable(QString::number(when)));
+}
+
 void TestAgentMode::itGoesAroundThem_data()
 {
     QTest::addColumn<QVector3D>("from");
@@ -1564,6 +1619,31 @@ void TestAgentMode::itGoesAroundThem()
         // No jerk
         QVERIFY2(hardest < qMax(80.f, fastest * 0.4f), qPrintable(said));
     }
+}
+
+// Nearly behind them, and with speed for the other side, it is to go back
+void TestAgentMode::itTurnsBackBehindThem()
+{
+    const auto look = who({0, 160, 0}, 0);
+    AgentPlace now, right, left;
+    now.at = {-150, 0, 300};
+    right.at = {80, 0, -220};
+    left.at = {-80, 0, -220};
+    AgentGlide glide;
+    glide.go(right, look);
+    const auto angle = [&] { return qRadiansToDegrees(std::atan2(now.at.x(), -now.at.z())); };
+    while (angle() < 0 && angle() > -178)
+        now = glide.step(now, look.eyes, 0.02f);
+    glide.go(left, look);
+    float around = 0, most = 0, before = angle();
+    for (int i = 0; i < 1000 && glide.isOn(); ++i) {
+        now = glide.step(now, look.eyes, 0.02f);
+        around += turned(before, angle());
+        before = angle();
+        most = qMax(most, std::abs(around));
+    }
+    QCOMPARE(now.at, left.at);
+    QVERIFY2(most < 180, qPrintable(QString::number(most)));
 }
 
 // A camera of 60 degrees in a window of 1200 by 800

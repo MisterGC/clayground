@@ -30,10 +30,6 @@ constexpr int kMostWaits = 30;
 // While it goes somewhere, and while it looks whether it has to
 constexpr int kStepMs = 40;
 constexpr int kLookMs = 100;
-// Somebody who has just gone two steps too far may come back
-constexpr int kPatienceMs = 700;
-// And who asks may only have glanced aside
-constexpr int kAsksMs = 250;
 
 // What a ray meets in this window. The result's class is private to Qt, its
 // properties are not, and nothing of the sandbox gets into another engine.
@@ -236,6 +232,7 @@ void AgentPresence::beAPerson()
 void AgentPresence::take(const AgentPlace& place)
 {
     m_glide.stop();
+    m_stay.forget();
     m_follows.start(kLookMs);
     if (m_place == place)
         return;
@@ -244,8 +241,8 @@ void AgentPresence::take(const AgentPlace& place)
     emit placed();
 }
 
-// Whoever asks may have walked on (#771). Not while it shows something: its arm
-// would point past that.
+// Whoever asks may have gone to another place (#771). Not while it shows something:
+// its arm would point past that.
 void AgentPresence::follow()
 {
     if (!m_place) {
@@ -256,39 +253,40 @@ void AgentPresence::follow()
     if (!asker.look)
         return;
     if (m_glide.isOn()) {
-        const auto& was = m_glide.who();
-        // They go on, or look elsewhere: then it belongs somewhere else
-        const float turned = std::abs(std::remainder(was.yaw() - asker.look->yaw(), float(2 * M_PI)));
-        if (asker.inHeadset && ((was.eyes - asker.look->eyes).length() > m_place->size * 0.5f || turned > 0.7f))
+        // They go on: then it belongs somewhere else
+        if (asker.inHeadset && (m_glide.who().eyes - asker.look->eyes).length() > m_place->size * 0.8f)
             if (const auto place = m_place->besideThem(*asker.look, here(), m_wishes))
                 m_glide.go(*place, *asker.look);
         m_place = m_glide.step(*m_place, asker.look->eyes, qMin(0.2f, float(m_lastStep.restart()) / 1000));
-        if (!m_glide.isOn())
+        if (!m_glide.isOn()) {
+            m_stay.settle(asker.look->eyes);
             m_follows.setInterval(kLookMs);
+        }
         emit moved();
         return;
     }
     if (!asker.inHeadset || m_again.isActive())
         return;
-    if (!m_place->isLeftBy(*asker.look, m_wishes))
-        m_left.invalidate();
-    else if (!m_left.isValid())
-        m_left.start();
-    if (!asker.asks || m_place->isBefore(*asker.look, here(), m_wishes))
-        m_unseen.invalidate();
-    else if (!m_unseen.isValid())
-        m_unseen.start();
-    if (asker.shows || !((m_left.isValid() && m_left.elapsed() >= kPatienceMs)
-                            || (m_unseen.isValid() && m_unseen.elapsed() >= kAsksMs)))
+    if (std::exchange(m_who, asker.who) != asker.who)
+        m_stay.forget();
+    if (!m_since.isValid())
+        m_since.start();
+    const QVector3D eyes = asker.look->eyes;
+    if (!m_stay.comes(eyes, m_since.elapsed(), AgentPlace::anotherPlace(m_wishes), m_place->isLeftBy(*asker.look, m_wishes),
+                      [&] { return m_place->isBefore(*asker.look, here(), m_wishes); })
+        || asker.shows)
         return;
-    if (const auto place = m_place->besideThem(*asker.look, here(), m_wishes))
+    // Not again and again for the same answer
+    if (m_noPlace && (*m_noPlace - eyes).length() < m_place->size * 0.4f)
+        return;
+    const auto place = m_place->besideThem(*asker.look, here(), m_wishes);
+    m_noPlace = place ? std::nullopt : std::optional(eyes);
+    if (place)
         go(*place, *asker.look);
 }
 
 void AgentPresence::go(const AgentPlace& place, const AgentLook& who)
 {
-    m_left.invalidate();
-    m_unseen.invalidate();
     m_glide.go(place, who);
     m_lastStep.start();
     m_follows.start(kStepMs);

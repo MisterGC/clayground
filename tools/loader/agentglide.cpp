@@ -48,7 +48,8 @@ AgentPlace AgentGlide::step(const AgentPlace& now, const QVector3D& eyes, float 
     // straight at it, it is no way around them to step aside.
     if (!m_behind)
         m_behind = here.angle * there.angle < 0 && std::abs(here.angle) > kAhead;
-    float turn = there.angle - here.angle;
+    // Else the short way, also when it has just swung past behind them
+    float turn = *m_behind ? there.angle - here.angle : std::remainder(there.angle - here.angle, float(2 * M_PI));
     if (*m_behind && here.angle > 0 && there.angle < 0)
         turn += float(2 * M_PI);
     else if (*m_behind && here.angle < 0 && there.angle > 0)

@@ -217,11 +217,11 @@ AgentPose::Doing AgentMode::doing() const
 AgentPresence::Asker AgentMode::asker() const
 {
     AgentPresence::Asker out;
-    out.asks = doing() == AgentPose::Listening;
     // A new question ends that
-    out.shows = !out.asks && m_figure.shows();
+    out.shows = doing() != AgentPose::Listening && m_figure.shows();
     if (m_fromHeadset && m_host) {
-        out.look = m_host->lookOf(m_host->agent().mine());
+        out.who = m_host->agent().mine();
+        out.look = m_host->lookOf(out.who);
         out.inHeadset = true;
     } else {
         out.look = m_figure.lookNow();

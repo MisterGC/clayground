@@ -82,8 +82,8 @@ While the agent's service is connected, a character stands in every sandbox that
 Your sandbox needs nothing for it and does not know of it. Without the service nobody is there,
 and in a sandbox without a 3D view the answer is text and voice alone.
 
-> **Status.** One person has seen it in a Quest 3. How it turns and points since then, and that it
-> comes along, was run with scripted answers and not seen in a headset yet.
+> **Status.** One person has tried it in a Quest 3. Where it points, what it stands on and when it
+> comes along were changed after that, and have been run with scripted answers only.
 
 | It | shows it by |
 |---|---|
@@ -98,8 +98,10 @@ and in a sandbox without a 3D view the answer is text and voice alone.
   the character turns there with its whole body, then stretches out its arm for a moment, and a blue
   beam goes from its finger to the thing. Then the arm comes down, it turns back to you and goes on
   talking with its hands. When the next thing follows soon, it turns straight to that one. The mark
-  is neither shown nor spoken. What you pointed at yourself it can show without a name. So it pays to
-  give names to what people will talk about.
+  is neither shown nor spoken. What you pointed at yourself it shows at the very spot, also when the
+  thing is long or others have the same name, and it needs no name for that. Of anything else with the
+  name it shows the place that is nearest to you. So it pays to give names to what people will talk
+  about.
 - **The text stands over its head**, and moves there with your view. While the character is not
   in the picture, the text is at the lower edge of the scene.
 - **The voice comes from where it stands**: from the left or the right, and a little quieter from
@@ -109,11 +111,14 @@ and in a sandbox without a 3D view the answer is text and voice alone.
   person would not be seen there it gets the size that fits and stands at the edge of the picture,
   clear of the panels. With `character.size` in the settings it has that size everywhere. In
   a headset only what is `pickable` counts as a wall or as the ground, as it does for walking.
-- **It comes along.** When you walk on in a headset and leave it more than some four metres behind,
-  it glides after you, as far ahead of you and to the side as at the start, on the side it is on
-  already. It goes around you and not through what you look at. If you have turned away when you ask,
-  or something is in front of it, it comes to where you see it, in a window as well. Step up to it
-  and it stays, and so it does while it points at something.
+- **On the ground.** It stands at the height you stand on. A step or a ramp is no matter, and where
+  a table or anything else stands it takes the next place, provided that this is `pickable`.
+- **It comes along when you go to another place.** In a headset that is more than 2.5 m from where
+  you came to rest. When it is far behind then, or you do not have it before you once you stand
+  there, it glides to a place as far ahead of you and to the side as at the start, on the side it is
+  on already. It goes around you and not through what you look at. When you turn, lean over something
+  or take a step or two, it stays, also while you ask, and so it does while it points at something.
+  In a window it comes when you ask and do not see it.
 - **After a save** it is still there and goes on with what it did. It is no part of the scene: it
   adds no light, no pointer meets it, and you can walk through it. It casts a shadow where your
   lights do.

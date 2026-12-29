@@ -1153,10 +1153,20 @@ void TestSessionAgent::itComesAlongWithWhoAsks()
     QCOMPARE(m_speech->spoken.last()["voice"].toString(), "anna");
     QCOMPARE(own->pose().at, end);
 
-    // Turned the other way, they ask: it comes to where they look
-    m_headset->tell("head.eulerRotation = Qt.vector3d(0, 180, 0)");
+    // Turned the other way and bent over something, they ask: it stays
+    m_headset->tell("head.eulerRotation = Qt.vector3d(-40, 180, 0)");
+    m_headset->tell("locomotion.headPosition = Qt.vector3d(-120, 110, -760)");
     askFromHeadset(2);
-    const auto isThere = [&](const QVector3D& place) { return (place - QVector3D(80, 0, -280)).length() < 2; };
+    m_agent->sentence("[[pump_2]] Eine Pumpe.");
+    m_agent->end();
+    TRY(m_headset->played() == 2 && m_other->played() == 2);
+    QTest::qWait(1500);
+    QCOMPARE(own->pose().at, end);
+
+    // Three metres on, and it is behind them: it comes to where they look
+    m_headset->tell("head.eulerRotation = Qt.vector3d(0, 180, 0)");
+    m_headset->tell("locomotion.headPosition = Qt.vector3d(0, 160, -500)");
+    const auto isThere = [&](const QVector3D& place) { return (place - QVector3D(80, 0, 20)).length() < 2; };
     TRY(isThere(own->at()) && isThere(at((*m_headset)["at"])) && isThere(at((*m_other)["at"])));
 }
 

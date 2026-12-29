@@ -58,9 +58,12 @@ struct AgentPlace
     // nowhere: there it is the ground it is on already.
     std::optional<AgentPlace> besideThem(const AgentLook& who, const Scene& scene, const Wishes& wishes,
                                          bool inHeadset = true) const;
+    // Farther than this somebody has gone to another place, and has not taken a step
+    // or two
+    static float anotherPlace(const Wishes& wishes);
     // Whether they have left it behind
     bool isLeftBy(const AgentLook& who, const Wishes& wishes) const;
-    // Whether they have it before them when they begin to ask
+    // Whether they have it before them
     bool isBefore(const AgentLook& who, const Scene& scene, const Wishes& wishes) const;
     // Whether all of it is in the picture and large enough to be read, and
     // nothing is in front of its upper half

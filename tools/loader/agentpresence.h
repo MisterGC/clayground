@@ -3,6 +3,7 @@
 
 #include "agentglide.h"
 #include "agentplace.h"
+#include "agentstay.h"
 
 #include <QElapsedTimer>
 #include <QJsonValue>
@@ -46,10 +47,10 @@ public:
     struct Asker
     {
         std::optional<AgentLook> look;
+        QString who;                // another one is somebody else
         // It follows somebody who walks about in a headset. A camera at a window
         // flies through a scene, and there it comes when it is asked.
         bool inHeadset = false;
-        bool asks = false;          // they hold the button
         bool shows = false;         // it points at something and stays for that
     };
     void setAsker(const std::function<Asker()>& asker) { m_asker = asker; }
@@ -101,8 +102,11 @@ private:
     AgentGlide m_glide;
     QTimer m_follows;
     QElapsedTimer m_lastStep;
-    QElapsedTimer m_left;       // since they are too far away
-    QElapsedTimer m_unseen;     // since they ask and do not see it
+    AgentStay m_stay;
+    QString m_who;
+    QElapsedTimer m_since;      // for m_stay
+    // Where they were when there was no place for it beside them
+    std::optional<QVector3D> m_noPlace;
     // The camera of its first load, before anybody moved it
     struct Camera { QVector3D eye; float yaw = 0; };
     std::optional<Camera> m_start;

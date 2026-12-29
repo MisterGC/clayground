@@ -17,6 +17,8 @@ add_executable(${PROJECT_NAME}
     agentplace.h
     agentpresence.cpp
     agentpresence.h
+    agentstay.cpp
+    agentstay.h
     agentview.cpp
     agentview.h
     talkkey.cpp
