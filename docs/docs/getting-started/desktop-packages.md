@@ -56,7 +56,7 @@ message.
 | `QML_DIRS <dir>...` | More directories whose QML says which Qt modules to bring along, for what is loaded at run time and not compiled in |
 | `WITHOUT <target>...` | Modules that are built and stay out, an example's for instance |
 | `FILES <file>...` | Files copied into the package's folder |
-| `LICENSES` | Adds the folder `licenses` with the licence texts of Qt, of what Qt has in it and of every other library, and a `README.txt` that says which file is whose. Needs Python 3 for the build. The target fails when the package has a library it does not know |
+| `LICENSES` | Adds the folder `licenses` with the licence texts of Qt, of what Qt has in it and of every other library, and a `README.txt` that says which file is whose. Building the package needs Python 3, configuring does not. The target fails when the package has a library it does not know |
 
 A library of your own that you build in says where its licence is, before
 `clay_app_package` is called:

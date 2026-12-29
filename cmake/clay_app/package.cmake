@@ -16,8 +16,9 @@
 #   PROGRAMS   more executables of the build; QT_TOOLS names of Qt's
 #   WITHOUT    modules that stay out, by their target's name
 #   FILES      files for the package's folder
-#   LICENSE_TEXTS  "<name>=<file>" of the libraries built in; with PYTHON, the
-#              interpreter for licenses.py, and QT_SBOM, Qt's parts lists
+#   LICENSES   whether the package gets its licence texts, from LICENSE_TEXTS,
+#              "<name>=<file>" of the libraries built in, and QT_SBOM, Qt's
+#              parts lists; PYTHON is the interpreter for licenses.py
 #
 # The deploy tools leave gaps a player's machine shows at once; each repair
 # below names the gap it closes. They were found by starting packages on
@@ -154,6 +155,12 @@ if(PLATFORM STREQUAL "macos")
 
 # -------------------------------------------------------------- Windows
 elseif(PLATFORM STREQUAL "windows")
+
+    # Before the work, not after it
+    if(LICENSES AND NOT PYTHON)
+        message(FATAL_ERROR "clay_app_package: the licence texts need Python 3, and configure "
+            "found none - install it and configure again")
+    endif()
 
     set(pkg "${OUT_DIR}/${NAME}")
     set(zip "${OUT_DIR}/${FILE_NAME}-windows-${ARCH}.zip")
@@ -296,7 +303,7 @@ elseif(PLATFORM STREQUAL "windows")
     if(FILES)
         file(COPY ${FILES} DESTINATION "${pkg}")
     endif()
-    if(PYTHON)
+    if(LICENSES)
         set(args --package "${pkg}" --qt-sbom "${QT_SBOM}")
         foreach(e ${own})
             get_filename_component(n "${e}" NAME)

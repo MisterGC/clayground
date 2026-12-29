@@ -33,7 +33,8 @@
 #   WITHOUT    - modules that are built and stay out, by their target: MyPlugin
 #   FILES      - files copied into the package's folder
 #   LICENSES   - a folder "licenses" with the licence texts of everything in
-#                the package (licenses.py beside package.cmake, needs Python 3).
+#                the package (licenses.py beside package.cmake). Building the
+#                package needs Python 3 then, configuring does not.
 #                The package is refused when it has a library of unknown origin.
 #
 # What each platform needs at build time:
@@ -158,8 +159,12 @@ function(clay_app_package APP)
     set(_python "")
     set(_texts "")
     if(CLAY_PKG_LICENSES)
-        find_package(Python3 REQUIRED COMPONENTS Interpreter)
-        set(_python "${Python3_EXECUTABLE}")
+        # Not REQUIRED: whoever builds no package needs none, so package.cmake
+        # is what says that it is missing
+        find_package(Python3 COMPONENTS Interpreter)
+        if(Python3_Interpreter_FOUND)
+            set(_python "${Python3_EXECUTABLE}")
+        endif()
         get_property(_texts GLOBAL PROPERTY CLAY_LICENSE_TEXTS)
         # A list in a list: the entries are "<name>|<file>" already
         list(TRANSFORM _texts REPLACE "[|]" "=")
@@ -197,6 +202,7 @@ function(clay_app_package APP)
             "-DQT_TOOLS=${CLAY_PKG_QT_TOOLS}"
             "-DWITHOUT=${CLAY_PKG_WITHOUT}"
             "-DFILES=${_files}"
+            "-DLICENSES=${CLAY_PKG_LICENSES}"
             "-DLICENSE_TEXTS=${_texts}"
             "-DPYTHON=${_python}"
             -DQT_SBOM=${QT6_INSTALL_PREFIX}/sbom
