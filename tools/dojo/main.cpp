@@ -5,6 +5,7 @@
 #include "claylifeline.h"
 #include "claystorage.h"
 #include "clayutf8.h"
+#include "quitonsignal.h"
 #include "sessioncode.h"
 #include <agentsettings.h>
 #include <QTimer>
@@ -96,6 +97,7 @@ int main(int argc, char *argv[])
     QGuiApplication app(argc, argv);
     QGuiApplication::setApplicationName("ClayDojo");
     QGuiApplication::setApplicationVersion(CLAY_DOJO_VERSION);
+    quitOnSignal();
 
     // Declared before the engine so it outlives it: the engine's QML binds to
     // it until the engine is gone, and a dojo destroyed first turned every

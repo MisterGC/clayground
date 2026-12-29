@@ -12,6 +12,8 @@ find_package(Threads REQUIRED)
 add_executable(${PROJECT_NAME}
     claydojo.cpp
     main.cpp
+    quitonsignal.cpp
+    quitonsignal.h
     main.qml
     res.qrc
 )
