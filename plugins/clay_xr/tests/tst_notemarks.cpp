@@ -90,7 +90,9 @@ Item {
 // Of the notes' colour, in one of its shades
 bool isMark(const QColor &c) { return c.red() > 90 && c.blue() < 30 && c.red() > c.green() * 1.3; }
 bool isPage(const QColor &c) { return c.red() < 50 && c.green() < 60 && c.blue() < 80 && c.blue() > c.red(); }
-bool isLetter(const QColor &c) { return c.red() > 200 && c.green() > 200 && c.blue() > 200; }
+// The strokes are thinner than a pixel, and on a screen without a Mac's density few
+// of them are quite white
+bool isLetter(const QColor &c) { return c.red() > 170 && c.green() > 170 && c.blue() > 170; }
 
 } // namespace
 
@@ -250,7 +252,8 @@ void TestNoteMarks::theStillScreenShowsBoth()
     const QImage image = grab("monitor");
     QVERIFY(count(image, spot(0, 0, -150), 20, 20, isMark) > 20);
     QVERIFY(count(image, spot(0, 12, -150), 60, 30, isPage) > 100);
-    QVERIFY(count(image, spot(0, 12, -150), 60, 30, isLetter) > 10);
+    const int letters = count(image, spot(0, 12, -150), 60, 30, isLetter);
+    QVERIFY2(letters > 10, qPrintable(QString::number(letters)));
 }
 
 int main(int argc, char *argv[])
