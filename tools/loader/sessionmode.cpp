@@ -1,13 +1,18 @@
 // (c) Clayground Contributors - MIT License, see "LICENSE" file
 
 #include "sessionmode.h"
+#include "agentpresence.h"
+#include "agentview.h"
 #include "clayliveloader.h"
 #include "hotreloadcontainer.h"
 #include "notecard.h"
 #include "sessionpage.h"
+#include "talkkey.h"
 #include "xrmode.h"
 
+#include <agentlistener.h>
 #include <clayscenequery.h>
+#include <pushtotalk.h>
 #include <session.h>
 #include <sessioncode.h>
 
@@ -88,6 +93,7 @@ SessionMode::SessionMode(Side side, ClayLiveLoader* loader, HotReloadContainer* 
         m_bar = new SessionBar(QStringLiteral("End session"), window);
         connect(m_bar, &SessionBar::left, this, [this] {
             m_host->close();
+            m_host->agent().close();
             m_bar->say(QStringLiteral("The session has ended. Start the Dojo again for another one."));
             m_bar->end();
             disconnect(m_host.get(), nullptr, this, nullptr);
@@ -116,6 +122,7 @@ SessionMode::SessionMode(Side side, ClayLiveLoader* loader, HotReloadContainer* 
         };
         connect(m_page, &SessionPage::left, this, leave);
         connect(m_bar, &SessionBar::left, this, leave);
+        listenToAgent();
     }
     if (!m_loader->sessionName().isEmpty())
         session()->setName(m_loader->sessionName());
@@ -157,6 +164,9 @@ SessionMode::SessionMode(Side side, ClayLiveLoader* loader, HotReloadContainer* 
 
 SessionMode::~SessionMode()
 {
+    // Its text is no more shown
+    m_key.reset();
+    m_agent.reset();
     // The network says goodbye while its engine is still there
     session()->close(true);
 }
@@ -166,6 +176,35 @@ Session* SessionMode::session() const
     if (m_host)
         return m_host.get();
     return m_guest.get();
+}
+
+// The answer of the host's agent, in text and sound. Until there is an agent
+// nothing of it is here to be seen, and no key is looked at.
+void SessionMode::listenToAgent()
+{
+    m_agent = std::make_unique<AgentListener>(m_guest.get());
+    m_words = new AgentCard(m_container);
+    m_presence = new AgentPresence(m_agent->figure(), m_container, m_xr, m_words, this);
+    connect(m_guest.get(), &Session::agentWordsChanged, this, [this] {
+        const auto words = AgentWords::fromMap(m_guest->agentWords());
+        m_words->show(words.question, words.answer, words.notice.isEmpty() ? words.doing : words.notice);
+    });
+    connect(m_container, &HotReloadContainer::loadingFinished, m_words, &QWidget::raise);
+    connect(m_agent.get(), &AgentListener::changed, this, [this] {
+        if (!m_agent->isThere()) {
+            m_key.reset();
+            return;
+        }
+        if (m_key)
+            return;
+        // The host's window asks with it, so somebody will try it here
+        m_key = std::make_unique<TalkKey>(nullptr, TalkKey::LooksOn);
+        connect(m_key.get(), &TalkKey::pressed, this, [this] { m_keyHeld.start(); });
+        connect(m_key.get(), &TalkKey::released, this, [this] {
+            if (m_keyHeld.elapsed() >= PushToTalk::kShortestMs)
+                m_agent->refuse();
+        });
+    });
 }
 
 QQmlEngine* SessionMode::engine()

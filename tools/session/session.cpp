@@ -133,6 +133,34 @@ void Session::close(bool now)
         m_room.release()->deleteLater();
 }
 
+void Session::setAgentWords(const AgentWords& words)
+{
+    if (m_agentWords == words)
+        return;
+    m_agentWords = words;
+    emit agentWordsChanged();
+}
+
+void Session::setWordsAtFigure(bool at)
+{
+    if (m_wordsAtFigure == at)
+        return;
+    m_wordsAtFigure = at;
+    emit wordsAtFigureChanged();
+}
+
+std::optional<AgentLook> Session::lookOf(const QString& node) const
+{
+    QVariant eyes, gaze;
+    if (m_room) {
+        QMetaObject::invokeMethod(m_room.get(), "eyesOf", Q_RETURN_ARG(QVariant, eyes), Q_ARG(QVariant, node));
+        QMetaObject::invokeMethod(m_room.get(), "gazeOf", Q_RETURN_ARG(QVariant, gaze), Q_ARG(QVariant, node));
+    }
+    if (eyes.metaType() != QMetaType::fromType<QVector3D>() || gaze.metaType() != QMetaType::fromType<QQuaternion>())
+        return std::nullopt;
+    return AgentLook{eyes.value<QVector3D>(), gaze.value<QQuaternion>()};
+}
+
 void Session::enterView(QObject* view)
 {
     leaveScene();
@@ -165,6 +193,9 @@ void Session::enterStage(QObject* stage)
     // Through every save, with the page that is open in it
     m_room->setProperty("noteStage", QVariant::fromValue(stage));
     standIn(QVariant::fromValue(stage));
+    // At a window it is shown beside the scene
+    if (auto* board = m_room->property("agentBoard").value<QObject*>())
+        board->setProperty("parent", QVariant::fromValue(stage));
 }
 
 void Session::leaveScene()
@@ -177,6 +208,8 @@ void Session::leaveScene()
     m_room->setProperty("stage", QVariant::fromValue<QObject*>(nullptr));
     m_room->setProperty("inWindow", false);
     standIn(QVariant::fromValue<QObject*>(nullptr));
+    if (auto* board = m_room->property("agentBoard").value<QObject*>())
+        board->setProperty("parent", QVariant::fromValue<QObject*>(nullptr));
 }
 
 void Session::look()
@@ -325,6 +358,7 @@ HostSession::HostSession(const QString& code, const QString& secret, QObject* pa
     m_share.setAboutFor([this](const QString& node, const QUrlQuery& query) { return aboutFor(node, query); });
     connect(&m_share, &SandboxShare::say, this, &Session::say);
     connect(&m_share, &SandboxShare::proven, this, &HostSession::introduce);
+    connect(&m_agent, &AgentShare::say, this, &Session::say);
     connect(&m_share, &SandboxShare::wrongProof, this, [this](const QString& node) {
         qWarning().noquote() << "Session: a question from" << node << "that does not prove the code";
         m_news = QStringLiteral("Somebody who does not prove the code was turned away.");
@@ -444,6 +478,7 @@ void HostSession::nodeWent(const QString& node)
 {
     const Guest guest = m_guests.take(node);
     m_share.dismiss(node);
+    m_agent.go(node);
     if (guest.in)
         m_news = QStringLiteral("%1 has left.").arg(guest.name);
     qInfo().noquote() << "Session:" << (guest.name.isEmpty() ? node : guest.name) << "has left";
@@ -458,6 +493,11 @@ void HostSession::heard(const QString& node, const QVariantMap& message)
         // not in the scene
         if (guest != m_guests.end() && guest->in && m_share.isProven(node))
             hearNote(node, *guest, message);
+        return;
+    }
+    if (message.contains("agent")) {
+        // It knows only those who are in
+        m_agent.hear(node, message);
         return;
     }
     m_share.hear(node, message);
@@ -490,6 +530,11 @@ void HostSession::introduce(const QString& node, const QUrlQuery& query)
     else
         m_news = QStringLiteral("%1 has the code and is asked whether to join.").arg(guest->name);
     qInfo().noquote() << "Session:" << (in ? guest->name + " is here" : m_news);
+    if (!in || !why.isEmpty())
+        m_agent.go(node);
+    else
+        // By what this host gave them, which nobody else knows
+        m_agent.come(node, guest->name, query.queryItemValue("g"), query.queryItemValue("b") == QLatin1String("1"));
     emit changed();
 }
 
@@ -727,8 +772,16 @@ void GuestSession::go(Phase phase)
     emit changed();
     // In the scene they belong to. By then the host has heard that this person
     // agreed, and has proven the code.
-    if (comes)
+    if (comes) {
         emit say(m_hostNode, {{"note", "all"}});
+        sayAgent({{"agent", "who"}});
+    }
+}
+
+void GuestSession::sayAgent(const QVariantMap& message)
+{
+    if (m_phase == Inside)
+        emit say(m_hostNode, message);
 }
 
 QString GuestSession::notesAway() const
@@ -845,6 +898,7 @@ void GuestSession::introduce()
     m_source.setIntroduction(QStringLiteral("&as=%1&v=%2&p=%3&in=%4")
                                  .arg(encoded(name()), encoded(version()), QString::number(kProtocol),
                                       m_agreed ? "1" : "0")
+                             + (m_canAsk ? QStringLiteral("&b=1") : QString())
                              + (m_id.isEmpty() ? QString() : QStringLiteral("&g=") + m_id));
 }
 
@@ -968,11 +1022,18 @@ void GuestSession::heard(const QString& node, const QVariantMap& message)
 {
     if (node != m_hostNode)
         return;
-    if (!message.contains("note"))
+    // Notes and the agent only from a host that has proven the code, to
+    // somebody who has agreed
+    const bool inside = m_known && m_phase == Inside;
+    if (message.contains("note")) {
+        if (inside)
+            hearNote(message);
+    } else if (message.contains("agent")) {
+        if (inside)
+            emit agentSaid(message);
+    } else {
         m_carrier.hear(message);
-    // From a host that has proven the code, to somebody who has agreed
-    else if (m_known && m_phase == Inside)
-        hearNote(message);
+    }
 }
 
 void GuestSession::failed(const QString& reason, const QString& message)

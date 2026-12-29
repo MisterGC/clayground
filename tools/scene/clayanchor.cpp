@@ -4,6 +4,7 @@
 #include "clayinspect.h"
 #include "clayscenequery.h"
 
+#include <QJSValue>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QMetaObject>
@@ -179,11 +180,18 @@ QJsonObject unresolved(const QString& reason, const QPointF& at)
     return anchor;
 }
 
+QVariantList listOf(const QVariant& value)
+{
+    return value.metaType() == QMetaType::fromType<QJSValue>() ? value.value<QJSValue>().toVariant().toList()
+                                                               : value.toList();
+}
+
 // The 3D half: pick through the View3D and report the node that was hit.
 // Instanced geometry is not pickable in Qt Quick 3D, so a LineBatch3D or a
 // VoxelMap answers "nothing" here - which is the honest answer, and why
 // `inspect` exists for those.
-QJsonObject resolve3d(QQuickItem* root, QQuickItem* view, const QPointF& point)
+QJsonObject resolve3d(QQuickItem* root, QQuickItem* view, const QPointF& point,
+                      std::optional<QVector3D>* place)
 {
     const QPointF inView = view->mapFromItem(root, point);
     auto* ctx = QQmlEngine::contextForObject(view);
@@ -192,12 +200,14 @@ QJsonObject resolve3d(QQuickItem* root, QQuickItem* view, const QPointF& point)
 
     // The picked object comes back as a QObject, not as JSON: that is what
     // gives the anchor a type and a source file instead of only a name.
+    // With it comes where the ray met it.
     QQmlExpression hitExpr(ctx, view,
-        QStringLiteral("pick(%1,%2).objectHit").arg(inView.x()).arg(inView.y()));
-    const QVariant hitVar = hitExpr.evaluate();
+        QStringLiteral("(function(){var r = pick(%1,%2); return [r.objectHit, r.scenePosition];})()")
+            .arg(inView.x()).arg(inView.y()));
+    QVariantList met = listOf(hitExpr.evaluate());
     if (hitExpr.hasError())
         return unresolved(hitExpr.error().toString(), point);
-    QObject* hit = hitVar.value<QObject*>();
+    QObject* hit = met.value(0).value<QObject*>();
 
     // Model::pickable is false by default, so plain pick() misses almost
     // everything in an ordinary sandbox - nobody marks their scenery pickable
@@ -231,11 +241,11 @@ QJsonObject resolve3d(QQuickItem* root, QQuickItem* view, const QPointF& point)
                 "walk(scene);"
                 "if (!out.length) return null;"
                 "var r = pickSubset(%1,%2,out);"
-                "return r.length ? r[0].objectHit : null;})()")
+                "return r.length ? [r[0].objectHit, r[0].scenePosition] : null;})()")
                 .arg(inView.x()).arg(inView.y()));
-        const QVariant v = subset.evaluate();
+        met = listOf(subset.evaluate());
         if (!subset.hasError())
-            hit = v.value<QObject*>();
+            hit = met.value(0).value<QObject*>();
     }
 
     if (!hit) {
@@ -275,13 +285,14 @@ QJsonObject resolve3d(QQuickItem* root, QQuickItem* view, const QPointF& point)
         pos = hit->property("scenePosition").value<QVector3D>();
     anchor["space"] = "world3d";
     anchor["world"] = QJsonArray{pos.x(), pos.y(), pos.z()};
+    if (place)
+        *place = met.value(1).value<QVector3D>();
     return anchor;
 }
 
-} // namespace
-
-QJsonObject resolveAnchor(QQuickItem* root, const QRectF& rect,
-                          const QString& viewId)
+// `place` is where in a 3D scene the point is on, which is no part of an anchor
+QJsonObject anchorAt(QQuickItem* root, const QRectF& rect, const QString& viewId,
+                     std::optional<QVector3D>* place)
 {
     const QPointF centre = rect.isNull() ? rect.topLeft() : rect.center();
     if (!root)
@@ -315,7 +326,7 @@ QJsonObject resolveAnchor(QQuickItem* root, const QRectF& rect,
             view = best->item;
     }
     if (view) {
-        QJsonObject anchor = resolve3d(root, view, centre);
+        QJsonObject anchor = resolve3d(root, view, centre, place);
         // A miss in the 3D view falls through to 2D, which is what makes a
         // HUD drawn over the scene still resolvable.
         if (anchor.value("resolved").toBool(false))
@@ -376,6 +387,68 @@ QJsonObject resolveAnchor(QQuickItem* root, const QRectF& rect,
     anchor["space"] = "scene";
     anchor["world"] = QJsonArray{centre.x(), centre.y()};
     return anchor;
+}
+
+// From what describeInto() says
+QJsonObject told(const QJsonObject& anchor)
+{
+    QJsonObject out;
+    for (const auto& [from, to] : {std::pair{"objectName", "name"}, {"type", "kind"}, {"source", "source"}}) {
+        const QString text = anchor.value(QLatin1String(from)).toString();
+        if (!text.isEmpty())
+            out.insert(QLatin1String(to), text);
+    }
+    return out;
+}
+} // namespace
+
+QJsonObject resolveAnchor(QQuickItem* root, const QRectF& rect, const QString& viewId)
+{
+    return anchorAt(root, rect, viewId, nullptr);
+}
+
+QJsonValue pointedAt(QQuickItem* root, const QPointF& at)
+{
+    std::optional<QVector3D> place;
+    const QJsonObject anchor = anchorAt(root, QRectF(at, QSizeF()), {}, &place);
+    if (!anchor.value("resolved").toBool())
+        return {};
+    const QJsonObject out = told(anchor);
+    return place ? withPlace(out, *place) : QJsonValue(out);
+}
+
+QJsonValue withPlace(const QJsonValue& pointed, const QVector3D& place)
+{
+    QJsonObject out = pointed.toObject();
+    out.insert("at", QJsonArray{place.x(), place.y(), place.z()});
+    return out;
+}
+
+std::optional<QVector3D> takePlace(QJsonValue& pointed)
+{
+    QJsonObject rest = pointed.toObject();
+    const QJsonArray at = rest.take("at").toArray();
+    if (pointed.isObject())
+        pointed = rest;
+    if (at.size() != 3 || !at[0].isDouble() || !at[1].isDouble() || !at[2].isDouble())
+        return std::nullopt;
+    return QVector3D(float(at[0].toDouble()), float(at[1].toDouble()), float(at[2].toDouble()));
+}
+
+QJsonValue pointedAt(const QObject* thing)
+{
+    if (!thing)
+        return {};
+    const QObject* named = thing;
+    // By the scene it is in and not by who made it. A scene is not endless,
+    // and neither is this.
+    for (int i = 0; named && named->objectName().isEmpty() && i < 100; ++i)
+        named = named->property("parent").value<QObject*>();
+    if (!named || named->objectName().isEmpty())
+        named = thing;
+    QJsonObject anchor;
+    describeInto(anchor, const_cast<QObject*>(named));
+    return told(anchor);
 }
 
 QJsonObject reproject(QQuickItem* root, const QJsonObject& anchor,

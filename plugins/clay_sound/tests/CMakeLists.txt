@@ -559,6 +559,10 @@ add_executable(tst_clay_sound_speech
     ../src/source_url.h
     ../src/speech_format.cpp
     ../src/speech_format.h
+    ../src/ear_mixer.cpp
+    ../src/ear_mixer.h
+    ../src/placed_voice.cpp
+    ../src/placed_voice.h
     ../src/speech_player.cpp
     ../src/speech_player.h
     ../src/speech_recorder.cpp

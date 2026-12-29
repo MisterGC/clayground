@@ -1,0 +1,267 @@
+// (c) Clayground Contributors - MIT License, see "LICENSE" file
+
+#include "agentlink.h"
+
+#include <QFile>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QNetworkProxy>
+#include <QNetworkRequest>
+
+#ifdef CLAY_AGENT_WEBSOCKETS
+#include <QWebSocket>
+#endif
+
+AgentLink::AgentLink(const AgentSettings& settings, QObject* parent)
+    : QObject(parent)
+    , m_settings(settings)
+{
+    m_again.setSingleShot(true);
+    m_again.setInterval(settings.againMs);
+    connect(&m_again, &QTimer::timeout, this, &AgentLink::open);
+    m_patience.setSingleShot(true);
+    m_patience.setInterval(kPatienceMs);
+    connect(&m_patience, &QTimer::timeout, this, [this] {
+        lose(QStringLiteral("what answers there is no service for an agent"));
+    });
+}
+
+void AgentLink::begin(const QString& instructions, const QString& searching, const QString& folder)
+{
+    m_instructions = instructions;
+    m_searching = searching;
+    m_folder = folder;
+    m_wanted = true;
+    if (m_there)
+        start();
+}
+
+void AgentLink::start()
+{
+    m_talks = true;
+    m_told.clear();
+    m_asked = false;
+    m_toldLanguage = m_language;
+    QString instructions = m_canSearch ? m_searching : m_instructions;
+    if (!m_language.isEmpty())
+        instructions += QStringLiteral("\nThey have chosen %1. Answer in %1, also when a question is in another language "
+                                       "or has words of one, until a line in round brackets below a question says "
+                                       "otherwise.\n").arg(m_language);
+    QJsonObject message{{"type", "start"}, {"instructions", instructions},
+                        {"folder", m_folder}, {"mayChangeFiles", m_may}};
+    if (m_canSearch)
+        message.insert("maySearchWeb", m_maySearch);
+    send(message);
+}
+
+void AgentLink::setMayChangeFiles(bool may)
+{
+    if (m_may == may)
+        return;
+    m_may = may;
+    // Without a conversation the next start says it
+    if (m_there && m_talks)
+        send({{"type", "permit"}, {"mayChangeFiles", may}});
+}
+
+void AgentLink::setLanguage(const QString& language)
+{
+    if (m_language == language)
+        return;
+    m_language = language;
+    // Nothing was said yet, so nothing is lost. A scene says its language only
+    // when it is there, which is after the conversation began.
+    if (m_there && m_talks && !m_asked)
+        start();
+}
+
+void AgentLink::setMaySearchWeb(bool may)
+{
+    if (m_maySearch == may || !m_canSearch)
+        return;
+    m_maySearch = may;
+    if (m_there && m_talks)
+        send({{"type", "permit"}, {"maySearchWeb", may}});
+}
+
+QString AgentLink::ask(const QString& text, const QString& asker, const QJsonValue& pointsAt,
+                       const QStringList& things, const QString& language)
+{
+    // The one before was closed, for instance for a login that is there now
+    if (!m_talks)
+        start();
+    const QString id = QStringLiteral("q%1").arg(++m_count);
+    m_open << id;
+    // In the text: a service does not have to know that a scene has things
+    QString said = text;
+    m_asked = true;
+    if (language != m_toldLanguage) {
+        m_toldLanguage = language;
+        said += language.isEmpty() ? QStringLiteral("\n\n(From now on answer in the language of the question.)")
+                                   : QStringLiteral("\n\n(From now on answer in %1.)").arg(language);
+    }
+    if (things != m_told) {
+        m_told = things;
+        said += things.isEmpty()
+            ? QStringLiteral("\n\n[Nothing in the scene has a name any more.]")
+            : QStringLiteral("\n\n[What has a name in the scene: %1]").arg(things.join(QStringLiteral(", ")));
+    }
+    QJsonObject message{{"type", "ask"}, {"id", id}, {"text", said}, {"asker", asker}};
+    if (pointsAt.isObject())
+        message.insert("pointsAt", pointsAt);
+    send(message);
+    return id;
+}
+
+void AgentLink::stop(const QString& id)
+{
+    if (m_there && m_open.contains(id))
+        send({{"type", "stop"}, {"id", id}});
+}
+
+void AgentLink::hear(const QString& message)
+{
+    const QJsonObject said = QJsonDocument::fromJson(message.toUtf8()).object();
+    const QString type = said["type"].toString();
+    const QString id = said["id"].toString();
+    // In the service's own words, else by the reason
+    const auto why = [&said] {
+        const QString words = said["message"].toString();
+        return words.isEmpty() ? said["reason"].toString() : words;
+    };
+
+    if (!m_there) {
+        if (type != QLatin1String("hello"))
+            return;
+        const int protocol = said["protocol"].toInt();
+        if (protocol != kProtocol) {
+            lose(QStringLiteral("it speaks version %1 of the messages, and this Dojo version %2")
+                     .arg(protocol).arg(kProtocol));
+            return;
+        }
+        m_patience.stop();
+        m_there = true;
+        m_why.clear();
+        const QJsonObject agent = said["agent"].toObject();
+        m_canSearch = agent["canSearchWeb"].toBool();
+        // It may be another service than before
+        m_maySearch = m_maySearch && m_canSearch;
+        qInfo().noquote() << "agent: connected to" << agent["name"].toString() << agent["model"].toString();
+        if (m_wanted)
+            start();
+        emit changed();
+        return;
+    }
+    if (type == QLatin1String("started") || type == QLatin1String("permitted")) {
+        if (m_may && said["mayChangeFiles"].toBool() && !said["filesUsable"].toBool(true))
+            emit cannotChangeFiles(why());
+    } else if (type == QLatin1String("closed")) {
+        m_talks = false;
+        qInfo().noquote() << "agent: no conversation -" << why();
+    } else if (type == QLatin1String("error")) {
+        qWarning().noquote() << "agent: a message was refused -" << why();
+    } else if (!m_open.contains(id)) {
+        return;
+    } else if (type == QLatin1String("state")) {
+        emit stateCame(id, said["state"].toString());
+    } else if (type == QLatin1String("text")) {
+        emit textCame(id, said["text"].toString());
+    } else if (type == QLatin1String("sentence")) {
+        emit sentenceCame(id, said["text"].toString());
+    } else if (type == QLatin1String("changed")) {
+        emit fileChanged(id, said["path"].toString());
+    } else if (type == QLatin1String("end")) {
+        m_open.remove(id);
+        emit ended(id, said["result"].toString(), why());
+    }
+}
+
+#ifdef CLAY_AGENT_WEBSOCKETS
+
+namespace {
+QString refusal(const QString& error)
+{
+    // Qt says the status in its text and nowhere else, and for 401 only that
+    // the service named no way to log in
+    if (error.contains(QLatin1String("401")) || error.contains(QLatin1String("WWW-Authenticate")))
+        return QStringLiteral("it refused the token; \"tokenFile\" in the settings names the file with it");
+    if (error.contains(QLatin1String("409")))
+        return QStringLiteral("another program talks to it");
+    return error;
+}
+} // namespace
+
+AgentLink::~AgentLink()
+{
+    if (m_socket)
+        m_socket->disconnect(this);
+}
+
+void AgentLink::open()
+{
+    m_again.stop();
+    if (m_socket)
+        return;
+    QNetworkRequest request(m_settings.agent);
+    if (!m_settings.tokenFile.isEmpty()) {
+        QFile file(m_settings.tokenFile);
+        if (!file.open(QIODevice::ReadOnly)) {
+            lose(QStringLiteral("its token cannot be read from %1").arg(m_settings.tokenFile));
+            return;
+        }
+        request.setRawHeader("Authorization", "Bearer " + file.readAll().trimmed());
+    }
+    m_socket = new QWebSocket(QString(), QWebSocketProtocol::VersionLatest, this);
+    m_socket->setProxy(QNetworkProxy::NoProxy);
+    constexpr quint64 kMost = 1024 * 1024;
+    m_socket->setMaxAllowedIncomingFrameSize(kMost);
+    m_socket->setMaxAllowedIncomingMessageSize(kMost);
+    connect(m_socket, &QWebSocket::textMessageReceived, this, &AgentLink::hear);
+    // Both lead to lose(), and the first one has the reason
+    connect(m_socket, &QWebSocket::errorOccurred, this, [this] { lose(refusal(m_socket->errorString())); });
+    connect(m_socket, &QWebSocket::disconnected, this, [this] {
+        lose(m_there ? QStringLiteral("it ended the connection") : refusal(m_socket->errorString()));
+    });
+    m_patience.start();
+    m_socket->open(request);
+}
+
+void AgentLink::send(const QJsonObject& message)
+{
+    if (m_socket)
+        m_socket->sendTextMessage(QString::fromUtf8(QJsonDocument(message).toJson(QJsonDocument::Compact)));
+}
+
+void AgentLink::lose(const QString& why)
+{
+    m_patience.stop();
+    if (m_socket) {
+        // It may be the one calling
+        m_socket->disconnect(this);
+        m_socket->abort();
+        m_socket->deleteLater();
+        m_socket = nullptr;
+    }
+    const bool news = m_there || m_why != why;
+    if (news)
+        qInfo().noquote() << "agent: the service is not there -" << why;
+    m_there = false;
+    m_talks = false;
+    m_why = why;
+    m_again.start();
+    if (news)
+        emit changed();
+    const auto open = std::exchange(m_open, {});
+    for (const QString& id : open)
+        emit ended(id, QStringLiteral("failed"), QStringLiteral("the connection to the agent's service was lost"));
+}
+
+#else
+
+// AgentSettings::read() refuses before anybody comes here
+AgentLink::~AgentLink() = default;
+void AgentLink::open() {}
+void AgentLink::send(const QJsonObject&) {}
+void AgentLink::lose(const QString&) {}
+
+#endif

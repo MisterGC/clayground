@@ -1,6 +1,8 @@
 // (c) Clayground Contributors - MIT License, see "LICENSE" file
 #pragma once
 
+#include <agentlistener.h>
+#include <scenelanguage.h>
 #include <session.h>
 
 #include <QObject>
@@ -27,16 +29,26 @@ public:
     ~Joining() override;
 
     GuestSession& guest() { return m_guest; }
+    // The host's agent (#762): asked with a button of the stage in the headset
+    // that the host has marked as theirs, and heard in every one
+    AgentListener& agent() { return m_agent; }
 
 private slots:
     void enter(const QString& code);
     void leave();
     void tell();
+    void askHeld(bool held);
+    void switchLanguage();
 
 private:
+    // The buttons that are for the agent, while there is one
+    void listen();
+    bool switchesLanguage() const;
     QObject* m_stage = nullptr;
     QQmlEngine* m_engine = nullptr;
     LiveScene* m_scene = nullptr;
     GuestSession m_guest;
+    AgentListener m_agent;
+    SceneLanguage m_language;
     QString m_shown;
 };

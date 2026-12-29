@@ -4,6 +4,7 @@
 
 #include "audio_devices.h"
 #include "audio_output.h"
+#include "placed_voice.h"
 #include "source_url.h"
 #include "speech_state.h"
 
@@ -60,10 +61,31 @@ void SpeechPlayer::setVolume(qreal volume)
 
 void SpeechPlayer::applyVolume()
 {
-    if (!output_)
-        return;
     const float bus = AudioOutput::instance().engine().busGain(Bus::Voice);
-    output_->setVolume(outputMuted() ? 0.0f : static_cast<float>(volume_) * bus);
+    const float volume = outputMuted() ? 0.0f : static_cast<float>(volume_) * bus;
+    if (output_)
+        output_->setVolume(volume);
+    if (voice_)
+        voice_->setVolume(volume);
+}
+
+void SpeechPlayer::setPlaced(bool placed)
+{
+    if (placed_ == placed)
+        return;
+    placed_ = placed;
+    emit placedChanged();
+}
+
+void SpeechPlayer::setPan(qreal pan)
+{
+    pan = std::clamp(pan, -1.0, 1.0);
+    if (pan_ == pan)
+        return;
+    pan_ = pan;
+    if (voice_)
+        voice_->setPan(static_cast<float>(pan_));
+    emit panChanged();
 }
 
 void SpeechPlayer::play()
@@ -144,6 +166,41 @@ void SpeechPlayer::open(const Sound &sound)
         refuse(QStringLiteral("there is nothing to play"));
         return;
     }
+    if (!placed_ || !openPlaced(sound))
+        openMedia(sound);
+#endif
+}
+
+// False for what only the media player reads
+bool SpeechPlayer::openPlaced(const Sound &sound)
+{
+    auto wav = readWav(sound.bytes);
+    if (!wav)
+        return false;
+    auto *voice = new PlacedVoice(std::move(*wav), this);
+    voice_ = voice;
+    voice->setPan(static_cast<float>(pan_));
+    applyVolume();
+    connect(voice, &PlacedVoice::ended, this, [this, voice, sound](bool toTheEnd, bool opened, const QString &why) {
+        if (voice_ != voice || !playing_) return;
+        if (opened) {
+            end(toTheEnd, why);
+            return;
+        }
+        // Better heard from the middle than not at all
+        qInfo().noquote() << "speech: not placed," << why;
+        drop();
+        openMedia(sound);
+    });
+    voice->play();
+    return true;
+}
+
+void SpeechPlayer::openMedia(const Sound &sound)
+{
+#ifdef Q_OS_WASM
+    Q_UNUSED(sound)
+#else
     if (!output_)
         output_ = new QAudioOutput(this);
     applyVolume();
@@ -189,8 +246,8 @@ void SpeechPlayer::stop()
 
 void SpeechPlayer::log(bool toTheEnd, const QString &why) const
 {
-    const qint64 length = player_ ? player_->duration() : 0;
-    const qint64 at = player_ ? player_->position() : 0;
+    const qint64 length = player_ ? player_->duration() : voice_ ? voice_->lengthMs() : 0;
+    const qint64 at = player_ ? player_->position() : voice_ ? voice_->positionMs() : 0;
     SpeechHub &hub = SpeechHub::instance();
     const QString loud = hub.volumeText();
     if (toTheEnd)
@@ -222,6 +279,11 @@ void SpeechPlayer::end(bool toTheEnd, const QString &why)
 
 void SpeechPlayer::drop()
 {
+    if (voice_) {
+        // It may be the one calling
+        voice_->disconnect(this);
+        std::exchange(voice_, nullptr)->deleteLater();
+    }
     if (!player_)
         return;
     QMediaPlayer *old = player_;

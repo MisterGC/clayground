@@ -3,6 +3,7 @@
 
 #include "viewplace.h"
 
+#include <QElapsedTimer>
 #include <QLockFile>
 #include <QObject>
 #include <QPointer>
@@ -11,6 +12,9 @@
 #include <QTemporaryDir>
 #include <memory>
 
+class AgentCard;
+class AgentListener;
+class AgentPresence;
 class ClayLiveLoader;
 class GuestSession;
 class HostSession;
@@ -22,6 +26,7 @@ class QWidget;
 class Session;
 class SessionPage;
 class SessionBar;
+class TalkKey;
 class XrMode;
 
 // --share and --join (#743): the sandbox of this loader is shown to others, or
@@ -49,6 +54,8 @@ public:
     Session* session() const;
     HostSession* host() const { return m_host.get(); }
     GuestSession* guest() const { return m_guest.get(); }
+    // A guest's, who hears the host's agent (#762)
+    AgentListener* agent() const { return m_agent.get(); }
 
     // Where the mouse is over the sandbox. Only looked on: the sandbox gets
     // every event as without a session. But a click that is for a note while
@@ -74,6 +81,7 @@ private:
     bool canNote() const;
     bool takeForNote(QMouseEvent* event);
     void giveBack();
+    void listenToAgent();
 
     ClayLiveLoader* m_loader = nullptr;
     HotReloadContainer* m_container = nullptr;
@@ -84,6 +92,11 @@ private:
     std::unique_ptr<QQmlEngine> m_engine;
     std::unique_ptr<HostSession> m_host;
     std::unique_ptr<GuestSession> m_guest;
+    std::unique_ptr<AgentListener> m_agent;
+    std::unique_ptr<TalkKey> m_key;         // only while there is an agent
+    QElapsedTimer m_keyHeld;
+    AgentCard* m_words = nullptr;
+    AgentPresence* m_presence = nullptr;
     SessionPage* m_page = nullptr;
     SessionBar* m_bar = nullptr;
     NoteCard* m_card = nullptr;

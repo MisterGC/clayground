@@ -1,6 +1,7 @@
 // (c) Clayground Contributors - MIT License, see "LICENSE" file
 #pragma once
 
+#include <agentsettings.h>
 #include <claydwgconverter.h>
 #include <clayfilesysobserver.h>
 #include <dojoignore.h>
@@ -19,6 +20,8 @@ class ClayLiveLoader: public QObject
     Q_PROPERTY(QString sandboxDir READ sandboxDir NOTIFY sandboxDirChanged)
     Q_PROPERTY(QStringList sandboxes READ sandboxes NOTIFY sandboxesChanged)
     Q_PROPERTY(QString altMessage READ altMessage NOTIFY altMessageChanged)
+    // What the guide says is held to talk to the agent; empty without --agent
+    Q_PROPERTY(QString talkKey READ talkKey CONSTANT)
     Q_PROPERTY(int numRestarts READ numRestarts NOTIFY restarted)
 
 public:
@@ -57,6 +60,11 @@ public:
     void setJoins(bool on) { joins_ = on; }
     QString sessionName() const { return sessionName_; }
     void setSessionName(const QString& name) { sessionName_ = name; }
+    // --agent (#761): where the services are that somebody talks to an agent
+    // through. Not valid without it.
+    const AgentSettings& agent() const { return agent_; }
+    void setAgent(const AgentSettings& settings) { agent_ = settings; }
+    QString talkKey() const;
     // The one sandbox there is, or none for an empty name. Its folder is not
     // watched: whoever writes it says when it is complete.
     void showOnly(const QString& sbxFile);
@@ -131,6 +139,7 @@ private:
     bool shares_ = false;
     bool joins_ = false;
     QString sessionName_;
+    AgentSettings agent_;
     int numRestarts_ = 0;
     QString labSrcImportDir_;
     QString labSrcDir_;

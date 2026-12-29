@@ -21,12 +21,15 @@ VARYING vec3 vBary;
 // - int edgeMask                // bit mask for selective edge rendering
 // - int edgeMode                // 0 = FaceBorders, 1 = Triangles
 // - bool useToonShading         // enables toon/cartoon style lighting
+// - float glow                  // how much of its colour shows without a light
 
 void MAIN()
 {
     // A plain box is its own tint: nothing is drawn on the face, so the colour
     // the outline darkens from and the colour under it are the same.
     BASE_COLOR = clayEdgeMix(colorOut, colorOut, vUV, vFaceID, vBary);
+
+    EMISSIVE_COLOR = BASE_COLOR.rgb * glow;
 
     // Set material properties appropriate for toon shading
     // When toon shading is enabled, we want:

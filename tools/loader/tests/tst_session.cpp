@@ -390,7 +390,13 @@ private:
             out << one[u"text"].toString() + '/' + one[u"by"].toString() + '/' + one[u"changedBy"].toString();
         return out.join(u'|');
     }
-    void here(const char* line) { evaluate(guest()->notes(), QString::fromUtf8(line)); }
+    // The host says what became of a note and then that this was done; what is
+    // asked in between is not taken
+    void here(const char* line)
+    {
+        QTRY_VERIFY(!guest()->notes()->property("_waits").toBool());
+        evaluate(guest()->notes(), QString::fromUtf8(line));
+    }
     void tell(const char* line) { m_host->write(QByteArray(line) + '\n'); }
     // What the other process saw last of the only one who is there
     Beam headsetSees();

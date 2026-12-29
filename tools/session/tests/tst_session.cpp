@@ -4,9 +4,12 @@
 // sides talk through this test instead of a network, so that it can listen,
 // change what they say, and send it again.
 
+#include "agentshare.h"
+#include "agentvoice.h"
 #include "livesource.h"
 #include "notetalk.h"
 #include "sandboxshare.h"
+#include "scenelanguage.h"
 #include "sessioncarrier.h"
 #include "sessioncode.h"
 
@@ -18,9 +21,13 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QProcess>
+#include <QQmlComponent>
+#include <QQmlEngine>
 #include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QTest>
+#include <QtEndian>
+#include <QtMath>
 #include <memory>
 
 namespace {
@@ -80,6 +87,20 @@ private slots:
     void onlyWholeNotesAreTaken();
     void onlyWhatIsKnownIsAskedFor();
     void nobodyAsksWithoutEnd();
+    void aSoundInPiecesIsWholeAgain();
+    void piecesThatDoNotFitAreNoSound_data();
+    void piecesThatDoNotFitAreNoSound();
+    void aSessionWithoutAnAgentSaysNothingOfOne();
+    void onlyTheHostsHeadsetIsHeard();
+    void aSceneSaysItsLanguage();
+    void aHeadsetThatComesBackIsStillTheHosts();
+    void whatIsNoPoseIsNotShown_data();
+    void whatIsNoPoseIsNotShown();
+    void everybodyHearsOfTheCharacter();
+    void aQuestionIsKnownBeforeItIsThere();
+    void theMouthFollowsTheVoice();
+    void itPointsWithTheSentence();
+
     void namesOfAHostThatMeansHarm_data();
     void namesOfAHostThatMeansHarm();
 
@@ -701,6 +722,388 @@ void TestSession::nobodyAsksWithoutEnd()
     budget.pass(1000);
     QVERIFY(budget.take(20));
     QVERIFY(!budget.take());
+}
+
+// ---------------------------------------------------------------- the agent (#762)
+
+namespace {
+QByteArray wavOf(qsizetype size)
+{
+    QByteArray out = "RIFF....WAVE";
+    for (qsizetype i = out.size(); i < size; ++i)
+        out += char(i * 31);
+    return out;
+}
+} // namespace
+
+void TestSession::aSoundInPiecesIsWholeAgain()
+{
+    for (const qsizetype size : {qsizetype(1), qsizetype(AgentPieces::kPiece), qsizetype(AgentPieces::kPiece + 1), qsizetype(330'000)}) {
+        const QByteArray sound = wavOf(320'000 + 12).left(size) + QByteArray(qMax<qsizetype>(0, size - 320'012), 'x');
+        const auto pieces = AgentPieces::cut("sound", 7, sound);
+        QCOMPARE(pieces.size(), (sound.size() + AgentPieces::kPiece - 1) / AgentPieces::kPiece);
+        AgentPieces::Joiner joiner(AgentPieces::kMostSound);
+        for (qsizetype i = 0; i < pieces.size(); ++i)
+            QCOMPARE(joiner.take(pieces[i]), i == pieces.size() - 1);
+        QCOMPARE(joiner.whole, sound);
+    }
+}
+
+void TestSession::piecesThatDoNotFitAreNoSound_data()
+{
+    QTest::addColumn<QString>("key");
+    QTest::addColumn<QVariant>("value");
+    QTest::newRow("of another one") << "id" << QVariant(8);
+    QTest::newRow("a gap") << "at" << QVariant(AgentPieces::kPiece + 5);
+    QTest::newRow("nothing in it") << "d" << QVariant("");
+    QTest::newRow("more than there is") << "d" << QVariant(QString::fromLatin1(QByteArray(90'000, 'x').toBase64()));
+}
+
+void TestSession::piecesThatDoNotFitAreNoSound()
+{
+    QFETCH(QString, key);
+    QFETCH(QVariant, value);
+    auto pieces = AgentPieces::cut("sound", 7, wavOf(70'000));
+    QCOMPARE(pieces.size(), 3);
+    pieces[1][key] = value;
+    AgentPieces::Joiner joiner(AgentPieces::kMostSound);
+    for (const auto& piece : std::as_const(pieces))
+        QVERIFY(!joiner.take(piece));
+    // And the next one is
+    for (const auto& piece : AgentPieces::cut("sound", 9, wavOf(70'000)))
+        joiner.take(piece);
+    QCOMPARE(joiner.whole, wavOf(70'000));
+    // Longer than any is
+    AgentPieces::Joiner small(1000);
+    QVERIFY(!small.take(AgentPieces::cut("voice", 1, wavOf(1001)).first()));
+}
+
+void TestSession::aSessionWithoutAnAgentSaysNothingOfOne()
+{
+    AgentShare share;
+    int said = 0, asked = 0;
+    connect(&share, &AgentShare::say, this, [&] { ++said; });
+    connect(&share, &AgentShare::asked, this, [&] { ++asked; });
+    share.come("a", "Quest 3", "id-a", true);
+    share.hear("a", {{"agent", "who"}});
+    share.setAgent(false, "The agent's service is not there");
+    share.hear("a", AgentPieces::cut("voice", 1, wavOf(1000)).first());
+    share.hear("a", {{"agent", "tap"}});
+    QTest::qWait(150);
+    QCOMPARE(said, 0);
+    QCOMPARE(asked, 0);
+}
+
+void TestSession::onlyTheHostsHeadsetIsHeard()
+{
+    AgentShare share;
+    QStringList said;
+    QList<QByteArray> asked;
+    QList<QJsonValue> on;
+    int taps = 0;
+    connect(&share, &AgentShare::say, this, [&](const QString& node, const QVariantMap& message) {
+        said << node + ' ' + message["agent"].toString() + (message["mine"].toBool() ? " mine" : "");
+    });
+    connect(&share, &AgentShare::asked, this, [&](const QByteArray& wav, const QJsonValue& at) { asked << wav; on << at; });
+    connect(&share, &AgentShare::tapped, this, [&] { ++taps; });
+    QStringList languages;
+    connect(&share, &AgentShare::sceneSaid, this, [&](const QString& language, bool switched) {
+        languages << language + (switched ? " switched" : "");
+    });
+    const QByteArray wav = wavOf(70'000);
+    const auto speak = [&](const char* node, const QByteArray& what, const QVariant& at = {}) {
+        auto pieces = AgentPieces::cut("voice", 1, what);
+        if (at.isValid())
+            pieces.first()["on"] = at;
+        for (const auto& piece : std::as_const(pieces))
+            share.hear(QLatin1String(node), piece);
+    };
+
+    share.setAgent(true);
+    share.come("a", "Quest 3", "id-a", true);
+    share.come("b", "Quest 3", "id-b", true);
+    share.come("w", "Ben", "id-w", false);
+    for (const char* node : {"a", "b", "w"})
+        share.hear(node, {{"agent", "who"}});
+    QCOMPARE(said, QStringList({"a is", "b is", "w is"}));
+    const auto all = share.headsets();
+    QCOMPARE(all.size(), 2);
+    QCOMPARE(all[1].name, "Quest 3 (2)");
+
+    // One that cannot ask is no headset, and an unknown one neither
+    share.setMine("w");
+    QVERIFY(!share.hasMine());
+    share.setMine("nobody");
+    QVERIFY(!share.hasMine());
+    said.clear();
+    share.setMine("b");
+    QCOMPARE(said, QStringList({"a is", "b is mine", "w is"}));
+
+    said.clear();
+    speak("a", wav);
+    share.hear("w", {{"agent", "tap"}});
+    speak("nobody", wav);
+    // One word for a whole recording
+    QCOMPARE(said, QStringList({"a no", "w no"}));
+    QVERIFY(asked.isEmpty() && !taps);
+
+    speak("b", wav, QVariantMap{{"name", "pump_2\n\u202e"}, {"kind", 5}, {"file", "/etc/passwd"}});
+    QCOMPARE(asked, QList<QByteArray>{wav});
+    QCOMPARE(on.last(), QJsonValue(QJsonObject{{"name", "pump_2"}, {"kind", "5"}}));
+    speak("b", wav, QVariantMap());
+    QCOMPARE(on.last(), QJsonValue(QJsonObject()));
+    speak("b", wav);
+    QVERIFY(on.last().isNull());
+    share.hear("b", {{"agent", "tap"}});
+    QCOMPARE(taps, 1);
+    // The language of its scene, too, and of nobody else's (#768)
+    for (const char* node : {"a", "b", "w"})
+        share.hear(node, {{"agent", "scene"}, {"l", QLatin1String(node)}, {"s", true}});
+    share.hear("b", {{"agent", "scene"}, {"l", QString(1000, 'x')}});
+    share.hear("b", {{"agent", "scene"}});
+    QCOMPARE(languages, QStringList({"b switched", QString(40, 'x'), ""}));
+    // What is no recording goes no further
+    speak("b", QByteArray(5000, 'x'));
+    speak("b", wavOf(AgentPieces::kMostVoice + 1));
+    QCOMPARE(asked.size(), 3);
+
+    // Half a recording of one that is not marked any more
+    share.hear("b", AgentPieces::cut("voice", 2, wav).first());
+    share.setMine("a");
+    const auto rest = AgentPieces::cut("voice", 2, wav);
+    share.hear("a", rest[1]);
+    share.hear("a", rest[2]);
+    QCOMPARE(asked.size(), 3);
+}
+
+void TestSession::aSceneSaysItsLanguage()
+{
+    QQmlEngine engine;
+    const auto scene = [&](const QByteArray& property) {
+        QQmlComponent component(&engine);
+        component.setData("import QtQml\nQtObject { " + property + " }", {});
+        return std::unique_ptr<QObject>(component.create());
+    };
+    SceneLanguage language;
+    QStringList said;
+    connect(&language, &SceneLanguage::said, this, [&](const QString& one, bool switched) {
+        said << one + (switched ? " switched" : "");
+    });
+    language.of(nullptr);
+    QCOMPARE(said, QStringList());
+    auto one = scene("property bool german: true; property string agentLanguage: german ? 'de' : 'en'");
+    QVERIFY(one);
+    language.of(one.get());
+    one->setProperty("german", false);
+    QCOMPARE(said, QStringList({"de", "en switched"}));
+    // The one before is not heard any more
+    const auto two = scene("readonly property string agentLanguage: 'nl'");
+    language.of(two.get());
+    one->setProperty("german", true);
+    one.reset();
+    QCOMPARE(said, QStringList({"de", "en switched", "nl"}));
+    const auto silent = scene("");
+    language.of(silent.get());
+    QCOMPARE(said, QStringList({"de", "en switched", "nl", ""}));
+}
+
+void TestSession::aHeadsetThatComesBackIsStillTheHosts()
+{
+    AgentShare share;
+    share.setAgent(true);
+    share.come("a", "Quest 3", "id-a", true);
+    share.setMine("a");
+    share.go("a");
+    QVERIFY(!share.hasMine());
+    // By what the host gave it, and not by its name
+    share.come("b", "Quest 3", "id-b", true);
+    QVERIFY(!share.hasMine());
+    share.come("c", "Quest 3", "id-a", true);
+    QVERIFY(share.hasMine());
+    QVERIFY(share.headsets()[1].mine);
+    share.close();
+    QVERIFY(!share.hasMine() && share.headsets().isEmpty());
+}
+
+void TestSession::whatIsNoPoseIsNotShown_data()
+{
+    QTest::addColumn<QVariantMap>("change");
+    QTest::addColumn<bool>("shown");
+    const QVariantList far{1e12, 0., 0.}, two{1., 2.}, text{"a", 2., 3.}, nan{qQNaN(), 0., 0.};
+    QTest::newRow("whole") << QVariantMap() << true;
+    QTest::newRow("not shown") << QVariantMap{{"shown", false}} << false;
+    QTest::newRow("a long way off") << QVariantMap{{"at", QVariant(far)}} << false;
+    QTest::newRow("a place of two") << QVariantMap{{"at", QVariant(two)}} << false;
+    QTest::newRow("a place of letters") << QVariantMap{{"at", QVariant(text)}} << false;
+    QTest::newRow("nowhere") << QVariantMap{{"at", QVariant(nan)}} << false;
+    QTest::newRow("no size") << QVariantMap{{"size", 0}} << false;
+    QTest::newRow("a mountain") << QVariantMap{{"size", 1e9}} << false;
+    QTest::newRow("turned to nothing") << QVariantMap{{"yaw", qInf()}} << false;
+    // These are left out, and the rest holds
+    QTest::newRow("does what nobody knows") << QVariantMap{{"doing", 77}} << true;
+    QTest::newRow("looks nowhere") << QVariantMap{{"sees", QVariant(two)}} << true;
+}
+
+void TestSession::whatIsNoPoseIsNotShown()
+{
+    QFETCH(QVariantMap, change);
+    AgentPose pose;
+    pose.shown = true;
+    pose.at = {1, 2, 3};
+    pose.yaw = 40;
+    pose.size = 12;
+    pose.doing = AgentPose::Thinking;
+    pose.sees = QVector3D(4, 5, 6);
+    QVariantMap map = pose.toMap();
+    QVERIFY(AgentPose::fromMap(map) == pose);
+    map.insert(change);
+    const auto read = AgentPose::fromMap(map);
+    QTEST(read.shown, "shown");
+    if (change.contains("doing"))
+        QCOMPARE(read.doing, AgentPose::Resting);
+    if (change.contains("sees"))
+        QVERIFY(!read.sees);
+}
+
+void TestSession::everybodyHearsOfTheCharacter()
+{
+    AgentShare share;
+    QList<std::pair<QString, QVariantMap>> said;
+    connect(&share, &AgentShare::say, this, [&](const QString& node, const QVariantMap& message) {
+        if (message["agent"] == "figure")
+            said.emplaceBack(node, message);
+    });
+    share.come("a", "Quest 3", "id-a", true);
+    share.come("b", "Ben", "id-b", false);
+    share.hear("a", {{"agent", "who"}});
+    AgentPose pose;
+    share.showFigure(pose);
+    QVERIFY(said.isEmpty());
+    pose.shown = true;
+    pose.at = {10, 0, -20};
+    share.showFigure(pose);
+    share.showFigure(pose);
+    QCOMPARE(said.size(), 1);
+    QCOMPARE(said[0].first, "a");
+    QVERIFY(AgentPose::fromMap(said[0].second) == pose);
+    // Who comes later finds it where it is
+    share.hear("b", {{"agent", "who"}});
+    QCOMPARE(said.size(), 2);
+    QCOMPARE(said[1].first, "b");
+    QVERIFY(AgentPose::fromMap(said[1].second) == pose);
+    share.showFigure({});
+    QCOMPARE(said.size(), 4);
+    QVERIFY(!AgentPose::fromMap(said[3].second).shown);
+}
+
+void TestSession::aQuestionIsKnownBeforeItIsThere()
+{
+    AgentShare share;
+    QList<int> asks;
+    QList<QJsonValue> on;
+    connect(&share, &AgentShare::asksChanged, this, [&] { asks << share.asks(); });
+    connect(&share, &AgentShare::asked, this, [&](const QByteArray&, const QJsonValue& at) { on << at; });
+    share.setAgent(true);
+    share.come("a", "Quest 3", "id-a", true);
+    share.come("b", "Quest 3", "id-b", true);
+    // Nobody's words count but those of the host's headset
+    share.hear("a", {{"agent", "speaks"}, {"on", true}});
+    QVERIFY(asks.isEmpty());
+    share.setMine("a");
+    share.hear("b", {{"agent", "speaks"}, {"on", true}});
+    QVERIFY(asks.isEmpty());
+
+    share.hear("a", {{"agent", "speaks"}, {"on", true}});
+    auto pieces = AgentPieces::cut("voice", 1, wavOf(70'000));
+    pieces.first()["on"] = QVariantMap{{"name", "pump_2"}, {"at", QVariantList{1., 2., 3.}}};
+    for (const auto& piece : std::as_const(pieces))
+        share.hear("a", piece);
+    QCOMPARE(asks, QList<int>({AgentShare::Speaks, AgentShare::Sent, AgentShare::Nothing}));
+    QCOMPARE(on.first(), QJsonValue(QJsonObject{{"name", "pump_2"}, {"at", QJsonArray{1, 2, 3}}}));
+
+    // One that is never whole, and one of a headset that goes
+    asks.clear();
+    share.hear("a", pieces[0]);
+    share.hear("a", pieces[2]);
+    QCOMPARE(asks, QList<int>({AgentShare::Sent, AgentShare::Nothing}));
+    share.hear("a", {{"agent", "speaks"}, {"on", true}});
+    share.go("a");
+    QCOMPARE(share.asks(), AgentShare::Nothing);
+}
+
+// A second of silence, one of a tone and one of a hiss, at 16 kHz
+static QByteArray toneFile(qsizetype bytes)
+{
+    // The header of 16 bit, one channel, 16 kHz
+    QByteArray wav = wavOf(44 + bytes);
+    const auto put = [&](int at, auto value) { qToLittleEndian(value, wav.data() + at); };
+    put(24, quint32(16000));
+    put(28, quint32(32000));
+    put(32, quint16(2));
+    put(34, quint16(16));
+    return wav;
+}
+static QByteArray threeParts()
+{
+    QByteArray wav = toneFile(3 * 32000);
+    auto* at = reinterpret_cast<qint16*>(wav.data() + 44);
+    for (int i = 0; i < 3 * 16000; ++i)
+        at[i] = i < 16000 ? 0 : i < 32000 ? qint16(9000 * std::sin(2 * M_PI * 200 * i / 16000)) : qint16(i % 2 ? 9000 : -9000);
+    return wav;
+}
+
+void TestSession::theMouthFollowsTheVoice()
+{
+    const QByteArray wav = threeParts();
+    QCOMPARE(AgentVoice::lengthMs(wav), 3000);
+    const auto mouths = AgentVoice::mouthsOf(wav);
+    QCOMPARE(mouths.size(), 3000 / AgentVoice::kStepMs);
+    QCOMPARE(mouths[10].open, 0.);
+    const auto tone = mouths[mouths.size() / 2], hiss = mouths[mouths.size() - 5];
+    QVERIFY(tone.open > 0.8 && tone.round > 0.4 && tone.wide < 0.1);
+    QVERIFY(hiss.open < 0.4 && hiss.wide > 0.7 && hiss.round < 0.1);
+    // What is no sound of this kind has no length either
+    QVERIFY(AgentVoice::mouthsOf("no sound").isEmpty());
+    QCOMPARE(AgentVoice::lengthMs(QByteArray(200, 'x')), 0);
+    // Whatever a header says, there is no more than its samples
+    QByteArray large = toneFile(8'000'000);
+    const qsizetype samples = (large.size() - 44) / 2;
+    for (const quint32 perSecond : {0u, 1u, 4u, 3999u, 4000u, 32000u, 0xffffffffu}) {
+        qToLittleEndian(perSecond, large.data() + 28);
+        QVERIFY2(AgentVoice::lengthMs(large) >= 0, qPrintable(QString::number(perSecond)));
+        const auto entries = AgentVoice::mouthsOf(large).size();
+        QVERIFY2(entries <= samples / 40, qPrintable(QStringLiteral("%1: %2").arg(perSecond).arg(entries)));
+        QCOMPARE(entries > 0, perSecond >= 4000 && perSecond <= 32000);
+    }
+}
+
+void TestSession::itPointsWithTheSentence()
+{
+    AgentVoice voice;
+    const auto sentence = [](int ms) { return threeParts().left(44 + ms * 32); };
+    const QVector3D pump(1, 2, 3), door(4, 5, 6);
+    voice.say(sentence(150));
+    voice.say(sentence(150), pump);
+    voice.say(sentence(150));
+    voice.say(sentence(150), door);
+    QVERIFY(voice.speaks() && !voice.pointsTo());
+    // It knows what is to come, so that it need not turn away for a moment
+    QVERIFY(voice.pointsAgainIn() > 50 && voice.pointsAgainIn() <= 150);
+    // Not before it is spoken about
+    QTRY_VERIFY(voice.pointsTo() == pump);
+    QVERIFY(voice.pointsAgainIn() > 200 && voice.pointsAgainIn() <= 300);
+    QTRY_VERIFY(voice.pointsTo() == door);
+    QVERIFY(voice.speaks());
+    QCOMPARE(voice.pointsAgainIn(), -1);
+    QTRY_VERIFY(!voice.speaks());
+    // A moment longer
+    QVERIFY(voice.pointsTo() == door);
+    QTRY_VERIFY(!voice.pointsTo());
+    voice.say(sentence(1000), pump);
+    voice.say(sentence(1000), door);
+    voice.hush();
+    QVERIFY(!voice.speaks() && !voice.pointsTo());
+    QCOMPARE(voice.mouth().open, 0.);
 }
 
 QTEST_GUILESS_MAIN(TestSession)

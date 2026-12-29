@@ -814,6 +814,17 @@
     \qmlproperty real SpeechPlayer::volume
     0 to 1, default 1.
 
+    \qmlproperty bool SpeechPlayer::placed
+    Whether the voice is heard from the side \l pan says, for somebody who
+    speaks in a scene. Default false. It holds from the next play() on, and for
+    a WAV of 16 bit that is played as bytes; anything else is heard from the
+    middle.
+
+    \qmlproperty real SpeechPlayer::pan
+    With \l placed: -1 for the left side to 1 for the right one, default 0. The
+    ear on the other side hears it a moment later, weaker and duller. It can
+    change while the voice plays, for a head that turns.
+
     \qmlproperty bool SpeechPlayer::playing
     \readonly
     True from play() to finished().

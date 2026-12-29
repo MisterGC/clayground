@@ -37,7 +37,7 @@ import Clayground.Character3D
 - **Speech** - Voice output (text-to-speech or wav/mp3) with approximate lip-sync
 - **ThoughtBubble** - Simple text bubble for speech/thought display
 
-`Character.roundness` chamfers every box in the figure (`Box3D.bevel` underneath): 0 is the hard-edged original, about 0.3 nearly spherical, for no extra draw calls.
+`Character.roundness` chamfers every box in the figure (`Box3D.bevel` underneath): 0 is the hard-edged original, about 0.3 nearly spherical, for no extra draw calls. `Character.glow` (`Box3D.glow` underneath) shows that much of its own colours without any light, for one that has to be seen in a scene whose lights are not made for it.
 
 ## Usage Examples
 

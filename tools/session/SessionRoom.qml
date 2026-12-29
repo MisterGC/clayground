@@ -266,6 +266,49 @@ QtObject {
         return found ? found.id : 0;
     }
 
+    // ------------------------------------------------------ talking to the agent
+
+    // For somebody in a headset (#762): what was asked and what is answered. The
+    // session puts it onto the stage, and it stays there while a save exchanges
+    // the scene. At a window a widget shows it.
+    readonly property Node agentBoard: Node {
+        visible: room._wordsShow && room._boardStands
+        Loader3D {
+            active: room._wordsShow
+            sourceComponent: AgentBoard {
+                words: room.session.agentWords
+                // Clear of what the app itself has to say
+                lower: !!room.stage && !!room.stage.message
+            }
+        }
+    }
+    readonly property bool _wordsShow: !!stage && stage.tracking === true && !session.wordsAtFigure
+                                       && Object.keys(session.agentWords).length > 0
+    property bool _boardStands: false
+    on_WordsShowChanged: { _boardStands = false; if (_wordsShow) Qt.callLater(_placeBoard); }
+    function _placeBoard() {
+        // A walk on the still screen would end with it
+        if (!_wordsShow || stage.monitorShown) return;
+        stage.placeInFront(agentBoard, 130);
+        _boardStands = true;
+    }
+    // It stands still to be read, and comes along once it is out of sight
+    function _boardIsAway() {
+        if (!_boardStands) return true;
+        const flat = (v) => Qt.vector3d(v.x, 0, v.z);
+        const to = flat(agentBoard.scenePosition.minus(stage.locomotion.headScenePosition()));
+        const ahead = flat(stage.locomotion.origin.sceneRotation.times(stage.head.rotation)
+                                                                .times(Qt.vector3d(0, 0, -1)));
+        const far = to.length();
+        return far < 20 || far > 250
+            || to.normalized().dotProduct(ahead.normalized()) < 0.6;    // 53 degrees
+    }
+    property Timer _boardFollows: Timer {
+        interval: 700; repeat: true
+        running: room._wordsShow
+        onTriggered: if (room._boardIsAway()) room._placeBoard()
+    }
+
     // -------------------------------------------------------------- the others
 
     property Component _shape: Component {
@@ -298,6 +341,14 @@ QtObject {
     // One for each of the seven others there can be. The two that are near the
     // red of one's own beam come last.
     readonly property var _colors: ["#4a90d9", "#5cb270", "#c169c9", "#d9b23a", "#4fb7b3", "#e07a3f", "#d9596a"]
+    function eyesOf(node) {
+        const one = _shapes[node];
+        return one && one.body ? one.body.head.p : null;
+    }
+    function gazeOf(node) {
+        const one = _shapes[node];
+        return one && one.body ? one.body.head.q : null;
+    }
     // By who is there now: after somebody left, their number is another's
     function _freeColor() {
         const taken = Object.values(_shapes).map(one => String(one.color));

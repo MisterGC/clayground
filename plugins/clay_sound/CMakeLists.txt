@@ -61,6 +61,8 @@ set(CPP_SRC
     src/microphone.cpp src/microphone.h
     src/speech_state.cpp src/speech_state.h
     src/speech_recorder.cpp src/speech_recorder.h
+    src/ear_mixer.cpp src/ear_mixer.h
+    src/placed_voice.cpp src/placed_voice.h
     src/speech_player.cpp src/speech_player.h
     src/chiptracker.cpp src/chiptracker.h
     src/chipmood.cpp src/chipmood.h)

@@ -175,6 +175,11 @@ runtime. `labs/CMakeLists.txt` exists only to register the kits' node suites.
   It runs one person's code on another's device: what goes, who gets an answer
   and the question before it are held by `ctest -R session`. An app that links
   `claysession` has to be `DEVELOPMENT`. Manual: `docs/docs/manual/session.md`.
+- `claydojo --agent agent.json --sbx path/Sandbox.qml` lets the person at the window
+  ask an agent by voice (`tools/agent`, `tools/loader/agentmode`): hold Option, speak,
+  let go. The agent's service and the speech service are programs of the user's own;
+  `ctest -R agent` runs the whole way against scripted ones, without a microphone, a
+  sound or a model. Manual: `docs/docs/manual/agent.md`.
 - `tools/quest-run/quest-upload <app> --dry-run` signs a Quest app with the
   owner's release key and checks it against Meta's packaging rules; exit 6 =
   Meta would refuse it. Without `--dry-run` it uploads to Meta: only when the

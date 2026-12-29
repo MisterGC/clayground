@@ -9,7 +9,12 @@ include(clayapp)
 clay_app(xr_live
 
     VERSION 1.0
-    APP_NAME "Clayground Live"
+    # Until the next release beside the one of v2026.16, whose sessions this one
+    # cannot join. With the release both lines go back to
+    #   APP_NAME "Clayground Live"
+    # and the id org.clayground.xr_live (#762).
+    APP_ID org.clayground.xr_live_preview
+    APP_NAME "Clayground Live Preview"
     # For a sandbox that is found on the Wi-Fi with LanRooms
     ANDROID_PERMISSIONS CHANGE_WIFI_MULTICAST_STATE
     MICROPHONE "A sandbox you look at can record what you say."

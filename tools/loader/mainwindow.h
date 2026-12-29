@@ -5,6 +5,7 @@
 #include <QUrl>
 
 class HotReloadContainer;
+class AgentMode;
 class ClayLiveLoader;
 class ClayInspector;
 class ClayAnnotationStore;
@@ -27,6 +28,7 @@ public:
 
     ClayInspector* inspector() const { return m_inspector; }
     SessionMode* session() const { return m_session; }
+    AgentMode* agent() const { return m_agent; }
     
 protected:
     void keyPressEvent(QKeyEvent *event) override;
@@ -63,6 +65,7 @@ private:
     void createOverlays();
     void startXr();
     void startSession();
+    void startAgent();
     void showSandboxName();
     void showAltMessage();
 
@@ -77,6 +80,8 @@ private:
     XrMode* m_xr = nullptr;
     // Only with --share or --join
     SessionMode* m_session = nullptr;
+    // Only with --agent
+    AgentMode* m_agent = nullptr;
     QQuickWidget* m_logOverlay = nullptr;
     QQuickWidget* m_guideOverlay = nullptr;
     QQuickWidget* m_flagOverlay = nullptr;

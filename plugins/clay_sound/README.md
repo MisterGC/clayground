@@ -816,6 +816,10 @@ MouseArea {
   loud it was, `level` while it records.
 - **`SpeechPlayer` plays bytes or a file**, `play(wav)` or `source` and `play()`,
   one at a time. It follows `SoundMixer.voiceVolume`.
+- **A voice can come from a side.** With `placed: true`, `pan` says from which, -1
+  for left to 1 for right, and can change while it plays: set it from where the
+  speaker is and which way the listener looks. It takes a WAV of 16 bit as bytes;
+  anything else is heard from the middle.
 - **With the device's volume at 0 a voice plays to its end and nobody hears it.**
   On Android `SpeechState.deviceVolume` says how loud the device is set, 0 to 1, and
   `silenced` that it is at 0; elsewhere it is -1, not known.

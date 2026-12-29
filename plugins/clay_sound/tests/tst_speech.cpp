@@ -4,15 +4,19 @@
 // sound: a made-up microphone, a WAV file spoken in its place, and playback at
 // volume 0 (CLAY_SOUND_MUTE).
 
+#include "ear_mixer.h"
 #include "engine/pcm_buffer.h"
 #include "microphone.h"
+#include "placed_voice.h"
 #include "speech_format.h"
 #include "speech_player.h"
 #include "speech_recorder.h"
 #include "speech_state.h"
 
+#include <QAudioDevice>
 #include <QAudioOutput>
 #include <QGuiApplication>
+#include <QMediaDevices>
 #include <QMediaPlayer>
 #include <QTemporaryDir>
 #include <QtMath>
@@ -114,6 +118,14 @@ private slots:
     void stopWhileOneSoundReplacesAnother();
     void aHandlerThatAlwaysPlaysIsNotAskedForever();
     void aVolumeOfZeroIsTold();
+
+    void aWavOfAnyServiceIsRead();
+    void whatIsNoWavIsNotPlaced();
+    void theFarEarHearsItLaterAndWeaker();
+    void fromTheMiddleNothingIsChanged();
+    void aHeadThatTurnsMakesNoClick();
+    void aPlacedVoicePlaysToItsEnd();
+    void aPlacedVoiceGivesTheDeviceBack();
 };
 
 void SpeechTest::initTestCase()
@@ -520,6 +532,192 @@ void SpeechTest::aVolumeOfZeroIsTold()
     QTRY_COMPARE(finished.count(), 1);
     hub.setVolumeReader({});
     QCOMPARE(state.deviceVolume(), -1.0);
+}
+
+// What each ear hears of a voice, 16 kHz in and `rate` out
+static std::vector<float> heard(const QByteArray &speech, float pan, int rate = 48000)
+{
+    EarMixer mixer(*readWav(speechWav(speech)), rate);
+    std::vector<float> out;
+    while (!mixer.atEnd()) {
+        out.resize(out.size() + 960);
+        mixer.render(out.data() + out.size() - 960, 480, pan, 1.0f);
+    }
+    return out;
+}
+
+static double power(const std::vector<float> &stereo, int ear)
+{
+    double sum = 0;
+    for (size_t i = size_t(ear); i < stereo.size(); i += 2)
+        sum += double(stereo[i]) * stereo[i];
+    return sum;
+}
+
+void SpeechTest::aWavOfAnyServiceIsRead()
+{
+    const QByteArray speech = tone(300, 0.5, SPEECH_RATE);
+    const auto plain = readWav(speechWav(speech));
+    QVERIFY(plain);
+    QCOMPARE(plain->rate, SPEECH_RATE);
+    QCOMPARE(plain->samples.size(), size_t(speech.size() / 2));
+    // Another part first, and a length that was not known when it was written
+    QByteArray wav = speechWav(speech);
+    wav.insert(36, QByteArray("LIST\x03\0\0\0abc\0", 12));
+    wav.replace(48 + 4, 4, QByteArray("\xff\xff\xff\xff", 4));
+    const auto odd = readWav(wav);
+    QVERIFY(odd);
+    QCOMPARE(odd->samples, plain->samples);
+}
+
+void SpeechTest::whatIsNoWavIsNotPlaced()
+{
+    const QByteArray wav = speechWav(tone(300, 0.1, SPEECH_RATE));
+    QVERIFY(!readWav({}));
+    QVERIFY(!readWav("this is no sound at all"));
+    for (int size = 0; size <= 44; ++size)
+        QVERIFY(!readWav(wav.left(size)));
+    QByteArray eight = wav;
+    eight[34] = 8;
+    QVERIFY(!readWav(eight));
+    QByteArray never = wav;
+    never.replace(24, 4, QByteArray(4, '\0'));
+    QVERIFY(!readWav(never));
+}
+
+void SpeechTest::theFarEarHearsItLaterAndWeaker()
+{
+    // A click, to see when it arrives
+    QByteArray click(SPEECH_RATE / 5 * 2, '\0');
+    reinterpret_cast<qint16 *>(click.data())[800] = 20000;
+    const auto loudest = [](const std::vector<float> &stereo, int ear) {
+        size_t at = size_t(ear);
+        for (size_t i = size_t(ear); i < stereo.size(); i += 2)
+            if (std::abs(stereo[i]) > std::abs(stereo[at])) at = i;
+        return int(at / 2);
+    };
+    for (const float pan : { -1.0f, 1.0f }) {
+        const int near = pan > 0 ? 1 : 0;
+        const auto ears = heard(click, pan);
+        const double late = (loudest(ears, 1 - near) - loudest(ears, near)) / 48000.0;
+        QVERIFY2(late > 0.0005 && late < 0.0009, qPrintable(QString::number(late)));
+        const auto speech = heard(tone(400, 0.5, SPEECH_RATE), pan);
+        const double weaker = 10 * std::log10(power(speech, 1 - near) / power(speech, near));
+        QVERIFY2(weaker < -6 && weaker > -9, qPrintable(QString::number(weaker)));
+        // The head is in the way of high tones above all
+        const auto hiss = heard(tone(5000, 0.5, SPEECH_RATE), pan);
+        QVERIFY(10 * std::log10(power(hiss, 1 - near) / power(hiss, near)) < weaker - 5);
+    }
+    // Halfway to the side is in between
+    const auto half = heard(tone(400, 0.5, SPEECH_RATE), 0.5f);
+    const double weaker = 10 * std::log10(power(half, 0) / power(half, 1));
+    QVERIFY(weaker < -2 && weaker > -5);
+}
+
+void SpeechTest::fromTheMiddleNothingIsChanged()
+{
+    const QByteArray speech = tone(700, 0.3, SPEECH_RATE);
+    const auto *at = reinterpret_cast<const qint16 *>(speech.constData());
+    const auto ears = heard(speech, 0.0f, SPEECH_RATE);
+    for (qsizetype i = 0; i < speech.size() / 2; ++i) {
+        QCOMPARE(ears[size_t(2 * i)], at[i] / 32768.0f);
+        QCOMPARE(ears[size_t(2 * i + 1)], at[i] / 32768.0f);
+    }
+}
+
+void SpeechTest::aHeadThatTurnsMakesNoClick()
+{
+    EarMixer mixer(*readWav(speechWav(tone(200, 1.0, SPEECH_RATE))), 48000);
+    std::vector<float> all;
+    for (int i = 0; i < 40; ++i) {
+        all.resize(all.size() + 960);
+        mixer.render(all.data() + all.size() - 960, 480, i % 8 < 4 ? -1.0f : 1.0f, i % 6 < 3 ? 1.0f : 0.5f);
+    }
+    // The steepest there is in this tone, and a little for what moves
+    const float steepest = float(2 * M_PI * 200 / 48000) * 0.5f;
+    for (size_t i = 2; i < all.size(); ++i)
+        QVERIFY2(std::abs(all[i] - all[i - 2]) < steepest * 2, qPrintable(QString::number(i)));
+}
+
+// Without a device, as on a runner of CI, the media player takes it
+void SpeechTest::aPlacedVoicePlaysToItsEnd()
+{
+    SpeechPlayer player;
+    player.setPlaced(true);
+    player.setPan(3);
+    QCOMPARE(player.pan(), 1.0);
+    QSignalSpy finished(&player, &SpeechPlayer::finished);
+    const QByteArray wav = speechWav(tone(440, 0.4, SPEECH_RATE));
+    player.play(wav);
+    QVERIFY(player.playing());
+    player.setPan(-0.5);
+    QTRY_COMPARE(finished.count(), 1);
+    QCOMPARE(finished.at(0).at(0).toBool(), true);
+    QCOMPARE(player.error(), "");
+    // Stopped, and replaced by the next one
+    player.play(wav);
+    player.stop();
+    QCOMPARE(finished.count(), 2);
+    QCOMPARE(finished.at(1).at(0).toBool(), false);
+    player.play(wav);
+    player.play(wav);
+    QCOMPARE(finished.count(), 3);
+    QTRY_COMPARE(finished.count(), 4);
+    QCOMPARE(finished.at(3).at(0).toBool(), true);
+    // One that cannot be placed is played all the same
+    player.setSource(QUrl::fromLocalFile(CLAY_SOUND_DEMO_WAV));
+    player.play();
+    QTRY_COMPARE(finished.count(), 5);
+    QCOMPARE(finished.at(4).at(0).toBool(), true);
+}
+
+// However it ends. A phone or a headset gives an app 40 streams and no more.
+void SpeechTest::aPlacedVoiceGivesTheDeviceBack()
+{
+    SpeechPlayer player;
+    player.setPlaced(true);
+    QSignalSpy finished(&player, &SpeechPlayer::finished);
+    int most = 0;
+    QTimer often;
+    connect(&often, &QTimer::timeout, this, [&most] { most = std::max(most, PlacedVoice::openStreams()); });
+    often.start(1);
+
+    const QByteArray brief = speechWav(tone(440, 0.03, SPEECH_RATE)), lengthy = speechWav(tone(440, 5, SPEECH_RATE));
+    for (int i = 1; i <= 15; ++i) {
+        player.play(brief);
+        QTRY_COMPARE(finished.count(), i);
+        QVERIFY(finished.last().at(0).toBool());
+    }
+    QTRY_COMPARE(PlacedVoice::openStreams(), 0);
+
+    finished.clear();
+    for (int i = 1; i <= 15; ++i) {
+        player.play(lengthy);
+        QTest::qWait(i % 3 * 40);
+        player.stop();
+        QCOMPARE(finished.count(), i);
+    }
+    QTRY_COMPARE(PlacedVoice::openStreams(), 0);
+
+    for (int i = 1; i <= 15; ++i) {
+        player.play(lengthy);
+        QTest::qWait(i % 3 * 40);
+    }
+    // The last one is still there, where there is a device at all
+    QTRY_VERIFY(PlacedVoice::openStreams() <= 1);
+    player.stop();
+    QTRY_COMPARE(PlacedVoice::openStreams(), 0);
+
+    // And one that goes with its player
+    {
+        SpeechPlayer other;
+        other.setPlaced(true);
+        other.play(lengthy);
+        QTest::qWait(100);
+    }
+    QTRY_COMPARE(PlacedVoice::openStreams(), 0);
+    if (!QMediaDevices::defaultAudioOutput().isNull())
+        QVERIFY2(most >= 1 && most <= 3, qPrintable(QString::number(most)));
 }
 
 QTEST_MAIN(SpeechTest)

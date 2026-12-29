@@ -47,6 +47,33 @@ Item {
     Build { id: thinFixed;  mass: 0.0; muscle: 0.0; handBuildResponse: 0.0 }
     Build { id: heavyFixed; mass: 1.0; muscle: 1.0; handBuildResponse: 0.0 }
 
+    // Seen without a light (#763)
+    Build { id: glowing; mass: 0.5; muscle: 0.5; glow: 0.4; detail: Character.Detail.High }
+
+    TestCase {
+        name: "Glow"
+        when: windowShown
+
+        function parts(node, out) {
+            for (const child of node.children) {
+                if (child.glow !== undefined) out.push(child.glow)
+                parts(child, out)
+            }
+            return out
+        }
+
+        function test_every_part_has_it() {
+            // The face and the fingers too: one that is left out is a hole
+            const lit = parts(glowing, [])
+            verify(lit.length > 40, lit.length)
+            for (const glow of lit) fuzzyCompare(glow, 0.4, 1e-6)
+            glowing.glow = 0.1
+            for (const glow of parts(glowing, [])) fuzzyCompare(glow, 0.1, 1e-6)
+            // And nobody who did not ask
+            for (const glow of parts(neutral, [])) compare(glow, 0)
+        }
+    }
+
     TestCase {
         name: "HandBuild"
         when: windowShown

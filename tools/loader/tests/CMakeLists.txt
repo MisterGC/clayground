@@ -48,6 +48,20 @@ add_executable(tst_annotations
     ../hotreloadcontainer.h
     ../mainwindow.cpp
     ../mainwindow.h
+    ../agentmode.cpp
+    ../agentmode.h
+    ../agentglide.cpp
+    ../agentglide.h
+    ../agentplace.cpp
+    ../agentplace.h
+    ../agentpresence.cpp
+    ../agentpresence.h
+    ../agentstay.cpp
+    ../agentstay.h
+    ../agentview.cpp
+    ../agentview.h
+    ../talkkey.cpp
+    ../talkkey.h
     ../retroeffect.cpp
     ../retroeffect.h
     ../notecard.cpp
@@ -79,6 +93,7 @@ target_link_libraries(tst_annotations PRIVATE
     claytoolscommon
     clayscene
     claysession
+    clayagent
     Qt6::Core
     Qt6::Test
     Qt6::Quick
@@ -117,6 +132,20 @@ if(NOT WIN32)
         ../hotreloadcontainer.h
         ../mainwindow.cpp
         ../mainwindow.h
+        ../agentmode.cpp
+        ../agentmode.h
+        ../agentglide.cpp
+        ../agentglide.h
+        ../agentplace.cpp
+        ../agentplace.h
+        ../agentpresence.cpp
+        ../agentpresence.h
+        ../agentstay.cpp
+        ../agentstay.h
+        ../agentview.cpp
+        ../agentview.h
+        ../talkkey.cpp
+        ../talkkey.h
         ../retroeffect.cpp
         ../retroeffect.h
         ../notecard.cpp
@@ -142,6 +171,7 @@ if(NOT WIN32)
         claytoolscommon
         clayscene
         claysession
+        clayagent
         Qt6::Core
         Qt6::Test
         Qt6::Quick
@@ -168,6 +198,148 @@ if(NOT WIN32)
         ENVIRONMENT "CLAY_SOUND_MUTE=1;QT_DISABLE_SHADER_DISK_CACHE=1"
         PROCESSORS 3
         TIMEOUT 180
+    )
+endif()
+
+# --- Talking to an agent (#761) at the real window, with a sandbox that is
+# loaded again: scripted services, a file in place of the microphone, playback at
+# volume 0. In bin/, for Clayground.Sound; not on Windows, as above (#192) ---
+if(NOT WIN32 AND TARGET clayagent_scripted)
+    add_executable(tst_agent_mode
+        tst_agent_mode.cpp
+        ../agentmode.cpp
+        ../agentmode.h
+        ../agentglide.cpp
+        ../agentglide.h
+        ../agentplace.cpp
+        ../agentplace.h
+        ../agentpresence.cpp
+        ../agentpresence.h
+        ../agentstay.cpp
+        ../agentstay.h
+        ../agentview.cpp
+        ../agentview.h
+        ../clayannotationstore.cpp
+        ../clayannotationstore.h
+        ../clayinspector.cpp
+        ../clayinspector.h
+        ../claycontrols.cpp
+        ../claycontrols.h
+        ../clayliveloader.cpp
+        ../clayliveloader.h
+        ../hotreloadcontainer.cpp
+        ../hotreloadcontainer.h
+        ../mainwindow.cpp
+        ../mainwindow.h
+        ../retroeffect.cpp
+        ../retroeffect.h
+        ../notecard.cpp
+        ../notecard.h
+        ../sessionmode.cpp
+        ../sessionmode.h
+        ../sessionpage.cpp
+        ../sessionpage.h
+        ../talkkey.cpp
+        ../talkkey.h
+        ../viewplace.cpp
+        ../viewplace.h
+        ../xrmode.cpp
+        ../xrmode.h
+        ../qmlres.qrc
+    )
+    set_target_properties(tst_agent_mode PROPERTIES AUTOMOC ON AUTORCC ON)
+    target_compile_definitions(tst_agent_mode PRIVATE CLAY_LOADER_VERSION="${CLAYGROUND_PROJECT_VERSION}")
+    target_include_directories(tst_agent_mode PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/..)
+    target_link_libraries(tst_agent_mode PRIVATE
+        claytoolscommon
+        clayscene
+        claysession
+        clayagent
+        clayagent_scripted
+        Qt6::Core
+        Qt6::Test
+        Qt6::Quick
+        Qt6::Qml
+        Qt6::QuickControls2
+        Qt6::QuickWidgets
+        Qt6::Sql
+        Qt6::Widgets
+    )
+    add_dependencies(tst_agent_mode clay_qml_modules)
+    add_test(NAME loader_agent COMMAND tst_agent_mode)
+    # Where the character stands goes by what is drawn, so once in a real window
+    add_test(NAME loader_agent_render COMMAND tst_agent_mode onScreenItStandsWhereItIsSeen
+        onScreenItStandsBesideATable)
+    set_tests_properties(loader_agent_render PROPERTIES
+        LABELS "integration;render;tools/agent"
+        ENVIRONMENT "CLAY_SOUND_MUTE=1;QT_DISABLE_SHADER_DISK_CACHE=1"
+        PROCESSORS 2
+        TIMEOUT 120
+    )
+    set_tests_properties(loader_agent PROPERTIES
+        LABELS "integration;tools/agent;plugins/clay_sound"
+        ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software;CLAY_SOUND_MUTE=1"
+        # Three minutes on a quiet machine: what its body does takes as long as it takes
+        TIMEOUT 450
+    )
+endif()
+
+# --- An agent in a session (#762): the window with --share --agent, and two guests
+# in processes of their own, one of them Clayground Live with its real stage. As
+# the two tests above, and only with Qt's VR module ---
+if(NOT WIN32 AND TARGET clayagent_scripted AND TARGET ClayXr)
+    set(_live ${CMAKE_SOURCE_DIR}/tools/xr-live)
+    get_target_property(_loader_sources tst_agent_mode SOURCES)
+    list(REMOVE_ITEM _loader_sources tst_agent_mode.cpp)
+    add_executable(tst_session_agent
+        tst_session_agent.cpp
+        ${_loader_sources}
+        ${_live}/joining.cpp
+        ${_live}/joining.h
+        ${_live}/livescene.cpp
+        ${_live}/livescene.h
+    )
+    set_target_properties(tst_session_agent PROPERTIES AUTOMOC ON AUTORCC ON)
+    target_compile_definitions(tst_session_agent PRIVATE
+        XR_LIVE_DIR="${_live}"
+        CLAY_LOADER_VERSION="${CLAYGROUND_PROJECT_VERSION}"
+    )
+    target_include_directories(tst_session_agent PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/.. ${_live})
+    target_link_libraries(tst_session_agent PRIVATE
+        claytoolscommon
+        clayscene
+        claysession
+        clayagent
+        clayagent_scripted
+        Qt6::Core
+        Qt6::Test
+        Qt6::Quick
+        Qt6::Qml
+        Qt6::QuickControls2
+        Qt6::QuickWidgets
+        Qt6::Sql
+        Qt6::Widgets
+    )
+    add_dependencies(tst_session_agent clay_qml_modules)
+    # Six, so that none is long: with an agent, its character, where it goes, the language and
+    # the web, how long its text is there, and what a session is without one
+    add_test(NAME loader_session_agent COMMAND tst_session_agent
+        askedInAHeadsetAndHeardByAll theQuestionSaysWhatTheHeadsetPointsAt aSaveCutsNothingOff onlyTheHostAsks
+        theMarkStaysWithTheHeadset theAgentGoesAndTheSessionStays)
+    add_test(NAME loader_session_agent_character COMMAND tst_session_agent everybodySeesOneCharacter itComesAlongWithWhoAsks
+        itComesAlongWhileTheAnswerGoesOn)
+    add_test(NAME loader_session_agent_place COMMAND tst_session_agent theyLookAroundWhereTheyArrive theyTurnRoundBeforeAWall
+        theyLookAtAMachineOnAWall)
+    add_test(NAME loader_session_agent_choices COMMAND tst_session_agent
+        theLanguageOfTheHeadsetsScene theSceneIsSwitchedFromTheHeadset theSettingsFileIsAMatterOfTheHost everybodyReadsThatItSearches)
+    add_test(NAME loader_session_agent_text COMMAND tst_session_agent
+        aRefusalCanBeReadWhileTheAnswerGrows theTextComesAlong theTextGoesByItself)
+    add_test(NAME loader_session_no_agent COMMAND tst_session_agent twoHeadsetsWithoutAnAgent)
+    set_tests_properties(loader_session_agent loader_session_agent_character loader_session_agent_place loader_session_agent_choices loader_session_agent_text loader_session_no_agent PROPERTIES
+        LABELS "network;integration;tools/agent;tools/xr-live;tools/session;plugins/clay_network;plugins/clay_sound;plugins/clay_xr"
+        ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software;CLAY_SOUND_MUTE=1;QT_DISABLE_SHADER_DISK_CACHE=1"
+        PROCESSORS 3
+        TIMEOUT 240
     )
 endif()
 
