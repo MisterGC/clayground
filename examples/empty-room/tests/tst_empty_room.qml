@@ -1,0 +1,336 @@
+// (c) Clayground Contributors - MIT License, see "LICENSE" file
+//
+// The empty room (#789): what its list names stands in it, a part with a mistake
+// takes nothing else away, every example of agent.md loads as a part, and what is
+// made for a hand can be operated by the mouse and by a trigger.
+
+import QtQuick
+import QtQuick3D
+import QtTest
+import Clayground.Common
+import Clayground.Text
+import "../kit"
+import ".."
+
+Item {
+    id: top
+    width: 640; height: 480
+
+    TextReader { id: reader }
+    Component { id: roomComponent; Room { folder: Qt.resolvedUrl("parts/") } }
+    Component { id: sandboxComponent; Sandbox { anchors.fill: undefined; width: 640; height: 480 } }
+    Node { id: scene }
+
+    // The headset's side, as Room and Hands use it
+    Component {
+        id: headsetComponent
+        Node {
+            id: headset
+            signal triggerPressed(string hand)
+            signal triggerReleased(string hand)
+            property Node leftHand: Node { parent: headset }
+            property Node rightHand: Node { parent: headset }
+            property QtObject laser: QtObject {
+                property var object: null
+                property vector3d position
+                signal moved()
+            }
+            property QtObject locomotion: QtObject {
+                function headScenePosition() { return Qt.vector3d(5, 160, 250); }
+            }
+            property bool encodesColors: false
+            property var answer: null
+            function rayPick(from, direction) { return answer; }
+        }
+    }
+
+    Component { id: slideComponent; Slide { from: 0; to: 10; length: 100 } }
+    Component { id: toggleComponent; Toggle {} }
+    Component { id: buttonComponent; PushButton { property int clicks: 0; onClicked: ++clicks } }
+    Component { id: carryComponent; Carry { Model { objectName: "Load"; source: "#Cube" } } }
+    Component { id: handsComponent; Hands {} }
+
+    TestCase {
+        name: "EmptyRoom"
+        when: windowShown
+
+        // But for Qt's own word that this platform draws no 3D
+        function init() { failOnWarning(/^(?!.*(QSGRendererInterface|QRhi))/); }
+
+        function room(shown) { return createTemporaryObject(roomComponent, scene, { shown: shown }); }
+        function find(node, name) {
+            if (node.objectName === name) return node;
+            for (const child of node.children) {
+                const found = find(child, name);
+                if (found) return found;
+            }
+            return null;
+        }
+        function firstModel(node) {
+            if (node instanceof Model) return node;
+            for (const child of node.children) {
+                const found = firstModel(child);
+                if (found) return found;
+            }
+            return null;
+        }
+
+        // ------------------------------------------------ the room
+
+        function test_it_is_empty_at_first() {
+            const s = createTemporaryObject(sandboxComponent, top);
+            compare(Object.keys(s.room.parts), []);
+            compare(s.room.mistakes.length, 0);
+            verify(s.room.floor.pickable, "else nobody stands on it, the agent's character neither");
+            verify(s.view.camera, "a tool starts people there");
+            compare(s.walker.headScenePosition().z, 300);
+        }
+
+        function test_what_the_list_names_is_there() {
+            const r = room(["RedBall", "Table"]);
+            compare(Object.keys(r.parts), ["RedBall", "Table"]);
+            compare(r.parts.RedBall.objectName, "Red ball", "called like its file");
+            compare(r.parts.Table.objectName, "Kitchen table", "or as it calls itself");
+            verify(find(r, "Skin"));
+        }
+
+        function test_the_list_may_be_written_loosely() {
+            compare(Object.keys(room(["parts/RedBall.qml", "RedBall"]).parts), ["RedBall"]);
+        }
+
+        function test_a_mistake_leaves_the_others_data() {
+            return [
+                { tag: "cut off", name: "Unfinished", says: /line|token|Expected/i },
+                { tag: "a type that is not there", name: "UnknownType", says: /Teapot3D/ },
+                { tag: "nothing for a scene", name: "Flat", says: /has to be a Node/ },
+                { tag: "no file", name: "Nowhere", says: /Nowhere\.qml/ },
+            ];
+        }
+        function test_a_mistake_leaves_the_others(data) {
+            ignoreWarning(new RegExp("empty-room: " + data.name + " is left out"));
+            if (data.name === "Flat") ignoreWarning(/graphical object was not placed/i);
+            const r = room(["RedBall", data.name, "Table"]);
+            compare(Object.keys(r.parts), ["RedBall", "Table"]);
+            verify(r.floor && r.physics);
+            compare(r.mistakes.length, 1);
+            compare(r.mistakes[0].name, data.name);
+            verify(data.says.test(r.mistakes[0].reason), r.mistakes[0].reason);
+            verify(!/file:/.test(r.mistakes[0].reason), "no folders: " + r.mistakes[0].reason);
+            // How an agent hears of it, see canBeTold() in tools/scene/claythings.cpp
+            const names = [];
+            const look = node => { if (node.objectName) names.push(node.objectName); for (const c of node.children) look(c); };
+            look(r);
+            const told = names.filter(n => n.startsWith("Mistake in " + data.name + ": "));
+            compare(told.length, 1, names.join(", "));
+            verify(told[0].length <= 100 && !/[\[\]\n]/.test(told[0]) && told[0] === told[0].trim(), told[0]);
+        }
+
+        function test_the_floor_says_where_it_is_pointed_at() {
+            const r = room([]);
+            r.pointAtFloor(Qt.vector3d(119.6, 0, -40.2), Qt.vector3d(0, 165, 300));
+            compare(r.floor.objectName, "Floor at x 120, z -40, asked from x 0, z 300");
+            r.pointAtFloor(null);
+            compare(r.floor.objectName, "Floor");
+        }
+
+        function test_i_walk_and_look_around_in_a_window() {
+            const s = createTemporaryObject(sandboxComponent, top);
+            // No ray without a picture: the floor, made up
+            s.walker.castRay = (from, direction, length) => {
+                const far = direction.y < 0 ? -from.y / direction.y : Infinity;
+                return far <= length ? { hit: true, distance: far, position: from.plus(direction.times(far)),
+                                         normal: Qt.vector3d(0, 1, 0) } : { hit: false };
+            };
+            keyPress(Qt.Key_W);
+            tryVerify(() => s.walker.headScenePosition().z < 200, 5000);
+            keyRelease(Qt.Key_W);
+            const z = s.walker.headScenePosition().z;
+            fuzzyCompare(s.walker.headScenePosition().x, 0, 0.5);
+            mousePress(s, 300, 200);
+            mouseMove(s, 300 - 600 / 4, 200);
+            mouseMove(s, 300 - 600 / 2, 200);
+            mouseRelease(s, 0, 200);
+            compare(s.yaw, -45);
+            keyPress(Qt.Key_W);
+            tryVerify(() => s.walker.headScenePosition().x > 50, 5000);
+            keyRelease(Qt.Key_W);
+            verify(s.walker.headScenePosition().z < z, "I go where I look");
+        }
+
+        function test_a_reload_leaves_me_where_i_am() {
+            const s = sandboxComponent.createObject(top);
+            s.yaw = 40;
+            s.pitch = -20;
+            s.walker.placeHead(Qt.vector3d(120, 0, -80), 85);
+            const turned = s.walker.origin.eulerRotation.y;
+            const was = JSON.parse(JSON.stringify(Clayground.captureState()));
+            s.destroy();
+            wait(0);
+            const next = createTemporaryObject(sandboxComponent, top);
+            Clayground.applyState(was);
+            const at = next.walker.headScenePosition();
+            compare([Math.round(at.x), Math.round(at.z)], [120, -80]);
+            compare([next.yaw, next.pitch], [40, -20]);
+            fuzzyCompare(next.walker.origin.eulerRotation.y, turned, 0.01);
+        }
+
+        // ------------------------------------------------ what the agent is told
+
+        function examples() {
+            const text = reader.read(Qt.resolvedUrl("../agent.md"));
+            compare(reader.error, "");
+            const block = /```qml\n([\s\S]*?)```/g, found = [];
+            for (let m = block.exec(text); m; m = block.exec(text)) found.push(m[1]);
+            return found;
+        }
+        function test_every_example_loads_data() {
+            return examples().map(code => ({ tag: /objectName: "([^"]+)"/.exec(code)[1], code: code }));
+        }
+        function test_every_example_loads(data) {
+            const r = room([]);
+            const part = Qt.createQmlObject(data.code, r, Qt.resolvedUrl("../parts/Example.qml"));
+            verify(part instanceof Node);
+            verify(part.objectName !== "");
+            // Whatever it does over time, it does without a warning
+            wait(300);
+            // "pickable: true on every Model", and somebody will copy it
+            const look = node => {
+                if (node instanceof Model && node.source.toString().startsWith("#"))
+                    verify(node.pickable, data.tag + ": " + node.source + " " + node.objectName);
+                for (const child of node.children) look(child);
+            };
+            look(part);
+            part.destroy();
+            wait(0);
+        }
+        function test_there_is_an_example_for_everything() {
+            const all = examples().join("\n");
+            for (const what of ["#Cube", "#Sphere", "#Cylinder", "#Cone", "Box3D", "Poly3D", "Line3D", "Sign", "NumberAnimation",
+                                "FrameAnimation", "DynamicRigidBody", "PushButton", "Toggle", "Slide", "Carry", "Gauge", "Plot2D"])
+                verify(all.includes(what + (what[0] === "#" ? '"' : " ")), what);
+        }
+
+        function test_what_falls_lands_on_the_floor() {
+            const r = room([]);
+            const tower = Qt.createQmlObject(examples().find(c => c.includes("component Block")), r,
+                                             Qt.resolvedUrl("../parts/Tower.qml"));
+            const ball = find(tower, "Ball");
+            tryVerify(() => ball.position.y < 100, 5000);
+            wait(1500);
+            verify(ball.position.y > 10, "it is still there: " + ball.position.y);
+            tower.destroy();
+            wait(0);
+        }
+
+        // ------------------------------------------------ by hand
+
+        // Hands whose ray meets the first model of a handle
+        function handsOn(handle, at) {
+            const hit = { objectHit: firstModel(handle), scenePosition: at || handle.scenePosition };
+            return createTemporaryObject(handsComponent, top, { cast: () => hit });
+        }
+        readonly property vector3d eye: Qt.vector3d(0, 9, 100)
+        function towards(x, y, z) { return Qt.vector3d(x, y, z).minus(eye).normalized(); }
+
+        function test_a_button_and_a_switch() {
+            const button = createTemporaryObject(buttonComponent, scene);
+            let hands = handsOn(button);
+            verify(hands.take("mouse", eye, towards(0, 0, 0)));
+            verify(button.held);
+            verify(!handsOn(button).take("left", eye, towards(0, 0, 0)), "one hand at a time");
+            hands.letGo("mouse");
+            verify(!button.held);
+            compare(button.clicks, 1);
+            button.usable = false;
+            verify(!hands.take("mouse", eye, towards(0, 0, 0)));
+
+            const toggle = createTemporaryObject(toggleComponent, scene);
+            hands = handsOn(toggle);
+            for (const on of [true, false]) {
+                hands.take("mouse", eye, towards(0, 0, 0));
+                hands.letGo("mouse");
+                compare(toggle.on, on);
+            }
+        }
+
+        function test_a_slide_follows_the_hand_data() {
+            return [ { tag: "as it stands", turn: 0 }, { tag: "turned to the side", turn: 90 } ];
+        }
+        function test_a_slide_follows_the_hand(data) {
+            const holder = Qt.createQmlObject("import QtQuick3D; Node {}", scene);
+            holder.eulerRotation = Qt.vector3d(0, data.turn, 0);
+            const slide = createTemporaryObject(slideComponent, holder, { value: 5 });
+            const hands = handsOn(slide);
+            const inScene = p => holder.mapPositionToScene(p);
+            const from = inScene(Qt.vector3d(0, 60, 100));
+            const to = x => inScene(Qt.vector3d(x, 9, 0)).minus(from).normalized();
+            verify(hands.take("mouse", from, to(4)));
+            compare(slide.value, 5, "taken beside its middle it does not jump");
+            hands.move("mouse", from, to(24));
+            fuzzyCompare(slide.value, 7, 0.01);
+            hands.move("mouse", from, to(500));
+            compare(slide.value, 10);
+            slide.step = 2.5;
+            hands.move("mouse", from, to(-20));
+            compare(slide.value, 2.5);
+            hands.letGo("mouse");
+            hands.move("mouse", from, to(50));
+            compare(slide.value, 2.5, "let go");
+            holder.destroy();
+        }
+
+        function test_something_is_carried() {
+            const thing = createTemporaryObject(carryComponent, scene, { position: Qt.vector3d(0, 50, 0) });
+            const hands = handsOn(thing, Qt.vector3d(0, 59, 0));
+            const from = Qt.vector3d(0, 59, 200);
+            hands.take("mouse", from, Qt.vector3d(0, 0, -1));
+            hands.move("mouse", from, Qt.vector3d(1, 0, 0));
+            compare([thing.position.x, thing.position.y, thing.position.z].map(Math.round), [200, 50, 200]);
+            hands.move("mouse", from, Qt.vector3d(0, -1, 0));
+            compare(thing.position.y, 0, "not through the floor");
+        }
+
+        function test_a_box_that_falls_is_picked_up_and_dropped() {
+            const r = room([]);
+            const tower = Qt.createQmlObject(examples().find(c => c.includes("component Block")), r,
+                                             Qt.resolvedUrl("../parts/Tower.qml"));
+            const block = find(tower, "Upper block"), grip = Array.from(block.children).find(c => c.isHandle);
+            wait(200);
+            const at = block.scenePosition.plus(Qt.vector3d(0, 0, 0)), hands = handsOn(grip, at);   // a value, not where it is later
+            const from = at.plus(Qt.vector3d(0, 0, 200)), ahead = Qt.vector3d(0, 0, -1);
+            hands.take("mouse", from, ahead);
+            hands.move("mouse", from.plus(Qt.vector3d(150, 60, 0)), ahead);
+            tryVerify(() => block.position.y > at.y + 50 && block.position.x > at.x + 140, 5000);
+            hands.letGo("mouse");
+            tryVerify(() => block.position.y < 17, 5000);
+            verify(block.position.x > at.x + 100 && block.position.y > 14, String(block.position));
+            tower.destroy();
+            wait(0);
+        }
+
+        // As XrStage takes a scene over: the room moves into the headset's view
+        function test_in_a_headset_the_trigger_operates() {
+            const r = room([]);
+            compare(r.headset, null);
+            const headset = createTemporaryObject(headsetComponent, scene);
+            r.parent = headset;
+            compare(r.headset, headset);
+            const slide = createTemporaryObject(slideComponent, r, { value: 5 });
+            headset.answer = { objectHit: firstModel(slide), scenePosition: slide.scenePosition };
+            headset.rightHand.position = Qt.vector3d(0, 9, 100);
+            headset.triggerPressed("right");
+            verify(slide.held);
+            headset.rightHand.eulerRotation = Qt.vector3d(0, -Math.atan(0.2) * 180 / Math.PI, 0);
+            tryVerify(() => Math.abs(slide.value - 7) < 0.05, 2000);
+            headset.triggerReleased("right");
+            verify(!slide.held);
+
+            headset.laser.object = r.floor;
+            headset.laser.position = Qt.vector3d(60, 0, 20);
+            headset.laser.moved();
+            compare(r.floor.objectName, "Floor at x 60, z 20, asked from x 5, z 250");
+            r.parent = scene;
+            compare(r.headset, null);
+        }
+    }
+}
