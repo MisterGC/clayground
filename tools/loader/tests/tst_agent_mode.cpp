@@ -153,6 +153,8 @@ private slots:
     void theTextStandsOverItsHead();
     void onScreenItStandsWhereItIsSeen_data();
     void onScreenItStandsWhereItIsSeen();
+    void onScreenItStandsBesideATable_data();
+    void onScreenItStandsBesideATable();
 
 private:
     void startIn3D();
@@ -1872,6 +1874,72 @@ Item {
     QVERIFY2(figure()->pose().at != there, qPrintable(at()));
     const QPointF seen = pixel(figure()->pose().at + QVector3D(0, figure()->pose().size, 0));
     QVERIFY(QRectF(0, 0, view->width(), view->height()).contains(seen));
+}
+
+void TestAgentMode::onScreenItStandsBesideATable_data()
+{
+    QTest::addColumn<QByteArray>("shape");
+    QTest::addColumn<bool>("marked");       // the table; the floor is
+    QTest::newRow("a table") << QByteArray("y: 72; scale: Qt.vector3d(1.6, 0.05, 0.9)") << true;
+    QTest::newRow("a block") << QByteArray("y: 37; scale: Qt.vector3d(1.6, 0.74, 0.9)") << true;
+    QTest::newRow("a block that is not marked") << QByteArray("y: 37; scale: Qt.vector3d(1.6, 0.74, 0.9)") << false;
+}
+
+// Rays that meet real models, from above and through a table. They go on and ask,
+// and where it would stand beside them is one.
+void TestAgentMode::onScreenItStandsBesideATable()
+{
+    if (QGuiApplication::platformName() == "offscreen" || QGuiApplication::platformName() == "minimal")
+        QSKIP("nothing is drawn here");
+    QFETCH(QByteArray, shape);
+    QFETCH(bool, marked);
+    write(m_dir->filePath("one/Sandbox.qml"), QByteArray(R"(import QtQuick
+import QtQuick3D
+Item {
+    property int version: 1
+    readonly property alias eye: eye
+    function told() { return "" }
+    View3D {
+        anchors.fill: parent
+        camera: eye
+        PerspectiveCamera { id: eye; y: 160; z: 1500; eulerRotation.x: -20 }
+        DirectionalLight { eulerRotation.x: -50 }
+        Model { source: "#Rectangle"; eulerRotation.x: -90; scale: Qt.vector3d(40, 40, 1); pickable: true
+                materials: PrincipledMaterial { baseColor: "#7d8a72" } }
+        Model { source: "#Cube"; x: 80; z: 230; SHAPE; pickable: MARKED
+                materials: PrincipledMaterial { baseColor: "#a0522d" } }
+    }
+}
+)").replace("SHAPE", shape).replace("MARKED", marked ? "true" : "false"));
+    m_loader = std::make_unique<ClayLiveLoader>();
+    m_loader->addSandboxes({m_dir->filePath("one/Sandbox.qml")});
+    m_loader->setSbxIndex(0);
+    QString error;
+    // With a size of its own it goes where it does for somebody in a headset, and not
+    // where it fits the picture
+    AgentSettings settings = AgentSettings::read(settingsFile(*m_dir, m_agent->port(), m_speech->port()), &error);
+    QCOMPARE(error, "");
+    settings.characterSize = 125;
+    m_loader->setAgent(settings);
+    m_window = std::make_unique<MainWindow>(m_loader.get());
+    m_window->resize(1200, 860);
+    m_window->show();
+    QTRY_VERIFY(line().startsWith("Hold "));
+    QTRY_VERIFY(figure()->character());
+    QTest::qWait(200);
+    QVERIFY((figure()->pose().at - QVector3D(80, 0, 1280)).length() < 1);
+    root()->property("eye").value<QObject*>()->setProperty("position", QVector3D(0, 160, 450));
+    QTest::qWait(200);
+    press(TalkKey::kKey);
+    QTest::qWait(100);
+    release(TalkKey::kKey);
+    QTRY_VERIFY_WITH_TIMEOUT(figure()->pose().at.z() < 1000 && !figure()->glides(), 8000);
+    QTest::qWait(300);
+    const auto pose = figure()->pose();
+    const QString at = QStringLiteral("%1 %2 %3, %4 high").arg(pose.at.x()).arg(pose.at.y()).arg(pose.at.z()).arg(pose.size);
+    QVERIFY2(qAbs(pose.at.y()) < 1, qPrintable(at));
+    QCOMPARE(pose.size, 125);
+    QVERIFY2(std::abs(pose.at.x() - 80) > 80 || std::abs(pose.at.z() - 230) > 45, qPrintable(at));
 }
 
 void TestAgentMode::atTheEdgeOfThePicture_data()
