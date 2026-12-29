@@ -4,7 +4,7 @@ project(clayliveloader LANGUAGES CXX)
 set(CMAKE_INCLUDE_CURRENT_DIR ON)
 set(CMAKE_AUTOMOC ON)
 set(CMAKE_AUTORCC ON)
-find_package(Qt6 REQUIRED COMPONENTS Core Quick QuickControls2 QuickWidgets Sql Qml)
+find_package(Qt6 REQUIRED COMPONENTS Core Quick QuickControls2 QuickWidgets Qml)
 
 add_executable(${PROJECT_NAME}
     main.cpp
@@ -66,7 +66,6 @@ PRIVATE
   Qt::Quick
   Qt::QuickControls2
   Qt::QuickWidgets
-  Qt::Sql
   Qt::Qml
 )
 
