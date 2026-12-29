@@ -4,6 +4,7 @@
 #include "clayliveloader.h"
 #include "clayinspector.h"
 #include "mainwindow.h"
+#include <clayutf8.h>
 #include <QApplication>
 #include <QCommandLineParser>
 #include <QDebug>
@@ -18,7 +19,7 @@ void applyCliArgsToLoader(QCommandLineParser& parser, ClayLiveLoader& loader)
     auto const isMessageMode = parser.isSet(MESSAGE_ARG);
     auto const sessionError = sessionArgsError(parser);
     if (!sessionError.isEmpty()) {
-        fprintf(stderr, "%s\n", qPrintable(sessionError));
+        ClayUtf8::printErr(sessionError);
         ::exit(1);
     }
     auto const isSbxMode = parser.isSet(DYN_IMPORT_DIR_ARG) ||
@@ -67,7 +68,7 @@ void applyCliArgsToLoader(QCommandLineParser& parser, ClayLiveLoader& loader)
             QString error;
             loader.setAgent(AgentSettings::read(parser.value(AGENT_ARG), &error));
             if (!error.isEmpty()) {
-                fprintf(stderr, "%s\n", qPrintable(error));
+                ClayUtf8::printErr(error);
                 ::exit(1);
             }
         }
@@ -76,7 +77,7 @@ void applyCliArgsToLoader(QCommandLineParser& parser, ClayLiveLoader& loader)
             QString error;
             auto const importDir = labSourceImportDir(&error);
             if (importDir.isEmpty()) {
-                fprintf(stderr, "%s\n", qPrintable(error));
+                ClayUtf8::printErr(error);
                 ::exit(1);
             }
             loader.setLabSource(importDir, labSourceDir());
@@ -94,7 +95,8 @@ public:
     static void customHandler(QtMsgType type, const QMessageLogContext &context, const QString &rawMsg)
     {
         const QString msg = HotReloadContainer::withoutReloadMarker(rawMsg);
-        QByteArray localMsg = msg.toLocal8Bit();
+        // UTF-8, as the dojo reads it, whatever the computer's language (#783)
+        const QByteArray text = msg.toUtf8();
         auto* inspector = ClayInspector::current();
 
         switch (type) {
@@ -102,26 +104,26 @@ public:
         {
             QString fileN(context.file);
             fileN = fileN.split("/").last().split(".").first();
-            fprintf(stderr, "%s (%s::%s)\n", localMsg.constData(), fileN.toUtf8().data(), context.function);
+            fprintf(stderr, "%s (%s::%s)\n", text.constData(), fileN.toUtf8().data(), context.function);
             theLoader->postMessage(msg);
             if (inspector) inspector->addLogMessage(msg, context.category);
         } break;
         case QtInfoMsg:
         {
-            fprintf(stderr, "%s\n", localMsg.constData());
+            fprintf(stderr, "%s\n", text.constData());
             theLoader->postMessage(msg);
             if (inspector) inspector->addLogMessage(msg, context.category);
         } break;
         case QtWarningMsg:
-            fprintf(stderr, "WARNING  %s (%s:%u, %s)\n", localMsg.constData(), context.file, context.line, context.function);
+            fprintf(stderr, "WARNING  %s (%s:%u, %s)\n", text.constData(), context.file, context.line, context.function);
             if (inspector) inspector->addWarning(msg, context.category);
             break;
         case QtCriticalMsg:
-            fprintf(stderr, "ERROR  %s (%s:%u, %s)\n", localMsg.constData(), context.file, context.line, context.function);
+            fprintf(stderr, "ERROR  %s (%s:%u, %s)\n", text.constData(), context.file, context.line, context.function);
             if (inspector) inspector->addError(msg, context.category);
             break;
         case QtFatalMsg:
-            fprintf(stderr, "FATAL  %s (%s:%u, %s)\n", localMsg.constData(), context.file, context.line, context.function);
+            fprintf(stderr, "FATAL  %s (%s:%u, %s)\n", text.constData(), context.file, context.line, context.function);
             abort();
         }
     }
@@ -130,6 +132,8 @@ ClayLiveLoader* MsgHandlerWrapper::theLoader = nullptr;
 
 int main(int argc, char *argv[])
 {
+    ClayUtf8::setUp();
+
     // Ensure that we don't use any cache for the QML files
     // as it is one of the main purposes of the live loader
     // to always use the source content

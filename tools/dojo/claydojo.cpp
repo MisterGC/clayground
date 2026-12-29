@@ -1,6 +1,7 @@
 // (c) Clayground Contributors - MIT License, see "LICENSE" file
 
 #include "claydojo.h"
+#include <clayutf8.h>
 #include <utilityfunctions.h>
 
 #include <QCoreApplication>
@@ -16,7 +17,6 @@
 #include <QSaveFile>
 #include <algorithm>
 #include <climits>
-#include <iostream>
 #include <thread>
 #include <chrono>
 
@@ -191,6 +191,8 @@ void ClayDojo::run()
                     disconnect(&p, &QProcess::readyReadStandardOutput, this, &ClayDojo::onSbxOutput);
                     p.deleteLater();
                 }
+                errText_.resetState();
+                outText_.resetState();
             }
             sbx_.reset(new QProcess());
             auto& p = *sbx_.get();
@@ -311,10 +313,9 @@ void ClayDojo::run()
                                 "%1 rapid exits in a row, last one %2 after %3ms")
                             .arg(rapidCrashCount_).arg(status).arg(lived);
                     writeDojoState("gave_up", exitCode, status, false, 0, reason);
-                    std::cerr << "ClayDojo: " << reason.toStdString() << std::endl;
-                    std::cerr << "ClayDojo: check the child output above "
-                                 "(and .clay/inspect/crash.json) for the cause."
-                              << std::endl;
+                    ClayUtf8::printErr("ClayDojo: " + reason);
+                    ClayUtf8::printErr("ClayDojo: check the child output above "
+                                       "(and .clay/inspect/crash.json) for the cause.");
                     break;
                 }
 
@@ -367,20 +368,21 @@ void ClayDojo::onSbxOutput()
     if (!mutex_.try_lock_for(std::chrono::milliseconds(MAX_TIME_PER_TRY))) return;
     std::lock_guard<std::timed_mutex> l(mutex_, std::adopt_lock);
 
-    auto forward = [this](const QByteArray& raw) {
+    // A decoder for each channel: a piece may end in the middle of a letter
+    auto forward = [this](QStringDecoder& decoder, const QByteArray& raw) {
         if (raw.isEmpty()) return;
-        auto const text = QString::fromUtf8(raw);
+        QString const text = decoder(raw);
         for (auto const& line: text.split('\n', Qt::SkipEmptyParts))
             appendOutputLine(line);
         auto isErr = (text.startsWith("ERROR") ||
                       text.startsWith("WARN") ||
                       text.startsWith("FATAL"));
         if (isErr)  qWarning("%s", qUtf8Printable(text));
-        else  std::cout << text.toStdString() << std::endl;
+        else  ClayUtf8::printOut(text);
     };
 
-    forward(sbx_->readAllStandardError());
-    forward(sbx_->readAllStandardOutput());
+    forward(errText_, sbx_->readAllStandardError());
+    forward(outText_, sbx_->readAllStandardOutput());
 }
 
 void ClayDojo::onFileSysChange(const QString &path)

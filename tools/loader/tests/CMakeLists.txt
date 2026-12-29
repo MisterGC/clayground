@@ -642,6 +642,19 @@ if(Python3_FOUND)
         TIMEOUT 120
     )
 
+    # A sandbox in a folder with an umlaut in its path loads, shows its SVG
+    # pictures, and the log of the loader and of the dojo has the path (#783).
+    # Windows is where it did none of the last two.
+    add_test(NAME loader_umlaut_path
+        COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/reload/run_umlaut_path_test.py
+                --loader $<TARGET_FILE:clayliveloader> --dojo $<TARGET_FILE:claydojo>
+    )
+    set_tests_properties(loader_umlaut_path PROPERTIES
+        LABELS "inspector;integration;tools/dojo;plugins/clay_svg"
+        ENVIRONMENT "QT_QPA_PLATFORM=offscreen;CLAY_SOUND_MUTE=1;QT_DISABLE_SHADER_DISK_CACHE=1"
+        TIMEOUT 120
+    )
+
     # A CadFile whose source is a .dwg outside the sandbox's folder shows it,
     # converted by the program CLAY_DWG_CONVERTER names - a stand-in script
     # here - into the sandbox's .clay/cad/; saving the .dwg again, in place or

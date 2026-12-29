@@ -3,6 +3,7 @@
 #include "clayliveloader.h"
 #include "talkkey.h"
 #include <clayshaderbaker.h>
+#include <clayutf8.h>
 #include <utilityfunctions.h>
 
 #include <QDebug>
@@ -122,12 +123,13 @@ void ClayLiveLoader::addSandboxes(const QStringList &sbxFiles)
         QFileInfo sbxTest(sbx);
         if (!sbxTest.exists())
         {
-            qInfo() << "\n\nSandbox file" << sbx << "doesn't exist.\n";
+            qInfo().noquote() << "\n\nSandbox file" << sbx << "doesn't exist.\n";
             continue;
         }
         else
         {
-            qInfo() << "\n\nAdd Sandbox: " << sbx;
+            // Not quoted: that doubles the backslashes of a Windows path
+            qInfo().noquote() << "\n\nAdd Sandbox: " << sbx;
             auto const dir = sbxTest.absoluteDir().absolutePath();
             reloadIgnoreFor(dir);
             bakeShaders(dir);
@@ -421,7 +423,7 @@ void ClayLiveLoader::showOnly(const QString& sbxFile)
     if (!sbxFile.isEmpty()) {
         allSbxs_ << QUrl::fromLocalFile(sbxFile);
         sbxIdx_ = 0;
-        qputenv("CLAYGROUND_SBX_DIR", sandboxDir().toUtf8());
+        ClayUtf8::setEnvironment("CLAYGROUND_SBX_DIR", sandboxDir());
         dwg_.setOutputDir(QDir(sandboxDir()).filePath(".clay/cad"));
     }
     emit sandboxesChanged();
@@ -440,7 +442,7 @@ void ClayLiveLoader::setSbxIndex(int sbxIdx)
         sbxIdx_ = sbxIdx;
         auto sbxDir = QFileInfo(sandboxDir());
         if (sbxDir.exists()) addDynImportDir(sandboxDir());
-        qputenv("CLAYGROUND_SBX_DIR", sandboxDir().toUtf8());
+        ClayUtf8::setEnvironment("CLAYGROUND_SBX_DIR", sandboxDir());
         dwg_.setOutputDir(QDir(sandboxDir()).filePath(".clay/cad"));
         
         // Explicitly watch the sandbox file

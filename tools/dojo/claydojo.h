@@ -8,6 +8,7 @@
 #include <QLoggingCategory>
 #include <QObject>
 #include <QProcess>
+#include <QStringDecoder>
 #include <QStringList>
 #include <QTimer>
 #include <atomic>
@@ -86,6 +87,9 @@ private:
     // command line prints goes to stdout, and losing it is exactly how a
     // broken invocation stayed invisible.
     std::deque<QString> recentOutput_;
+    // The child writes UTF-8 (#783)
+    QStringDecoder errText_{QStringDecoder::Utf8};
+    QStringDecoder outText_{QStringDecoder::Utf8};
     QTimer restart_;
     QTimer annotationPoll_;
     int openAnnotations_ = 0;
