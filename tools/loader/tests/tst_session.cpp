@@ -8,6 +8,7 @@
 #include "clayinspector.h"
 #include "clayliveloader.h"
 #include "hotreloadcontainer.h"
+#include "linesin.h"
 #include "mainwindow.h"
 #include "sessionmode.h"
 
@@ -37,15 +38,12 @@
 #include <QQuickItem>
 #include <QQuickWidget>
 #include <QRandomGenerator>
-#include <QSocketNotifier>
 #include <QTemporaryDir>
 #include <QTest>
 #include <QTimer>
 #include <QVector3D>
-#include <cstdio>
 #include <functional>
 #include <memory>
-#include <unistd.h>
 
 namespace {
 const char* kCode = "482913706155";
@@ -199,34 +197,6 @@ QByteArray notesOf(QObject* notes)
     return QJsonDocument(out).toJson(QJsonDocument::Compact);
 }
 
-// What comes in line by line
-class Lines
-{
-public:
-    template <typename Do> explicit Lines(Do act) : m_input(STDIN_FILENO, QSocketNotifier::Read)
-    {
-        QObject::connect(&m_input, &QSocketNotifier::activated, qApp, [this, act] {
-            char some[4096];
-            const auto size = ::read(STDIN_FILENO, some, sizeof some);
-            if (size <= 0) {
-                m_input.setEnabled(false);
-                qApp->quit();
-                return;
-            }
-            m_read.append(some, size);
-            for (qsizetype end; (end = m_read.indexOf('\n')) >= 0;) {
-                const QString line = QString::fromUtf8(m_read.left(end));
-                m_read.remove(0, end + 1);
-                act(line);
-            }
-        });
-    }
-
-private:
-    QByteArray m_read;
-    QSocketNotifier m_input;
-};
-
 void evaluate(QObject* object, const QString& line)
 {
     QQmlExpression expression(QQmlEngine::contextForObject(object), object, line);
@@ -243,8 +213,7 @@ void writeNotes(QTimer& often, const std::function<QObject*()>& notes)
         if (now == last || now.isEmpty())
             return;
         last = now;
-        std::printf("notes %s\n", now.constData());
-        std::fflush(stdout);
+        writeLine("notes " + now);
     });
 }
 
@@ -261,7 +230,7 @@ int window(int argc, char** argv)
     MainWindow window(&loader);
     window.show();
     const auto notes = [&] { return window.session()->session()->notes(); };
-    Lines lines([&](const QString& line) {
+    LinesIn lines([&](const QString& line) {
         if (line == "line")
             qInfo().noquote() << "line:" << window.findChild<QLabel*>("sessionLine")->text().replace(u'\n', u'|');
         else
@@ -295,7 +264,7 @@ int headset(int argc, char** argv)
         return 1;
     host.enterStage(stage.get());
 
-    Lines lines([&](const QString& line) {
+    LinesIn lines([&](const QString& line) {
         if (line == "share")
             host.share(file);
         else
@@ -308,8 +277,7 @@ int headset(int argc, char** argv)
         for (const Beam& beam : beamsOf(host))
             all << QJsonObject{{"on", beam.on}, {"meets", beam.meets}, {"color", beam.color},
                                {"end", QJsonArray{beam.end.x(), beam.end.y(), beam.end.z()}}};
-        std::printf("sees %s\n", QJsonDocument(all).toJson(QJsonDocument::Compact).constData());
-        std::fflush(stdout);
+        writeLine("sees " + QJsonDocument(all).toJson(QJsonDocument::Compact));
     });
     often.start(20);
     return app.exec();
@@ -848,12 +816,12 @@ void TestSession::whatAKilledGuestLeftGoes()
     left.setAutoRemove(false);
     // The lock of a process that is gone
     QProcess gone;
-    gone.start("true", QStringList());
+    gone.start("git", {"--version"});
     const qint64 id = gone.processId();
     QVERIFY(gone.waitForFinished());
     QFile lock(left.filePath(".lock"));
     QVERIFY(lock.open(QIODevice::WriteOnly));
-    lock.write(QByteArray::number(id) + "\ntrue\n" + QSysInfo::machineHostName().toUtf8() + "\n\n\n");
+    lock.write(QByteArray::number(id) + "\ngit\n" + QSysInfo::machineHostName().toUtf8() + "\n\n\n");
     lock.close();
     // One that is in use, and one that somebody else made
     QTemporaryDir used(QDir::temp().filePath("clayground-session-XXXXXX"));

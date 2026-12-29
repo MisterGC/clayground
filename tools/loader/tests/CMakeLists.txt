@@ -119,6 +119,8 @@ set_tests_properties(annotations PROPERTIES
 if(NOT WIN32)
     add_executable(tst_loader_session
         tst_session.cpp
+        linesin.cpp
+        linesin.h
         ../clayannotationstore.cpp
         ../clayannotationstore.h
         ../clayinspector.cpp
@@ -291,6 +293,8 @@ if(NOT WIN32 AND TARGET clayagent_scripted AND TARGET ClayXr)
     list(REMOVE_ITEM _loader_sources tst_agent_mode.cpp)
     add_executable(tst_session_agent
         tst_session_agent.cpp
+        linesin.cpp
+        linesin.h
         ${_loader_sources}
         ${_live}/joining.cpp
         ${_live}/joining.h
