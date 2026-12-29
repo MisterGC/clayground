@@ -201,8 +201,9 @@ endif()
 
 # --- Talking to an agent (#761) at the real window, with a sandbox that is
 # loaded again: scripted services, a file in place of the microphone, playback at
-# volume 0. In bin/, for Clayground.Sound; not on Windows, as above (#192) ---
-if(NOT WIN32 AND TARGET clayagent_scripted)
+# volume 0. In bin/, for Clayground.Sound: the module's libraries are there, and
+# Windows looks for them beside the program (#785) ---
+if(TARGET clayagent_scripted)
     add_executable(tst_agent_mode
         tst_agent_mode.cpp
         ../agentmode.cpp
@@ -629,6 +630,20 @@ if(Python3_FOUND)
         LABELS "inspector;integration"
         ENVIRONMENT "QT_QPA_PLATFORM=offscreen;CLAY_SOUND_MUTE=1;QT_DISABLE_SHADER_DISK_CACHE=1"
         TIMEOUT 120
+    )
+
+    # Git changes to a branch without one of the sandbox's folders and back
+    # while the loader watches it: Windows deletes no folder that is held open
+    # without sharing it (#785).
+    add_test(NAME loader_git_switch
+        COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/reload/run_git_switch_test.py
+                --loader $<TARGET_FILE:clayliveloader>
+    )
+    set_tests_properties(loader_git_switch PROPERTIES
+        LABELS "inspector;integration"
+        ENVIRONMENT "QT_QPA_PLATFORM=offscreen;CLAY_SOUND_MUTE=1;QT_DISABLE_SHADER_DISK_CACHE=1"
+        SKIP_RETURN_CODE 77
+        TIMEOUT 180
     )
 
     # A reload opens no file outside the sandbox's folder and the store (#783).

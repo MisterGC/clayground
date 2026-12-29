@@ -179,7 +179,7 @@ private:
                 return;
             }
             --breakAfter;
-            answer(socket, 200, lies ? "something else" : content);
+            answer(socket, 200, lies ? QByteArray("something else") : content);
             return;
         }
         answer(socket, 404, {});
