@@ -135,6 +135,9 @@ private slots:
     void besideTheStart();
     void besideThem_data();
     void besideThem();
+    void itStandsWhereTheyStand_data();
+    void itStandsWhereTheyStand();
+    void itDoesNotStandOnATableThatIsNotMarked();
     void itGoesAroundThem_data();
     void itGoesAroundThem();
     void atTheEdgeOfThePicture_data();
@@ -1365,6 +1368,118 @@ void TestAgentMode::besideThem()
     scene.meets = [](const QVector3D& from, const QVector3D& way, float) { return std::optional(from + way * 30); };
     QVERIFY(!there->isBefore(look, scene, {}));
     QVERIFY(!place.besideThem(look, scene, {}));
+}
+
+static AgentPlace::Scene through(const QVector3D& eye, float down);
+
+// Of things as boxes, as a ray meets them
+struct Thing { QVector3D low, high; };
+Q_DECLARE_METATYPE(Thing)
+static std::optional<QVector3D> meetsOneOf(const QList<Thing>& things, const QVector3D& from, const QVector3D& way, float length)
+{
+    float nearest = length;
+    bool any = false;
+    for (const Thing& thing : things) {
+        float in = 0, out = nearest;
+        for (int i = 0; i < 3; ++i) {
+            if (qFuzzyIsNull(way[i])) {
+                if (from[i] < thing.low[i] || from[i] > thing.high[i])
+                    out = -1;
+                continue;
+            }
+            const float a = (thing.low[i] - from[i]) / way[i], b = (thing.high[i] - from[i]) / way[i];
+            in = qMax(in, qMin(a, b));
+            out = qMin(out, qMax(a, b));
+        }
+        // From within nothing is met: its faces look outwards
+        if (in <= 0 || in > out)
+            continue;
+        nearest = in;
+        any = true;
+    }
+    return any ? std::optional(from + way * nearest) : std::nullopt;
+}
+
+void TestAgentMode::itStandsWhereTheyStand_data()
+{
+    QTest::addColumn<QList<Thing>>("things");
+    QTest::addColumn<QVector3D>("eyes");
+    QTest::addColumn<float>("height");      // it stands on; below -999 there is no place
+    QTest::addColumn<bool>("usual");        // ahead of them and to the right
+    const Thing floor{{-2000, -10, -2000}, {2000, 0, 2000}};
+    const QVector3D standing(0, 162, 0);
+    const Thing table{{0, 70, -270}, {160, 75, -180}};
+    QTest::newRow("a floor") << QList{floor} << standing << 0.f << true;
+    QTest::newRow("a table there") << QList{floor, table} << standing << 0.f << false;
+    QTest::newRow("a low table there") << QList{floor, Thing{{0, 0, -270}, {160, 42, -180}}} << standing << 0.f << false;
+    QTest::newRow("something on a table") << QList{floor, table, Thing{{60, 75, -240}, {100, 110, -200}}} << standing << 0.f << false;
+    QTest::newRow("the edge of a table beside it") << QList{floor, Thing{{95, 70, -270}, {250, 75, -180}}} << standing << 0.f << false;
+    QTest::newRow("a lamp over it") << QList{floor, Thing{{0, 150, -270}, {160, 155, -180}}} << standing << 0.f << true;
+    QTest::newRow("a step there") << QList{floor, Thing{{0, -5, -500}, {500, 18, -100}}} << standing << 18.f << true;
+    // They bend over one, or kneel before it
+    const Thing under{{-80, 70, -45}, {80, 75, 45}};
+    QTest::newRow("they lean over a table") << QList{floor, under} << QVector3D(0, 125, 0) << 0.f << true;
+    QTest::newRow("they lean far over it") << QList{floor, under} << QVector3D(0, 95, 0) << 0.f << true;
+    QTest::newRow("they stand at a bench") << QList{floor, Thing{{-80, 40, -45}, {80, 45, 45}}} << QVector3D(0, 170, 0) << 0.f << true;
+    QTest::newRow("they sit on the floor") << QList{floor} << QVector3D(0, 78, 0) << 0.f << true;
+    QTest::newRow("they lean over a table and one is there") << QList{floor, under, table} << QVector3D(0, 120, 0) << 0.f << false;
+    // They stand on something themselves
+    const Thing stage{{-2000, 0, -2000}, {2000, 90, 2000}};
+    QTest::newRow("a stage") << QList{floor, stage} << QVector3D(0, 250, 0) << 90.f << true;
+    QTest::newRow("a stage, and it was below") << QList{floor, Thing{{-150, 0, -2000}, {150, 90, 150}}} << QVector3D(0, 250, 0) << 90.f << true;
+    // Only the table is marked
+    QTest::newRow("a table over nothing") << QList{under} << QVector3D(0, 125, 0) << 0.f << true;
+    // No place at all: it stays where it is
+    QTest::newRow("tables everywhere") << QList{floor, Thing{{-900, 70, -900}, {900, 75, -60}}} << standing << -1000.f << false;
+}
+
+void TestAgentMode::itStandsWhereTheyStand()
+{
+    QFETCH(QList<Thing>, things);
+    QFETCH(QVector3D, eyes);
+    QFETCH(float, height);
+    QFETCH(bool, usual);
+    AgentPlace::Scene scene;
+    scene.meets = [=](const QVector3D& from, const QVector3D& way, float length) { return meetsOneOf(things, from, way, length); };
+    AgentPlace before;
+    before.at = {80, 0, 700};
+    const auto check = [&](const AgentPlace& place) {
+        const QString at = QStringLiteral("%1 %2 %3").arg(place.at.x()).arg(place.at.y()).arg(place.at.z());
+        QVERIFY2(std::abs(place.at.y() - height) < 0.1f, qPrintable(at));
+        QVERIFY2(((place.at - QVector3D(80, height, -220)).length() < 1) == usual, qPrintable(at));
+        // Nothing is where it stands, from above a step to over its head
+        for (const Thing& thing : std::as_const(things))
+            QVERIFY2(place.at.x() + 20 < thing.low.x() || place.at.x() - 20 > thing.high.x() || place.at.z() + 20 < thing.low.z()
+                         || place.at.z() - 20 > thing.high.z() || thing.high.y() <= height + 0.1f || thing.low.y() >= height + place.size,
+                     qPrintable(at));
+    };
+    const auto there = before.besideThem(who(eyes, 0, 30), scene, {});
+    QCOMPARE(there.has_value(), height > -999);
+    if (there)
+        check(*there);
+    // And at the start, where they stand upright
+    if (there && height == 0 && things.size() > 1 && eyes == QVector3D(0, 162, 0))
+        check(AgentPlace::besideTheStart({{0, 0, 0}, 0}, scene, {}));
+}
+
+// At a window the floor is what is seen, and so is a table
+void TestAgentMode::itDoesNotStandOnATableThatIsNotMarked()
+{
+    const QVector3D eye(0, 400, 400);
+    const QList<Thing> things{{{-2000, -10, -2000}, {2000, 0, 2000}}, {{10, 0, 60}, {190, 75, 200}}};
+    for (const bool marked : {false, true}) {
+        auto scene = through(eye, 35);
+        scene.meets = [=](const QVector3D& from, const QVector3D& way, float length) {
+            return marked ? meetsOneOf(things.mid(0, 1), from, way, length) : std::nullopt;
+        };
+        scene.seen = [=, from = scene.fromPicture](const QPointF& pixel) {
+            return meetsOneOf(things, eye, (from(pixel, 1000) - eye).normalized(), 1e5f);
+        };
+        const auto place = AgentPlace::besideTheStart({{eye.x(), 0, eye.z()}, 0}, scene, {0, 270, 90});
+        const QString at = QStringLiteral("%1 %2 %3").arg(place.at.x()).arg(place.at.y()).arg(place.at.z());
+        QVERIFY2(std::abs(place.at.y()) < 1, qPrintable(at));
+        QVERIFY2(place.at.x() < 10 || place.at.x() > 190 || place.at.z() < 60 || place.at.z() > 200, qPrintable(at));
+    }
 }
 
 void TestAgentMode::itGoesAroundThem_data()

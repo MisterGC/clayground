@@ -53,8 +53,11 @@ struct AgentPlace
     static AgentPlace besideTheStart(const Start& start, const Scene& scene, const Wishes& wishes);
     // Where it belongs when it stands here and they have walked on, look the other
     // way or have something in between: as far from them and as far aside as at the
-    // start, on the side it is on already. Nothing where it would not be seen.
-    std::optional<AgentPlace> besideThem(const AgentLook& who, const Scene& scene, const Wishes& wishes) const;
+    // start, on the side it is on already, and on the ground they stand on, never on
+    // a table. Nothing where it would not be seen. Somebody at a window stands
+    // nowhere: there it is the ground it is on already.
+    std::optional<AgentPlace> besideThem(const AgentLook& who, const Scene& scene, const Wishes& wishes,
+                                         bool inHeadset = true) const;
     // Whether they have left it behind
     bool isLeftBy(const AgentLook& who, const Wishes& wishes) const;
     // Whether they have it before them when they begin to ask

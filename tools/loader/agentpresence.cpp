@@ -218,7 +218,8 @@ void AgentPresence::beSeen()
     // A person goes and stands beside them, as beside anybody else. Who looks on
     // from high above has it below, where it is.
     const auto place = !m_person ? AgentPlace::inThePicture(who->eyes, scene)
-        : who->eyes.y() - m_place->at.y() < m_place->size * 3 ? m_place->besideThem(*who, scene, m_wishes) : std::nullopt;
+        : who->eyes.y() - m_place->at.y() < m_place->size * 3 ? m_place->besideThem(*who, scene, m_wishes, false)
+                                                                 : std::nullopt;
     if (place)
         go(*place, *who);
 }

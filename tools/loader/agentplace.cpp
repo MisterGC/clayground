@@ -44,6 +44,54 @@ std::optional<QVector3D> floorAt(const AgentPlace::Scene& scene, const QPointF& 
     return std::abs(up.y()) > 0.95f ? here : std::nullopt;
 }
 
+// In parts of its height: as much as a step or a ramp makes, and a table is higher
+constexpr float kStep = 0.25f;
+// And as far as it reaches to each side
+constexpr float kWide = 0.18f;
+// How high the eyes of somebody are who stands. One who sits, kneels or bends over
+// something is on the ground that fits this best.
+constexpr float kEyes = 160;
+
+// How high everything is that is met on the way down, the highest first
+QList<float> surfaces(const AgentPlace::Scene& scene, QVector3D from, float down)
+{
+    QList<float> out;
+    const float end = from.y() - down;
+    for (int i = 0; i < 12 && from.y() > end; ++i) {
+        const auto met = scene.meets(from, -kUp, from.y() - end);
+        if (!met || met->y() > from.y())
+            break;
+        out << met->y();
+        from.setY(met->y() - down * 1e-3f);
+    }
+    return out;
+}
+
+// What there is to stand on at this place, for people who stand at `ground`
+struct Footing
+{
+    enum Is { Nothing, Taken, Free } is = Nothing;
+    float y = 0;
+};
+Footing footing(const AgentPlace::Scene& scene, const QVector3D& place, float ground, float size, float eyes)
+{
+    const float step = size * kStep, top = qMax(eyes, ground + size), side = size * kWide;
+    Footing out;
+    for (const QVector3D& off : {QVector3D(), QVector3D(side, 0, 0), QVector3D(-side, 0, 0), QVector3D(0, 0, side), QVector3D(0, 0, -side)}) {
+        const auto all = surfaces(scene, QVector3D(place.x(), top, place.z()) + off, top - ground + step);
+        for (const float y : all) {
+            // Over its head is a lamp, and lower than that something stands there
+            if (y > ground + step && y < ground + size)
+                return {Footing::Taken, y};
+            if (off.isNull() && std::abs(y - ground) <= step && out.is == Footing::Nothing)
+                out = {Footing::Free, y};
+        }
+        if (out.is == Footing::Nothing)
+            return out;
+    }
+    return out;
+}
+
 // The floor under this place, however high it is. It is looked for along the line
 // from the camera: what is seen there tells a height, and the place at that height
 // is another pixel, until both are one.
@@ -59,6 +107,26 @@ std::optional<float> floorUnder(const AgentPlace::Scene& scene, QVector3D place,
         place.setY(floor->y());
     }
     return std::nullopt;
+}
+
+// Whether this floor goes on around it. A table is one as well, for the camera, and
+// beside it there is something farther down.
+bool goesOn(const AgentPlace::Scene& scene, const QVector3D& place, float size)
+{
+    int seen = 0;
+    for (const QVector3D& off : {QVector3D(1, 0, 0), QVector3D(-1, 0, 0), QVector3D(0, 0, 1), QVector3D(0, 0, -1)}) {
+        const QVector3D beside = place + off * size * 0.7f;
+        const auto pixel = pixelOf(scene, beside);
+        const auto there = pixel ? scene.seen(*pixel) : std::nullopt;
+        if (!there)
+            continue;
+        const float behind = scene.toPicture(*there).z() - scene.toPicture(beside).z();
+        if (behind > size * 0.1f)
+            return false;
+        // Something before it tells nothing
+        seen += behind > -size * 0.1f;
+    }
+    return seen > 0;
 }
 
 // How many of these parts of it, from 0 at its feet to 1, have something in front
@@ -96,14 +164,22 @@ AgentPlace AgentPlace::besideTheStart(const Start& start, const Scene& scene, co
         // As wide as it is, and not with its nose at the wall
         if (scene.meets && scene.meets(eyes, way.normalized(), way.length() + out.size * 0.25f))
             continue;
-        const auto ground = scene.meets ? scene.meets(at + kUp * out.size * 0.5f, -kUp, out.size) : std::nullopt;
-        if (!ground && scene.meets && scene.meets(eyes, -kUp, out.size * 1.5f))
+        const Footing ground = scene.meets ? footing(scene, at, start.ground.y(), out.size, eyes.y()) : Footing();
+        if (ground.is == Footing::Taken
+            || (ground.is == Footing::Nothing && scene.meets && scene.meets(eyes, -kUp, out.size * 1.5f)))
             continue;
         AgentPlace here = out;
-        here.at = ground.value_or(at);
-        // Also over what is marked: a carpet can lie on the floor
-        if (const auto floor = floorUnder(scene, here.at, out.size))
-            here.at.setY(*floor);
+        here.at = at;
+        if (ground.is == Footing::Free)
+            here.at.setY(ground.y);
+        // Also over what is marked: a carpet can lie on the floor, and a whole floor.
+        // A table is no floor.
+        if (const auto floor = floorUnder(scene, here.at, out.size)) {
+            const QVector3D over(here.at.x(), *floor, here.at.z());
+            if (std::abs(*floor - here.at.y()) > out.size * kStep && !goesOn(scene, over, out.size))
+                continue;
+            here.at = over;
+        }
         const int hidden = hiddenParts(scene, here, {0.1f, 0.5f, 0.95f});
         if (hidden >= least)
             continue;
@@ -150,30 +226,44 @@ bool AgentPlace::isBefore(const AgentLook& who, const Scene& scene, const Wishes
         && !(scene.meets && scene.meets(who.eyes, way.normalized(), way.length() - size * 0.2f));
 }
 
-std::optional<AgentPlace> AgentPlace::besideThem(const AgentLook& who, const Scene& scene, const Wishes& wishes) const
+std::optional<AgentPlace> AgentPlace::besideThem(const AgentLook& who, const Scene& scene, const Wishes& wishes,
+                                                 bool inHeadset) const
 {
     const float yaw = who.yaw(), now = beside(who, at);
     // Straight ahead or behind it is on no side, and on the one of the start then
     const bool straight = std::abs(std::sin(now)) < 0.05f;
     const double side = std::abs(wishes.side) * ((straight ? wishes.side : now) < 0 ? -1 : 1);
     const QVector3D ahead(-std::sin(yaw), 0, -std::cos(yaw)), right(std::cos(yaw), 0, -std::sin(yaw));
-    const auto below = [&](const QVector3D& from) {
-        return scene.meets ? scene.meets(from, -kUp, size * 4) : std::nullopt;
-    };
-    const auto under = below(who.eyes);
-    const double places[][2] = {{1, 1}, {1, 0.7}, {-1, 1}, {-1, 0.7}, {0.8, 0.5}, {-0.8, 0.5}};
+    // The ground they stand on, under whatever they bend over
+    const auto under = scene.meets ? surfaces(scene, who.eyes, size * 4) : QList<float>();
+    float ground = at.y(), least = INFINITY;
+    bool known = false;
+    for (const float y : under) {
+        const float off = inHeadset ? std::abs(who.eyes.y() - y - kEyes) : std::abs(y - at.y());
+        // A table alone, over a floor that is not marked, is none
+        if (off >= least || (inHeadset && who.eyes.y() - y < kEyes * 0.55f && std::abs(y - at.y()) > size * kStep))
+            continue;
+        least = off;
+        ground = y;
+        known = true;
+    }
+    const double places[][2] = {{1, 1}, {1, 0.7}, {-1, 1}, {-1, 0.7}, {1.8, 1}, {-1.8, 1}, {1.8, 0.6}, {-1.8, 0.6}, {0.8, 0.5}, {-0.8, 0.5}};
     for (const auto& [aside, far] : places) {
         const QVector3D over = who.eyes + ahead * float(wishes.ahead * far) + right * float(side * aside);
         const QVector3D way = over - kUp * size * 0.3f - who.eyes;
         if (scene.meets && scene.meets(who.eyes, way.normalized(), way.length() + size * 0.25f))
             continue;
-        const auto ground = below(over);
-        // A hole, or the edge of what there is to stand on
-        if (under && !ground)
+        const Footing here = scene.meets ? footing(scene, over, ground, size, who.eyes.y()) : Footing();
+        // Something stands there; or it is a hole, or the edge of what there is to
+        // stand on
+        if (here.is == Footing::Taken || (known && here.is == Footing::Nothing))
             continue;
         AgentPlace out = *this;
-        out.at = QVector3D(over.x(), ground ? ground->y() : at.y(), over.z());
+        out.at = QVector3D(over.x(), here.is == Footing::Free ? here.y : ground, over.z());
         out.yaw = toward(out.at, who.eyes);
+        // Not every wall says that it is one, and at a window that can be seen
+        if (!inHeadset && hiddenParts(scene, out, {0.1f, 0.5f, 0.95f}))
+            continue;
         return out;
     }
     return std::nullopt;
