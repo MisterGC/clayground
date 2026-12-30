@@ -10,7 +10,8 @@ sequence-guarded state flow (incl. relayed senders), interpolation
 tracking, and node departure. A raw websocket that knows the LAN code
 tries to register under ids that are taken (#321). Then the host's link is
 conditioned - 10 % loss, latency with jitter, a blackout - and its link is
-out for less than the grace period without anybody leaving. The host
+out for less than the grace period without anybody leaving. joinB's link is
+dark for five seconds and it comes back as the node it was (#325). The host
 leaves, hosts again and is killed (#301, #299). The host demands a room
 password, and joinC is refused for a wrong one and for another wire version
 before it gets in (#323). joinD joins for a while so that four nodes stream
@@ -46,6 +47,7 @@ from netgym import (check, wait_for, summary, start_dev_server, check_tracking,
                     scenario_loss, scenario_latency, scenario_blackout,
                     scenario_host_leaves, scenario_short_outage, scenario_signaling_drop,
                     scenario_host_killed, scenario_handshake, check_client_token,
+                    scenario_dropout, KILLED_HOLD_MS,
                     scenario_keyed, scenario_session_clock, scenario_thirty_interpolators,
                     scenario_objects, cpu_seconds, peer_stats)
 
@@ -466,6 +468,9 @@ def run_after_join(A, B, C, D, insp, host_id_on_b, cloud, code, procs):
     # -- 10: out for less than the grace period, nobody leaves (#299) ----
     scenario_short_outage(A, [("joinB", B)])
 
+    # -- 10b: out for longer, joinB comes back as itself (#325) ----------
+    scenario_dropout(A, B, "joinB", code)
+
     # -- 11: the host's signaling drops and comes back (#299) -------------
     # joinC joins once it is back; only a Cloud host has a server to lose
     joiners = [("joinB", B)]
@@ -477,6 +482,11 @@ def run_after_join(A, B, C, D, insp, host_id_on_b, cloud, code, procs):
     scenario_host_leaves(A, joiners, host_id_on_b)
 
     # -- 12: the host process is killed (#299) ---------------------------
+    # Where the host is its own signaling server a joiner sees that it is
+    # gone, also with the hold time as it is
+    hold = KILLED_HOLD_MS if cloud else 0
+    if cloud:
+        A.eval([f"netRef.holdTime = {hold}"])
     A.eval(["hostUp()"])
     rehosted = wait_for(lambda: A.eval1("netId") not in (None, "")
                         and A.eval1("connected") is True, 20)
@@ -486,7 +496,7 @@ def run_after_join(A, B, C, D, insp, host_id_on_b, cloud, code, procs):
     if check("host killed: the host hosts again and joinB rejoins", rehosted and rejoined,
              str(code2)):
         scenario_host_killed(lambda: procs["host"].kill(), B.eval1("netRef.hostId"),
-                             [("joinB", B)], "process killed")
+                             [("joinB", B)], "process killed", hold)
 
 
 def keyed_four_nodes(A, B, C, D, code):

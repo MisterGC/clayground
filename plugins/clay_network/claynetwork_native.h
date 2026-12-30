@@ -568,7 +568,7 @@ private:
     bool acceptingJoins_ = false;
 
     // Coming back after a dropout (#325)
-    int holdTime_ = 0;
+    int holdTime_ = clay::network::resume::kHoldMs;
     QStringList awayNodes_;
     QTimer placeCheck_;
     // On a joiner: how long the host holds its place, why the connection was

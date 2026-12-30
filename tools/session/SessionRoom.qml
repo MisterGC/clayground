@@ -59,6 +59,8 @@ QtObject {
         maxNodes: 8
         password: room.session.door
         iceServers: room.session.iceServers
+        // Nothing here says yet that somebody is away
+        holdTime: 0
 
         onNodeJoined: (node) => {
             if (!isHost) return;

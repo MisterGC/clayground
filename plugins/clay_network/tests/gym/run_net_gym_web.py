@@ -305,12 +305,13 @@ def run_part_two(H, J, host_id, code):
     scenario_latency(H, J, host_id)
     scenario_blackout(H, J, host_id)
     scenario_short_outage(H, [("joiner", J)])
+    netgym.scenario_dropout(H, J, "joiner", code)
     scenario_signaling_drop(H, J, code)
     scenario_host_leaves(H, [("joiner", J)], host_id)
 
     # The host hosts again and its page crashes: no goodbye, no closed
     # connection a script could still send - only silence (#299)
-    H.eval(["hostUp()"])
+    H.eval([f"netRef.holdTime = {netgym.KILLED_HOLD_MS}", "hostUp()"])
     rehosted = wait_for(lambda: H.eval1("netId") not in (None, "")
                         and H.eval1("connected") is True, 30)
     code2 = H.eval1("netId")
@@ -319,7 +320,7 @@ def run_part_two(H, J, host_id, code):
     if check("host killed: the host hosts again and the joiner rejoins",
              rehosted and rejoined, str(code2)):
         scenario_host_killed(lambda: crash_page(H.page), J.eval1("netRef.hostId"),
-                             [("joiner", J)], "page crashed")
+                             [("joiner", J)], "page crashed", netgym.KILLED_HOLD_MS)
 
 
 def keyed_four_nodes(H, J, B, C, code):

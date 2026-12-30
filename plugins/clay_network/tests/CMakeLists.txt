@@ -344,10 +344,21 @@ target_link_libraries(tst_comeback PRIVATE
     LibDataChannel::LibDataChannel
 )
 
-add_test(NAME network_comeback COMMAND tst_comeback -maxwarnings 0)
-set_tests_properties(network_comeback PROPERTIES
+# Three beside each other, as each waits for real seconds: the way back, what
+# was missed meanwhile, and who has no place or not that one
+add_test(NAME network_comeback COMMAND tst_comeback -maxwarnings 0
+    aDropoutWithTheDefaults itComesBackAsItself theHostNoticesFirst theHostDropsOut itDropsOutAgain
+    aFullNetworkTakesItBack anotherVersionIsRefused)
+add_test(NAME network_comeback_missed COMMAND tst_comeback -maxwarnings 0
+    nothingReliableIsLostOrComesTwice itsObjectsStay whatHappenedToObjectsMeanwhile theNewestStateIsSentAgain
+    whoeverJoinsMeanwhileHearsWhoIsAway theProgramOfTheHostHasEnded aGoodbyeIsForGood)
+add_test(NAME network_comeback_place COMMAND tst_comeback -maxwarnings 0
+    afterTheHoldTimeItHasLeft aJoinerGivesUpAfterTheHoldTime withoutAHoldTimeItLeavesAtOnce
+    whoeverIsPutOutDoesNotComeBack somebodyHeldApartHasNoPlace itsPlaceIsNobodyElses nobodyElseTakesThePlace
+    theSameClientTokenIsNotEnough itLeavesWhileItIsAway)
+set_tests_properties(network_comeback network_comeback_missed network_comeback_place PROPERTIES
     LABELS "network;integration"
-    TIMEOUT 240
+    TIMEOUT 180
 )
 
 # A close that libdatachannel reports after its object is gone (#357, #359):

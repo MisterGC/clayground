@@ -154,6 +154,7 @@ Node &TestComeBack::join()
 // all, and then nobody was away.
 void TestComeBack::aDropoutWithTheDefaults()
 {
+    QCOMPARE(ClayNetwork().holdTime(), 30000);
     QCOMPARE(ClayNetwork().gracePeriod(), 5000);
     QVERIFY(open(30000));
     host().net.setGracePeriod(5000);

@@ -416,7 +416,7 @@ private:
 
     // Coming back after a dropout (#325): on the host the place of each
     // joiner, on a joiner its own under the host's id
-    int holdTime_ = 0;
+    int holdTime_ = clay::network::resume::kHoldMs;
     QHash<QString, Place> places_;
     QStringList awayNodes_;
     QTimer placeCheck_;
