@@ -405,6 +405,59 @@ set_tests_properties(loader_xr_mode PROPERTIES
     TIMEOUT 60
 )
 
+# --- Pictures for the agent while the scene is in the headset (#798). Drawn, with
+# another stand-in, which holds the scene as the real stage does ---
+find_package(Qt6 COMPONENTS Quick3D QUIET)
+if(TARGET Qt6::Quick3D)
+    add_executable(tst_xrpicture
+        tst_xrpicture.cpp
+        ../agentglide.cpp
+        ../agentglide.h
+        ../agentpicture.cpp
+        ../agentpicture.h
+        ../agentplace.cpp
+        ../agentplace.h
+        ../agentpresence.cpp
+        ../agentpresence.h
+        ../agentstay.cpp
+        ../agentstay.h
+        ../agentview.cpp
+        ../agentview.h
+        ../hotreloadcontainer.cpp
+        ../hotreloadcontainer.h
+        ../xrmode.cpp
+        ../xrmode.h
+        ../qmlres.qrc
+    )
+    set_target_properties(tst_xrpicture PROPERTIES
+        AUTOMOC ON
+        AUTORCC ON
+        RUNTIME_OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/xrpicture
+    )
+    target_include_directories(tst_xrpicture PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/..)
+    target_link_libraries(tst_xrpicture PRIVATE
+        clayscene
+        claysession
+        clayagent
+        Qt6::Core
+        Qt6::Test
+        Qt6::Quick
+        Qt6::Qml
+        Qt6::QuickWidgets
+        Qt6::Widgets
+    )
+    add_custom_command(TARGET tst_xrpicture POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_directory
+                ${CMAKE_CURRENT_SOURCE_DIR}/xr-drawn/Clayground $<TARGET_FILE_DIR:tst_xrpicture>/qml/Clayground
+    )
+    add_test(NAME loader_xr_picture COMMAND tst_xrpicture)
+    set_tests_properties(loader_xr_picture PROPERTIES
+        LABELS "integration;render;tools/agent;plugins/clay_xr"
+        ENVIRONMENT "QT_DISABLE_SHADER_DISK_CACHE=1"
+        TIMEOUT 60
+    )
+endif()
+
 # --- Integration tests (launches clayliveloader, exercises file protocol) ---
 add_executable(tst_inspector_dojo
     tst_inspector_dojo.cpp

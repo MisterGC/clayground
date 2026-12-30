@@ -119,6 +119,19 @@ Item {
             compare(sbx.sky.antialiasingMode, SceneEnvironment.MSAA);
         }
 
+        // The Dojo takes pictures for its agent in the window of this view (#798). It
+        // finds the parts by these names (tools/loader/agentpicture.cpp), and without
+        // one of them it only says that there is no picture.
+        function test_what_the_dojo_takes_pictures_with() {
+            const s = makeStage();
+            verify("_still" in s && s._still, "the still screen");
+            verify("canvas" in s._still, "the item beside the headset's picture");
+            compare(s._still.canvas, null, "none while nothing is drawn");
+            verify(s._sky instanceof SceneEnvironment, "what the headset shows as its sky");
+            verify("head" in s && s.head, "the eyes");
+            verify(s.head.clipNear > 0 && s.head.clipFar > s.head.clipNear, "how far they see");
+        }
+
         function test_an_antialiasing_of_its_own_is_kept() {
             const s = makeStage();
             const sbx = createTemporaryObject(sandbox, top);
