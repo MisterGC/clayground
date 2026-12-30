@@ -51,4 +51,5 @@ private:
     AgentListener m_agent;
     SceneLanguage m_language;
     QString m_shown;
+    QString m_version;      // of the scene that is loaded, as the host calls it
 };

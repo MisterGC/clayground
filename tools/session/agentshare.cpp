@@ -13,6 +13,8 @@ constexpr int kMostQuestion = 1000;
 constexpr int kMostAnswer = 3000;
 constexpr int kMostLine = 300;
 constexpr int kMostLanguage = 40;
+// No screen draws more
+constexpr int kMostRate = 1000;
 // An answer grows with every few letters, and nobody reads that fast
 constexpr int kSoonMs = 100;
 
@@ -156,6 +158,14 @@ void AgentShare::hush()
     toAll({{"agent", "hush"}});
 }
 
+void AgentShare::count(const QString& version)
+{
+    const QString node = mine();
+    m_isCounting = !node.isEmpty();
+    if (m_isCounting)
+        emit say(node, {{"agent", "count"}, {"id", ++m_counts}, {"v", version}});
+}
+
 QString AgentShare::mine() const
 {
     if (!m_mine.isEmpty())
@@ -294,6 +304,14 @@ void AgentShare::hear(const QString& node, const QVariantMap& message)
     if (what == QLatin1String("scene")) {
         if (node == mine())
             emit sceneSaid(NoteTalk::words(message.value("l").toString(), kMostLanguage), message.value("s").toBool());
+        return;
+    }
+    if (what == QLatin1String("drawn")) {
+        if (node != mine() || !m_isCounting || message.value("id").toInt() != m_counts)
+            return;
+        m_isCounting = false;
+        emit drawn(qBound(0, message.value("rate").toInt(), kMostRate),
+                   NoteTalk::words(message.value("why").toString(), kMostLine));
         return;
     }
     if (what != QLatin1String("voice") && what != QLatin1String("tap"))

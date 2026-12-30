@@ -32,6 +32,8 @@ add_library (${PROJECT_NAME} STATIC
     livesource.h
     notetalk.cpp
     notetalk.h
+    picturerate.cpp
+    picturerate.h
     pushtotalk.cpp
     pushtotalk.h
     sandboxshare.cpp

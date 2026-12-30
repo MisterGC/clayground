@@ -79,7 +79,9 @@ public:
     // 4: one headset can ask the host's agent, everybody hears it (#762).
     // 5: the agent has a character that everybody sees (#763).
     // 6: it glides, and is not made anew at each place (#771).
-    static constexpr int kProtocol = 6;
+    // 7: taken by a session over the internet (#796).
+    // 8: the host's headset says how a scene is drawn in it (#799).
+    static constexpr int kProtocol = 8;
 
     ~Session() override;
 

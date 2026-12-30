@@ -25,6 +25,11 @@ AgentListener::AgentListener(GuestSession* guest, QObject* parent)
     m_foreseen.setSingleShot(true);
     m_foreseen.setInterval(kForeseenMs);
     connect(&m_foreseen, &QTimer::timeout, this, [this] { m_figure.foresee({}); });
+    m_settles.setSingleShot(true);
+    m_settles.setInterval(kSettleMs);
+    connect(&m_settles, &QTimer::timeout, this, [this] {
+        m_rate.ofHeadset(m_engine, [this](int rate) { sayDrawn(rate, {}); });
+    });
     connect(&m_figure, &AgentFigure::heardFrom, this, [this](qreal pan, qreal volume) {
         if (m_sound)
             m_sound->setPlace(pan, volume);
@@ -103,9 +108,44 @@ void AgentListener::sceneSays(const QString& language, bool switched)
         m_guest->sayAgent({{"agent", "scene"}, {"l", language}, {"s", switched}});
 }
 
+void AgentListener::sceneCame(const QString& version, const QString& why)
+{
+    m_version = version;
+    m_whyNot = why;
+    count();
+}
+
+// Once it is the version the host asks about. When it never comes here, the host
+// does not wait for ever.
+void AgentListener::count()
+{
+    m_settles.stop();
+    m_rate.stop();
+    if (!m_countId || m_version != m_countOf)
+        return;
+    if (m_whyNot.isEmpty())
+        m_settles.start();
+    else
+        sayDrawn(0, m_whyNot);
+}
+
+void AgentListener::sayDrawn(int rate, const QString& why)
+{
+    if (const int id = std::exchange(m_countId, 0))
+        m_guest->sayAgent({{"agent", "drawn"}, {"id", id}, {"rate", rate}, {"why", why}});
+}
+
 void AgentListener::hear(const QVariantMap& message)
 {
     const QString what = message.value("agent").toString();
+    if (what == QLatin1String("count")) {
+        if (!m_mine)
+            return;
+        m_countId = message.value("id").toInt();
+        m_countOf = message.value("v").toString();
+        count();
+        return;
+    }
     if (what == QLatin1String("is")) {
         setAgent(message.value("on").toBool(), message.value("mine").toBool(),
                  NoteTalk::words(message.value("why").toString(), 300));
