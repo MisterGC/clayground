@@ -181,11 +181,14 @@ endif()
 # server's idle timeout, a dropped connection as signalingLost (#320). The
 # backend is compiled in, so neither the plugin nor a QML engine is needed.
 # The hold takes the full 120 s the issue asks for; CLAY_NET_HOLD_MS shortens
-# it for a quick local run.
+# it for a quick local run. On Windows the tests with a certificate the machine
+# trusts need CLAY_TEST_MACHINE_CERT_STORE=1 (trustedcertificate.h).
 find_package(OpenSSL REQUIRED)
 
 add_executable(tst_cloud_signaling
     tst_cloud_signaling.cpp
+    trustedcertificate.cpp
+    trustedcertificate.h
     ${CMAKE_CURRENT_SOURCE_DIR}/../claynetwork_native.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../link_conditioner.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../signaling_peerjs.cpp
@@ -202,8 +205,12 @@ target_link_libraries(tst_cloud_signaling PRIVATE
     Qt6::Qml
     Qt6::Test
     LibDataChannel::LibDataChannel
+    OpenSSL::SSL
     OpenSSL::Crypto
 )
+if(WIN32)
+    target_link_libraries(tst_cloud_signaling PRIVATE crypt32)
+endif()
 
 if(CLAY_NETWORK_MBEDTLS)
     target_compile_definitions(tst_cloud_signaling PRIVATE CLAY_NETWORK_MBEDTLS)

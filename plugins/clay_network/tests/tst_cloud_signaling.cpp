@@ -15,19 +15,22 @@
 // that the old connection is gone.
 
 #include "claynetwork_native.h"
+#include "trustedcertificate.h"
 
 #include <rtc/rtc.hpp>
 #include <openssl/evp.h>
 #include <openssl/pem.h>
+#include <openssl/rand.h>
+#include <openssl/ssl.h>
 #include <openssl/x509.h>
 #include <openssl/x509v3.h>
 
 #include <QElapsedTimer>
 #include <QJsonDocument>
 #include <QJsonObject>
-#include <QScopeGuard>
 #include <QSignalSpy>
-#include <QTemporaryFile>
+#include <QTcpServer>
+#include <QTcpSocket>
 #include <QTest>
 #include <QUrlQuery>
 
@@ -39,51 +42,79 @@
 
 namespace {
 
-// A self-signed certificate that is otherwise valid for "localhost", so the
-// only reason for it to fail verification is that nobody vouches for it.
-// Another \a names makes it one for another host.
-std::pair<std::string, std::string> selfSignedLocalhost(const char *names)
-{
-    EVP_PKEY *key = EVP_RSA_gen(2048);
-    X509 *cert = X509_new();
-    X509_set_version(cert, 2);
-    ASN1_INTEGER_set(X509_get_serialNumber(cert), 1);
-    X509_gmtime_adj(X509_getm_notBefore(cert), -3600);
-    X509_gmtime_adj(X509_getm_notAfter(cert), 3600 * 24);
-    X509_set_pubkey(cert, key);
-    // A name of its own, set as subject and issuer: OpenSSL 4 hands the
-    // certificate's subject name out read-only (#527)
-    X509_NAME *name = X509_NAME_new();
-    X509_NAME_add_entry_by_txt(name, "CN", MBSTRING_ASC,
-                               reinterpret_cast<const unsigned char *>("localhost"), -1, -1, 0);
-    X509_set_subject_name(cert, name);
-    X509_set_issuer_name(cert, name);
-    X509_NAME_free(name);
-    X509V3_CTX ctx;
-    X509V3_set_ctx_nodb(&ctx);
-    X509V3_set_ctx(&ctx, cert, cert, nullptr, nullptr, 0);
-    X509_EXTENSION *san = X509V3_EXT_nconf_nid(nullptr, &ctx, NID_subject_alt_name,
-                                              names);
-    X509_add_ext(cert, san, -1);
-    X509_EXTENSION_free(san);
-    X509_sign(cert, key, EVP_sha256());
+// A certificate and its key
+struct Identity {
+    std::shared_ptr<EVP_PKEY> key;
+    std::shared_ptr<X509> cert;
 
-    auto pem = [](auto write) {
+    std::string certPem() const
+    {
+        return pem([this](BIO *b) { PEM_write_bio_X509(b, cert.get()); });
+    }
+    std::string keyPem() const
+    {
+        return pem([this](BIO *b) {
+            PEM_write_bio_PrivateKey(b, key.get(), nullptr, nullptr, 0, nullptr, nullptr);
+        });
+    }
+
+private:
+    template <typename Write> static std::string pem(Write write)
+    {
         BIO *bio = BIO_new(BIO_s_mem());
         write(bio);
         char *data = nullptr;
-        long len = BIO_get_mem_data(bio, &data);
+        const long len = BIO_get_mem_data(bio, &data);
         std::string out(data, static_cast<size_t>(len));
         BIO_free(bio);
         return out;
+    }
+};
+
+struct CertificateOptions {
+    const char *subject = "localhost";
+    const char *names = nullptr;       // the hosts it is for
+    const Identity *issuer = nullptr;  // none: it signs itself
+    bool authority = false;
+    bool expired = false;
+};
+
+Identity makeCertificate(const CertificateOptions &opt)
+{
+    Identity id;
+    id.key.reset(EVP_RSA_gen(2048), EVP_PKEY_free);
+    id.cert.reset(X509_new(), X509_free);
+    X509 *cert = id.cert.get();
+    X509_set_version(cert, 2);
+    uint32_t serial = 0;
+    RAND_bytes(reinterpret_cast<unsigned char *>(&serial), sizeof(serial));
+    ASN1_INTEGER_set_uint64(X509_get_serialNumber(cert), serial);
+    const long end = opt.expired ? -3600 : 3600 * 24;
+    X509_gmtime_adj(X509_getm_notBefore(cert), end - 3600 * 25);
+    X509_gmtime_adj(X509_getm_notAfter(cert), end);
+    X509_set_pubkey(cert, id.key.get());
+    // A name of its own: OpenSSL 4 hands the certificate's subject name out
+    // read-only (#527)
+    X509_NAME *name = X509_NAME_new();
+    X509_NAME_add_entry_by_txt(name, "CN", MBSTRING_ASC,
+                               reinterpret_cast<const unsigned char *>(opt.subject), -1, -1, 0);
+    X509_set_subject_name(cert, name);
+    X509_set_issuer_name(cert, opt.issuer ? X509_get_subject_name(opt.issuer->cert.get()) : name);
+    X509_NAME_free(name);
+    X509V3_CTX ctx;
+    X509V3_set_ctx_nodb(&ctx);
+    X509V3_set_ctx(&ctx, opt.issuer ? opt.issuer->cert.get() : cert, cert, nullptr, nullptr, 0);
+    const auto extend = [&](int nid, const char *value) {
+        X509_EXTENSION *ext = X509V3_EXT_nconf_nid(nullptr, &ctx, nid, value);
+        X509_add_ext(cert, ext, -1);
+        X509_EXTENSION_free(ext);
     };
-    std::string certPem = pem([&](BIO *b) { PEM_write_bio_X509(b, cert); });
-    std::string keyPem = pem([&](BIO *b) {
-        PEM_write_bio_PrivateKey(b, key, nullptr, nullptr, 0, nullptr, nullptr);
-    });
-    X509_free(cert);
-    EVP_PKEY_free(key);
-    return {certPem, keyPem};
+    if (opt.names)
+        extend(NID_subject_alt_name, opt.names);
+    if (opt.authority)
+        extend(NID_basic_constraints, "critical,CA:TRUE");
+    X509_sign(cert, opt.issuer ? opt.issuer->key.get() : id.key.get(), EVP_sha256());
+    return id;
 }
 
 class FakePeerJSServer
@@ -93,7 +124,11 @@ public:
         bool tls = false;
         bool sendOpen = true;
         int idleTimeoutMs = 60000;
+        // Signed by itself and otherwise valid, so the only reason for it to
+        // fail verification is that nobody vouches for it
         const char *certificateNames = "DNS:localhost,IP:127.0.0.1";
+        bool certificateExpired = false;
+        const char *tlsHost = "localhost";
     };
 
     explicit FakePeerJSServer(Options opt) : opt_(opt)
@@ -102,11 +137,14 @@ public:
         config.port = 0;
         config.bindAddress = "127.0.0.1";
         if (opt.tls) {
-            auto [cert, key] = selfSignedLocalhost(opt.certificateNames);
-            certificate_ = cert;
+            CertificateOptions certificate;
+            certificate.names = opt.certificateNames;
+            certificate.expired = opt.certificateExpired;
+            const Identity id = makeCertificate(certificate);
+            certificate_ = id.certPem();
             config.enableTls = true;
-            config.certificatePemFile = cert;
-            config.keyPemFile = key;
+            config.certificatePemFile = certificate_;
+            config.keyPemFile = id.keyPem();
         }
         server_ = std::make_unique<rtc::WebSocketServer>(config);
         server_->onClient([this](std::shared_ptr<rtc::WebSocket> ws) { accept(ws); });
@@ -136,7 +174,7 @@ public:
     QString url() const
     {
         return QStringLiteral("%1://%2:%3/peerjs")
-            .arg(opt_.tls ? "wss" : "ws", opt_.tls ? "localhost" : "127.0.0.1")
+            .arg(opt_.tls ? "wss" : "ws", opt_.tls ? opt_.tlsHost : "127.0.0.1")
             .arg(server_->port());
     }
 
@@ -287,6 +325,56 @@ private:
     std::atomic<int> idTaken_{0};
 };
 
+// Takes a TLS connection up to the end of the handshake, which the client
+// ends only once it has accepted the certificate. It sends an intermediate
+// certificate along, as servers on the internet do and rtc::WebSocketServer
+// cannot.
+class TlsChainServer
+{
+public:
+    TlsChainServer(const Identity &id, const Identity *intermediate)
+        : ctx_(SSL_CTX_new(TLS_server_method()), SSL_CTX_free)
+    {
+        SSL_CTX_use_certificate(ctx_.get(), id.cert.get());
+        SSL_CTX_use_PrivateKey(ctx_.get(), id.key.get());
+        if (intermediate)
+            SSL_CTX_add1_chain_cert(ctx_.get(), intermediate->cert.get());
+        QObject::connect(&server_, &QTcpServer::newConnection, &server_, [this]() { accept(); });
+        server_.listen(QHostAddress::LocalHost);
+    }
+
+    QString url() const
+    {
+        return QStringLiteral("wss://localhost:%1/peerjs").arg(server_.serverPort());
+    }
+    int accepted() const { return accepted_; }
+
+private:
+    void accept()
+    {
+        QTcpSocket *socket = server_.nextPendingConnection();
+        std::shared_ptr<SSL> ssl(SSL_new(ctx_.get()), SSL_free);
+        SSL_set_bio(ssl.get(), BIO_new(BIO_s_mem()), BIO_new(BIO_s_mem()));
+        SSL_set_accept_state(ssl.get());
+        QObject::connect(socket, &QTcpSocket::readyRead, socket, [this, socket, ssl]() {
+            if (SSL_is_init_finished(ssl.get()))
+                return;
+            const QByteArray in = socket->readAll();
+            BIO_write(SSL_get_rbio(ssl.get()), in.constData(), int(in.size()));
+            if (SSL_do_handshake(ssl.get()) == 1)
+                ++accepted_;
+            char out[4096];
+            int n = 0;
+            while ((n = BIO_read(SSL_get_wbio(ssl.get()), out, sizeof(out))) > 0)
+                socket->write(out, n);
+        });
+    }
+
+    std::unique_ptr<SSL_CTX, decltype(&SSL_CTX_free)> ctx_;
+    int accepted_ = 0;
+    QTcpServer server_;
+};
+
 FakePeerJSServer::Options tlsServer()
 {
     FakePeerJSServer::Options o;
@@ -324,11 +412,6 @@ class TestCloudSignaling : public QObject
 private slots:
     void selfSignedCertificateIsAnError()
     {
-#ifdef Q_OS_WIN
-        // libdatachannel (v0.21.2) does not check the certificate on Windows,
-        // as PeerJSSignaling warns and the docs say - there is no error to see
-        QSKIP("the server certificate is not checked on Windows (libdatachannel)");
-#endif
         FakePeerJSServer server(tlsServer());
         ClayNetwork net;
         net.setSignalingUrl(server.url());
@@ -360,33 +443,41 @@ private slots:
     }
 
     // The check lets a server through that the machine trusts, and only for
-    // the host its certificate names. OpenSSL and, for Mbed TLS,
-    // cacertificates.h read the file named here.
+    // the host its certificate names and as long as that is valid
     void trustedCertificateIsAccepted_data()
     {
+        QTest::addColumn<QByteArray>("host");
         QTest::addColumn<QByteArray>("names");
+        QTest::addColumn<bool>("expired");
         QTest::addColumn<bool>("accepted");
-        QTest::newRow("for this host") << QByteArray("DNS:localhost") << true;
-        QTest::newRow("for another host") << QByteArray("DNS:elsewhere.example") << false;
+        const QByteArray localhost("localhost");
+        const QByteArray address("127.0.0.1");
+        QTest::newRow("for this host")
+            << localhost << QByteArray("DNS:localhost") << false << true;
+        QTest::newRow("for another host")
+            << localhost << QByteArray("DNS:elsewhere.example") << false << false;
+        QTest::newRow("for this address")
+            << address << QByteArray("IP:127.0.0.1") << false << true;
+        QTest::newRow("for another address")
+            << address << QByteArray("IP:127.0.0.2") << false << false;
+        QTest::newRow("expired") << localhost << QByteArray("DNS:localhost") << true << false;
     }
 
     void trustedCertificateIsAccepted()
     {
-#ifdef Q_OS_WIN
-        QSKIP("the server certificate is not checked on Windows (libdatachannel)");
-#endif
+        if (!TrustedCertificate::allowed())
+            QSKIP("needs a certificate in the machine's root store: CLAY_TEST_MACHINE_CERT_STORE=1");
+        QFETCH(QByteArray, host);
         QFETCH(QByteArray, names);
+        QFETCH(bool, expired);
         QFETCH(bool, accepted);
         FakePeerJSServer::Options opt = tlsServer();
+        opt.tlsHost = host.constData();
         opt.certificateNames = names.constData();
+        opt.certificateExpired = expired;
         FakePeerJSServer server(opt);
-
-        QTemporaryFile trusted;
-        QVERIFY(trusted.open());
-        trusted.write(QByteArray::fromStdString(server.certificate()));
-        trusted.close();
-        qputenv("SSL_CERT_FILE", trusted.fileName().toUtf8());
-        const auto restore = qScopeGuard([]() { qunsetenv("SSL_CERT_FILE"); });
+        const TrustedCertificate trusted(server.certificate());
+        QVERIFY2(trusted.error().isEmpty(), qPrintable(trusted.error()));
 
         ClayNetwork net;
         net.setSignalingUrl(server.url());
@@ -397,6 +488,54 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(!errors.isEmpty() || !created.isEmpty(), 10000);
         QCOMPARE(created.count(), accepted ? 1 : 0);
         QCOMPARE(net.status(), accepted ? ClayNetwork::Connected : ClayNetwork::Error);
+    }
+
+    // A server on the internet has its certificate from an intermediate
+    // authority and sends that one's along; the machine knows only the root
+    void certificateChainIsFollowed_data()
+    {
+        QTest::addColumn<bool>("rootTrusted");
+        QTest::addColumn<bool>("intermediateSent");
+        QTest::addColumn<bool>("accepted");
+        QTest::newRow("whole") << true << true << true;
+        QTest::newRow("without the intermediate certificate") << true << false << false;
+        QTest::newRow("from an unknown root") << false << true << false;
+    }
+
+    void certificateChainIsFollowed()
+    {
+        QFETCH(bool, rootTrusted);
+        QFETCH(bool, intermediateSent);
+        QFETCH(bool, accepted);
+        if (rootTrusted && !TrustedCertificate::allowed())
+            QSKIP("needs a certificate in the machine's root store: CLAY_TEST_MACHINE_CERT_STORE=1");
+
+        CertificateOptions opt;
+        opt.subject = "Clayground test root";
+        opt.authority = true;
+        const Identity root = makeCertificate(opt);
+        opt.subject = "Clayground test intermediate";
+        opt.issuer = &root;
+        const Identity intermediate = makeCertificate(opt);
+        opt = {};
+        opt.names = "DNS:localhost";
+        opt.issuer = &intermediate;
+        TlsChainServer server(makeCertificate(opt), intermediateSent ? &intermediate : nullptr);
+
+        std::unique_ptr<TrustedCertificate> trusted;
+        if (rootTrusted) {
+            trusted = std::make_unique<TrustedCertificate>(root.certPem());
+            QVERIFY2(trusted->error().isEmpty(), qPrintable(trusted->error()));
+        }
+
+        ClayNetwork net;
+        net.setSignalingUrl(server.url());
+        QSignalSpy errors(&net, &ClayNetwork::errorOccurred);
+        net.createRoom();
+
+        QTRY_VERIFY_WITH_TIMEOUT(!errors.isEmpty() || server.accepted() > 0, 10000);
+        QCOMPARE(server.accepted(), accepted ? 1 : 0);
+        QCOMPARE(errors.count(), accepted ? 0 : 1);
     }
 
     void closeBeforeOpenIsAnError()
