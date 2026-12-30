@@ -355,7 +355,7 @@ add_test(NAME network_comeback_missed COMMAND tst_comeback -maxwarnings 0
 add_test(NAME network_comeback_place COMMAND tst_comeback -maxwarnings 0
     afterTheHoldTimeItHasLeft aJoinerGivesUpAfterTheHoldTime withoutAHoldTimeItLeavesAtOnce
     whoeverIsPutOutDoesNotComeBack somebodyHeldApartHasNoPlace itsPlaceIsNobodyElses nobodyElseTakesThePlace
-    theSameClientTokenIsNotEnough itLeavesWhileItIsAway)
+    theSameClientTokenIsNotEnough itLeavesWhileItIsAway nobodyIsCalledLikeATry)
 set_tests_properties(network_comeback network_comeback_missed network_comeback_place PROPERTIES
     LABELS "network;integration"
     TIMEOUT 180

@@ -706,7 +706,7 @@ EM_JS(void, js_create_network, (int instanceId, const char* networkCode, int top
             // back (#325); another connection in the name of a node that is in
             // or away would take its place
             const nodeIds = Module.clayNodeIds(state);
-            if (nodeIds.has(conn.peer)) {
+            if (nodeIds.has(conn.peer) || conn.peer === Module.clayTry) {
                 console.log('[ClayNetwork] Closed a second connection of', conn.peer);
                 try { conn.close(); } catch (e) {}
                 return;

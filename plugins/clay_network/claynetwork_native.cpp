@@ -997,10 +997,11 @@ void ClayNetwork::onSignalingOffer(const QString &fromId, const QString &sdp, co
 
     // Every join has an id of its own, and so has every try to come back
     // (#325). Another offer in the name of a node that is in, or away, or from
-    // where one has come back would take its place.
+    // where one has come back would take its place. Nor is a joiner called what
+    // this file calls a try.
     const PeerConn *known = peerAt(fromId);
-    if ((known && known->admitted) || (peers_.contains(fromId) && peers_[fromId].admitted)) {
-        qWarning() << "ClayNetwork: Offer from a node that is connected, ignoring" << fromId;
+    if (fromId == kTry || (known && known->admitted) || (peers_.contains(fromId) && peers_[fromId].admitted)) {
+        qWarning() << "ClayNetwork: Offer under an id that is taken, ignoring" << fromId;
         return;
     }
 

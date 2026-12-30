@@ -8,6 +8,8 @@
 
 #include "claynetwork_native.h"
 #include "handshake.h"
+#include "signaling_local.h"
+#include <rtc/rtc.hpp>
 
 #include <QElapsedTimer>
 #include <QJsonDocument>
@@ -90,6 +92,8 @@ private slots:
     void itDropsOutAgain();
     void whoeverJoinsMeanwhileHearsWhoIsAway();
     void itLeavesWhileItIsAway();
+    void nobodyIsCalledLikeATry_data();
+    void nobodyIsCalledLikeATry();
 
 private:
     Node &host() { return *m_host; }
@@ -658,6 +662,36 @@ void TestComeBack::itLeavesWhileItIsAway()
     one.net.joinRoom(host().net.networkId());
     QTRY_VERIFY_WITH_TIMEOUT(one.net.connected(), 15000);
     QTRY_COMPARE_WITH_TIMEOUT(host().net.nodes(), QStringList{one.net.nodeId()}, 6000);
+}
+
+// A joiner chooses its id at a LAN's signaling server. The one a try has here is
+// not to be had: the host would not clear up after it.
+void TestComeBack::nobodyIsCalledLikeATry_data()
+{
+    QTest::addColumn<QString>("id");
+    QTest::addColumn<bool>("answered");
+    QTest::newRow("another name") << "somebody" << true;
+    QTest::newRow("a try's") << "#try" << false;
+}
+
+void TestComeBack::nobodyIsCalledLikeATry()
+{
+    QFETCH(QString, id);
+    QFETCH(bool, answered);
+    QVERIFY(open());
+    const QStringList code = host().net.networkId().mid(1).split('-');
+    LocalSignalingClient client;
+    QSignalSpy connected(&client, &LocalSignalingClient::connected);
+    QSignalSpy answers(&client, &LocalSignalingClient::answerReceived);
+    client.connect("127.0.0.1", uint16_t(code[1].toUInt(nullptr, 36)), id, code[2]);
+    QVERIFY(connected.wait(5000));
+    rtc::PeerConnection pc;
+    pc.createDataChannel("data");
+    QTRY_VERIFY(pc.localDescription().has_value());
+    client.sendOffer("HOST", QString::fromStdString(std::string(*pc.localDescription())));
+    QTest::qWait(1500);
+    QCOMPARE(answers.size() > 0, answered);
+    pc.close();
 }
 
 QTEST_GUILESS_MAIN(TestComeBack)
