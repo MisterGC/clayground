@@ -42,6 +42,7 @@ private slots:
     void testGenerationCountsSuccessfulLoadsOnly();
     void testErrorsActionCarriesFileAndLine();
     void testErrorsActionFiltersBySinceGeneration();
+    void testAWarningOfQmlHasItsPlace();
     void diagnosticsFromOtherThreadsAllArrive();
     void testStatusLastErrorFromDojoState();
     void testBatchRunsStepsInOrder();
@@ -703,6 +704,40 @@ void TestInspectorUnit::testErrorsActionCarriesFileAndLine()
     QCOMPARE(resp["errorCount"].toInt(), 1);
     QCOMPARE(resp["warningCount"].toInt(), 1);
     QCOMPARE(resp["truncated"].toBool(), false);
+}
+
+// What the loader's message handler hands over (#799)
+void TestInspectorUnit::testAWarningOfQmlHasItsPlace()
+{
+    QTemporaryDir tmpDir;
+    QVERIFY(tmpDir.isValid());
+    ClayInspector inspector(nullptr);
+    inspector.setSandboxDir(tmpDir.path());
+    inspector.markReady();
+
+    const auto take = [](QtMsgType type, const char* file, const char* text) {
+        ClayInspector::take(type, QMessageLogContext(file, 12, "go", "qml"), text);
+    };
+    take(QtWarningMsg, "file:///tmp/gym/Wheel.qml", "no tyre");
+    take(QtWarningMsg, "file:///tmp/gym/Wheel.qml", "file:///tmp/gym/Hub.qml:3: no nut");
+    take(QtWarningMsg, "../src/wheel.cpp", "no spoke");
+    take(QtCriticalMsg, "file:///tmp/gym/list.js", "no list");
+    take(QtInfoMsg, "file:///tmp/gym/list.js", "all is well");
+
+    QJsonObject req;
+    req["action"] = "errors";
+    req["id"] = "e2";
+    const auto resp = roundtrip(inspector, tmpDir.path(), req);
+    const auto warnings = resp["warnings"].toArray();
+    QCOMPARE(warnings.size(), 3);
+    QCOMPARE(warnings[0].toObject()["file"].toString(), "file:///tmp/gym/Wheel.qml");
+    QCOMPARE(warnings[0].toObject()["line"].toInt(), 12);
+    // What the message says itself counts more, and a C++ file helps nobody
+    QCOMPARE(warnings[1].toObject()["file"].toString(), "file:///tmp/gym/Hub.qml");
+    QVERIFY(!warnings[2].toObject().contains("file"));
+    const auto errors = resp["errors"].toArray();
+    QCOMPARE(errors.size(), 1);
+    QCOMPARE(errors[0].toObject()["file"].toString(), "file:///tmp/gym/list.js");
 }
 
 void TestInspectorUnit::diagnosticsFromOtherThreadsAllArrive()
