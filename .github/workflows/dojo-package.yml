@@ -256,19 +256,17 @@ jobs:
       run: Expand-Archive "$env:RUNNER_TEMP\download\$env:ZIP" "$env:RUNNER_TEMP\dojo"
 
     # As a browser leaves it: the zip has the mark of something downloaded, and
-    # every file unpacked from it gets it as well. macOS then holds back each
-    # program, until the line that README.txt has for that
+    # every file unpacked from it gets it as well. For that README.txt has a line,
+    # which has to take it off all of them. That macOS holds back a program with
+    # the mark cannot be seen here: on this runner it starts all the same
     - name: Unpack, and allow it as README.txt says
       if: runner.os == 'macOS'
       run: |
         xattr -w com.apple.quarantine "0083;$(printf %x "$(date +%s)");Safari;" "$RUNNER_TEMP/download/$ZIP"
         ditto -x -k "$RUNNER_TEMP/download/$ZIP" "$RUNNER_TEMP/dojo"
         cd "$RUNNER_TEMP/dojo/ClaygroundDojo"
-        spctl --status || true
         for program in claydojo clayliveloader qsb; do
           xattr -p com.apple.quarantine "$program"
-          spctl --assess --type execute -vv "$program" || true
-          perl -e 'alarm 15; exec @ARGV' "./$program" --version || echo "$program: exit $?"
         done
         line=$(sed -n 's/^ *\(xattr .*\)$/\1/p' README.txt)
         echo "README.txt: $line"
