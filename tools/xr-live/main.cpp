@@ -4,7 +4,7 @@
 // a file is saved there (#676). quest-run --sbx builds, installs and starts it.
 //
 // Started without it, from the headset's library, it joins the session of a dojo
-// on the same Wi-Fi (#743): joining.h.
+// on the same Wi-Fi (#743), or over the internet (#796): joining.h.
 //
 // It runs whatever it is sent. So it is an app of its own, never for testers
 // (DEVELOPMENT in clay_app). Over the cable it takes files from this device's own

@@ -117,8 +117,9 @@ void Joining::tell()
     case GuestSession::Entering:
         page = QStringLiteral("code");
         title = QStringLiteral("Join a session");
-        text = QStringLiteral("Whoever has the scene starts the Dojo with --share and reads you the code. Both "
-                              "of you have to be on the same Wi-Fi.");
+        text = QStringLiteral("Whoever has the scene starts the Dojo with --share and reads you the code. With "
+                              "twelve digits both of you have to be on the same Wi-Fi, eighteen go over the "
+                              "internet.");
         break;
     case GuestSession::Asking:
         page = QStringLiteral("ask");
