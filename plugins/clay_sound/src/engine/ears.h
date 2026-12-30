@@ -2,7 +2,8 @@
 //
 // What the two ears of somebody hear of a sound beside them (#763). Three
 // things tell a side: the far ear hears it a moment later, weaker, and dull,
-// as the head is in between. EarMixer hears a recorded voice this way.
+// as the head is in between. EarMixer hears a recorded voice this way, and
+// Place whatever the engine plays (#802).
 
 #pragma once
 

@@ -26,6 +26,7 @@ set(ENGINE_SRC
     src/engine/snes_output.cpp src/engine/snes_output.h
     src/engine/drive_crush.h
     src/engine/ears.h
+    src/engine/place.cpp src/engine/place.h
     src/engine/engine.cpp src/engine/engine.h
     src/engine/oscillator_voice.cpp src/engine/oscillator_voice.h
     src/engine/oscillator_instrument.cpp src/engine/oscillator_instrument.h

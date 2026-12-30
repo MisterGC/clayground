@@ -95,10 +95,11 @@ public:
     struct Span { int64_t end = 0; int64_t period = 0; };
 
     // Schedule `notes` to start at engine frame `at` (each layer at its
-    // offset), every layer's gain scaled by `velocity`. Returns the span
-    // of what it scheduled, counted from `at`.
+    // offset), every layer's gain scaled by `velocity`, heard from `place`
+    // (Engine::addPlace()) when it is one. Returns the span of what it
+    // scheduled, counted from `at`.
     Span play(Engine &engine, const std::vector<SfxNote> &notes, int64_t at,
-              float velocity, int gainStage = -1) const;
+              float velocity, int gainStage = -1, int place = -1) const;
 
     // End everything play() started: layers not yet started never do,
     // ringing ones run their release from the engine's current frame.
