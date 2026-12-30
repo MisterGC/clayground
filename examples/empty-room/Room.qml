@@ -172,7 +172,7 @@ Node {
     }
     // Without the folders, and what the loader adds to an address
     function _readable(errors) {
-        return errors.trim().replace(/(file|qrc):[^\s]*\//g, "").replace(/\?[^:\s]*/g, "");
+        return errors.trim().replace(/(file|qrc):\/*([A-Za-z]:)?[^:\n]*\//g, "").replace(/\?[^:\s]*/g, "");
     }
 
     // What is wrong stands to the left of where people begin, a place that agent.md
