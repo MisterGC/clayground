@@ -126,6 +126,43 @@ and in a sandbox without a 3D view the answer is text and voice alone.
 What the character cannot know: a scene that draws many things as one, as instances for example,
 hides behind them what stands there, and none of them has a name of its own.
 
+## An empty room to build in
+
+`examples/empty-room` is a scene with nothing in it: a bright space without an end, with a line
+on the floor every metre. There you say what you want to see, "put a table there", "make it swing",
+"build something that shows how a lever balances", and the agent builds it. "Empty the room" takes
+everything away again.
+
+The agent changes files, so give it a copy of the room, in a git repository of its own:
+
+```bash
+cp -R examples/empty-room ~/my-room
+git -C ~/my-room init && git -C ~/my-room add . && git -C ~/my-room commit -m "An empty room"
+./build/bin/claydojo --agent agent.json --sbx ~/my-room/Sandbox.qml
+```
+
+Switch on *May change files*, then ask. With `--share` as well you do it
+[from your headset](../session/#asking-an-agent-together).
+
+- **"There" is the place you point at**, with the mouse or the laser pointer: while that is the floor,
+  its name has the place in it.
+- **Everything is a part of its own**, a file in the folder `parts`, and `parts.js` lists those that
+  stand in the room. What was taken away keeps its file, so the agent can bring it back.
+- **A part with a mistake is left out**, and the others stay. A red sign to the left of the start says
+  what is wrong, and with your next question the agent is told it, too: ask it to repair that.
+- **What is made to be used** you press, pull or carry: with the mouse in a window, and with the
+  trigger in a headset, where the grip shows you the beam you aim with. It works in a headset that
+  joined your session or shows the room through the Dojo.
+- **Every change begins all parts anew**: what you had set goes back, and what fell falls again. You
+  stay where you are.
+- **In a window** W A S D walk, Q and E turn, dragging looks around, and Space aims a teleport.
+
+What the agent knows about building is in the room's `agent.md`: the examples in it are what it goes by,
+so add your own there. How the room looks is at the top of `Room.qml`.
+
+> **Status.** A real agent has built, changed, set in motion and taken away things in it, asked by
+> text and not by voice. It was shown in Meta's simulator; nobody has stood in it in a headset yet.
+
 ## The language
 
 *Language* under the scene has every language with a voice in your settings, and *As spoken*.

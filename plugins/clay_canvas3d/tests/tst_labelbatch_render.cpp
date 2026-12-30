@@ -52,6 +52,7 @@ Item {
     property string words: "HHHHHHHH"
     property real opening: 90   // of the camera, in degrees
     property bool pill: true
+    property alias weight: batch.font.weight
     property real minViewAngle: 0
     Component.onCompleted: {
         view.renderStats.extendedDataCollectionEnabled = true;
@@ -95,6 +96,8 @@ Item {
             minViewAngle: root.minViewAngle
             writesDepth: root.writesDepth
             pill: root.pill; pillColor: root.plate; halo: false; pillPadding: 14
+            // As the examples write it. show() puts others in their place.
+            labels: [{ position: Qt.vector3d(0, 0, -150), text: "HHHHHHHH", size: 12 }]
         }
         LabelBatch3D {
             id: other
@@ -147,6 +150,8 @@ private slots:
     void initTestCase();
     void init();
     void cleanupTestCase();
+    void declaredLabelsHaveTheirText_data();
+    void declaredLabelsHaveTheirText();
     void textIsOverItsPlate_data();
     void textIsOverItsPlate();
     void allLettersShowFromTheSide();
@@ -167,6 +172,7 @@ private slots:
 private:
     void show(bool turned);
     QImage look(double away, double aside, double before, bool second = false);
+    QImage picture();
     static int count(const QImage &image, bool (*kind)(QRgb));
 
     QTemporaryDir m_dir;
@@ -227,6 +233,11 @@ QImage TestLabelBatch::look(double away, double aside, double before, bool secon
     root->setProperty("before", before);
     root->setProperty("second", second);
     QMetaObject::invokeMethod(root, "show");
+    return picture();
+}
+
+QImage TestLabelBatch::picture()
+{
     QImage image;
     for (int frame = 0; frame < 3; ++frame) {
         QTest::qWait(20);
@@ -249,6 +260,27 @@ int TestLabelBatch::count(const QImage &image, bool (*kind)(QRgb))
         for (int x = 0; x < image.width(); ++x)
             found += kind(image.pixel(x, y));
     return found;
+}
+
+// A list in the QML is there before the font is, and the font empties the atlas
+// of letters: the plate was drawn and no text on it (#789).
+void TestLabelBatch::declaredLabelsHaveTheirText_data()
+{
+    QTest::addColumn<bool>("pill");
+    QTest::newRow("on a plate") << true;
+    QTest::newRow("by itself") << false;
+}
+
+void TestLabelBatch::declaredLabelsHaveTheirText()
+{
+    QFETCH(bool, pill);
+    QObject *root = m_view->rootObject();
+    root->setProperty("pill", pill);
+    const int bold = count(picture(), isText);
+    QVERIFY2(bold > 500, qPrintable(QString::number(bold)));
+    root->setProperty("weight", 400);
+    const int normal = count(picture(), isText);
+    QVERIFY2(normal > 200 && normal < bold, qPrintable(QStringLiteral("%1 of %2").arg(normal).arg(bold)));
 }
 
 // Letters and a plate that let half of the light through tell which came first.

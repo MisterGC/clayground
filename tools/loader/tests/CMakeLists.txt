@@ -163,6 +163,7 @@ if(NOT WIN32)
     target_compile_definitions(tst_loader_session PRIVATE
         LOADER_BIN="$<TARGET_FILE:clayliveloader>"
         HALL_DIR="${CMAKE_SOURCE_DIR}/examples/xr-hall"
+        ROOM_DIR="${CMAKE_SOURCE_DIR}/examples/empty-room"
         CLAY_LOADER_VERSION="${CLAYGROUND_PROJECT_VERSION}"
     )
     target_include_directories(tst_loader_session PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/..)
@@ -183,7 +184,7 @@ if(NOT WIN32)
     add_test(NAME loader_session COMMAND tst_loader_session)
     # Real connections, held against the clock, as the other network tests
     set_tests_properties(loader_session PROPERTIES
-        LABELS "network;integration;plugins/clay_network"
+        LABELS "network;integration;plugins/clay_network;examples/empty-room"
         ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software;CLAY_SOUND_MUTE=1;QT_DISABLE_SHADER_DISK_CACHE=1"
         PROCESSORS 3
         TIMEOUT 360

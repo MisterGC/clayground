@@ -4,13 +4,21 @@
 
 #include <QCoreApplication>
 #include <QDirIterator>
+#include <QFile>
 #include <QFileInfo>
 #include <QLibraryInfo>
 #include <QProcess>
+#include <QRegularExpression>
 
 bool ClayShaderBaker::isShaderSource(const QString& path)
 {
-    return path.endsWith(".frag") || path.endsWith(".vert");
+    if (!path.endsWith(".frag") && !path.endsWith(".vert"))
+        return false;
+    // What a CustomMaterial of Qt Quick 3D names is a piece that Qt completes
+    // and compiles when it draws. Qsb can only refuse it (#789).
+    static const QRegularExpression piece(QStringLiteral("\\bvoid\\s+MAIN\\s*\\("));
+    QFile source(path);
+    return !source.open(QIODevice::ReadOnly) || !QString::fromUtf8(source.readAll()).contains(piece);
 }
 
 QString ClayShaderBaker::qsbTool()
@@ -76,7 +84,7 @@ ClayShaderBaker::Result ClayShaderBaker::bakeStale(const QString& dir)
                     QDirIterator::Subdirectories);
     while (it.hasNext()) {
         auto const src = it.next();
-        if (src.contains("/.clay/")) continue;
+        if (src.contains("/.clay/") || !isShaderSource(src)) continue;
         QFileInfo const out(src + ".qsb");
         if (out.exists() && out.lastModified() >= QFileInfo(src).lastModified())
             continue;
