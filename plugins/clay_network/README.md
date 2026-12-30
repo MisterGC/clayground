@@ -515,8 +515,7 @@ is self-signed: set `verifySignalingCertificate: false` on a desktop or mobile
 `Network` that uses it. Do that only for a server you control - without the
 check, anyone on the path to the server can swap the session descriptions,
 and with them the keys the data channels are encrypted with. The browser
-checks the certificate itself; on Windows the native check is not available
-yet (libdatachannel skips it there).
+checks the certificate itself.
 
 While its signaling connection is up, a native node sends the PeerJS
 `HEARTBEAT` every 5 s, so a host stays joinable past the server's idle
@@ -598,8 +597,10 @@ an app with an `ANDROID_DIR` of its own does that itself. A Quest package
 grows by about 1.4 MB through networking as a whole.
 
 Either checks a `wss` signaling server against the certificates the device
-trusts. `-DCLAY_NETWORK_MBEDTLS=ON` builds a desktop tree with Mbed TLS, to run
-the network tests against what Android gets.
+trusts. On Windows that is the certificate store of Windows, including one you
+or your company added to it, and `SSL_CERT_FILE` has no effect.
+`-DCLAY_NETWORK_MBEDTLS=ON` builds a desktop tree with Mbed TLS, to run the
+network tests against what Android gets.
 
 ## Platform Support
 
