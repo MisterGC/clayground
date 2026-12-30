@@ -140,6 +140,9 @@ start `claydojo.exe` from a terminal. The folder has the Dojo, the live loader,
   is there for 30 days.
 - **To make it**, on Windows with Qt, Qt WebSockets included, from an MSVC
   developer shell: `cmake --build build --target claydojo_package`.
+- **For a Quest 3** that is to join it, make the
+  [headset app that fits]({{ site.baseurl }}/docs/manual/session/#an-app-for-somebody-elses-dojo).
+  `commit.txt` in the folder and `claydojo --version` say which commit the Dojo is from.
 - **Not in it:** `--lab-src` and `--dynplugin` are for people who build
   Clayground, and the labs and examples are in the repository.
 

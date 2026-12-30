@@ -256,6 +256,9 @@ against a stand-in for `adb`.
 - **It signs the app** with `~/dev-keys/quest-dev.keystore` and makes that key
   if there is none. `QUEST_KEYSTORE` names another file and
   `QUEST_KEYSTORE_PASS` its password; the key inside has the alias `dev`.
+- **It counts the app's version code up when it has to.** When the headset has an app
+  made with `--for` or by `quest-upload`, whose code is higher, it builds yours again
+  with a higher one.
 - **It shows the app's lines only**, and Android's report when the app
   crashes. The log file it names at the end holds everything the headset
   logged meanwhile, of the last run of that app.
@@ -270,6 +273,7 @@ The options, `--help` has the rest:
 | `--device <serial or IP>` | which headset, when several are connected |
 | `--sbx <file>` | show a sandbox and change it on every save, see [VR](../vr/#on-the-quest-itself); no app to name |
 | `--notes` | fetch the [notes left in the app](../vr/#reading-them-on-the-computer), or with `--sbx` in that sandbox; starts nothing |
+| `--for <package or commit>` | build and sign the headset app that fits a [packaged Dojo](../session/#an-app-for-somebody-elses-dojo); no app to name, no headset needed |
 | `--seconds <n>` | stop the app after n seconds |
 | `--build-only` | build and sign, no headset needed |
 | `--json` | the result as one JSON document on stdout, all else on stderr |

@@ -54,6 +54,9 @@ Install the app *Clayground Live Preview* once, with the headset on the cable an
 tools/quest-run/quest-run xr_live
 ```
 
+Somebody without these tools gets the app from you as a file, see
+[below](#an-app-for-somebody-elses-dojo).
+
 Until the next release it has this name and an id of its own, so *Clayground Live* of version
 2026.16 stays installed beside it. That one joins only a Dojo of version 2026.16.
 
@@ -64,6 +67,85 @@ controller brings the board back, to leave.
 It has to be the same version of Clayground as the other one's Dojo, so install it
 again after an update. That includes the changes that brought the pointers, the notes, the
 agent and its character: an app or a Dojo from before says when joining that the two do not fit together.
+
+### An app for somebody else's Dojo
+
+Whoever has the [Dojo as a package](../../getting-started/desktop-packages/#the-dojo-as-a-package)
+needs the headset app that was built from the same commit: two builds with the same version
+number can refuse each other. One command on a Mac with the [tools for it](../vr-quest-setup/)
+makes that app from the package, its zip or the unpacked folder:
+
+```bash
+tools/quest-run/quest-run --for ClaygroundDojo-windows-x64.zip
+```
+
+It reads the commit from `commit.txt` in the package, builds the app from that commit in a
+checkout of its own and signs it. The last lines name the file, for example
+`xr_live-2026.16-1a2b3c4d.apk`. A commit in place of the package works as well.
+
+**To compare the two:** the app shows its commit at the bottom of the board where you type the
+code. The Dojo says it with `claydojo --version`.
+
+**A later app installs over an earlier one**, because all of them have the same id, are signed
+with the same key and count their version code up. The key is
+`~/dev-keys/quest-dev.keystore` on your Mac. Keep a copy of it: an app signed with another key
+installs only after the old one was removed.
+
+**With the release of v2026.17** the app gets the name *Clayground Live* and the id
+`org.clayground.xr_live` back. An installed *Clayground Live Preview* is then a second app
+that is not updated any more. Remove it with
+`adb uninstall org.clayground.xr_live_preview`.
+
+The licences of Qt and of every library in the app are in the file itself, which is a zip:
+`assets/licenses/README.txt` says what is whose.
+
+### Putting the app on a headset from Windows
+
+You need the app's file, a USB-C data cable and `adb`, a small program of Google's. Qt, Android
+Studio and Java are not needed.
+
+> **Status.** Written from Google's and Meta's pages. Nobody has gone through it on Windows yet.
+
+1. **Switch developer mode on.** In the Meta Horizon app on your phone, tap the headset icon,
+   your headset, *Headset Settings*, *Developer Mode*. Meta asks for a
+   [developer account](../vr-quest-setup/#the-quest-3-in-developer-mode-checked) before that.
+2. **Install Meta's driver.** Download the
+   [Oculus ADB Drivers](https://developers.meta.com/horizon/downloads/package/oculus-adb-drivers/),
+   unpack them, right-click `android_winusb.inf` and choose *Install*. On Windows 11 it can be
+   under *Show more options*.
+3. **Get `adb`.** Download Google's
+   [platform tools for Windows](https://developer.android.com/tools/releases/platform-tools) and
+   unpack them. Put the app's file into the unpacked folder `platform-tools`.
+4. **Connect the headset** with the cable and put it on. When it asks whether to allow USB
+   debugging, choose *Always allow from this computer*.
+5. **Open a terminal in the folder** `platform-tools`: right-click in it, *Open in Terminal*.
+   See whether the headset is there:
+
+   ```powershell
+   .\adb devices
+   ```
+
+   It has to say `device` behind a number. `unauthorized` means that the question in the headset
+   is still open; an empty list, that the cable or the driver does not work.
+6. **Install the app**, with the name of your file:
+
+   ```powershell
+   .\adb install -r xr_live-2026.16-1a2b3c4d.apk
+   ```
+
+   It ends with `Success`. The app is in the headset's library under *Unknown Sources*, and the
+   cable can go.
+
+To see which one a headset has, without putting it on:
+
+```powershell
+.\adb shell dumpsys package org.clayground.xr_live_preview | findstr versionName
+```
+
+| What `adb install` says | What to do |
+|---|---|
+| `INSTALL_FAILED_UPDATE_INCOMPATIBLE` | The app there was signed with another key. Remove it with `.\adb uninstall org.clayground.xr_live_preview`, and install again |
+| `INSTALL_FAILED_VERSION_DOWNGRADE` | The app there was made later than this one. Have the one you need made again, or remove the one that is there |
 
 ### With you in the headset
 
@@ -271,7 +353,7 @@ comes back in without another question. When you start it anew there is a new co
 | *No session found on this Wi-Fi yet* | You are in different networks, or macOS was told no, see above. Or the Wi-Fi hides devices from each other in the search: type the longer code from the end of the other one's first line, fifteen digits at most |
 | the longer code finds nothing either | The Wi-Fi keeps its devices apart altogether, as guest networks in hotels and offices often do. Use another one, or a phone's hotspot |
 | *has another code* | A session is there, and a digit is wrong |
-| *Both have to be the same version* | Update one of the two. For a Quest, install *Clayground Live Preview* again. When it says *older* or *newer* with the same number on both sides, build the two from the same state of the code |
+| *Both have to be the same version* | Update one of the two. For a Quest, install *Clayground Live Preview* again. When it says *older* or *newer* with the same number on both sides, build the two from the same state of the code. For a packaged Dojo that is [one command](#an-app-for-somebody-elses-dojo) |
 | *could not prove the code* | Something answered in place of the session. Nothing was taken from it. Try another Wi-Fi |
 | *That was too much at once* | More than twenty changes to notes in a moment. Wait a second |
 | *The last change did not load here* | It loaded at the other one's and not at yours, for instance for a plugin you do not have. You keep the scene before it |

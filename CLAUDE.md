@@ -169,6 +169,9 @@ runtime. `labs/CMakeLists.txt` exists only to register the kits' node suites.
   Quest itself and exchanges it on every save, through the app in
   `tools/xr-live`. After a change in Clayground's own code, C++, JS or QML, that
   app has to be built and installed again. Manual: `docs/docs/manual/vr.md`.
+- `tools/quest-run/quest-run --for <package of the Dojo, or commit>` builds and signs
+  the headset app of that very commit, for somebody who has the packaged Dojo. Which
+  commit a build is from is written by `tools/session/commit.cmake`.
 - `claydojo --share --sbx path/Sandbox.qml` opens a session on the Wi-Fi and
   `claydojo --join` shows it at another computer, with every save that loads;
   `xr_live` joins one from the Quest (`tools/session`, `tools/loader/sessionmode`).
