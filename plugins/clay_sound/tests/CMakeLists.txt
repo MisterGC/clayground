@@ -407,6 +407,47 @@ set_tests_properties(clay_sound_sfx PROPERTIES
 )
 
 # ----------------------------------------------------------------------
+# A sound heard from where a thing stands (#802), measured on what the
+# engine renders for either ear.
+# ----------------------------------------------------------------------
+
+add_executable(tst_clay_sound_place
+    tst_sound_place.cpp
+    ../src/audio_devices.cpp
+    ../src/audio_devices.h
+    ../src/audio_output.cpp
+    ../src/audio_output.h
+    ../src/source_url.cpp
+    ../src/source_url.h
+    ../src/sfx_player.cpp
+    ../src/sfx_player.h
+    ../src/sound_place.cpp
+    ../src/sound_place.h
+)
+
+set_target_properties(tst_clay_sound_place PROPERTIES AUTOMOC ON)
+
+target_include_directories(tst_clay_sound_place PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/../src
+)
+
+target_link_libraries(tst_clay_sound_place PRIVATE
+    ClaySoundEngine
+    Qt6::Core
+    Qt6::Gui
+    Qt6::Network
+    Qt6::Qml
+    Qt6::Quick
+    Qt6::Test
+    Qt6::Multimedia
+)
+
+add_test(NAME clay_sound_place COMMAND tst_clay_sound_place)
+set_tests_properties(clay_sound_place PROPERTIES
+    LABELS "clay_sound;unit"
+    ENVIRONMENT "QT_QPA_PLATFORM=offscreen;CLAY_SOUND_MUTE=1")
+
+# ----------------------------------------------------------------------
 # Effect design files (#446): a template and a design file compile to a
 # recipe through the engine library alone - no QML, no audio device.
 # ----------------------------------------------------------------------

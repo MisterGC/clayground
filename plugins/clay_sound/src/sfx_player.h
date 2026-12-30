@@ -13,6 +13,13 @@
 //   detent.stop()            // end it, each layer with its release
 //   detent.renderOffline(s)  // what play() sounded like with seed s
 //
+// A recipe can also be written in the QML itself, in `recipe`, so that a
+// thing and its sound are one file.
+//
+// With `placed` set the effect is heard from a side as a voice in the room
+// is (engine/place.h): `pan` and `volume` say where from and how near, and
+// SoundPlace works both out from where the thing and the listener are.
+//
 // With `loop` set, play() repeats the variation it drew pass after pass
 // until stop(), each pass one period after the one before (see
 // sfx/sfx_render.h); renderOffline() then renders that many passes.
@@ -41,6 +48,7 @@
 #include <QString>
 #include <QTimer>
 #include <QUrl>
+#include <QVariantMap>
 #include <QVector>
 
 #include <cstdint>
@@ -57,6 +65,7 @@ class SfxPlayer : public QObject
     QML_ELEMENT
 
     Q_PROPERTY(QUrl    source   READ source   WRITE setSource   NOTIFY sourceChanged)
+    Q_PROPERTY(QVariantMap recipe READ recipe WRITE setRecipe NOTIFY recipeChanged)
     Q_PROPERTY(bool    loaded   READ loaded   NOTIFY loadedChanged)
     Q_PROPERTY(QString error    READ error    NOTIFY errorChanged)
     Q_PROPERTY(QString name     READ name     NOTIFY recipeChanged)
@@ -65,6 +74,8 @@ class SfxPlayer : public QObject
     Q_PROPERTY(int     lastSeed READ lastSeed NOTIFY lastSeedChanged)
     Q_PROPERTY(qreal   volume   READ volume   WRITE setVolume   NOTIFY volumeChanged)
     Q_PROPERTY(qreal   pan      READ pan      WRITE setPan      NOTIFY panChanged)
+    Q_PROPERTY(bool    placed   READ placed   WRITE setPlaced   NOTIFY placedChanged)
+    Q_PROPERTY(bool    playing  READ playing  NOTIFY playingChanged)
     Q_PROPERTY(QString bus      READ bus      WRITE setBus      NOTIFY busChanged)
     Q_PROPERTY(bool    loop     READ loop     WRITE setLoop     NOTIFY loopChanged)
 
@@ -74,6 +85,12 @@ public:
 
     QUrl source() const { return source_; }
     void setSource(const QUrl &url);
+
+    // The recipe written in place, as the JSON of a file would be. While
+    // there is one, `source` is not read. Another one is a hot reload: a
+    // loop goes on with it, and one with a mistake leaves the last good one.
+    QVariantMap recipe() const { return written_; }
+    void setRecipe(const QVariantMap &recipe);
 
     bool    loaded() const { return loaded_; }
     QString error() const { return error_; }
@@ -87,6 +104,13 @@ public:
     // -1 left .. +1 right, added to each layer's own pan.
     qreal pan() const { return pan_; }
     void  setPan(qreal v);
+    // Heard from a side, by ears, instead of balanced between two
+    // loudspeakers. From the next play() on; a layer's own pan is not heard.
+    bool placed() const { return placed_; }
+    void setPlaced(bool placed);
+    // From play() until the last layer has ended, or until stop(), whose
+    // release still rings then.
+    bool playing() const { return playing_; }
     // "sfx" (default), "music" or "voice".
     QString bus() const;
     void    setBus(const QString &name);
@@ -122,6 +146,8 @@ signals:
     void lastSeedChanged();
     void volumeChanged();
     void panChanged();
+    void placedChanged();
+    void playingChanged();
     void busChanged();
     void loopChanged();
     void hotReloaded();
@@ -149,11 +175,15 @@ private:
     QNetworkReply *fetch(const QUrl &url);
     void cancelFetches();
     void endLoop();
+    void applyPlace();
+    void setPlaying(bool on);
+    void lookForTheEnd();
     void scheduleLoopPasses();
     void setError(const QString &err);
     void updateWatchedFile(const QString &path);
 
     QUrl source_;
+    QVariantMap written_;
     bool loaded_ = false;
     QString error_;
     clay::sound::SfxRecipe  recipe_;
@@ -163,6 +193,10 @@ private:
     int   lastSeed_ = -1;
     qreal volume_ = 1.0;
     qreal pan_ = 0.0;
+    bool  placed_ = false;
+    int   place_ = -1;          // Engine::addPlace(), once it was placed
+    bool  playing_ = false;
+    int64_t end_ = 0;           // the engine's frame by which all has ended
     clay::sound::Bus bus_ = clay::sound::Bus::Sfx;
 
     // The loop that plays: its notes, and the frame of its next pass,
