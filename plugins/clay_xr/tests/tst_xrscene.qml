@@ -833,6 +833,73 @@ Item {
             pulls.target = ends.target = null;
         }
 
+        // What a tool puts beside the scene is asked first (#811)
+        Component {
+            id: takerComponent
+            QtObject {
+                property real far: -1
+                property var told: []
+                function meets(from, direction) { return far; }
+                function pulled(hand) { told.push("+" + hand); }
+                function letGo(hand) { told.push("-" + hand); }
+            }
+        }
+        function test_what_is_beside_the_scene_is_asked_before_it() {
+            const s = laserScene();
+            const near = createTemporaryObject(takerComponent, top), far = createTemporaryObject(takerComponent, top);
+            pulls.target = ends.target = s;
+            pulls.clear();
+            ends.clear();
+            const pull = () => { s._rightTrigger.read(1); s._rightTrigger.read(0); };
+            s._askFirst(far);
+            s._askFirst(near);
+            pull();
+            compare([pulls.count, ends.count], [1, 1], "aimed at neither, it is the scene's");
+            // Without the beam. The scene has a wall in this hand's way.
+            verify(!s.laser.on);
+            const wall = s._pick(s.rightHand.scenePosition, s.rightHand.forward).distance;
+            far.far = wall - 1;
+            near.far = wall - 50;
+            pull();
+            compare(near.told, ["+right", "-right"], "the nearer one has it");
+            compare(far.told, []);
+            compare([pulls.count, ends.count], [1, 1], "and the scene nothing");
+            near.far = far.far = wall + 1;
+            pull();
+            compare(near.told.length, 2, "behind something of the scene it is that thing's");
+            compare([pulls.count, ends.count], [2, 2]);
+
+            near.far = wall - 50;
+            s.openSettings();
+            pull();
+            s.closeSettings();
+            s.pointing = true;
+            pull();
+            s.pointing = false;
+            s.notes.folder = top.folder;
+            s.notes.scene = "takers";
+            s.notes.on = true;
+            pull();
+            s.notes.on = false;
+            compare(near.told.length, 2, "a panel and the notes come before it");
+
+            s._rightTrigger.read(1);
+            s.openSettings();
+            s._rightTrigger.read(0);
+            s.closeSettings();
+            compare(near.told, ["+right", "-right", "+right", "-right"], "let go, though a page is open by now");
+            // It goes while it is held, as the text does
+            s._rightTrigger.read(1);
+            s._askNoMore(near);
+            near.destroy();
+            wait(0);
+            s._rightTrigger.read(0);
+            far.far = -1;
+            pull();
+            compare([pulls.count, ends.count], [3, 3], "and the next pull is the scene's again");
+            pulls.target = ends.target = null;
+        }
+
         function test_with_the_laser_on_i_move_as_before() {
             const s = laserScene();
             press(s._laserButtons.rightGrip);

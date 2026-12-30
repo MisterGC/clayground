@@ -234,7 +234,8 @@ XrView {
         \qmlsignal XrScene::triggerPressed(string hand)
         \brief The trigger of \a hand, \c "left" or \c "right", was pulled, and
         nothing of \c XrScene itself has a use for it: no page is open, no notes
-        are taken, and \l pointing is off.
+        are taken, and \l pointing is off. In the Dojo and in Clayground Live
+        Preview the text of the agent takes a pull that is aimed at it.
 
         For what a hand does in the scene, such as pressing a button of the
         scene or carrying something: a ray from \l leftHand or \l rightHand says
@@ -817,13 +818,53 @@ XrView {
     property var _pulls: []
     function _tellPull(hand, pressed) {
         const told = _pulls.indexOf(hand) >= 0;
-        if (pressed && !told && !_pointerOn && !sceneNotes.active && _tracking) {
+        if (pressed && !told && !_taken[hand] && !_pointerOn && !sceneNotes.active && _tracking) {
+            const taker = _takerAt(hand === "left" ? leftController : rightController);
+            if (taker) {
+                _taken[hand] = taker;
+                taker.pulled(hand);
+                return;
+            }
             _pulls.push(hand);
             triggerPressed(hand);
         } else if (!pressed && told) {
             _pulls.splice(_pulls.indexOf(hand), 1);
             triggerReleased(hand);
+        } else if (!pressed && hand in _taken) {
+            const taker = _taken[hand];
+            delete _taken[hand];
+            if (taker) taker.letGo(hand);       // it may have gone meanwhile
         }
+    }
+
+    // What a tool puts beside the scene and a hand can use, such as the agent's
+    // text (#811). It is asked before the scene hears of a pull, and has:
+    //   meets(from, direction)   how far along a ray it is met, or -1. The
+    //                            direction is 1 long, and both are in the scene
+    //   pulled(hand)             this pull was for it
+    //   letGo(hand)              and is over
+    property var _takers: []
+    property var _taken: ({})       // by hand, those that have its pull now
+    function _askFirst(taker) { _takers = _takers.filter(t => t && t !== taker).concat(taker); }
+    function _askNoMore(taker) { _takers = _takers.filter(t => t && t !== taker); }
+    // The one that a hand is aimed at, unless something of the scene is nearer
+    function _takerAt(controller) {
+        let nearest = null, reach = Infinity;
+        const from = controller.scenePosition, ahead = controller.forward;
+        // As with the laser: on the still screen it is what the picture shows there
+        const monitor = _takers.length > 0 ? still.along(from, ahead) : null;
+        if (monitor && !monitor.onPicture) return null;
+        const line = monitor || { from: from, direction: ahead };
+        for (const taker of _takers) {
+            const far = taker ? taker.meets(line.from, line.direction) : -1;
+            if (far >= 0 && far < reach) {
+                nearest = taker;
+                reach = far;
+            }
+        }
+        if (!nearest) return null;
+        const hit = _pick(line.from, line.direction);
+        return hit && hit.hitType !== PickResult.Null && hit.distance < reach ? null : nearest;
     }
 
     // Where the ray of a hand meets the open page, in its own space, and how
