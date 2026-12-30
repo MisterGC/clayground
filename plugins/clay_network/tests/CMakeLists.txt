@@ -46,6 +46,28 @@ set_tests_properties(network_link_conditioner PROPERTIES LABELS "network;unit")
 clay_add_node_test(network_link_conditioner
     SCRIPT ${CMAKE_CURRENT_SOURCE_DIR}/link_conditioner.test.js)
 
+# Coming back after a dropout (#325): the count of the reliable messages and
+# the proof of whose place it is. Header only, Qt Core.
+add_executable(tst_resume
+    tst_resume.cpp
+)
+
+set_target_properties(tst_resume PROPERTIES AUTOMOC ON)
+
+target_include_directories(tst_resume PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/..)
+
+target_link_libraries(tst_resume PRIVATE
+    Qt6::Core
+    Qt6::Test
+)
+
+add_test(NAME network_resume COMMAND tst_resume)
+set_tests_properties(network_resume PROPERTIES LABELS "network;unit")
+
+# The browser's twin of the count, delivery.js, against the same cases
+clay_add_node_test(network_delivery
+    SCRIPT ${CMAKE_CURRENT_SOURCE_DIR}/delivery.test.js)
+
 # Session clock (#304): a joiner's offset to the host from ping round
 # trips, how close two joiners get under jitter, the per-sender transit.
 # Header only, Qt Core.
