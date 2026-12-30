@@ -36,6 +36,8 @@ add_library (${PROJECT_NAME} STATIC
     notetalk.h
     pushtotalk.cpp
     pushtotalk.h
+    relaysettings.cpp
+    relaysettings.h
     sandboxshare.cpp
     sandboxshare.h
     scenelanguage.cpp
@@ -116,7 +118,8 @@ if(BUILD_TESTING AND NOT (ANDROID OR IOS OR EMSCRIPTEN))
     find_package(Qt6 QUIET OPTIONAL_COMPONENTS WebSockets)
     if(TARGET Qt6::WebSockets)
         add_library(claysession_meeting STATIC EXCLUDE_FROM_ALL
-            tests/meetingserver.cpp tests/meetingserver.h)
+            tests/meetingserver.cpp tests/meetingserver.h
+            tests/relayserver.cpp tests/relayserver.h)
         target_include_directories(claysession_meeting PUBLIC tests)
         target_link_libraries(claysession_meeting PUBLIC Qt6::Core Qt6::Network Qt6::WebSockets)
 
@@ -134,7 +137,13 @@ if(BUILD_TESTING AND NOT (ANDROID OR IOS OR EMSCRIPTEN))
         add_test(NAME session_internet_trouble COMMAND tst_session_internet
             theServerIsGoneAndBack theSessionGoesOnWithoutTheServer nobodyIsThereYet theDigitsAreTaken)
         add_test(NAME session_internet_later COMMAND tst_session_internet whatTheServerSaysLaterChangesNothing)
-        set_tests_properties(session_internet session_internet_cheated session_internet_trouble session_internet_later PROPERTIES
+        # And through a relay server, which is on this computer as well (#797)
+        add_test(NAME session_internet_relay COMMAND tst_session_internet
+            aRelayGetsThemThrough theLoginStaysWithTheHost)
+        add_test(NAME session_internet_relay_other COMMAND tst_session_internet
+            aRelayThatGetsThroughFirst nobodyGoesThroughARelayWithoutNeed aRelayThatDoesNotAnswer theFileOfARelay)
+        set_tests_properties(session_internet session_internet_cheated session_internet_trouble session_internet_later
+                             session_internet_relay session_internet_relay_other PROPERTIES
             LABELS "network;integration;tools;plugins/clay_network"
             ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software;QT_FORCE_STDERR_LOGGING=1"
             TIMEOUT 180)

@@ -6,6 +6,7 @@
 // of Clayground Live, which run over the same server.
 
 #include "meetingserver.h"
+#include "relayserver.h"
 #include "session.h"
 #include "sessioncode.h"
 
@@ -14,6 +15,10 @@
 #include <QElapsedTimer>
 #include <QFile>
 #include <QGuiApplication>
+#include <QJSValue>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QMetaProperty>
 #include <QProcess>
 #include <QQmlComponent>
 #include <QQmlEngine>
@@ -29,6 +34,10 @@ namespace {
 const QString kFind = QStringLiteral("042517");
 const QString kCode = QStringLiteral("482913706155");
 const QString kOther = QStringLiteral("482913706156");
+
+// A login for a relay server
+const QString kUser = QStringLiteral("anna-at-the-relay");
+const QString kPassword = QStringLiteral("nobody-reads-this");
 
 // Somebody with a network and no session, who counts and keeps what they hear
 const char* kStranger = R"(import QtQuick
@@ -88,8 +97,23 @@ private slots:
     void settingsThatAreNone_data();
     void settingsThatAreNone();
 
+    void aRelayGetsThemThrough();
+    void aRelayThatGetsThroughFirst();
+    void nobodyGoesThroughARelayWithoutNeed();
+    void theLoginStaysWithTheHost();
+    void aRelayThatDoesNotAnswer_data();
+    void aRelayThatDoesNotAnswer();
+    void theFileOfARelay_data();
+    void theFileOfARelay();
+
 private:
-    std::unique_ptr<HostSession> host(const QString& code = kCode);
+    std::unique_ptr<HostSession> host(const QString& code = kCode, const RelaySettings& relay = {});
+    // Two networks in between that let nothing through directly
+    std::unique_ptr<RelayServer> blocked();
+    static RelaySettings loginAt(const RelayServer& relay)
+    {
+        return {QStringLiteral("/home/anna/relay.json"), relay.address(), kUser, kPassword};
+    }
     std::unique_ptr<GuestSession> guest(const QString& code = kFind + kCode);
     std::unique_ptr<QObject> stranger(const QString& url);
     static bool connected(const QObject* stranger) { return stranger->property("connected").toBool(); }
@@ -134,10 +158,12 @@ void TestSessionInternet::cleanup()
     m_server.reset();
 }
 
-std::unique_ptr<HostSession> TestSessionInternet::host(const QString& code)
+std::unique_ptr<HostSession> TestSessionInternet::host(const QString& code, const RelaySettings& relay)
 {
     auto made = std::make_unique<HostSession>(code);
     made->shareOverInternet(kFind);
+    if (relay.isValid())
+        made->goThrough(relay);
     made->setName("Anna");
     made->share(m_dir->filePath("room/Sandbox.qml"));
     made->open(m_engine.get());
@@ -532,6 +558,239 @@ void TestSessionInternet::settingsThatAreNone()
     QVERIFY(!ben->isOpen());
     QCOMPARE(ben->phase(), GuestSession::Entering);
     QVERIFY2(ben->notice().contains(said), qPrintable(ben->notice()));
+}
+
+// ------------------------------------------------ through a relay server (#797)
+
+std::unique_ptr<RelayServer> TestSessionInternet::blocked()
+{
+    auto made = std::make_unique<RelayServer>(kUser.toUtf8(), kPassword.toUtf8());
+    m_server->use(made->stun());
+    m_server->cheat = &RelayServer::withoutHome;
+    return made;
+}
+
+void TestSessionInternet::aRelayGetsThemThrough()
+{
+    const auto relay = blocked();
+    {
+        // Without one there is no way: that is what the relay is for here
+        const auto anna = host();
+        QTRY_VERIFY_WITH_TIMEOUT(m_server->has(name()), 10000);
+        const auto ben = guest();
+        QTRY_VERIFY2_WITH_TIMEOUT(ben->notice().contains("no direct connection comes about"),
+                                  qPrintable(ben->notice()), 25000);
+        QTRY_VERIFY2_WITH_TIMEOUT(anna->line().contains("So can a relay server"), qPrintable(anna->line()), 25000);
+        QVERIFY(relay->knocks() > 0);
+        QCOMPARE(relay->given(), 0);
+    }
+    QTRY_VERIFY(!m_server->has(name()));
+
+    for (const char* who : {"Anna", "Ben"})
+        QTest::ignoreMessage(QtInfoMsg, QRegularExpression(
+            QStringLiteral("^Session: the connection to %1 goes through a relay server, \\d+ ms there and back")
+                .arg(QLatin1String(who))));
+    const auto anna = host(kCode, loginAt(*relay));
+    QTRY_VERIFY_WITH_TIMEOUT(m_server->has(name()), 10000);
+    // Whoever joins has a code and nothing else
+    const auto ben = guest();
+    QTRY_COMPARE_WITH_TIMEOUT(ben->phase(), GuestSession::Asking, 15000);
+    ben->agree();
+    QTRY_COMPARE_WITH_TIMEOUT(ben->phase(), GuestSession::Inside, 15000);
+    QTRY_VERIFY2(anna->line().contains("Here: Ben (through the relay)"), qPrintable(anna->line()));
+    QTRY_COMPARE(ben->route(), QStringLiteral("relay"));
+
+    const QString before = ben->source().state().value("version").toString();
+    write("import QtQuick\nItem { width: 5 }\n");
+    anna->share(m_dir->filePath("room/Sandbox.qml"));
+    QTRY_VERIFY_WITH_TIMEOUT(ben->source().state().value("version").toString() != before, 15000);
+    // It has passed on all of that and can read none of it, and the meeting
+    // server has not heard of the login
+    QVERIFY(relay->passed().size() > 1000);
+    for (const char* theirs : {"Ben", "Anna", "Sandbox", "QtQuick"})
+        QVERIFY(!relay->passed().contains(theirs));
+    QVERIFY(!m_server->heard().contains(kUser.toUtf8()) && !m_server->heard().contains(kPassword.toUtf8()));
+
+    // Still that way after the seconds in which another could be found
+    QTest::qWait(8000);
+    QCOMPARE(ben->phase(), GuestSession::Inside);
+    QCOMPARE(ben->route(), QStringLiteral("relay"));
+    QVERIFY2(anna->line().contains("Here: Ben (through the relay)"), qPrintable(anna->line()));
+    anna->close();
+    QTRY_COMPARE_WITH_TIMEOUT(ben->phase(), GuestSession::Searching, 10000);
+    QCOMPARE(ben->route(), QString());
+}
+
+// The host is through before the guest has heard of the relay's address
+void TestSessionInternet::aRelayThatGetsThroughFirst()
+{
+    const auto relay = blocked();
+    relay->letsIn = true;
+    QList<QJsonObject> held;
+    m_server->cheat = [&held](QJsonObject& message) {
+        if (!RelayServer::withoutHome(message))
+            return false;
+        const bool late = message["payload"].toObject()["candidate"].toObject()["candidate"].toString()
+                              .contains(QLatin1String(" typ relay"));
+        if (late)
+            held << message;
+        return !late;
+    };
+    const auto anna = host(kCode, loginAt(*relay));
+    QTRY_VERIFY_WITH_TIMEOUT(m_server->has(name()), 10000);
+    const auto ben = guest();
+    QTRY_COMPARE_WITH_TIMEOUT(ben->phase(), GuestSession::Asking, 15000);
+    QCOMPARE(held.size(), 1);
+    QVERIFY(m_server->pass(held.first()));
+    QTRY_COMPARE_WITH_TIMEOUT(ben->route(), QStringLiteral("relay"), 5000);
+}
+
+void TestSessionInternet::nobodyGoesThroughARelayWithoutNeed()
+{
+    const auto relay = blocked();
+    m_server->cheat = [](QJsonObject&) { return true; };
+    const auto anna = host(kCode, loginAt(*relay));
+    QTRY_VERIFY_WITH_TIMEOUT(m_server->has(name()), 10000);
+    const auto ben = guest();
+    QTRY_COMPARE_WITH_TIMEOUT(ben->phase(), GuestSession::Asking, 15000);
+    ben->agree();
+    QTRY_COMPARE_WITH_TIMEOUT(ben->phase(), GuestSession::Inside, 15000);
+    QTRY_VERIFY2_WITH_TIMEOUT(anna->line().contains("Here: Ben (direct)"), qPrintable(anna->line()), 10000);
+    QTRY_COMPARE_WITH_TIMEOUT(ben->route(), QStringLiteral("local"), 10000);
+    QVERIFY(relay->given() > 0);
+}
+
+// The shape of somebody who is there stands in the sandbox's scene, and from it
+// a sandbox gets to the network and all that can be read there
+void TestSessionInternet::theLoginStaysWithTheHost()
+{
+    const auto relay = blocked();
+    const auto anna = host(kCode, loginAt(*relay));
+    QTRY_VERIFY_WITH_TIMEOUT(m_server->has(name()), 10000);
+    const auto ben = guest();
+    QTRY_COMPARE_WITH_TIMEOUT(ben->phase(), GuestSession::Asking, 15000);
+    ben->agree();
+    QTRY_VERIFY2_WITH_TIMEOUT(anna->line().contains("Here: Ben (through the relay)"), qPrintable(anna->line()), 15000);
+
+    QList<QObject*> all{anna.get(), anna->room()};
+    QSet<QObject*> seen;
+    int read = 0;
+    while (!all.isEmpty()) {
+        QObject* one = all.takeLast();
+        if (!one || seen.contains(one))
+            continue;
+        seen.insert(one);
+        all << one->children();
+        const auto* meta = one->metaObject();
+        for (int i = 0; i < meta->propertyCount(); ++i) {
+            QVariant value = meta->property(i).read(one);
+            if (value.metaType() == QMetaType::fromType<QJSValue>())
+                value = value.value<QJSValue>().toVariant();
+            if (auto* object = value.value<QObject*>())
+                all << object;
+            ++read;
+            const QByteArray text = QJsonDocument(QJsonArray{QJsonValue::fromVariant(value)}).toJson()
+                                  + value.toString().toUtf8();
+            for (const QString& secret : {kUser, kPassword, relay->address()})
+                QVERIFY2(!text.contains(secret.toUtf8()), meta->property(i).name());
+        }
+    }
+    // The network was among them, with what a sandbox would look at first
+    auto* net = anna->room()->property("net").value<QObject*>();
+    QVERIFY(seen.contains(net) && read > 100);
+    QVERIFY(net->property("iceServers").isValid());
+}
+
+void TestSessionInternet::aRelayThatDoesNotAnswer_data()
+{
+    QTest::addColumn<QString>("password");
+    QTest::addColumn<bool>("gone");
+    QTest::newRow("another login") << QStringLiteral("the-one-from-before") << false;
+    QTest::newRow("not there") << kPassword << true;
+}
+
+void TestSessionInternet::aRelayThatDoesNotAnswer()
+{
+    QFETCH(QString, password);
+    QFETCH(bool, gone);
+    RelayServer relay(kUser.toUtf8(), kPassword.toUtf8());
+    RelaySettings settings = loginAt(relay);
+    settings.password = password;
+    // Bound and silent
+    QUdpSocket nobody;
+    QVERIFY(nobody.bind(QHostAddress::LocalHost));
+    if (gone)
+        settings.address = QStringLiteral("turn:127.0.0.1:%1").arg(nobody.localPort());
+    // Said before anybody has tried to join, and it is in nobody's way
+    const auto anna = host(kCode, settings);
+    QTRY_VERIFY2_WITH_TIMEOUT(anna->line().contains("does not answer, or not to the login in relay.json"),
+                              qPrintable(anna->line()), 15000);
+    QCOMPARE(relay.refused() > 0, !gone);
+    QVERIFY(!anna->line().contains(password));
+    const auto ben = guest();
+    QTRY_COMPARE_WITH_TIMEOUT(ben->phase(), GuestSession::Asking, 15000);
+    QTRY_COMPARE_WITH_TIMEOUT(ben->route(), QStringLiteral("local"), 5000);
+}
+
+void TestSessionInternet::theFileOfARelay_data()
+{
+    QTest::addColumn<QString>("name");
+    QTest::addColumn<QByteArray>("content");
+    QTest::addColumn<QString>("said");
+    const QByteArray login = R"("username": "anna", "password": "secret-1")";
+    const auto with = [&](const QByteArray& address) { return "{\"address\": \"" + address + "\", " + login + "}"; };
+    const QByteArray good = with("turn:relay.example.org:3478");
+    QTest::newRow("a name") << "relay.json" << good << "";
+    QTest::newRow("no port") << "relay.json" << with("turn:relay.example.org") << "";
+    QTest::newRow("an address") << "relay.json" << with("turn:192.0.2.1:443?transport=udp") << "";
+    QTest::newRow("one of IPv6") << "relay.json" << with("turn:[2001:db8::1]:3478") << "";
+    QTest::newRow("by TLS") << "relay.json" << with("turns:relay.example.org:5349") << "only be reached by UDP";
+    QTest::newRow("by TCP") << "relay.json" << with("turn:relay.example.org?transport=tcp") << "only be reached by UDP";
+    QTest::newRow("a STUN server") << "relay.json" << with("stun:relay.example.org") << "such as turn:";
+    QTest::newRow("no such port") << "relay.json" << with("turn:relay.example.org:70000") << "such as turn:";
+    QTest::newRow("a login in the address") << "relay.json" << with("turn:anna:x@relay.example.org") << "such as turn:";
+    QTest::newRow("one by TLS") << "relay.json" << with("turns:anna:secret-1@relay.example.org") << "by UDP";
+    QTest::newRow("no login") << "relay.json" << QByteArray(R"({"address": "turn:a.example"})") << "\"username\" and";
+    QTest::newRow("another key") << "relay.json" << QByteArray(R"({"adress": "turn:a.example"})") << "know \"adress\"";
+    QTest::newRow("no JSON") << "relay.json" << QByteArray("turn:a.example") << "is no JSON object";
+    QTest::newRow("not there") << "other.json" << QByteArray() << "cannot be read";
+    QTest::newRow("beside the sandbox") << "room/relay.json" << good << "goes to whoever joins";
+    QTest::newRow("below it") << "room/more/relay.json" << good << "goes to whoever joins";
+    QTest::newRow("beside its folder") << "room-of-anna.json" << good << "";
+#ifdef Q_OS_UNIX
+    QTest::newRow("a link to one there") << "link.json" << good << "goes to whoever joins";
+#endif
+}
+
+void TestSessionInternet::theFileOfARelay()
+{
+    QFETCH(QString, name);
+    QFETCH(QByteArray, content);
+    QFETCH(QString, said);
+    const QString path = m_dir->filePath(name);
+    QString target = path;
+    if (name == QLatin1String("link.json")) {
+        target = m_dir->filePath("room/there.json");
+        QVERIFY(QFile::link(target, path));
+    }
+    if (!content.isEmpty()) {
+        QVERIFY(QDir().mkpath(QFileInfo(target).absolutePath()));
+        QFile file(target);
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.write(content);
+    }
+    QString error;
+    const auto read = RelaySettings::read(path, {m_dir->filePath("room/Sandbox.qml")}, &error);
+    QVERIFY2(!error.contains("secret-1"), qPrintable(error));
+    QCOMPARE(read.isValid(), said.isEmpty());
+    if (said.isEmpty()) {
+        QCOMPARE(error, QString());
+        QCOMPARE(read.username, QStringLiteral("anna"));
+        QCOMPARE(read.password, QStringLiteral("secret-1"));
+        QCOMPARE(read.file, path);
+        return;
+    }
+    QVERIFY2(error.startsWith("--relay: " + path) && error.contains(said), qPrintable(error));
 }
 
 QTEST_MAIN(TestSessionInternet)
