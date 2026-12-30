@@ -34,6 +34,7 @@ that needs neither Qt nor a compiler.
 | `--guistyle <style>` | Set Qt Quick GUI style |
 | `--xr` | Show the sandbox's 3D scene in a VR headset and keep hot reload; see [Editing a Scene While You Stand in It]({{ site.baseurl }}/docs/manual/vr/#editing-a-scene-while-you-stand-in-it) |
 | `--share` | Let friends on the same Wi-Fi see the sandbox and every save; see [Working on a Scene Together]({{ site.baseurl }}/docs/manual/session/) |
+| `--internet` | With `--share`: a friend in another place joins, with a code of eighteen digits; see [Over the internet]({{ site.baseurl }}/docs/manual/session/#over-the-internet) |
 | `--join` | See a friend's sandbox: asks for their code. Without `--sbx` |
 | `--as <name>` | Your name in such a session, instead of your login name |
 | `--agent <file>` | Ask an agent about the sandbox by voice and hear its answer; the file says where the two services for it are, see [Talking to an Agent]({{ site.baseurl }}/docs/manual/agent/) |
