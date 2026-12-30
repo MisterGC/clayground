@@ -10,6 +10,7 @@ and shows its log while it runs (#699).
     quest-run xr_room --build-only      build and sign, no headset needed
     quest-run --sbx path/Sandbox.qml    show a sandbox and change it on every save
     quest-run xr_room --notes           fetch the notes left in its scenes
+    quest-run --for ClaygroundDojo.zip  the headset app that fits this Dojo
 
 An app is any clay_app() with QUEST. Ctrl+C stops the app and ends the run.
 
@@ -21,6 +22,12 @@ save changes the scene around you; you stay where you stand.
 --notes builds and starts nothing: it copies the files with the notes from the
 headset to this computer and says where they are, with --sbx those of that
 sandbox. The headset keeps its own.
+
+--for builds and signs xr_live from the commit that a package of the Dojo names,
+its zip or the unpacked folder, or from a commit you name. It does that in a
+checkout of its own, so yours stays as it is, and touches no headset. Each app
+made this way has a higher version code than the one before, so it installs
+over it.
 The last lines say how it went; --json prints them as one JSON document.
 
 Exit code: 0 the app ran and ended without an error, 1 it crashed or ended
@@ -32,6 +39,7 @@ or start the app, or did not hand out its notes.
 import argparse
 import glob
 import hashlib
+import io
 import json
 import os
 import queue
@@ -45,6 +53,7 @@ import sys
 import threading
 import time
 import urllib.parse
+import zipfile
 
 import live_server
 
@@ -455,7 +464,25 @@ def source_state(source):
     return commit, bool(commit and git("status", "--porcelain"))
 
 
-def build_app(args, sdk, result, sign=sign_for_development, version_code=None, allowed=None):
+def version_code_now():
+    """Year, day of the year, time in UTC: higher with every build and never
+    above the 2100000000 Android allows."""
+    return int(time.strftime("%y%j%H%M", time.gmtime()))
+
+
+def next_version_code(build):
+    """The same, and higher than the last one of this build folder, also within
+    a minute."""
+    try:
+        with open(os.path.join(build, "CMakeCache.txt"), encoding="utf-8") as f:
+            last = re.search(r"^CLAY_QUEST_VERSION_CODE:\w+=(\d+)$", f.read(), re.M)
+    except OSError:
+        last = None
+    return max(version_code_now(), int(last.group(1)) + 1 if last else 0)
+
+
+def build_app(args, sdk, result, sign=sign_for_development, version_code=None, allowed=None,
+              version_name=None):
     """Builds and signs the app: its entry, the signed apk, the folder it is in.
     allowed(entry) raises Stop for an app that must not be built for this."""
     source = os.path.abspath(args.source)
@@ -474,7 +501,8 @@ def build_app(args, sdk, result, sign=sign_for_development, version_code=None, a
 
     kit = configure(source, build, args.qt, sdk, env, log)
     if version_code:
-        must("the CMake configure", [cmake, f"-DCLAY_QUEST_VERSION_CODE={version_code}", build],
+        named = [f"-DCLAY_QUEST_VERSION_NAME={version_name}"] if version_name else []
+        must("the CMake configure", [cmake, f"-DCLAY_QUEST_VERSION_CODE={version_code}", *named, build],
              log, env=env)
     try:
         app = find_app(build, args.app)
@@ -505,6 +533,119 @@ def build_app(args, sdk, result, sign=sign_for_development, version_code=None, a
                        "qt": os.path.basename(os.path.dirname(kit)) if kit else None,
                        "sha256": digest, "apk": signed}
     return app, signed, out
+
+
+# -- the app that fits a packaged Dojo (#788) --------------------------------
+
+COMMIT = re.compile(r"([0-9a-f]{40})( with changes)?\s*")
+
+
+def named_commit(what):
+    """The commit that a package of the Dojo names, or that is named itself."""
+    path = os.path.expanduser(what)
+    said = None
+    if os.path.isdir(path):
+        for name in ("commit.txt", os.path.join("ClaygroundDojo", "commit.txt")):
+            if os.path.isfile(os.path.join(path, name)):
+                with open(os.path.join(path, name), encoding="utf-8", errors="replace") as f:
+                    said = f.read(200)
+                break
+    elif os.path.isfile(path):
+        try:
+            said = commit_in(path)
+        except (zipfile.BadZipFile, OSError) as why:
+            raise Stop(SETUP, f"{what} cannot be read: {why}")
+    elif re.fullmatch(r"[0-9a-f]{7,40}", what):
+        return what
+    else:
+        raise Stop(SETUP, f"{what} is no package of the Dojo that is there, and no commit")
+    if said is None:
+        raise Stop(SETUP, f"{what} has no commit.txt, so it is no package of the Dojo or one from before "
+                          "they said what they were built from")
+    m = COMMIT.fullmatch(said)
+    if not m:
+        raise Stop(SETUP, f"{what} does not say which commit it was built from, but: {said.strip()[:60]}")
+    if m.group(2):
+        raise Stop(SETUP, f"{what} was built from {m.group(1)[:8]} with changes that are in no commit, so "
+                          "no app can be built that fits it. Commit them and make the package again.")
+    return m.group(1)
+
+
+def commit_in(package, inside=False):
+    """What commit.txt in a zip says, None without one. GitHub packs the zip of
+    a workflow into another one."""
+    with zipfile.ZipFile(package) as z:
+        names = z.namelist()
+        for name in names:
+            if re.fullmatch(r"([^/]+/)?commit\.txt", name):
+                with z.open(name) as f:
+                    return f.read(200).decode("utf-8", "replace")
+        zips = [n for n in names if re.fullmatch(r"[^/]+\.zip", n)]
+        if len(zips) == 1 and not inside:
+            return commit_in(io.BytesIO(z.read(zips[0])), True)
+    return None
+
+
+def checkout_of(commit, repo, source, log):
+    """Brings a commit, with its submodules, into a checkout of its own; its
+    whole hash. It comes from repo, or from where that one is from."""
+    def git(*args, cwd=repo):
+        p = subprocess.run(["git", *args], cwd=cwd, stdin=subprocess.DEVNULL,
+                           stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+        return p.stdout.decode().strip() if p.returncode == 0 else None
+
+    here = git("rev-parse", "--verify", "--quiet", commit + "^{commit}")
+    origin = git("remote", "get-url", "origin")
+    if not here and len(commit) < 40:
+        raise Stop(SETUP, f"{commit} is no commit in {repo}. Run git fetch there, or give the whole hash.")
+    if not here and not origin:
+        raise Stop(SETUP, f"the commit {commit} is not in {repo}, and that has no origin to ask")
+    commit = here or commit
+    os.makedirs(source, exist_ok=True)
+    if not os.path.exists(os.path.join(source, ".git")):
+        must("making the checkout", ["git", "init", "--quiet"], log, cwd=source)
+    note(f"getting the commit {commit[:8]}" + ("" if here else f" from {origin}"))
+    if logged(["git", "fetch", "--quiet", "--no-tags", "--depth", "1", repo if here else origin, commit],
+              log, cwd=source) != 0:
+        raise Stop(SETUP, f"the commit {commit} could not be fetched from {repo if here else origin}, "
+                          f"the whole output is in {log}. A package that a pull request built names a "
+                          "commit that GitHub keeps for a while only.")
+    must("the checkout", ["git", "checkout", "--quiet", "--force", "--detach", commit], log, cwd=source)
+    must("fetching the submodules",
+         ["git", "submodule", "update", "--init", "--recursive", "--force"], log, cwd=source)
+    return commit
+
+
+def build_for(args, sdk, result):
+    """The signed app of the commit that args.package names."""
+    named = named_commit(args.package)
+    repo = os.path.abspath(args.source)
+    root = os.path.join(os.path.abspath(args.build or os.path.join(repo, "build-quest")), "for-dojo")
+    os.makedirs(root, exist_ok=True)
+    log = os.path.join(root, "checkout.log")
+    open(log, "w").close()
+    args.source, args.build = os.path.join(root, "source"), os.path.join(root, "build")
+    commit = checkout_of(named, repo, args.source, log)
+    with open(os.path.join(args.source, "VERSION"), encoding="utf-8") as f:
+        version = f"{f.read().strip()}-{commit[:8]}"
+    code = next_version_code(args.build)
+    app, signed, _ = build_app(args, sdk, result, version_code=code, version_name=version)
+    # What the app shows is what the build wrote down here
+    try:
+        with open(os.path.join(args.build, "clay_commit", "commit.txt"), encoding="utf-8") as f:
+            says = f.read().strip()
+    except OSError:
+        says = "nothing, it is from before apps said it"
+    if says != commit:
+        raise Stop(BUILD_FAILED, f"the app was to be built from {commit}, and says: {says}")
+    must("the check of the licence texts",
+         [sys.executable, os.path.join(args.source, "cmake", "clay_app", "licenses.py"),
+          "--check", signed, "--app", app["name"]], os.path.join(args.build, COMMAND, "build.log"))
+    apk = os.path.join(root, f"{app['name']}-{version}.apk")
+    shutil.copyfile(signed, apk)
+    result["app"].update(version=version, version_code=code)
+    result["build"].update(commit=commit, apk=apk)
+    result["ended"] = f"built, not installed. On a headset: adb install -r {os.path.basename(apk)}"
 
 
 # -- a sandbox from this computer --------------------------------------------
@@ -865,7 +1006,8 @@ def summary(result):
 
     add("error", result["error"])
     app, headset, build = result["app"], result["headset"], result["build"]
-    add("app", app and " ".join(filter(None, [app["name"], app["version"], f"({app['id']})"])))
+    add("app", app and " ".join(filter(None, [app["name"], app["version"], f"({app['id']})"]))
+        + (f", version code {app['version_code']}" if "version_code" in app else ""))
     add("headset", headset and f"{headset['model']}, {headset['connection']}, {headset['serial']}, "
                                f"Android {headset['android']}")
     if build:
@@ -901,6 +1043,9 @@ def parse(argv):
                    help="use the headset over Wi-Fi, switching the one on the cable to it if needed")
     p.add_argument("--device", metavar="SERIAL|IP", help="which headset, when several are connected")
     p.add_argument("--seconds", type=float, metavar="N", help="stop the app after N seconds")
+    p.add_argument("--for", dest="package", metavar="PACKAGE|COMMIT",
+                   help="build and sign the headset app that fits a package of the Dojo: its zip, its folder, "
+                        "or a commit")
     p.add_argument("--build-only", action="store_true", help="build and sign, touch no headset")
     p.add_argument("--json", action="store_true",
                    help="the result as one JSON document on stdout, everything else on stderr")
@@ -911,6 +1056,11 @@ def parse(argv):
     args = p.parse_args(argv)
     if any(re.search(r"\s", a) or not a for a in app_args):
         p.error("Qt on Android splits the app's arguments at spaces; one of them has a space in it")
+    if args.package:
+        if args.app not in (None, LIVE_APP) or args.sbx or args.notes or args.wifi or args.device \
+                or args.seconds or app_args:
+            p.error("--for only builds the headset app, xr_live; nothing is installed or started")
+        args.app = LIVE_APP
     if bool(args.app) == bool(args.sbx):
         p.error("name an app, or a sandbox with --sbx")
     if args.sbx and app_args:
@@ -948,12 +1098,14 @@ def main(argv):
         live = Live(args) if args.sbx and not args.notes else None
         sdk = find_sdk()
         adb = Adb(os.path.join(sdk, "platform-tools", "adb"))
-        if not args.build_only:
+        if not args.build_only and not args.package:
             # Before the build, which can take minutes
             headset = pick_headset(adb, args.device, args.wifi)
             result["headset"] = {k: headset[k] for k in ("model", "serial", "connection", "android")}
         if args.notes:
             fetch_notes(adb, headset, args, result)
+        elif args.package:
+            build_for(args, sdk, result)
         elif args.build_only:
             build_app(args, sdk, result)
             result["ended"] = "built, not installed"
@@ -967,6 +1119,13 @@ def main(argv):
             else:
                 note(f"installing on {headset['model']} over {headset['connection']}")
                 code, out = adb.run("install", "-r", apk, serial=serial, timeout=600)
+                if "VERSION_DOWNGRADE" in out:
+                    # One made with --for or by quest-upload is there, and those
+                    # count up. From here on this build folder does, too.
+                    note("the app there has a higher version code; giving this one a new code")
+                    build = os.path.abspath(args.build or os.path.join(args.source, "build-quest"))
+                    app, apk, out_dir = build_app(args, sdk, result, version_code=next_version_code(build))
+                    code, out = adb.run("install", "-r", apk, serial=serial, timeout=600)
             if code != 0 or "Success" not in out:
                 hint = ""
                 if "UPDATE_INCOMPATIBLE" in out:

@@ -39,7 +39,6 @@ import shutil
 import signal
 import subprocess
 import sys
-import time
 import zipfile
 
 import quest_run as Q
@@ -357,9 +356,7 @@ def run(args, result):
                               "testers: it is marked DEVELOPMENT in its clay_app().")
 
     sdk = Q.find_sdk()
-    # Year, day of the year, time in UTC: higher with every build and never
-    # above the 2100000000 Android allows
-    version_code = args.version_code or int(time.strftime("%y%j%H%M", time.gmtime()))
+    version_code = args.version_code or Q.version_code_now()
     app, apk, out = Q.build_app(args, sdk, result, sign, version_code, allowed)
     result["app"]["version_code"] = version_code
 

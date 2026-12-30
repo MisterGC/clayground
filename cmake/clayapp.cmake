@@ -51,7 +51,9 @@ include(CMakeParseArguments)
 # ANDROID_DIR of its own packs them itself.
 #
 # CLAY_QUEST_VERSION_CODE, a cache variable, is the version code of the QUEST
-# apps; a release channel refuses one it has had. quest-upload sets it.
+# apps; a release channel refuses one it has had. quest-upload sets it, and so
+# does quest-run --for, with CLAY_QUEST_VERSION_NAME in place of VERSION: the
+# version and commit that Android shows for the app (#788).
 #
 # Requirements:
 #   Qt6 with components Core, Qml, and Quick.
@@ -388,6 +390,10 @@ macro(clay_app CLAY_APP_NAME)
             if(CLAY_QUEST_VERSION_CODE)
                 set_target_properties(${PROJECT_NAME} PROPERTIES
                     QT_ANDROID_VERSION_CODE "${CLAY_QUEST_VERSION_CODE}")
+            endif()
+            if(CLAY_QUEST_VERSION_NAME)
+                set_target_properties(${PROJECT_NAME} PROPERTIES
+                    QT_ANDROID_VERSION_NAME "${CLAY_QUEST_VERSION_NAME}")
             endif()
             if(NOT ANDROID_ABI STREQUAL "arm64-v8a")
                 message(WARNING "clay_app: ${PROJECT_NAME} is a QUEST app, and a Quest runs "
