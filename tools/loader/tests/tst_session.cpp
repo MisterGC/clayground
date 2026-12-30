@@ -1077,6 +1077,8 @@ void TestSession::whoDropsOutStaysWhereTheyWere()
 {
     QQmlEngine engine;
     engine.addImportPath(QCoreApplication::applicationDirPath() + "/qml");
+    // The host's notes are not where cleanup() looks for a guest's
+    qputenv("CLAY_STORAGE_DIR", m_dir->filePath(".store").toUtf8());
     HostSession anna(QString::fromLatin1(kCode));
     anna.setName("Anna");
     prepare(anna);
@@ -1124,6 +1126,10 @@ void TestSession::whoDropsOutStaysWhereTheyWere()
     QCOMPARE(headOf(host), QVector3D(7, 150, 400));
     write("Sandbox.qml", QString::fromLatin1(kSandbox).arg(2));
     anna.share(m_dir->filePath("Sandbox.qml"));
+    // A note that is left meanwhile waits for the way back
+    here("add(Qt.vector3d(1, 2, 3), 'from far away', Qt.vector3d(0, 1, 0), '')");
+    QTest::qWait(200);
+    QCOMPARE(anna.notes()->property("count").toInt(), 0);
 
     QElapsedTimer since;
     since.start();
@@ -1132,6 +1138,8 @@ void TestSession::whoDropsOutStaysWhereTheyWere()
     qInfo() << "back" << since.elapsed() << "ms after the link was";
     QVERIFY(shows(2));
     QCOMPARE(guest()->notice(), QString());
+    QTRY_COMPARE(said(notesOf(anna.notes())), QString("from far away/Ben/"));
+    QTRY_COMPARE(notesHere(), notesOf(anna.notes()));
     QTRY_VERIFY2(anna.line().contains("Here: Ben") && !anna.line().contains("away"), qPrintable(anna.line()));
     QVERIFY(!anna.line().contains("has left"));
     QCOMPARE(networkOf(*guest())->property("nodeId").toString(), node);

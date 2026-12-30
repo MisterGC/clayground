@@ -577,8 +577,11 @@ void TestSessionInternet::settingsThatAreNone()
 void TestSessionInternet::whoDropsOutComesBack_data()
 {
     QTest::addColumn<bool>("throughARelay");
-    QTest::newRow("directly") << false;
-    QTest::newRow("through a relay") << true;
+    QTest::addColumn<bool>("serverToo");
+    QTest::newRow("directly") << false << false;
+    QTest::newRow("through a relay") << true << false;
+    // As with a Wi-Fi that is gone: nothing at all is reached
+    QTest::newRow("the server is gone as well") << false << true;
 }
 
 // Without the meeting server's help it could not: the two have to find each
@@ -586,6 +589,7 @@ void TestSessionInternet::whoDropsOutComesBack_data()
 void TestSessionInternet::whoDropsOutComesBack()
 {
     QFETCH(bool, throughARelay);
+    QFETCH(bool, serverToo);
     std::unique_ptr<RelayServer> relay;
     if (throughARelay)
         relay = blocked();
@@ -610,6 +614,8 @@ void TestSessionInternet::whoDropsOutComesBack()
 
     for (const auto& one : {net(*anna), net(*ben)})
         one->setProperty("gracePeriod", 1000);
+    if (serverToo)
+        m_server->stop();
     net(*ben)->setProperty("linkConditions", QVariantMap{{"blackout", true}});
     QTRY_VERIFY2_WITH_TIMEOUT(anna->line().contains("Here: Ben (away)"), qPrintable(anna->line()), 5000);
     QTRY_VERIFY_WITH_TIMEOUT(ben->isAway(), 5000);
@@ -620,6 +626,11 @@ void TestSessionInternet::whoDropsOutComesBack()
     QTest::qWait(1000);
     QCOMPARE(ben->phase(), GuestSession::Inside);
 
+    // Tries that failed are nobody new who found no way
+    QVERIFY2(!anna->line().contains("Somebody has found"), qPrintable(anna->line()));
+
+    if (serverToo)
+        QVERIFY(m_server->start());
     net(*ben)->setProperty("linkConditions", QVariantMap());
     QTRY_VERIFY_WITH_TIMEOUT(!ben->isAway(), 20000);
     QCOMPARE(ben->phase(), GuestSession::Inside);
