@@ -181,6 +181,14 @@ if(PLATFORM STREQUAL "macos")
     file(COPY "${QT_PLUGINS}/platforms/libqminimal.dylib"
          DESTINATION "${app}/Contents/PlugIns/platforms")
 
+    # What RuntimeLoader reads a 3D model with (#808). macdeployqt brings the
+    # module it is in but not this plugin of it, which windeployqt does bring
+    if(EXISTS "${app}/Contents/Frameworks/QtQuick3DAssetUtils.framework"
+            AND EXISTS "${QT_PLUGINS}/assetimporters/libassimp.dylib")
+        file(COPY "${QT_PLUGINS}/assetimporters/libassimp.dylib"
+             DESTINATION "${app}/Contents/PlugIns/assetimporters")
+    endif()
+
     # A folder has the programs at its top, as on Windows, and beside them what
     # a bundle has in Contents
     if(NOT BUNDLE)

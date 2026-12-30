@@ -94,6 +94,9 @@ The deploy tools leave gaps that only show on a machine without Qt.
   machine; they are removed, and the bundle is signed again. `bin/qml` is
   copied again from the finished build, as the copy `clay_app` makes is only
   refreshed when the app links.
+- **macOS, 3D models:** Qt's plugin that `RuntimeLoader` reads a model with
+  (`assetimporters/libassimp.dylib`) is added when the package has
+  `QtQuick3D.AssetUtils`.
 - **macOS, a folder:** `macdeployqt` works on app bundles only, so the programs
   lie in one until it is done. Then they move to the top of the folder, with
   `Frameworks`, `plugins`, `qml` and a `qt.conf` beside them, and each program
