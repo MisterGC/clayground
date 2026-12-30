@@ -1,11 +1,14 @@
 name: Dojo Package
 
-# The Dojo for a Windows computer without Qt and a compiler (#786): one zip with
-# the Dojo, the live loader, qsb and all Clayground modules. Fresh runners that
-# never had Qt then run the suite's tests of reloading and of several players on
-# it, and show a scene with it.
+# The Dojo for a computer without Qt and a compiler, with Windows (#786) or a Mac
+# with an Apple chip (#808): one zip each with the Dojo, the live loader, qsb and
+# all Clayground modules. Fresh runners that never had Qt then run the suite's
+# tests of reloading and of several players on it, and show a scene with it.
 #
-# The zip is a workflow artifact only; this workflow never creates, tags or
+# One run makes both, so they are of one commit: a headset joins only a Dojo of
+# its own (#788).
+#
+# The zips are workflow artifacts only; this workflow never creates, tags or
 # publishes a release.
 on:
   # A change to the packaging, to what the Dojo is made of or to what bin/qml
@@ -41,14 +44,33 @@ env:
   # without it the Dojo builds, and --agent is refused
   QT_VERSION: '6.11.3'
   QT_MODULES: 'qtmultimedia qtquick3d qtquick3dphysics qtquicktimeline qtshadertools qt5compat qtimageformats qtwebsockets'
-  # Why aqtinstall comes from this commit, and until when: main.yml
+  AQT_VERSION: '>=3.2.0'
+  # Why Windows takes aqtinstall from this commit, and until when: main.yml
   AQT_SOURCE_WINDOWS: 'git+https://github.com/miurahr/aqtinstall.git@8c3695d4a4e1ceabf6a74dc6c79681656dc6b74b'
-  ZIP: ClaygroundDojo-windows-x64.zip
+  # The oldest macOS the package starts on: that of the runner, as the OpenSSL
+  # that Homebrew has for it needs it too
+  MACOS_MIN: '15.0'
 
 jobs:
   package:
-    name: package
-    runs-on: windows-2022
+    name: package (${{ matrix.platform }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: windows
+            os: windows-2022
+            qt-host: windows
+            qt-arch: win64_msvc2022_64
+            zip: ClaygroundDojo-windows-x64.zip
+          - platform: macos
+            os: macos-15
+            qt-host: mac
+            qt-arch: clang_64
+            zip: ClaygroundDojo-macos-arm64.zip
+    runs-on: ${{ matrix.os }}
+    env:
+      ZIP: ${{ matrix.zip }}
 
     steps:
     - name: Checkout
@@ -60,35 +82,49 @@ jobs:
       uses: jurplel/install-qt-action@v4
       with:
         version: ${{ env.QT_VERSION }}
-        host: windows
+        host: ${{ matrix.qt-host }}
         target: desktop
-        arch: win64_msvc2022_64
+        arch: ${{ matrix.qt-arch }}
         modules: ${{ env.QT_MODULES }}
-        aqtsource: ${{ env.AQT_SOURCE_WINDOWS }}
+        aqtversion: ${{ env.AQT_VERSION }}
+        aqtsource: ${{ runner.os == 'Windows' && env.AQT_SOURCE_WINDOWS || '' }}
         cache: true
 
+    - name: Install macOS Dependencies
+      if: runner.os == 'macOS'
+      run: brew install ninja openssl@3
+
     - name: Install Windows Dependencies
+      if: runner.os == 'Windows'
       run: choco install ninja -y
       shell: cmd
 
     - name: Setup MSVC
+      if: runner.os == 'Windows'
       uses: ilammy/msvc-dev-cmd@v1
 
     - name: Setup compiler cache
       uses: hendrikmuhs/ccache-action@v1.2
       with:
-        variant: sccache
-        key: windows-2022-dojo-package
+        variant: ${{ runner.os == 'Windows' && 'sccache' || 'ccache' }}
+        key: ${{ matrix.os }}-dojo-package
         max-size: 1G
 
     # With the tests, though none is built: the runners below take from CTest
-    # what to run
+    # what to run. llama.cpp would build for the runner's own processor, and an
+    # older one stops at an instruction it does not have
     - name: Configure CMake
       shell: bash
       run: |
-        cmake -B build -GNinja -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON \
-          -DCMAKE_C_COMPILER=cl -DCMAKE_CXX_COMPILER=cl \
-          -DCMAKE_C_COMPILER_LAUNCHER=sccache -DCMAKE_CXX_COMPILER_LAUNCHER=sccache .
+        if [ "$RUNNER_OS" = Windows ]; then
+          launcher=sccache
+          extra="-DCMAKE_C_COMPILER=cl -DCMAKE_CXX_COMPILER=cl"
+        else
+          launcher=ccache
+          extra="-DOPENSSL_ROOT_DIR=$(brew --prefix openssl@3) -DCMAKE_OSX_DEPLOYMENT_TARGET=$MACOS_MIN"
+        fi
+        cmake -B build -GNinja -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON -DGGML_NATIVE=OFF \
+          -DCMAKE_C_COMPILER_LAUNCHER=$launcher -DCMAKE_CXX_COMPILER_LAUNCHER=$launcher $extra .
 
     - name: Package
       run: cmake --build build --target claydojo_package
@@ -102,8 +138,13 @@ jobs:
         cat ClaygroundDojo/licenses/README.txt
         ls -l "$ZIP"
         echo "programs:"
-        (cd ClaygroundDojo && ls *.exe) | tee programs.txt
-        diff programs.txt <(printf 'claydojo.exe\nclayliveloader.exe\nqsb.exe\n')
+        if [ "$RUNNER_OS" = Windows ]; then
+          (cd ClaygroundDojo && ls *.exe) | tee programs.txt
+          diff programs.txt <(printf 'claydojo.exe\nclayliveloader.exe\nqsb.exe\n')
+        else
+          (cd ClaygroundDojo && find * -maxdepth 0 -type f -perm +111 | sort) | tee programs.txt
+          diff programs.txt <(printf 'claydojo\nclayliveloader\nqsb\n')
+        fi
         echo "modules:"
         ls ClaygroundDojo/qml/Clayground | tee modules.txt
         # All that were built, but for the example's
@@ -112,6 +153,18 @@ jobs:
         # What quest-run --for builds the headset's app from (#788)
         cat ClaygroundDojo/commit.txt
         diff ClaygroundDojo/commit.txt <(git rev-parse HEAD)
+
+    - name: The oldest macOS it starts on
+      if: runner.os == 'macOS'
+      run: |
+        cd build/package/ClaygroundDojo
+        find . -type f \( -perm +111 -o -name '*.dylib' \) -print0 | while IFS= read -r -d '' f; do
+          vtool -arch arm64 -show-build "$f" 2>/dev/null | awk -v f="$f" '$1 == "minos" { print $2, f }'
+        done | sort -V > ../minos.txt
+        wc -l < ../minos.txt
+        tail -n 1 ../minos.txt
+        newest=$(tail -n 1 ../minos.txt | cut -d ' ' -f 1)
+        [ "$(printf '%s\n' "$newest" "$MACOS_MIN" | sort -V | tail -n 1)" = "$MACOS_MIN" ]
 
     - name: What the tests run
       shell: bash
@@ -128,7 +181,7 @@ jobs:
     - name: Upload what the tests run
       uses: actions/upload-artifact@v7
       with:
-        name: tests.json
+        name: tests-${{ matrix.platform }}.json
         path: build/package/tests.json
         if-no-files-found: error
         retention-days: 7
@@ -136,12 +189,13 @@ jobs:
   # The computer of somebody who only unpacks it: a fresh runner, no Qt
   # installed
   run:
-    name: ${{ matrix.name }}
+    name: ${{ matrix.what.name }} (${{ matrix.platform }})
     needs: package
     strategy:
       fail-fast: false
       matrix:
-        include:
+        platform: [ windows, macos ]
+        what:
           # Every test of the loader that is a script: reloading, and what
           # belongs to it
           - name: reloading
@@ -150,7 +204,16 @@ jobs:
             tests: "-R ^network_sync_gym$"
           - name: scene, shader, agent
             tests: "-R ^dojo_scene$ --also dojo_scene=--modules --also dojo_scene=$GITHUB_WORKSPACE/tools/dojo/package/SceneModules.qml"
-    runs-on: windows-2022
+        include:
+          - platform: windows
+            os: windows-2022
+            zip: ClaygroundDojo-windows-x64.zip
+          - platform: macos
+            os: macos-15
+            zip: ClaygroundDojo-macos-arm64.zip
+    runs-on: ${{ matrix.os }}
+    env:
+      ZIP: ${{ matrix.zip }}
 
     steps:
     - name: Checkout
@@ -165,19 +228,55 @@ jobs:
     - name: Download what the tests run
       uses: actions/download-artifact@v8
       with:
-        name: tests.json
+        name: tests-${{ matrix.platform }}.json
         path: ${{ runner.temp }}/download
 
     - name: No Qt on this machine
+      if: runner.os == 'Windows'
       shell: pwsh
       run: |
         if (Get-Command qmake, qtpaths, windeployqt, qsb -ErrorAction SilentlyContinue) { exit 1 }
         Write-Output "no Qt found"
         exit 0
 
+    - name: No Qt on this machine
+      if: runner.os == 'macOS'
+      run: |
+        for t in qmake qmake6 qtpaths macdeployqt qsb; do
+          if command -v "$t"; then echo "found $t"; exit 1; fi
+        done
+        for formula in $(brew list --formula); do
+          case "$formula" in qt|qt@*|qtbase) echo "found Homebrew's $formula"; exit 1 ;; esac
+        done
+        echo "no Qt found"
+
     - name: Unpack
+      if: runner.os == 'Windows'
       shell: pwsh
       run: Expand-Archive "$env:RUNNER_TEMP\download\$env:ZIP" "$env:RUNNER_TEMP\dojo"
+
+    # As a browser leaves it: the zip has the mark of something downloaded, and
+    # every file unpacked from it gets it as well. macOS then holds back each
+    # program, until the line that README.txt has for that
+    - name: Unpack, and allow it as README.txt says
+      if: runner.os == 'macOS'
+      run: |
+        xattr -w com.apple.quarantine "0083;$(printf %x "$(date +%s)");Safari;" "$RUNNER_TEMP/download/$ZIP"
+        ditto -x -k "$RUNNER_TEMP/download/$ZIP" "$RUNNER_TEMP/dojo"
+        cd "$RUNNER_TEMP/dojo/ClaygroundDojo"
+        spctl --status || true
+        for program in claydojo clayliveloader qsb; do
+          xattr -p com.apple.quarantine "$program"
+          spctl --assess --type execute -vv "$program" || true
+          perl -e 'alarm 15; exec @ARGV' "./$program" --version || echo "$program: exit $?"
+        done
+        line=$(sed -n 's/^ *\(xattr .*\)$/\1/p' README.txt)
+        echo "README.txt: $line"
+        eval "$line"
+        # Of a link the mark stays, and nobody reads it there
+        left=$(find . ! -type l -xattrname com.apple.quarantine)
+        [ -z "$left" ] || { echo "still marked: $left"; exit 1; }
+        ./qsb --version
 
     - name: It says what it was built from
       shell: bash
@@ -191,5 +290,6 @@ jobs:
     - name: Run
       shell: bash
       run: |
-        python tools/ci/run_on_package.py --tests "$RUNNER_TEMP/download/tests.json" \
-          --package "$RUNNER_TEMP/dojo/ClaygroundDojo" ${{ matrix.tests }}
+        python=$([ "$RUNNER_OS" = Windows ] && echo python || echo python3)
+        $python tools/ci/run_on_package.py --tests "$RUNNER_TEMP/download/tests.json" \
+          --package "$RUNNER_TEMP/dojo/ClaygroundDojo" ${{ matrix.what.tests }}
