@@ -1,13 +1,15 @@
 #!/usr/bin/env python3
 # (c) Clayground Contributors - MIT License, see "LICENSE" file
-"""cmake/clay_app/licenses.py, which gives a Windows package its licence texts
-(#786), on a made-up package and a made-up parts list of Qt."""
+"""cmake/clay_app/licenses.py, which gives a Windows package (#786) and an Android
+app (#788) their licence texts, on made-up packages and a made-up parts list of
+Qt."""
 
 import json
 import os
 import subprocess
 import sys
 import tempfile
+import zipfile
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", ".."))
 SCRIPT = os.path.join(ROOT, "cmake", "clay_app", "licenses.py")
@@ -32,7 +34,7 @@ def part(name, licence, kind="LIBRARY", version="6.11.3", comment="", copyright_
             "versionInfo": version, "comment": comment, "copyrightText": copyright_text}
 
 
-def run(files=FILES, more_parts=(), hold_back=()):
+def run(files=FILES, more_parts=(), hold_back=(), android=False):
     """The exit code, what it said, and the files it wrote by their name."""
     with tempfile.TemporaryDirectory() as work:
         package, sbom = os.path.join(work, "package"), os.path.join(work, "sbom")
@@ -57,9 +59,10 @@ def run(files=FILES, more_parts=(), hold_back=()):
                  "Box2D": os.path.join(ROOT, "LICENSE"), "mio": header}
         args = [a for name, path in texts.items() if name not in hold_back
                 for a in ("--text", f"{name}|{path}")]
-        done = subprocess.run([sys.executable, SCRIPT, "--package", package, "--qt-sbom", sbom,
-                               "--app", "claydojo.exe", *args], capture_output=True, text=True)
         written, top = {}, os.path.join(package, "licenses")
+        what = ["--android", top] if android else ["--package", package, "--app", "claydojo.exe"]
+        done = subprocess.run([sys.executable, SCRIPT, *what, "--qt-sbom", sbom, *args],
+                              capture_output=True, text=True)
         for folder, _, names in os.walk(top):
             for name in names:
                 path = os.path.join(folder, name)
@@ -104,6 +107,43 @@ code, said, _ = run(hold_back=["llama.cpp"])
 check("and so is one whose licence was not handed on", code == 1 and "llama.dll" in said, said)
 code, said, _ = run(more_parts=[part("BundledNew", "New-License-9.0")])
 check("a licence without a text is refused by its name", code == 1 and "New-License-9.0" in said, said)
+
+
+# An Android app: the texts before it is packed, the check of it afterwards
+APP = ["libxr_live_arm64-v8a.so", "libQt6Core_arm64-v8a.so", "libplugins_platforms_qtforandroid_arm64-v8a.so",
+       "libqml_QtQuick_qtquick2plugin_arm64-v8a.so", "libavcodec.so", "libc++_shared.so"]
+
+
+def check_app(texts, libraries=APP, needs=()):
+    with tempfile.TemporaryDirectory() as work:
+        apk = os.path.join(work, "x.apk")
+        with zipfile.ZipFile(apk, "w") as z:
+            for name in libraries:
+                z.writestr("lib/arm64-v8a/" + name, "x")
+            for name, text in texts.items():
+                z.writestr("assets/licenses/" + name, text)
+        done = subprocess.run([sys.executable, SCRIPT, "--check", apk, "--app", "xr_live",
+                               *(a for n in needs for a in ("--needs", n))], capture_output=True, text=True)
+        return done.returncode, done.stdout + done.stderr
+
+
+code, said, files = run(files=[], android=True)
+check("an Android app gets its licences", code == 0, said)
+for name in ("Qt.txt", "Clayground.txt", "Box2D.txt", "mio.txt", "texts/GPL-3.0.txt", "texts/LGPL-2.1.txt",
+             "texts/Apache-2.0.txt", "texts/LLVM-exception.txt", "texts/LicenseRef-Pcre2.txt"):
+    check(f"{name} is there", name in files, sorted(files))
+for who in ("Clayground", "Qt", "FFmpeg", "AndroidX", "Kotlin and kotlinx.coroutines", "Box2D"):
+    check(f"README.txt has {who}", section(files.get("README.txt", ""), who), files.get("README.txt"))
+code, said = check_app(files, needs=["Box2D", "mio"])
+check("the finished app passes the check", code == 0 and "6 libraries" in said, said)
+code, said = check_app(files, needs=["earcut"])
+check("one without a text that it needs does not", code == 1 and "earcut" in said, said)
+code, said = check_app({n: t for n, t in files.items() if n != "Box2D.txt"})
+check("nor one without a text that its README.txt names", code == 1 and "Box2D" in said, said)
+code, said = check_app({})
+check("nor one without any", code == 1 and "no licence texts" in said, said)
+code, said = check_app(files, APP + ["libsomething.so"])
+check("nor one with a library of nobody's", code == 1 and "libsomething.so" in said, said)
 
 print(f"\n{len(failed)} failed")
 sys.exit(1 if failed else 0)
