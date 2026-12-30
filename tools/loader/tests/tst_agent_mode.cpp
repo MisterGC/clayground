@@ -648,6 +648,15 @@ void TestAgentMode::aClickClosesTheText()
     QTest::qWait(QApplication::doubleClickInterval() + 50);
     QTest::mouseClick(m_window->windowHandle(), Qt::LeftButton, {}, place);
     QCOMPARE(root()->property("clicks").toInt(), 1);
+
+    // An answer that is closed and then breaks off says so
+    m_agent->sentence("That is");
+    QTRY_COMPARE(shown("agentAnswer"), "That is");
+    QTest::mouseClick(m_window->windowHandle(), Qt::LeftButton, {}, middle());
+    QVERIFY(!card->isVisible());
+    m_agent->end("failed", "The limit is reached.");
+    QTRY_VERIFY(shown("agentNotice").contains("The limit is reached."));
+    QCOMPARE(shown("agentAnswer"), "That is");
 }
 
 void TestAgentMode::whatIsNoClickOnTheTextIsTheScenes()

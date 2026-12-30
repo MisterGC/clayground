@@ -379,7 +379,7 @@ if(TARGET clayagent_scripted AND TARGET ClayXr)
     add_test(NAME loader_session_agent_choices COMMAND tst_session_agent
         theLanguageOfTheHeadsetsScene theSceneIsSwitchedFromTheHeadset theSettingsFileIsAMatterOfTheHost everybodyReadsThatItSearches)
     add_test(NAME loader_session_agent_text COMMAND tst_session_agent
-        aRefusalCanBeReadWhileTheAnswerGrows theTextComesAlong theTextGoesByItself eachClosesTheirOwnText)
+        aRefusalCanBeReadWhileTheAnswerGrows theTextComesAlong theTextGoesByItself eachClosesTheirOwnText theSameErrorIsReadAgain)
     add_test(NAME loader_session_no_agent COMMAND tst_session_agent twoHeadsetsWithoutAnAgent)
     # What is in the picture, with the platform's own graphics (#798)
     add_test(NAME loader_session_agent_drawn COMMAND tst_session_agent aPictureOfWhatTheHeadsetSees)

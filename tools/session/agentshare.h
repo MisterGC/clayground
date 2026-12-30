@@ -176,6 +176,7 @@ private:
     Guest* find(const QString& node);
     void tell(const Guest& guest);
     void toAll(const QVariantMap& message);
+    void sendCard();
 
     QList<Guest> m_guests;
     QString m_mine;             // who

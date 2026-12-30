@@ -100,7 +100,6 @@ LiveStage {
         rightHand.rotation = locomotion.origin.sceneRotation.inverted()
             .times(Quaternion.lookAt(from, at));
         _rightTrigger.read(1);
-        _rightTrigger.read(0);
     }
     comfort.storeName: ""
     askAtFirstStart: false
@@ -394,6 +393,7 @@ private slots:
     void theTextComesAlong();
     void theTextGoesByItself();
     void eachClosesTheirOwnText();
+    void theSameErrorIsReadAgain();
     void theMarkStaysWithTheHeadset();
     void theAgentGoesAndTheSessionStays();
     void everybodySeesOneCharacter();
@@ -987,6 +987,8 @@ void TestSessionAgent::eachClosesTheirOwnText()
     // Over the character's head
     m_headset->tell("pullAtText()");
     TRY(isGone());
+    // The text has gone by the time a finger lets go
+    m_headset->tell("_rightTrigger.read(0)");
     QVERIFY((*m_headset)["playing"].toBool());
     m_agent->sentence("It is off.");
     TRY((*m_other)["read"][1].toString() == "That is a pump. It is off.");
@@ -1010,6 +1012,7 @@ void TestSessionAgent::eachClosesTheirOwnText()
     m_headset->tell("rightHand.position = Qt.vector3d(3020, 120, -30)");
     m_headset->tell("pullAtText()");
     TRY(isGone());
+    m_headset->tell("_rightTrigger.read(0)");
     QCOMPARE((*m_headset)["pulls"].toInt(), 0);
     // Without a text the pull is the scene's
     m_headset->tell("_rightTrigger.read(1)");
@@ -1018,6 +1021,32 @@ void TestSessionAgent::eachClosesTheirOwnText()
     // It is back with the first words
     m_agent->sentence("A valve.");
     TRY(m_headset->said("answer") == "A valve." && (*m_headset)["board"].toBool());
+    QVERIFY2(!m_headset->log().contains("TypeError"), qPrintable(trouble()));
+}
+
+void TestSessionAgent::theSameErrorIsReadAgain()
+{
+    // At once, as a service on the same computer does it
+    m_speech->refuse["/v1/audio/transcriptions"] = 500;
+    host(WithAgent);
+    join("window");
+    mark("Quest 3");
+    TRY((*m_headset)["mine"].toBool());
+    for (int i = 1; i <= 3; ++i) {
+        m_headset->tell("_askPressed(true)");
+        TRY((*m_headset)["recording"].toBool());
+        QTest::qWait(400);
+        m_headset->tell("_askPressed(false)");
+        QTRY_COMPARE(m_speech->recordings.size(), i);
+        TRY(m_headset->said("notice").contains("did not understand")
+            && (*m_other)["read"][2].toString().contains("did not understand"));
+        TRY((*m_headset)["board"].toBool() || (*m_headset)["wordsAtFigure"].toBool());
+        TRY(m_headset->now()["doing"].toInt() == AgentPose::Resting);
+        m_headset->tell("pullAtText()");
+        m_other->tell("click the text");
+        TRY((*m_headset)["words"].toObject().isEmpty() && (*m_other)["words"].toObject().isEmpty());
+        m_headset->tell("_rightTrigger.read(0)");
+    }
 }
 
 void TestSessionAgent::theMarkStaysWithTheHeadset()
