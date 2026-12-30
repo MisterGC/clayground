@@ -41,6 +41,7 @@ def repository(desk):
     """The commits of two states of the code; the later one is checked out."""
     desk.file("project/CMakeLists.txt", "xr_live:development\n")
     desk.file("project/.gitignore", "build*\n")
+    desk.file("project/tools/session/commit.cmake")
     desk.file("project/cmake/clay_app/licenses.py", LICENSES % desk.path("no-text"))
     git(desk, "init", "-q")
     return commit(desk, "2026.16"), commit(desk, "2026.17")
@@ -95,6 +96,11 @@ with Desk(devices=[]) as desk:
         check(f"the unpacked folder, {folder}", code == 0 and result["build"]["commit"] == new, str(result) + err)
 
     built = desk.calls().count("--build ")
+    git(desk, "rm", "-q", "tools/session/commit.cmake")
+    early = commit(desk, "2020.1")
+    code, result, _ = desk.result("--for", early)
+    check("a commit from before apps said it: exit 2, and why", code == 2 and "from before" in result["error"],
+          str(result))
     for name, what, words in (
             ("with changes in no commit", package(desk, new + " with changes\n", "1.zip"), "in no commit"),
             ("from source without git", package(desk, "unknown\n", "2.zip"), "unknown"),

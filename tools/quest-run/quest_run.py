@@ -642,6 +642,8 @@ def build_for(args, sdk, result):
     open(log, "w").close()
     args.source, args.build = os.path.join(root, "source"), os.path.join(root, "build")
     commit = checkout_of(named, repo, args.source, log)
+    if not os.path.isfile(os.path.join(args.source, "tools", "session", "commit.cmake")):
+        raise Stop(SETUP, f"the commit {commit[:8]} is from before the headset app said what it was built from")
     with open(os.path.join(args.source, "VERSION"), encoding="utf-8") as f:
         version = f"{f.read().strip()}-{commit[:8]}"
     code = next_version_code(args.build)
@@ -651,7 +653,7 @@ def build_for(args, sdk, result):
         with open(os.path.join(args.build, "clay_commit", "commit.txt"), encoding="utf-8") as f:
             says = f.read().strip()
     except OSError:
-        says = "nothing, it is from before apps said it"
+        says = "nothing"
     if says != commit:
         raise Stop(BUILD_FAILED, f"the app was to be built from {commit}, and says: {says}")
     must("the check of the licence texts",
