@@ -40,6 +40,7 @@ public:
     // Left out of the first message when it is not said, as an older service does
     std::optional<bool> canSearchWeb;
     std::optional<bool> canTakePictures;
+    std::optional<bool> hearsOutcomes;
 
     void send(const QJsonObject& message);
     // The usual beginning of an answer to the last question, and its end
@@ -51,6 +52,8 @@ public:
     void request(const QString& name, const QString& what, const QJsonObject& more = {});
     // Null while there is none
     QJsonObject replyTo(const QString& name) const;
+    // Says that a file was changed for the last question
+    void changed(const QString& path);
     void end(const QString& result = QStringLiteral("answered"), const QString& message = {});
 
 signals:

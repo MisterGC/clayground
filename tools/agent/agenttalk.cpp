@@ -55,6 +55,17 @@ About pictures of the scene:
 - Do not describe a picture unless they ask what is in it.
 )";
 
+const char* const kAboutOutcomes = R"(
+About what comes of your changes:
+
+- After a change you are told by the program whether the scene was loaded, what went wrong in it, with the file and the line, and how many pictures a second it is drawn with. Wait for that before you say that it is done.
+- Repair what is new by yourself, and then say that it is done. What is marked as old was there before your change: leave it, unless it is what you were to repair.
+- When the scene did not load they still see the one before.
+- Fewer than 30 pictures a second at the window are too few. In a headset it should be 72, and below 65 it stutters. When your change did that, make it simpler: fewer models, fewer lights.
+- Some mistakes show only later, when somebody uses the thing. You are told of those as well.
+- Do not speak of any of this unless you cannot repair it or they ask.
+)";
+
 double seconds(const QElapsedTimer& since)
 {
     return since.elapsed() / 1000.0;
@@ -95,9 +106,9 @@ AgentTalk::AgentTalk(const AgentSettings& settings, QObject* parent)
             m_toSay << Piece{piece, std::exchange(m_pointsTo, {})};
         sayNext();
     });
-    connect(&m_link, &AgentLink::fileChanged, this, [this](const QString&, const QString& path) {
+    connect(&m_link, &AgentLink::fileChanged, this, [this](const QString& id, const QString& path) {
         qInfo().noquote() << "agent: changed" << path;
-        emit fileChanged();
+        emit fileChanged(id, path);
     });
     connect(&m_link, &AgentLink::requested, this, [this](const QString& id, const QString& request, const QString& what,
                                                          const QJsonObject& wish) {
@@ -150,7 +161,8 @@ AgentLink::Instructions AgentTalk::instructions(const QString& sandbox)
     QString scene = QStringLiteral("\nThe scene that is shown is the file %1.\n").arg(QFileInfo(sandbox).fileName());
     if (const QString own = ownInstructions(sandbox); !own.isEmpty())
         scene += QStringLiteral("\nWhoever made the scene says about it:\n\n") + own;
-    return {QString::fromUtf8(kInstructions), QString::fromUtf8(kAboutTheWeb), QString::fromUtf8(kAboutPictures), scene};
+    return {QString::fromUtf8(kInstructions), QString::fromUtf8(kAboutTheWeb), QString::fromUtf8(kAboutPictures),
+            QString::fromUtf8(kAboutOutcomes), scene};
 }
 
 QString AgentTalk::ownInstructions(const QString& sandbox)
