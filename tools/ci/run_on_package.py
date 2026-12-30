@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # (c) Clayground Contributors - MIT License, see "LICENSE" file
 """Runs tests of the suite on a packaged Dojo, on a computer without the build
-(#786). dojo-package.yml does it on a fresh Windows runner.
+(#786). dojo-package.yml does it on fresh runners with Windows and macOS.
 
   ctest --test-dir build --show-only=json-v1 > tests.json      where it was built
   run_on_package.py --tests tests.json --package <dir> -R <regex> [--jobs N]

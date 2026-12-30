@@ -79,7 +79,9 @@ makes that app from the package, its zip or the unpacked folder:
 tools/quest-run/quest-run --for ClaygroundDojo-windows-x64.zip
 ```
 
-It reads the commit from `commit.txt` in the package, builds the app from that commit in a
+The package for a Mac, `ClaygroundDojo-macos-arm64.zip`, works the same; both of one run of the
+workflow are from one commit and fit the same app. The command reads the commit from `commit.txt` in
+the package, builds the app from that commit in a
 checkout of its own and signs it. The last lines name the file, for example
 `xr_live-2026.16-1a2b3c4d.apk`. A commit in place of the package works as well. It has to be on a
 branch or a tag of your repository or of its origin; a package that a pull request built names

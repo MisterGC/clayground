@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 # (c) Clayground Contributors - MIT License, see "LICENSE" file
-"""Puts the licence texts of everything in a package into it: a Windows package
-(#786) or an Android app (#788).
+"""Puts the licence texts of everything in a package into it: a folder for Windows
+(#786) or macOS (#808), or an Android app (#788).
 
-  licenses.py --package <dir> --qt-sbom <Qt kit>/sbom [--text <name>|<file>]...
+  licenses.py --package <dir> --system windows|macos
+              --qt-sbom <Qt kit>/sbom [--text <name>|<file>]...
   licenses.py --android <dir> --qt-sbom <Qt kit>/sbom [--text <name>|<file>]...
   licenses.py --check <apk> --app <name> [--needs <name>]...
 
@@ -24,7 +25,7 @@ What Qt has in it comes from the parts lists (SPDX) Qt ships in its kit, so a
 new Qt changes the files by itself. The texts are in licenses/ beside this
 script, from https://github.com/spdx/license-list-data (v3.27.0).
 
-It fails when a .dll or .exe of the package belongs to nobody it knows, or a
+It fails when a program or library of the package belongs to nobody it knows, or a
 licence has no text here: a package that leaves one out says nothing about it.
 For an Android app --check says that afterwards, of the finished package.
 """
@@ -60,6 +61,12 @@ OTHERS = [
     (r"(dxil|d3dcompiler_47|(vcruntime|msvcp|vcomp|concrt)\d+(_\w+)?)\.dll", MICROSOFT, None,
      "Copyright (c) Microsoft Corporation",
      "Visual Studio's and the Windows SDK's list of files that may be passed on"),
+]
+
+# The same for macOS, where Microsoft has nothing in it
+MACOS_OTHERS = [
+    (r"lib(avcodec|avformat|avutil|swresample|swscale)(\.\d+)+\.dylib", *OTHERS[0][1:]),
+    (r"lib(crypto|ssl)\.3\.dylib", *OTHERS[1][1:]),
 ]
 
 # The same for an Android app. What is Java or Kotlin has no file name of its
@@ -108,8 +115,8 @@ class QtParts:
 
     def __init__(self, sbom_dir):
         self.version = ""
-        self.gpl_only = set()       # files without an LGPL choice, "Qt6Quick3D.dll"
-        self.tools = set()          # Qt's programs, "qsb.exe"
+        self.gpl_only = set()       # modules and programs without an LGPL choice, "Quick3D"
+        self.tools = set()          # Qt's programs, "qsb"
         self.others = {}            # (name, version) -> licence, copyright, use
         self.texts = {}             # licences no SPDX list has -> text
         lists = sorted(f for f in glob.glob(os.path.join(sbom_dir, "*.spdx.json"))
@@ -130,9 +137,9 @@ class QtParts:
                     self.version = p["versionInfo"]
                 kind = p.get("primaryPackagePurpose")
                 if kind == "APPLICATION":
-                    self.tools.add(name + ".exe")
+                    self.tools.add(name)
                 if "LGPL" not in licence:
-                    self.gpl_only.add(name + ".exe" if kind == "APPLICATION" else f"Qt6{name}.dll")
+                    self.gpl_only.add(name)
                 continue
             # Without a licence: the module itself, tools of the build, and
             # libraries of the system
@@ -144,13 +151,55 @@ class QtParts:
             self.others[key] = (licence, p.get("copyrightText", ""), said.get("Qt usage", ""))
 
 
-def owner(rel, names, qt):
-    """Whose a file is: one of the names above, one of OTHERS or of --text."""
-    folder, name = os.path.split(rel.replace("\\", "/"))
-    for pattern, who, *_ in OTHERS:
+class Windows:
+    """How a package for Windows looks: which files are programs and libraries, and
+    what they are called."""
+    others, slash = OTHERS, "\\"
+    newline = "\r\n"                # whoever opens a text is on Windows
+    module = r"Qt6(\w+)\.dll"
+
+    @staticmethod
+    def is_binary(path):
+        return path.lower().endswith((".dll", ".exe"))
+
+    @staticmethod
+    def stem(name):
+        return os.path.splitext(name)[0]
+
+
+class MacOS:
+    others, slash, newline = MACOS_OTHERS, "/", "\n"
+    module = r"Qt(\w+)"             # in Frameworks/Qt<module>.framework
+
+    @staticmethod
+    def is_binary(path):
+        if os.path.islink(path):
+            return False
+        with open(path, "rb") as f:
+            return f.read(4) in (b"\xcf\xfa\xed\xfe", b"\xca\xfe\xba\xbe")
+
+    @staticmethod
+    def stem(name):
+        return re.sub(r"^lib|(\.\d+)*\.dylib$", "", name)
+
+
+SYSTEMS = {"windows": Windows, "macos": MacOS}
+
+
+def qt_part(rel, system):
+    """The name that Qt's parts lists have for a file: "Quick3D", "qsb"."""
+    name = os.path.basename(rel)
+    module = re.fullmatch(system.module, name)
+    return module.group(1) if module else system.stem(name)
+
+
+def owner(rel, names, qt, system):
+    """Whose a file is: one of the names above, one of the others or of --text."""
+    folder, name = os.path.split(rel)
+    for pattern, who, *_ in system.others:
         if re.fullmatch(pattern, name, re.I):
             return who
-    stem = os.path.splitext(name)[0]
+    stem = system.stem(name)
     # "Box2Dplugin.dll" in qml/ belongs to Box2D
     base = re.sub(r"plugin$", "", stem).lower()
     for text in names:
@@ -159,9 +208,11 @@ def owner(rel, names, qt):
     if re.match(r"clay", stem, re.I):
         return CLAYGROUND
     # Its QML modules lie in qml/Qt..., and every other folder is one that
-    # windeployqt made for a kind of Qt's plugins
-    if (re.match(r"Qt6", stem) or name in qt.tools or re.match(r"qml/Qt", folder)
-            or (folder and folder.split("/")[0] != "qml")):
+    # the deploy tool made for a kind of Qt's plugins. macOS has them all in
+    # one, and Frameworks has libraries of anybody
+    top = folder.split("/")[0]
+    if (re.fullmatch(system.module, name) or (not folder and stem in qt.tools)
+            or re.match(r"qml/Qt", folder) or (top and top not in ("qml", "Frameworks"))):
         return QT
     return None
 
@@ -169,7 +220,7 @@ def owner(rel, names, qt):
 # The files of a library that are not called what it is called
 LIBRARIES = {
     "libdatachannel": ("datachannel",),
-    "llama.cpp": ("llama", "ggml", "ggml-base", "ggml-cpu"),
+    "llama.cpp": ("llama", "ggml", "ggml-base", "ggml-cpu", "ggml-metal"),
 }
 
 
@@ -178,15 +229,15 @@ def write(path, text, newline):
         f.write(text.rstrip() + "\n")
 
 
-def collect(package, qt, texts, app_files):
-    """The texts of a Windows package; its files by their owner."""
+def collect(package, qt, texts, app_files, system):
+    """The texts of a package that is a folder; its files by their owner."""
     files, unknown = {}, []
     for folder, _, names in os.walk(package):
         for name in sorted(names):
-            if not name.lower().endswith((".dll", ".exe")):
+            if not system.is_binary(os.path.join(folder, name)):
                 continue
             rel = os.path.relpath(os.path.join(folder, name), package).replace("\\", "/")
-            who = CLAYGROUND if rel in app_files else owner(rel, texts, qt)
+            who = CLAYGROUND if rel in app_files else owner(rel, texts, qt, system)
             if who is None:
                 unknown.append(rel)
             else:
@@ -195,9 +246,8 @@ def collect(package, qt, texts, app_files):
         raise Problem("whose are these files? licenses.py does not know: " + ", ".join(sorted(unknown)))
 
     wanted = {"GPL-3.0-only", "LGPL-3.0-only"}
-    about = readme(files, qt, texts, wanted)
-    # CRLF: whoever opens it is on Windows
-    write_texts(os.path.join(package, "licenses"), about, qt, texts, wanted, "\\", "\r\n")
+    about = readme(files, qt, texts, wanted, system)
+    write_texts(os.path.join(package, "licenses"), about, qt, texts, wanted, system.slash, system.newline)
     return files
 
 
@@ -252,9 +302,10 @@ def qt_file(qt, wanted, slash):
     return "\n".join(lines)
 
 
-def readme(files, qt, texts, wanted):
-    strict = sorted(f for f in files.get(QT, []) if os.path.basename(f) in qt.gpl_only)
-    if any(f in qt.tools for f in strict):
+def readme(files, qt, texts, wanted, system):
+    slash = system.slash
+    strict = sorted(f for f in files.get(QT, []) if qt_part(f, system) in qt.gpl_only)
+    if any(qt_part(f, system) in qt.tools for f in strict):
         wanted.add("Qt-GPL-exception-1.0")
     series = ".".join(qt.version.split(".")[:2])
     lines = ["The licences of what is in this folder",
@@ -264,7 +315,7 @@ def readme(files, qt, texts, wanted):
     if strict:
         lines += ["Some parts of Qt are offered under the GNU General Public License 3 and not under",
                   "the LGPL, Qt Quick 3D above all. They are in here, so this folder as a whole may be",
-                  "passed on under the terms of the GPL 3: texts\\GPL-3.0.txt.", ""]
+                  f"passed on under the terms of the GPL 3: texts{slash}GPL-3.0.txt.", ""]
     lines += ["Where the sources are:",
               f"- Qt {qt.version}: https://download.qt.io/archive/qt/{series}/{qt.version}/single/",
               "- Clayground, and which version of the other libraries it takes from where:",
@@ -273,21 +324,21 @@ def readme(files, qt, texts, wanted):
 
     def entry(who, licence, more=()):
         lines.extend(["-" * 72, who, f"Licence: {licence}", *more])
-        lines.extend("  " + f.replace("/", "\\") for f in files.get(who, []))
+        lines.extend("  " + f.replace("/", slash) for f in files.get(who, []))
         lines.append("")
 
     entry(CLAYGROUND, "MIT, Clayground.txt")
-    entry(QT, "LGPL-3.0-only, texts\\LGPL-3.0.txt",
+    entry(QT, f"LGPL-3.0-only, texts{slash}LGPL-3.0.txt",
           ["Copyright (C) The Qt Company Ltd. and other contributors.",
            "What others wrote and is in it: Qt.txt"]
-          + (["Only under GPL-3.0-only, texts\\GPL-3.0.txt:", *("  " + f.replace("/", "\\") for f in strict),
+          + ([f"Only under GPL-3.0-only, texts{slash}GPL-3.0.txt:", *("  " + f.replace("/", slash) for f in strict),
               "All of it:"] if strict else []))
-    for _, who, licence, copyright_text, source in OTHERS:
+    for _, who, licence, copyright_text, source in system.others:
         if who not in files:
             continue
         if licence:
             wanted.update(licence_ids(licence))
-            entry(who, f"{licence}, in texts\\", [copyright_text, source])
+            entry(who, f"{licence}, in texts{slash}", [copyright_text, source])
         else:
             entry(who, "no free software. Microsoft lets programs bring these files along.",
                   [copyright_text, source])
@@ -363,6 +414,7 @@ def main():
     what.add_argument("--package", metavar="DIR")
     what.add_argument("--android", metavar="DIR")
     what.add_argument("--check", metavar="APK")
+    ap.add_argument("--system", choices=SYSTEMS, default="windows", help="what --package is for")
     ap.add_argument("--qt-sbom")
     ap.add_argument("--needs", action="append", default=[], metavar="NAME",
                     help="with --check: a library whose text has to be there")
@@ -387,7 +439,7 @@ def main():
             write_texts(args.android, about, qt, texts, wanted, "/", "\n")
             print(f"licenses.py: {len(texts)} libraries, {len(qt.others)} parts of others in Qt {qt.version}")
             return 0
-        files = collect(args.package, qt, texts, set(args.app))
+        files = collect(args.package, qt, texts, set(args.app), SYSTEMS[args.system])
     except Problem as p:
         print(f"licenses.py: {p}", file=sys.stderr)
         return 1

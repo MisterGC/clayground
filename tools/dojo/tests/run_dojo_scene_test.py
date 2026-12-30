@@ -15,7 +15,9 @@ for it. In a temporary folder:
   3. started with --agent, the Dojo went to the service with the token of the
      settings file, took its greeting and began a conversation about the
      scene's folder. The service is a stand-in, in here.
-  4. With --modules: that file loads as a sandbox, without an error.
+  4. A scene that reads a 3D model when it runs (RuntimeLoader) shows it. Qt has
+     a plugin for that, which no import names and a package can lack (#808).
+  5. With --modules: that file loads as a sandbox, without an error.
 """
 
 import argparse
@@ -52,6 +54,40 @@ Rectangle {
         fragmentShader: "paint.frag.qsb"
     }
 }
+"""
+
+MODEL_SANDBOX = """// (c) Clayground Contributors - MIT License, see "LICENSE" file
+import QtQuick
+import QtQuick3D
+import QtQuick3D.AssetUtils
+
+Rectangle {
+    width: 400; height: 300
+    color: "#204080"
+    View3D {
+        anchors.fill: parent
+        environment: SceneEnvironment { backgroundMode: SceneEnvironment.Transparent }
+        PerspectiveCamera { z: 300 }
+        DirectionalLight {}
+        RuntimeLoader {
+            source: Qt.resolvedUrl("plate.obj")
+            onStatusChanged: {
+                if (status === RuntimeLoader.Success) console.log("The model was read.")
+                else if (status === RuntimeLoader.Error) console.log("The model was not read: " + errorString)
+            }
+        }
+    }
+}
+"""
+
+# A square that faces the camera
+MODEL = """v -60 -60 0
+v 60 -60 0
+v 60 60 0
+v -60 60 0
+vn 0 0 1
+f 1//1 2//1 3//1
+f 1//1 3//1 4//1
 """
 
 SHADER = """#version 440
@@ -228,6 +264,28 @@ def scene(args, work, started):
     dojo.stop()
 
 
+def model(args, work, started):
+    folder = os.path.join(work, "model")
+    os.makedirs(folder)
+    sandbox = os.path.join(folder, "Sandbox.qml")
+    for path, text in ((sandbox, MODEL_SANDBOX), (os.path.join(folder, "plate.obj"), MODEL)):
+        with open(path, "w") as f:
+            f.write(text)
+    dojo = start(args, sandbox, work, [], "model", started)
+    if check("a scene reads a 3D model when it runs",
+             wait_for_log(dojo.log_path, "The model was read.", args.timeout),
+             "".join(line for line in read_log(dojo.log_path).splitlines() if "The model was not" in line)):
+        end = time.time() + 20
+        while True:
+            corner, middle = colours(dojo)
+            seen = alike(corner, BLUE) and len(middle) == 3 and not alike(middle, BLUE)
+            if seen or time.time() > end:
+                break
+            time.sleep(0.2)
+        check("and the picture has it in front of the scene's colour", seen, f"{corner} {middle}")
+    dojo.stop()
+
+
 def modules(args, work, started):
     folder = os.path.join(work, "modules")
     os.makedirs(folder)
@@ -259,6 +317,7 @@ def main():
     started = []
     try:
         scene(args, work, started)
+        model(args, work, started)
         if args.modules:
             modules(args, work, started)
     finally:

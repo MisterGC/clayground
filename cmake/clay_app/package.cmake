@@ -3,7 +3,8 @@
 # Packages an app built with clay_app for a machine without Qt. Run by the
 # <app>_package target that clay_app_package() defines, which passes:
 #   PLATFORM   macos | windows | linux
-#   APP, EXE   the app's target name and executable; BUNDLE its .app (macOS)
+#   APP, EXE   the app's target name and executable; BUNDLE its .app (macOS),
+#              empty for a program without one, whose package is a folder
 #   NAME, FILE_NAME, ARCH, ICON, OUT_DIR   see clay_app_package()
 #   QML_DIR    the build's bin/qml, every Clayground QML module
 #   BIN_DIR, LIB_DIR   where the build put executables and libraries
@@ -12,7 +13,7 @@
 #   TOOL       macdeployqt, windeployqt, or qmake (Linux)
 #   QT_BINS, QT_LIBS, QT_PLUGINS   the Qt the app is built with
 #   LINUXDEPLOY  linuxdeploy, if not on PATH
-# and for Windows only, each |-separated:
+# and for a package that is a folder, on Windows and macOS, each |-separated:
 #   PROGRAMS   more executables of the build; QT_TOOLS names of Qt's
 #   WITHOUT    modules that stay out, by their target's name
 #   FILES      files for the package's folder
@@ -53,22 +54,121 @@ function(_clay_drop_sql_drivers dir keep)
     endforeach()
 endfunction()
 
+# Modules of examples lie among Clayground's in bin/qml: removes those of
+# WITHOUT from <dir>. The library that loads a module is called
+# "<target>plugin", after the module's target.
+function(_clay_leave_out dir prefix suffix)
+    foreach(m ${WITHOUT})
+        file(GLOB_RECURSE plugins "${dir}/${prefix}${m}plugin${suffix}")
+        foreach(p ${plugins})
+            get_filename_component(d "${p}" DIRECTORY)
+            message(STATUS "clay_app_package: leaving out ${d}")
+            file(REMOVE_RECURSE "${d}")
+        endforeach()
+    endforeach()
+endfunction()
+
+# The licence texts of everything in <pkg>, by licenses.py. <own>: the programs
+# of the build that are in it
+function(_clay_licenses pkg own)
+    set(args --package "${pkg}" --system ${PLATFORM} --qt-sbom "${QT_SBOM}")
+    foreach(e ${own})
+        get_filename_component(n "${e}" NAME)
+        list(APPEND args --app "${n}")
+    endforeach()
+    foreach(t ${LICENSE_TEXTS})
+        string(REPLACE "=" "|" t "${t}")
+        list(APPEND args --text "${t}")
+    endforeach()
+    _clay_run("${PYTHON}" "${CMAKE_CURRENT_LIST_DIR}/licenses.py" ${args})
+endfunction()
+
+# What a Mach-O file links, its own name (LC_ID_DYLIB) left out
+function(_clay_links file result)
+    execute_process(COMMAND otool -L "${file}" OUTPUT_VARIABLE out)
+    execute_process(COMMAND otool -D "${file}" OUTPUT_VARIABLE id)
+    string(REPLACE "\n" ";" id "${id}")
+    string(REPLACE "\n" ";" lines "${out}")
+    set(deps "")
+    foreach(l ${lines})
+        # "<file>:" or "<file> (architecture arm64):" heads each listing
+        if(l MATCHES ":$")
+            continue()
+        endif()
+        string(STRIP "${l}" l)
+        string(REGEX REPLACE " \\(compatibility.*$" "" dep "${l}")
+        if(NOT dep STREQUAL "" AND NOT dep IN_LIST id)
+            list(APPEND deps "${dep}")
+        endif()
+    endforeach()
+    list(REMOVE_DUPLICATES deps)
+    set(${result} "${deps}" PARENT_SCOPE)
+endfunction()
+
+# Where a Mach-O file searches. A universal one says it once per architecture;
+# install_name_tool changes all of them at once
+function(_clay_rpaths file result)
+    execute_process(COMMAND otool -l "${file}" OUTPUT_VARIABLE out)
+    string(REGEX MATCHALL "cmd LC_RPATH\n[^\n]*\n *path [^\n]*" found "${out}")
+    set(rpaths "")
+    foreach(r ${found})
+        string(REGEX REPLACE "^.*\n *path (.*) \\(offset [0-9]+\\)$" "\\1" r "${r}")
+        list(APPEND rpaths "${r}")
+    endforeach()
+    list(REMOVE_DUPLICATES rpaths)
+    set(${result} "${rpaths}" PARENT_SCOPE)
+endfunction()
+
+# Before the work, not after it
+if(LICENSES AND NOT PYTHON)
+    message(FATAL_ERROR "clay_app_package: the licence texts need Python 3, and configure "
+        "found none - install it and configure again")
+endif()
+
 # ---------------------------------------------------------------- macOS
 if(PLATFORM STREQUAL "macos")
 
-    set(app "${OUT_DIR}/${NAME}.app")
     set(zip "${OUT_DIR}/${FILE_NAME}-macos-${ARCH}.zip")
-    file(REMOVE_RECURSE "${app}")
     file(REMOVE "${zip}")
-    _clay_run(ditto "${BUNDLE}" "${app}")
+    if(BUNDLE)
+        set(app "${OUT_DIR}/${NAME}.app")
+        set(root "${app}")
+        file(REMOVE_RECURSE "${app}")
+        _clay_run(ditto "${BUNDLE}" "${app}")
+    else()
+        # macdeployqt works on app bundles only, so the programs lie in one
+        # until it is done; then all of it moves into the folder (below)
+        set(app "${OUT_DIR}/deploy/${NAME}.app")
+        set(root "${OUT_DIR}/${NAME}")
+        file(REMOVE_RECURSE "${OUT_DIR}/deploy" "${root}")
+        set(programs "")
+        foreach(t ${QT_TOOLS})
+            list(APPEND programs "${QT_BINS}/${t}")
+        endforeach()
+        file(COPY ${EXE} ${PROGRAMS} ${programs} DESTINATION "${app}/Contents/MacOS")
+        get_filename_component(first "${EXE}" NAME)
+        file(WRITE "${app}/Contents/Info.plist"
+            "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<plist version=\"1.0\"><dict>"
+            "<key>CFBundleExecutable</key><string>${first}</string></dict></plist>\n")
+    endif()
 
     # clay_app copies bin/qml into the bundle only when the app links, so a
     # plugin rebuilt since then would ship as it was. Copied again from the
     # finished build.
     file(REMOVE_RECURSE "${app}/Contents/Resources/qml")
     _clay_run(ditto "${QML_DIR}" "${app}/Contents/Resources/qml")
+    _clay_leave_out("${app}/Contents/Resources/qml" lib .dylib)
 
     set(args "${app}" "-qmlimport=${QML_DIR}" -verbose=1)
+    if(NOT BUNDLE)
+        # The other programs by name, or the Qt that only they link stays out.
+        # Signed is everything below, once it lies where it stays
+        list(APPEND args -no-codesign)
+        file(GLOB others "${app}/Contents/MacOS/*")
+        foreach(f ${others})
+            list(APPEND args "-executable=${f}")
+        endforeach()
+    endif()
     foreach(d ${SCAN_DIRS})
         list(APPEND args "-qmldir=${d}")
     endforeach()
@@ -81,8 +181,41 @@ if(PLATFORM STREQUAL "macos")
     file(COPY "${QT_PLUGINS}/platforms/libqminimal.dylib"
          DESTINATION "${app}/Contents/PlugIns/platforms")
 
-    # Every Mach-O file in the bundle
-    file(GLOB_RECURSE files LIST_DIRECTORIES false "${app}/*")
+    # What RuntimeLoader reads a 3D model with (#808). macdeployqt brings the
+    # module it is in but not this plugin of it, which windeployqt does bring
+    if(EXISTS "${app}/Contents/Frameworks/QtQuick3DAssetUtils.framework"
+            AND EXISTS "${QT_PLUGINS}/assetimporters/libassimp.dylib")
+        file(COPY "${QT_PLUGINS}/assetimporters/libassimp.dylib"
+             DESTINATION "${app}/Contents/PlugIns/assetimporters")
+    endif()
+
+    # A folder has the programs at its top, as on Windows, and beside them what
+    # a bundle has in Contents
+    if(NOT BUNDLE)
+        # The one that draws without a screen, for a program run by another
+        file(COPY "${QT_PLUGINS}/platforms/libqoffscreen.dylib"
+             DESTINATION "${app}/Contents/PlugIns/platforms")
+        # macdeployqt links the QML modules' libraries to PlugIns/quick, which
+        # is somewhere else from now on: each back to its module
+        file(GLOB_RECURSE links "${app}/Contents/Resources/qml/*.dylib")
+        foreach(l ${links})
+            if(IS_SYMLINK "${l}")
+                file(REAL_PATH "${l}" target)
+                file(REMOVE "${l}")
+                file(RENAME "${target}" "${l}")
+            endif()
+        endforeach()
+        file(REMOVE_RECURSE "${app}/Contents/PlugIns/quick")
+        file(RENAME "${app}/Contents/MacOS" "${root}")
+        file(RENAME "${app}/Contents/Resources/qml" "${root}/qml")
+        file(RENAME "${app}/Contents/Frameworks" "${root}/Frameworks")
+        file(RENAME "${app}/Contents/PlugIns" "${root}/plugins")
+        file(REMOVE_RECURSE "${OUT_DIR}/deploy")
+        file(WRITE "${root}/qt.conf" "[Paths]\nPrefix = .\nPlugins = plugins\nQmlImports = qml\n")
+    endif()
+
+    # Every Mach-O file in the package
+    file(GLOB_RECURSE files LIST_DIRECTORIES false "${root}/*")
     set(machos "")
     foreach(f ${files})
         if(IS_SYMLINK "${f}")
@@ -97,44 +230,73 @@ if(PLATFORM STREQUAL "macos")
     # Clayground's libraries keep the build's rpaths, into the Qt kit and the
     # build tree: on the build machine they would load Qt from outside the
     # package. The executable's @executable_path/../Frameworks is all they need.
+    # In a folder no such path of a bundle fits any more: there every library is
+    # looked up through @rpath, and the programs say where that is.
     foreach(f ${machos})
-        execute_process(COMMAND otool -l "${f}" OUTPUT_VARIABLE out)
-        string(REGEX MATCHALL "cmd LC_RPATH\n[^\n]*\n *path [^\n]*" rpaths "${out}")
+        set(edits "")
+        _clay_rpaths("${f}" rpaths)
         foreach(r ${rpaths})
-            string(REGEX REPLACE "^.*\n *path (.*) \\(offset [0-9]+\\)$" "\\1" r "${r}")
-            if(NOT r MATCHES "^@")
-                _clay_run(install_name_tool -delete_rpath "${r}" "${f}")
+            if(NOT BUNDLE OR NOT r MATCHES "^@")
+                list(APPEND edits -delete_rpath "${r}")
             endif()
         endforeach()
+        if(NOT BUNDLE)
+            _clay_links("${f}" deps)
+            foreach(dep ${deps})
+                if(dep MATCHES "^@(executable|loader)_path/(\\.\\./)+Frameworks/(.*)$")
+                    list(APPEND edits -change "${dep}" "@rpath/${CMAKE_MATCH_3}")
+                endif()
+            endforeach()
+            get_filename_component(d "${f}" DIRECTORY)
+            if(d STREQUAL root)
+                list(APPEND edits -add_rpath "@executable_path/Frameworks")
+            endif()
+        endif()
+        if(edits)
+            _clay_run(install_name_tool ${edits} "${f}")
+        endif()
     endforeach()
 
     # A changed binary loses its signature, and Apple Silicon starts nothing
     # unsigned. Signed ad hoc: without an Apple developer id Gatekeeper asks
     # the player once.
-    _clay_run(codesign --force --deep --sign - "${app}")
+    if(BUNDLE)
+        _clay_run(codesign --force --deep --sign - "${app}")
+    else()
+        # A folder has no signature of its own. First what is loaded, a
+        # framework as a whole, then the programs
+        file(GLOB frameworks "${root}/Frameworks/*.framework")
+        set(libraries ${machos})
+        list(FILTER libraries EXCLUDE REGEX "\\.framework/")
+        set(programs ${libraries})
+        list(FILTER libraries INCLUDE REGEX "\\.dylib$")
+        list(FILTER programs EXCLUDE REGEX "\\.dylib$")
+        _clay_run(codesign --force --sign - ${libraries})
+        _clay_run(codesign --force --sign - ${frameworks})
+        _clay_run(codesign --force --sign - ${programs})
+        _clay_run(codesign --verify --strict ${libraries} ${frameworks} ${programs})
+    endif()
 
-    # Nothing may link to or search a library outside the bundle and the system
+    # Nothing may link to or search a library outside the package and the system
     set(offenders "")
     foreach(f ${machos})
-        file(RELATIVE_PATH rel "${app}" "${f}")
-        execute_process(COMMAND otool -L "${f}" OUTPUT_VARIABLE out)
-        string(REPLACE "\n" ";" lines "${out}")
-        foreach(l ${lines})
-            # "<file>:" or "<file> (architecture arm64):" heads each listing
-            if(l MATCHES ":$")
-                continue()
+        file(RELATIVE_PATH rel "${root}" "${f}")
+        _clay_links("${f}" deps)
+        foreach(dep ${deps})
+            if(NOT dep MATCHES "^(@|/System/|/usr/lib/)")
+                list(APPEND offenders "${rel} links to ${dep}")
+            elseif(NOT BUNDLE AND dep MATCHES "^@")
+                # In a folder each of them has a single place to be
+                get_filename_component(d "${f}" DIRECTORY)
+                string(REGEX REPLACE "^@rpath/" "${root}/Frameworks/" held "${dep}")
+                string(REGEX REPLACE "^@loader_path/" "${d}/" held "${held}")
+                if(NOT EXISTS "${held}")
+                    list(APPEND offenders "${rel} links to ${dep}, which nothing holds")
+                endif()
             endif()
-            string(STRIP "${l}" l)
-            string(REGEX REPLACE " \\(compatibility.*$" "" dep "${l}")
-            if(dep STREQUAL "" OR dep MATCHES "^(@|/System/|/usr/lib/)")
-                continue()
-            endif()
-            list(APPEND offenders "${rel} links to ${dep}")
         endforeach()
-        execute_process(COMMAND otool -l "${f}" OUTPUT_VARIABLE out)
-        string(REGEX MATCHALL "cmd LC_RPATH\n[^\n]*\n *path [^\n]*" rpaths "${out}")
+        _clay_rpaths("${f}" rpaths)
         foreach(r ${rpaths})
-            string(REGEX REPLACE "^.*\n *path (.*) \\(offset [0-9]+\\)$" "\\1" r "${r}")
             if(NOT r MATCHES "^@")
                 list(APPEND offenders "${rel} has rpath ${r}")
             endif()
@@ -145,22 +307,28 @@ if(PLATFORM STREQUAL "macos")
     foreach(o ${offenders})
         message("FAIL ${o}")
     endforeach()
-    message(STATUS "clay_app_package: ${n} binaries, ${bad} reach outside the app")
+    message(STATUS "clay_app_package: ${n} binaries, ${bad} reach outside the package")
     if(bad GREATER 0)
         message(FATAL_ERROR "clay_app_package: the package would load libraries from outside itself")
     endif()
 
-    _clay_run(ditto -c -k --sequesterRsrc --keepParent "${app}" "${zip}")
+    if(BUNDLE)
+        _clay_run(ditto -c -k --sequesterRsrc --keepParent "${app}" "${zip}")
+    else()
+        if(FILES)
+            file(COPY ${FILES} DESTINATION "${root}")
+        endif()
+        if(LICENSES)
+            _clay_licenses("${root}" "${EXE};${PROGRAMS}")
+        endif()
+        # Without the build machine's attributes, for which every unpacker but
+        # macOS' own makes a folder __MACOSX
+        _clay_run(ditto -c -k --norsrc --noextattr --noqtn --noacl --keepParent "${root}" "${zip}")
+    endif()
     message(STATUS "clay_app_package: ${zip}")
 
 # -------------------------------------------------------------- Windows
 elseif(PLATFORM STREQUAL "windows")
-
-    # Before the work, not after it
-    if(LICENSES AND NOT PYTHON)
-        message(FATAL_ERROR "clay_app_package: the licence texts need Python 3, and configure "
-            "found none - install it and configure again")
-    endif()
 
     set(pkg "${OUT_DIR}/${NAME}")
     set(zip "${OUT_DIR}/${FILE_NAME}-windows-${ARCH}.zip")
@@ -181,17 +349,10 @@ elseif(PLATFORM STREQUAL "windows")
     file(COPY ${dlls} DESTINATION "${pkg}")
     file(COPY "${QML_DIR}/" DESTINATION "${pkg}/qml")
 
-    # Modules of examples lie among Clayground's in bin/qml. A module's library
-    # is named after its target, the plugin that loads it "<target>plugin"
     foreach(m ${WITHOUT})
         file(REMOVE "${pkg}/${m}.dll")
-        file(GLOB_RECURSE plugins "${pkg}/qml/${m}plugin.dll")
-        foreach(p ${plugins})
-            get_filename_component(d "${p}" DIRECTORY)
-            message(STATUS "clay_app_package: leaving out ${d}")
-            file(REMOVE_RECURSE "${d}")
-        endforeach()
     endforeach()
+    _clay_leave_out("${pkg}/qml" "" .dll)
 
     # Every program in the package, for the tools that look at each
     set(exes "")
@@ -304,16 +465,7 @@ elseif(PLATFORM STREQUAL "windows")
         file(COPY ${FILES} DESTINATION "${pkg}")
     endif()
     if(LICENSES)
-        set(args --package "${pkg}" --qt-sbom "${QT_SBOM}")
-        foreach(e ${own})
-            get_filename_component(n "${e}" NAME)
-            list(APPEND args --app "${n}")
-        endforeach()
-        foreach(t ${LICENSE_TEXTS})
-            string(REPLACE "=" "|" t "${t}")
-            list(APPEND args --text "${t}")
-        endforeach()
-        _clay_run("${PYTHON}" "${CMAKE_CURRENT_LIST_DIR}/licenses.py" ${args})
+        _clay_licenses("${pkg}" "${own}")
     endif()
 
     _clay_run("${CMAKE_COMMAND}" -E chdir "${OUT_DIR}"
