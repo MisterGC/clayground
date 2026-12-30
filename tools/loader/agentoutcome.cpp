@@ -34,9 +34,12 @@ constexpr QChar kHere(1);
 QString nameIn(const QString& folder, const QString& file)
 {
     QString out = file;
-    // Qt writes an address with or without its marks for a space and the like
+    // Qt writes an address with or without its marks for a space and the like. What
+    // a view says of a file that does not load goes through the computer's own
+    // character set, which on Windows breaks an umlaut.
     const QUrl url = QUrl::fromLocalFile(folder);
-    for (const QString& start : {url.toString(), QString::fromLatin1(url.toEncoded()), folder})
+    for (const QString& start : {url.toString(), QString::fromLatin1(url.toEncoded()),
+                                 QString::fromUtf8(url.toString().toLocal8Bit()), folder})
         if (!start.isEmpty())
             out.replace(start + u'/', kHere);
     // A type of Clayground, or a program's own file
@@ -312,10 +315,16 @@ void AgentOutcomes::onLoaded()
 
 void AgentOutcomes::onFailed(const QStringList& errors)
 {
-    m_refused = std::exchange(m_candidate, {});
+    m_refused.clear();
     m_hears = Nobody;
     for (const QString& error : errors)
         add(m_refused, SceneMistake::read(folder(), error));
+    // The same was logged, perhaps with a broken name of the file
+    const auto logged = std::exchange(m_candidate, {});
+    for (const SceneMistake& one : logged)
+        if (std::none_of(m_refused.cbegin(), m_refused.cend(),
+                         [&](const auto& known) { return known.line == one.line && known.about == one.about; }))
+            add(m_refused, one);
     m_hears = Shown;
     if (m_step != Loading)
         return;
