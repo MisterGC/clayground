@@ -234,6 +234,23 @@ Item {
             part.destroy();
             wait(0);
         }
+        // The numbers of a question put into the example, for a floor, slopes and a wall
+        function test_what_lies_on_a_surface_faces_as_it_does_data() {
+            return [[0, 1, 0], [0, 0.89443, 0.44721], [-0.6, 0.8, 0], [0.57735, 0.57735, -0.57735], [1, 0, 0]].map(n => ({ tag: n.join(" "), n: n }));
+        }
+        function test_what_lies_on_a_surface_faces_as_it_does(data) {
+            const code = examples().find(c => c.includes("Pond")).replace("vector3d(0, 0.89443, 0.44721)", "vector3d(" + data.n.join(", ") + ")");
+            const pond = Qt.createQmlObject(code, room([]), Qt.resolvedUrl("../parts/Example.qml")), n = Qt.vector3d(...data.n);
+            compare(pond.n, n);
+            verify(pond.up.minus(n).length() < 0.001, pond.up);
+            verify(pond.position.minus(Qt.vector3d(120, 43, -40)).minus(n.times(1.5)).length() < 0.001);
+            // And the front of what hangs on a wall
+            pond.rotation = Qt.quaternion(1, 0, 0, 0);
+            pond.eulerRotation.y = Math.atan2(n.x, n.z) * 180 / Math.PI;
+            if (n.y === 0) verify(pond.forward.plus(n).length() < 0.001, pond.forward);
+            pond.destroy();
+            wait(0);
+        }
         function test_there_is_an_example_for_everything() {
             const all = examples().join("\n");
             for (const what of ["#Cube", "#Sphere", "#Cylinder", "#Cone", "Box3D", "Poly3D", "Line3D", "Sign", "NumberAnimation",
