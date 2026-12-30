@@ -212,11 +212,18 @@ relays traffic between joiners (`autoRelay`). Consequences:
   anyway, `signalingLost()` fires - the nodes already in stay connected,
   `acceptingJoins` is false, and the host reconnects under the same code
   on its own. Show "not open for joiners" while it is false.
-- When the host leaves - `leave()`, a crash, a lost connection - every
-  joiner's network ends: `nodeLeft` for every node, then `status`
+- A joiner whose connection drops - a Wi-Fi that is gone for some seconds -
+  comes back by itself, as the same node with its objects, and gets the
+  messages it missed. The host keeps its place for `holdTime` (30 s).
+  Meanwhile it is in `awayNodes`: draw its avatar paler on `nodeAway`, and
+  as before on `nodeBack`. On the joiner `connected` stays true and its host
+  is in `awayNodes`, so show "reconnecting" there. Only after the time is
+  over comes `nodeLeft`, and on the joiner `hostLost`.
+- When the host leaves - `leave()`, a crash, a connection that does not come
+  back within `holdTime` - every joiner's network ends: `nodeLeft` for every node, then `status`
   `Disconnected`, `hostLost(reason, message)` and `errorOccurred`. A clean
-  leave arrives at once, a silent host after `gracePeriod` (5 s) plus under
-  a second. Handle it as "the session is over", not as a failed join.
+  leave arrives at once, a silent host after `gracePeriod` (5 s) plus
+  `holdTime`, on a LAN at once after `gracePeriod` if its program has ended. Handle it as "the session is over", not as a failed join.
   `hostLostReason` says why - `host-left`, `host-timeout` or
   `connection-lost` - and is already set when `connected` turns false;
   never match the text of the message.
@@ -409,5 +416,6 @@ desktop and in the browser, so a test written against it covers both.
 - [ ] Things that come and go spawned as replicated objects, with an `onOwnerLeft` that fits
 - [ ] `NetworkMonitor` visible in dev builds
 - [ ] Played once with `linkConditions` set to loss, latency and a blackout
+- [ ] Avatars of `awayNodes` shown as away, and "reconnecting" on a joiner whose host is in it
 - [ ] Joiners end the session on `hostLost` (or `connected` turning false with a `hostLostReason`), and quit with `leave()`
 - [ ] `appId` set; a `password` where a code could leak; `joinRefused` handled
