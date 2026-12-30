@@ -376,6 +376,7 @@ private slots:
     void theAgentGoesAndTheSessionStays();
     void everybodySeesOneCharacter();
     void aPictureOfWhatTheHeadsetSees();
+    void whatCameOfAChangeInTheHeadset();
     void itComesAlongWithWhoAsks();
     void itComesAlongWhileTheAnswerGoesOn();
     void theyLookAroundWhereTheyArrive();
@@ -1075,6 +1076,52 @@ void TestSessionAgent::everybodySeesOneCharacter()
 
 // Drawn by the host, from where the headset says its head is (#798). Without a
 // screen the place alone is looked at.
+void TestSessionAgent::whatCameOfAChangeInTheHeadset()
+{
+    m_agent->hearsOutcomes = true;
+    host(WithAgent);
+    join("window");
+    m_window->agent()->askAbout(toneWav(400), {});
+    TRY(m_agent->heardOf("ask").size() == 1);
+    const auto change = [&](int version, const QByteArray& more = {}) {
+        save(version, more);
+        const auto had = m_agent->heardOf("outcome").size();
+        m_agent->changed("Sandbox.qml");
+        [[maybe_unused]] const bool came = QTest::qWaitFor([&] { return m_agent->heardOf("outcome").size() > had; }, 20000);
+        return m_agent->heardOf("outcome").value(had);
+    };
+    const auto rate = [](const QJsonObject& outcome, const char* where) {
+        return outcome["rate"].toObject()[QLatin1String(where)].toInt();
+    };
+    // Nobody has said that one of them is the host's
+    auto one = change(2);
+    QCOMPARE(one["result"], QJsonValue("loaded"));
+    QVERIFY(rate(one, "window") > 0);
+    QVERIFY(!one["rate"].toObject().contains("headset"));
+
+    mark("Quest 3");
+    TRY((*m_headset)["mine"].toBool());
+    one = change(3);
+    QCOMPARE(one["result"], QJsonValue("loaded"));
+    QVERIFY(rate(one, "window") > 0);
+    QVERIFY2(rate(one, "headset") > 10, qPrintable(trouble()));
+    // Counted in the new scene, and by the host's headset alone
+    QCOMPARE((*m_headset)["version"].toInt(), 3);
+
+    // It shows in the window, and there is nothing in it for a headset
+    write(m_dir->filePath("room/Sandbox.qml"), "import QtQuick\nItem { property int version: 4 }\n");
+    m_agent->changed("Sandbox.qml");
+    TRY(m_agent->heardOf("outcome").size() == 3);
+    one = m_agent->heardOf("outcome").last();
+    QCOMPARE(one["result"], QJsonValue("loaded"));
+    QVERIFY(rate(one, "window") > 0);
+    QVERIFY(!one["rate"].toObject().contains("headset"));
+    QCOMPARE(one["mistakes"].toArray().size(), 1);
+    const auto mistake = one["mistakes"].toArray().first().toObject();
+    QCOMPARE(mistake["where"], QJsonValue("headset"));
+    QVERIFY2(mistake["text"].toString().contains("no View3D"), qPrintable(mistake["text"].toString()));
+}
+
 void TestSessionAgent::aPictureOfWhatTheHeadsetSees()
 {
     // Before them red, behind them blue, and nothing else is these colours

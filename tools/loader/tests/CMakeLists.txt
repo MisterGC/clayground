@@ -52,6 +52,8 @@ add_executable(tst_annotations
     ../agentmode.h
     ../agentglide.cpp
     ../agentglide.h
+    ../agentoutcome.cpp
+    ../agentoutcome.h
     ../agentpicture.cpp
     ../agentpicture.h
     ../agentplace.cpp
@@ -138,6 +140,8 @@ add_executable(tst_loader_session
     ../agentmode.h
     ../agentglide.cpp
     ../agentglide.h
+    ../agentoutcome.cpp
+    ../agentoutcome.h
     ../agentpicture.cpp
     ../agentpicture.h
     ../agentplace.cpp
@@ -217,6 +221,8 @@ if(TARGET clayagent_scripted)
         ../agentmode.h
         ../agentglide.cpp
         ../agentglide.h
+        ../agentoutcome.cpp
+        ../agentoutcome.h
         ../agentpicture.cpp
         ../agentpicture.h
         ../agentplace.cpp
@@ -302,6 +308,46 @@ if(TARGET clayagent_scripted)
     )
 endif()
 
+# --- What the agent's service is told after a change (#799), at the same window ---
+if(TARGET clayagent_scripted)
+    get_target_property(_loader_sources tst_agent_mode SOURCES)
+    list(REMOVE_ITEM _loader_sources tst_agent_mode.cpp)
+    add_executable(tst_agent_outcome tst_agent_outcome.cpp ${_loader_sources})
+    set_target_properties(tst_agent_outcome PROPERTIES AUTOMOC ON AUTORCC ON)
+    target_compile_definitions(tst_agent_outcome PRIVATE
+        ROOM_DIR="${CMAKE_SOURCE_DIR}/examples/empty-room"
+        CLAY_LOADER_VERSION="${CLAYGROUND_PROJECT_VERSION}"
+    )
+    target_include_directories(tst_agent_outcome PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/..)
+    target_link_libraries(tst_agent_outcome PRIVATE
+        claytoolscommon
+        clayscene
+        claysession
+        clayagent
+        clayagent_scripted
+        Qt6::Core
+        Qt6::Test
+        Qt6::Quick
+        Qt6::Qml
+        Qt6::QuickControls2
+        Qt6::QuickWidgets
+        Qt6::Widgets
+    )
+    add_dependencies(tst_agent_outcome clay_qml_modules)
+    # Two, so that neither is long: when it is told and what is new, and the rest
+    add_test(NAME loader_agent_outcomes COMMAND tst_agent_outcome
+        aMessageIsRead whoseMessageItIs whatIsOld loadedOrNot whatShowsWhileItRuns whatWasThereBefore
+        theSceneBeforeIsNotHeard whatShowsLater aSceneThatIsNeverQuiet)
+    add_test(NAME loader_agent_outcomes_more COMMAND tst_agent_outcome
+        severalChangesHaveOneOutcome aNewFileHidesNothing saidWhenItIsLoadedAlready aSaveOfTheirOwn anotherSandbox
+        aServiceThatKnowsNothingOfIt howManyPictures howManyPicturesInAHeadset onlyTheHostsHeadsetIsAsked theEmptyRoom)
+    set_tests_properties(loader_agent_outcomes loader_agent_outcomes_more PROPERTIES
+        LABELS "integration;tools/agent;examples/empty-room"
+        ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software;CLAY_SOUND_MUTE=1"
+        TIMEOUT 180
+    )
+endif()
+
 # --- An agent in a session (#762): the window with --share --agent, and two guests
 # in processes of their own, one of them Clayground Live with its real stage. As
 # the two tests above, and only with Qt's VR module ---
@@ -344,7 +390,7 @@ if(TARGET clayagent_scripted AND TARGET ClayXr)
     # the web, how long its text is there, and what a session is without one
     add_test(NAME loader_session_agent COMMAND tst_session_agent
         askedInAHeadsetAndHeardByAll theQuestionSaysWhatTheHeadsetPointsAt aPictureOfWhatTheHeadsetSees
-        aSaveCutsNothingOff onlyTheHostAsks
+        whatCameOfAChangeInTheHeadset aSaveCutsNothingOff onlyTheHostAsks
         theMarkStaysWithTheHeadset theAgentGoesAndTheSessionStays)
     add_test(NAME loader_session_agent_character COMMAND tst_session_agent everybodySeesOneCharacter itComesAlongWithWhoAsks
         itComesAlongWhileTheAnswerGoesOn)
@@ -413,6 +459,8 @@ if(TARGET Qt6::Quick3D)
         tst_xrpicture.cpp
         ../agentglide.cpp
         ../agentglide.h
+        ../agentoutcome.cpp
+        ../agentoutcome.h
         ../agentpicture.cpp
         ../agentpicture.h
         ../agentplace.cpp

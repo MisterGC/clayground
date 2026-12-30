@@ -5,6 +5,7 @@
 // sky of the stage. A stand-in is the stage, and a window in place of the
 // headset's draws it.
 
+#include "agentoutcome.h"
 #include "agentpicture.h"
 #include "agentpresence.h"
 #include "hotreloadcontainer.h"
@@ -154,6 +155,24 @@ private slots:
         // Farther away than the headset sees
         const QImage distant = imageOf(picture({{"from", QJsonArray{0, 250, 2000}}, {"at", QJsonArray{0, 250, -400}}}));
         QVERIFY2(isNear(at(distant, 0.5, 0.5), "#ff0000"), qPrintable(at(distant, 0.5, 0.5).name()));
+    }
+
+    // What the agent is told after a change (#799): the headset's pictures are
+    // counted, as the window shows nothing of the scene
+    void howManyPicturesTheHeadsetHas()
+    {
+        AgentOutcomes outcomes(m_container.get(), m_xr.get(), nullptr);
+        QJsonObject told;
+        connect(&outcomes, &AgentOutcomes::told, this, [&](const QString&, const QJsonObject& outcome) { told = outcome; });
+        write("Sandbox.qml", QByteArray(kSandbox).replace("y: 250", "y: 260"));
+        outcomes.changed("q1", "Sandbox.qml");
+        m_container->hotReload();
+        QTRY_VERIFY_WITH_TIMEOUT(!told.isEmpty(), 10000);
+        QVERIFY(m_xr->inHeadset());
+        QCOMPARE(told["result"], QJsonValue("loaded"));
+        const auto rate = told["rate"].toObject();
+        QVERIFY(rate["headset"].toInt() > 10);
+        QVERIFY(!rate.contains("window"));
     }
 
 private:
