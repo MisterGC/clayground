@@ -302,6 +302,7 @@ private slots:
     void eachSeesWhereTheOtherIs();
     void theOtherIsDrawn();
     void aWholeBuilding();
+    void aPartThatIsBuilt();
     void everybodyStaysWhereTheyStand();
     void whoLeavesKeepsNothing();
     void whatAKilledGuestLeftGoes();
@@ -774,6 +775,38 @@ void TestSession::aWholeBuilding()
     }
     qInfo() << "hall: from the save to the friend's" << (drawn ? "picture:" : "scene:") << since.elapsed() << "ms";
     QVERIFY2((head() - stood).length() < 1, qPrintable(QDebug::toString(head())));
+}
+
+// examples/empty-room, as an agent builds in it (#789): a new file in a new
+// folder and then its name in the list, one save after the other
+void TestSession::aPartThatIsBuilt()
+{
+    const QDir from(ROOM_DIR);
+    for (const QString& folder : {QString(), QStringLiteral("kit/")}) {
+        QVERIFY(QDir(m_dir->path()).mkpath(folder.isEmpty() ? QStringLiteral(".") : folder));
+        const auto names = QDir(from.filePath(folder)).entryList(QDir::Files);
+        for (const QString& name : names) {
+            QFile::remove(m_dir->filePath(folder + name));
+            QVERIFY(QFile::copy(from.filePath(folder + name), m_dir->filePath(folder + name)));
+        }
+    }
+    const auto parts = [this] {
+        QJsonValue value;
+        if (root())
+            ClayScene::evalValue(root(), "Object.keys(room.parts).join() + room.mistakes.length", &value);
+        return value.toString();
+    };
+    host();
+    enterAndAgree();
+    QTRY_COMPARE_WITH_TIMEOUT(parts(), QStringLiteral("0"), 20000);
+    QTRY_COMPARE_WITH_TIMEOUT(guest()->phase(), GuestSession::Inside, 5000);
+    QTest::qWait(1000);
+
+    QVERIFY(QDir(m_dir->path()).mkpath("parts"));
+    write("parts/Lamp.qml", "import QtQuick\nimport QtQuick3D\nimport \"../kit\"\nNode { Toggle {} }\n");
+    QTest::qWait(300);
+    write("parts.js", ".pragma library\nvar shown = [ \"Lamp\" ];\n");
+    QTRY_COMPARE_WITH_TIMEOUT(parts(), QStringLiteral("Lamp0"), 20000);
 }
 
 void TestSession::everybodyStaysWhereTheyStand()

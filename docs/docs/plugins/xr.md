@@ -197,6 +197,10 @@ XrScene {
   own. While `pointing` is true, the trigger clicks as always. Create such an
   action once and keep it: in Qt 6.11.1 one that is destroyed switches off every
   other one on the same button, `XrScene`'s included.
+- A scene that a tool exchanges, such as a sandbox in the Dojo or in Clayground
+  Live, cannot keep an action. It listens to `triggerPressed(hand)` and
+  `triggerReleased(hand)` of `XrScene` instead, which come while the trigger has
+  no other use. `examples/empty-room` operates its handles that way.
 - While the still screen shows a walk and the beam is on it, `position` is the
   place the picture shows under the dot, not a place on the screen.
 - It costs one `rayPick` a frame while it is on. That took 0.11 ms with 2000

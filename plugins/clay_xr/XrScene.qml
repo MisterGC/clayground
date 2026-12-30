@@ -231,6 +231,30 @@ XrView {
     property alias laser: laserPointer
 
     /*!
+        \qmlsignal XrScene::triggerPressed(string hand)
+        \brief The trigger of \a hand, \c "left" or \c "right", was pulled, and
+        nothing of \c XrScene itself has a use for it: no page is open, no notes
+        are taken, and \l pointing is off.
+
+        For what a hand does in the scene, such as pressing a button of the
+        scene or carrying something: a ray from \l leftHand or \l rightHand says
+        what it reaches. An \c XrInputAction of the scene's own would do in an
+        app, but not in a scene that a tool exchanges: when one goes, Qt 6.11
+        switches off every other one on the same button.
+
+        \sa triggerReleased()
+    */
+    signal triggerPressed(string hand)
+
+    /*!
+        \qmlsignal XrScene::triggerReleased(string hand)
+        \brief The trigger of \a hand was let go, or its controller fell
+        asleep. Comes once for each \l triggerPressed(), also when a page was
+        opened in between.
+    */
+    signal triggerReleased(string hand)
+
+    /*!
         \qmlproperty SceneNotes XrScene::notes
         \brief The notes the person leaves in the scene. There is no note mode
         until the app gives its scene a name there.
@@ -776,6 +800,7 @@ XrView {
     // app. So the mouse does not start at the hand then, but right in front of
     // the panel, where the ray meets it.
     function _trigger(controller, pressed) {
+        _tellPull(controller === leftController ? "left" : "right", pressed);
         if (!_pointerOn) {
             if (pressed) _pullForNote(controller);
             return;
@@ -786,6 +811,19 @@ XrView {
         }
         if (pressed && _pageOpen) _touch();
         mouse.leftMouseButton = pressed;
+    }
+
+    // The hands whose pull the scene was told of
+    property var _pulls: []
+    function _tellPull(hand, pressed) {
+        const told = _pulls.indexOf(hand) >= 0;
+        if (pressed && !told && !_pointerOn && !sceneNotes.active && _tracking) {
+            _pulls.push(hand);
+            triggerPressed(hand);
+        } else if (!pressed && told) {
+            _pulls.splice(_pulls.indexOf(hand), 1);
+            triggerReleased(hand);
+        }
     }
 
     // Where the ray of a hand meets the open page, in its own space, and how
