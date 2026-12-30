@@ -44,6 +44,28 @@ to `NAME` without spaces, `ICON` to Clayground's app icon, and `OUTPUT_DIR`
 part of `all`, and an app that does not call `clay_app_package` builds as it
 did before.
 
+### Windows: more than one program, and licence texts
+
+These options work on Windows only so far; elsewhere configure stops with a
+message.
+
+| Option | Meaning |
+|---|---|
+| `PROGRAMS <target>...` | Further programs of the build that go beside the app |
+| `QT_TOOLS qsb` | Programs of Qt's own that go beside it |
+| `QML_DIRS <dir>...` | More directories whose QML says which Qt modules to bring along, for what is loaded at run time and not compiled in |
+| `WITHOUT <target>...` | Modules that are built and stay out, an example's for instance |
+| `FILES <file>...` | Files copied into the package's folder |
+| `LICENSES` | Adds the folder `licenses` with the licence texts of Qt, of what Qt has in it and of every other library, and a `README.txt` that says which file is whose. Building the package needs Python 3, configuring does not. The target fails when the package has a library it does not know |
+
+A library of your own that you build in says where its licence is, before
+`clay_app_package` is called:
+
+```cmake
+set_property(GLOBAL APPEND PROPERTY CLAY_LICENSE_TEXTS
+    "mylib|${CMAKE_CURRENT_SOURCE_DIR}/thirdparty/mylib/LICENSE")
+```
+
 ## What each platform needs
 
 - **macOS:** nothing besides Qt; `macdeployqt` is taken from the Qt the app
@@ -100,3 +122,29 @@ cmake/clay_app/start-check.sh "/tmp/unpacked/Shapes and Stone.app/Contents/MacOS
 Clayground's `Package` workflow (`.github/workflows/package.yml`) packages
 the topdown example this way on all three platforms and starts each package
 on a fresh runner with no Qt installed.
+
+## The Dojo as a package
+
+The [Dojo]({{ site.baseurl }}/docs/manual/dojo/) itself comes as a package for
+Windows on Intel and AMD: unpack `ClaygroundDojo-windows-x64.zip` anywhere and
+start `claydojo.exe` from a terminal. The folder has the Dojo, the live loader,
+`qsb`, every Clayground module and the Qt modules listed in
+`tools/dojo/package/SceneModules.qml`; a scene can import no others of Qt.
+
+```powershell
+.\claydojo --sbx C:\scenes\Sandbox.qml
+```
+
+- **To get it:** open the newest run of the workflow *Dojo Package* on GitHub
+  and download the zip under *Artifacts*. That needs a GitHub login, and the zip
+  is there for 30 days.
+- **To make it**, on Windows with Qt, Qt WebSockets included, from an MSVC
+  developer shell: `cmake --build build --target claydojo_package`.
+- **Not in it:** `--lab-src` and `--dynplugin` are for people who build
+  Clayground, and the labs and examples are in the repository.
+
+> **Status.** The workflow runs the tests of reloading and of several players on
+> it, on a fresh computer of GitHub's without Qt, and shows a scene with it.
+> Nobody has used it on a computer of their own yet. The programs are not
+> signed, so Windows may ask before it starts them, and where *Smart App
+> Control* is on, it can refuse them.

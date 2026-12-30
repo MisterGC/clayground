@@ -30,7 +30,7 @@ export CMAKE_PREFIX_PATH=~/Qt/6.11.3/gcc_64  # Adjust for your platform
 
 - **Linux** — Best performance and development experience. Install Qt via the online installer.
 - **macOS** — Fully supported. Use the online installer or Homebrew (`brew install qt`).
-- **Windows** — Use Qt Creator or Visual Studio. The online installer integrates with both.
+- **Windows** — Use Qt Creator or Visual Studio. The online installer integrates with both. To run scenes in the Dojo without building anything, there is [a package]({{ site.baseurl }}/docs/getting-started/desktop-packages/#the-dojo-as-a-package).
 
 ## Clone the Repository
 

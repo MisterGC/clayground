@@ -24,6 +24,19 @@
 #                Default: Clayground's app icon.
 #   OUTPUT_DIR - where the package is written. Default: <build dir>/package.
 #
+# Options for Windows only, so far (the Dojo's package, #786):
+#   PROGRAMS   - targets of further programs that go beside the app
+#   QT_TOOLS   - Qt's own programs that go beside it: qsb
+#   QML_DIRS   - more directories whose QML says which Qt modules to bring
+#                along: what the programs load at run time, not what they have
+#                compiled in
+#   WITHOUT    - modules that are built and stay out, by their target: MyPlugin
+#   FILES      - files copied into the package's folder
+#   LICENSES   - a folder "licenses" with the licence texts of everything in
+#                the package (licenses.py beside package.cmake). Building the
+#                package needs Python 3 then, configuring does not.
+#                The package is refused when it has a library of unknown origin.
+#
 # What each platform needs at build time:
 #   - macOS: macdeployqt of the Qt the app is built with (found from it).
 #   - Windows: windeployqt (found from Qt) and an MSVC developer shell, for
@@ -40,7 +53,8 @@
 function(clay_app_package APP)
 
     set(oneValueArgs NAME FILE_NAME ICON OUTPUT_DIR)
-    cmake_parse_arguments(CLAY_PKG "" "${oneValueArgs}" "" ${ARGN})
+    set(windowsArgs PROGRAMS QT_TOOLS QML_DIRS WITHOUT FILES)
+    cmake_parse_arguments(CLAY_PKG "LICENSES" "${oneValueArgs}" "${windowsArgs}" ${ARGN})
 
     if(ANDROID OR IOS OR EMSCRIPTEN)
         message(STATUS "clay_app_package: ${APP} - packages exist for desktop platforms only")
@@ -48,6 +62,13 @@ function(clay_app_package APP)
     endif()
     if(NOT TARGET ${APP})
         message(FATAL_ERROR "clay_app_package: there is no target ${APP}; call clay_app(${APP} ...) first")
+    endif()
+    if(NOT WIN32)
+        foreach(_arg LICENSES ${windowsArgs})
+            if(CLAY_PKG_${_arg})
+                message(FATAL_ERROR "clay_app_package: ${APP} - ${_arg} works on Windows only so far")
+            endif()
+        endforeach()
     endif()
 
     if(NOT CLAY_PKG_NAME)
@@ -74,6 +95,10 @@ function(clay_app_package APP)
         set(_scan "")
     endif()
     list(APPEND _scan "${CLAY_PLUGIN_BASE_DIR}")
+    foreach(_dir ${CLAY_PKG_QML_DIRS})
+        get_filename_component(_dir "${_dir}" ABSOLUTE)
+        list(APPEND _scan "${_dir}")
+    endforeach()
 
     find_package(Qt6 COMPONENTS Core REQUIRED)
     set(_qt_bins "${QT6_INSTALL_PREFIX}/${QT6_INSTALL_BINS}")
@@ -121,7 +146,34 @@ function(clay_app_package APP)
         list(APPEND _search "${OPENSSL_INCLUDE_DIR}/../bin" "${OPENSSL_INCLUDE_DIR}/../lib")
     endif()
 
+    set(_programs "")
+    foreach(_target ${CLAY_PKG_PROGRAMS})
+        list(APPEND _programs "$<TARGET_FILE:${_target}>")
+    endforeach()
+    set(_files "")
+    foreach(_file ${CLAY_PKG_FILES})
+        get_filename_component(_file "${_file}" ABSOLUTE)
+        list(APPEND _files "${_file}")
+    endforeach()
+    # Asked for here: the plugins are configured, each has said what it brings
+    set(_python "")
+    set(_texts "")
+    if(CLAY_PKG_LICENSES)
+        # Not REQUIRED: whoever builds no package needs none, so package.cmake
+        # is what says that it is missing
+        find_package(Python3 COMPONENTS Interpreter)
+        if(Python3_Interpreter_FOUND)
+            set(_python "${Python3_EXECUTABLE}")
+        endif()
+        get_property(_texts GLOBAL PROPERTY CLAY_LICENSE_TEXTS)
+        # A list in a list: the entries are "<name>|<file>" already
+        list(TRANSFORM _texts REPLACE "[|]" "=")
+    endif()
+
     # Lists pass through the custom command as one argument each
+    foreach(_list _programs _files _texts CLAY_PKG_QT_TOOLS CLAY_PKG_WITHOUT)
+        string(REPLACE ";" "|" ${_list} "${${_list}}")
+    endforeach()
     string(REPLACE ";" "|" _scan "${_scan}")
     string(REPLACE ";" "|" _search "${_search}")
 
@@ -146,6 +198,14 @@ function(clay_app_package APP)
             -DQT_LIBS=${_qt_libs}
             -DQT_PLUGINS=${_qt_plugins}
             -DLINUXDEPLOY=${CLAY_LINUXDEPLOY}
+            "-DPROGRAMS=${_programs}"
+            "-DQT_TOOLS=${CLAY_PKG_QT_TOOLS}"
+            "-DWITHOUT=${CLAY_PKG_WITHOUT}"
+            "-DFILES=${_files}"
+            "-DLICENSES=${CLAY_PKG_LICENSES}"
+            "-DLICENSE_TEXTS=${_texts}"
+            "-DPYTHON=${_python}"
+            -DQT_SBOM=${QT6_INSTALL_PREFIX}/sbom
             -P ${CLAY_CMAKE_SCRIPT_DIR}/clay_app/package.cmake
         COMMENT "Packaging ${APP} into ${CLAY_PKG_OUTPUT_DIR}"
         USES_TERMINAL
@@ -153,9 +213,9 @@ function(clay_app_package APP)
     )
     # The package copies bin/qml, so every Clayground module has to be built
     if(TARGET clay_qml_modules)
-        add_dependencies(${APP}_package ${APP} clay_qml_modules)
+        add_dependencies(${APP}_package ${APP} ${CLAY_PKG_PROGRAMS} clay_qml_modules)
     else()
-        add_dependencies(${APP}_package ${APP})
+        add_dependencies(${APP}_package ${APP} ${CLAY_PKG_PROGRAMS})
     endif()
 
 endfunction()

@@ -115,6 +115,18 @@ endif()
 add_subdirectory (thirdparty/simple-svg-writer)
 add_subdirectory (thirdparty/csv-parser)
 add_subdirectory (thirdparty/earcut)
+# What a package has to bring along with them (clay_app, clay_app_package).
+# mio and Box2D are inside the two others; mio's licence is at the top of it.
+set_property(GLOBAL APPEND PROPERTY CLAY_LICENSE_TEXTS
+    "Clayground|${CMAKE_CURRENT_SOURCE_DIR}/LICENSE"
+    "qml-box2d|${CMAKE_CURRENT_SOURCE_DIR}/thirdparty/qml-box2d/COPYING"
+    "Box2D|${CMAKE_CURRENT_SOURCE_DIR}/thirdparty/qml-box2d/thirdparty/Box2D/License.txt"
+    "simple-svg-writer|${CMAKE_CURRENT_SOURCE_DIR}/thirdparty/simple-svg-writer/LICENSE"
+    "csv-parser|${CMAKE_CURRENT_SOURCE_DIR}/thirdparty/csv-parser/csv-parser/LICENSE"
+    "mio|${CMAKE_CURRENT_SOURCE_DIR}/thirdparty/csv-parser/csv-parser/include/external/mio.hpp"
+    "earcut|${CMAKE_CURRENT_SOURCE_DIR}/thirdparty/earcut/LICENSE"
+    "jsonata|${CMAKE_CURRENT_SOURCE_DIR}/thirdparty/jsonata/LICENSE"
+    "Caveat|${CMAKE_CURRENT_SOURCE_DIR}/plugins/clay_canvas/fonts/Caveat-OFL.txt")
 
 
 # ============================

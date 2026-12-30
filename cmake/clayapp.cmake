@@ -44,7 +44,8 @@ include(CMakeParseArguments)
 #                 reach anyone else: quest-upload refuses it.
 #
 # On Android the package carries the licence texts of the libraries the
-# plugins build into it, in assets/licenses. A plugin that brings one adds
+# plugins build into it, in assets/licenses; a Windows package has them with
+# clay_app_package(... LICENSES). A plugin that brings one adds
 # "<name>|<file>" to the global property CLAY_LICENSE_TEXTS. An app with an
 # ANDROID_DIR of its own packs them itself.
 #
