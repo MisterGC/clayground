@@ -101,7 +101,7 @@ void AgentLink::setMayTakePictures(bool may)
 }
 
 QString AgentLink::ask(const QString& text, const QString& asker, const QJsonValue& pointsAt,
-                       const QStringList& things, const QString& language)
+                       const QStringList& things, const QString& language, const QJsonValue& from)
 {
     // The one before was closed, for instance for a login that is there now
     if (!m_talks)
@@ -125,6 +125,8 @@ QString AgentLink::ask(const QString& text, const QString& asker, const QJsonVal
     QJsonObject message{{"type", "ask"}, {"id", id}, {"text", said}, {"asker", asker}};
     if (pointsAt.isObject())
         message.insert("pointsAt", pointsAt);
+    if (from.isArray())
+        message.insert("from", from);
     send(message);
     return id;
 }

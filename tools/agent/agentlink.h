@@ -74,12 +74,13 @@ public:
     void setLanguage(const QString& language);
 
     // The id of the question. Only while the service is there. `pointsAt` is
-    // null for nothing, else an object with `name`, `kind` and `source`, each
-    // only when it is known. `things` are the names in the scene (#763): they
+    // null for nothing, else an object with `name`, `kind`, `source`, `at` and
+    // `normal`, each only when it is known. `from` is where their eyes are, [x, y, z],
+    // or null (#800). `things` are the names in the scene (#763): they
     // go with the text the first time and whenever they are others. So does
     // `language` when this conversation was told another one.
     QString ask(const QString& text, const QString& asker, const QJsonValue& pointsAt = {},
-                const QStringList& things = {}, const QString& language = {});
+                const QStringList& things = {}, const QString& language = {}, const QJsonValue& from = {});
     void stop(const QString& id);
 
     // The answer to requested(), once for each. False when nothing went: the
