@@ -38,6 +38,7 @@ add_executable(${PROJECT_NAME}
     hotreloadcontainer.cpp
     hotreloadcontainer.h
     loaderscenehost.h
+    loggedat.h
     mainwindow.cpp
     mainwindow.h
     retroeffect.cpp

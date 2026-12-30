@@ -70,8 +70,9 @@ public:
 
     // The agent has changed a file, by its path in the sandbox's folder or in full
     void changed(const QString& id, const QString& path);
-    // A warning or an error of this process
-    void hear(const QString& text, const QString& category, const QString& file, int line);
+    // A warning or an error of this process, and when it was logged, by
+    // loggedNow()
+    void hear(const QString& text, const QString& category, const QString& file, int line, qint64 loggedAt);
 
 signals:
     // For the question with this id; the fields are those of the manual
@@ -111,6 +112,8 @@ private:
     QList<SceneMistake> m_refused;      // of the last save, when it did not load
     QList<SceneMistake> m_beforeLoad;   // all that was known when the last load began
     QDateTime m_loadBegan;
+    qint64 m_readFrom = 0;              // the candidate was read from here to there
+    qint64 m_readTo = 0;
 
     Step m_step = Idle;
     QString m_id;

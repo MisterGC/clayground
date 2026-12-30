@@ -346,7 +346,7 @@ void MainWindow::startAgent()
     m_agent = new AgentMode(m_liveLoader->agent(), m_liveLoader, m_container, m_xr,
                             m_session ? m_session->host() : nullptr, centralWidget(), this);
     connect(m_inspector, &ClayInspector::diagnosed, m_agent->outcomes(), [this](const ClayInspector::Diagnostic& what) {
-        m_agent->outcomes()->hear(what.text, what.category, what.file, what.line);
+        m_agent->outcomes()->hear(what.text, what.category, what.file, what.line, what.loggedAt);
     });
 }
 

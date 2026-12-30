@@ -18,6 +18,7 @@
 #include <memory>
 
 #include "clayanchorresolver.h"
+#include "loggedat.h"
 #include "loaderscenehost.h"
 
 class QSaveFile;
@@ -71,6 +72,8 @@ public:
         QString file;   // empty when the message carries no location
         int line = 0;
         QString category;
+        // When it was logged, by loggedNow(): one from another thread arrives later
+        qint64 loggedAt = 0;
     };
 
     void setSandboxDir(const QString& dir);
@@ -94,9 +97,9 @@ public:
     // `file` and `line` are where QML or JS called console.warn(), for a message
     // that names no place itself (#799).
     void addWarning(const QString& msg, const QString& category = QString(),
-                    const QString& file = QString(), int line = 0);
+                    const QString& file = QString(), int line = 0, qint64 loggedAt = loggedNow());
     void addError(const QString& msg, const QString& category = QString(),
-                  const QString& file = QString(), int line = 0);
+                  const QString& file = QString(), int line = 0, qint64 loggedAt = loggedNow());
     void clearLogs();
 
     // Phase transitions. Each call rewrites .clay/inspect/state.json atomically.
@@ -211,7 +214,7 @@ private:
     // succeeded.
     int currentLoadGeneration() const;
     Diagnostic makeDiagnostic(const QString& msg, const QString& category,
-                              const QString& file, int line) const;
+                              const QString& file, int line, qint64 loggedAt) const;
     void writeState();
     static QString phaseName(Phase p);
     void appendEvent(const QString& type, const QJsonObject& payload = {});

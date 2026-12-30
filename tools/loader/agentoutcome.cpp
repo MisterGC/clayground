@@ -2,6 +2,7 @@
 
 #include "agentoutcome.h"
 #include "hotreloadcontainer.h"
+#include "loggedat.h"
 #include "xrmode.h"
 
 #include <session.h>
@@ -26,6 +27,10 @@ bool isSame(const SceneMistake& a, const SceneMistake& b)
     return a.line == b.line && a.file == b.file && a.about == b.about;
 }
 
+// Stands where the sandbox's folder was. Behind it a path is told from the text
+// around it, also when it has a space.
+constexpr QChar kHere(1);
+
 QString nameIn(const QString& folder, const QString& file)
 {
     QString out = file;
@@ -33,7 +38,7 @@ QString nameIn(const QString& folder, const QString& file)
     const QUrl url = QUrl::fromLocalFile(folder);
     for (const QString& start : {url.toString(), QString::fromLatin1(url.toEncoded()), folder})
         if (!start.isEmpty())
-            out.remove(start + u'/');
+            out.replace(start + u'/', kHere);
     // A type of Clayground, or a program's own file
     out.remove(QRegularExpression(QStringLiteral("(file|qrc):[^\\s\"']*/qml/(?=Clayground/)")));
     out.remove(QStringLiteral("qrc:/qt/qml/"));
@@ -45,17 +50,19 @@ SceneMistake SceneMistake::read(const QString& folder, QString text, const QStri
 {
     // The first at its beginning is where it happened. Within a text it is the last
     // one: Qt goes from the file that needs another down to the one with the mistake.
+    static const QString path = QStringLiteral("(\\x01[^:\\n]+?\\.(?:qml|js|mjs)(?![\\w.])|%1\\.(?:qml|js|mjs))");
     static const QRegularExpression start(
-        QStringLiteral("^([^:\\s]+\\.(?:qml|js|mjs)):(?:(-?\\d+)(?::-?\\d+)?:?)?\\s+"));
-    static const QRegularExpression within(
-        QStringLiteral("([^\\s\"'(]+\\.(?:qml|js|mjs))(?::(-?\\d+))?"));
+        u'^' + path.arg(QStringLiteral("[^:\\s]+")) + QStringLiteral(":(?:(-?\\d+)(?::-?\\d+)?:?)?\\s+"));
+    static const QString anywhere = path.arg(QStringLiteral("[^\\s\"'(]+"));
+    static const QRegularExpression within(anywhere + QStringLiteral("(?::(-?\\d+))?"));
+    static const QRegularExpression withLine(anywhere + QStringLiteral(":\\d+"));
     static const QRegularExpression numbers(QStringLiteral("\\d+"));
 
     SceneMistake out;
     text = nameIn(folder, text).trimmed();
     const auto at = start.match(text);
     const qsizetype end = text.indexOf(u'\n');
-    if (at.hasMatch() && (end < 0 || !within.match(text, end).hasMatch())) {
+    if (at.hasMatch() && (end < 0 || !withLine.match(text, end).hasMatch())) {
         out.file = at.captured(1);
         out.line = at.captured(2).toInt();
         // Below it Qt repeats the line of the file, and says the same without it
@@ -72,6 +79,8 @@ SceneMistake SceneMistake::read(const QString& folder, QString text, const QStri
         out.file = nameIn(folder, file);
         out.line = line;
     }
+    out.file.remove(kHere);
+    text.remove(kHere);
     // Qt has -1 for a file that is not there
     out.line = qMax(0, out.line);
     out.text = text.trimmed().left(AgentOutcomes::kMostLetters);
@@ -154,7 +163,10 @@ AgentOutcomes::AgentOutcomes(HotReloadContainer* container, XrMode* xr, HostSess
     connect(container, &HotReloadContainer::loadingStarted, this, &AgentOutcomes::onLoadingStarted);
     // Until the new scene is there it is the old one that is heard, or what comes
     // of its end, and nobody has to know of either
-    connect(container, &HotReloadContainer::candidateRead, this, [this] { m_hears = Nobody; });
+    connect(container, &HotReloadContainer::candidateRead, this, [this] {
+        m_hears = Nobody;
+        m_readTo = loggedNow();
+    });
     connect(container, &HotReloadContainer::rootAboutToShow, this, &AgentOutcomes::onShown);
     connect(container, &HotReloadContainer::loadSucceeded, this, &AgentOutcomes::onLoaded);
     connect(container, &HotReloadContainer::loadFailed, this, &AgentOutcomes::onFailed);
@@ -224,12 +236,15 @@ void AgentOutcomes::changed(const QString& id, const QString& path)
     m_reload.start();
 }
 
-void AgentOutcomes::hear(const QString& text, const QString& category, const QString& file, int line)
+void AgentOutcomes::hear(const QString& text, const QString& category, const QString& file, int line, qint64 loggedAt)
 {
-    if (m_hears == Nobody || !SceneMistake::isOne(text, category, file))
+    // Qt reads files on a thread of its own, and what it says there comes a moment
+    // after the scene was read
+    const bool late = m_hears == Nobody && loggedAt >= m_readFrom && loggedAt <= m_readTo;
+    if ((m_hears == Nobody && !late) || !SceneMistake::isOne(text, category, file))
         return;
     const auto mistake = SceneMistake::read(folder(), text, file, line);
-    add(m_hears == Candidate ? m_candidate : m_shown, mistake);
+    add(late || m_hears == Candidate ? m_candidate : m_shown, mistake);
 }
 
 void AgentOutcomes::add(QList<SceneMistake>& to, const SceneMistake& mistake)
@@ -249,6 +264,7 @@ void AgentOutcomes::add(QList<SceneMistake>& to, const SceneMistake& mistake)
 void AgentOutcomes::onLoadingStarted()
 {
     m_loadBegan = QDateTime::currentDateTime();
+    m_readFrom = loggedNow();
     m_beforeLoad = known();
     m_candidate.clear();
     m_hears = Candidate;
@@ -317,8 +333,11 @@ void AgentOutcomes::watch()
 
 void AgentOutcomes::count()
 {
-    if (!m_refused.isEmpty())
+    if (!m_refused.isEmpty()) {
+        // Nothing is drawn of it, and m_quiet may have come before this
+        tryToTell();
         return;
+    }
     if (m_xr && m_xr->inHeadset()) {
         m_rate.ofHeadset(m_xr->engine(), [this](int rate) {
             m_headset = rate;
@@ -397,6 +416,7 @@ void AgentOutcomes::tell(const QString& result)
     QJsonObject outcome{{"result", result}, {"files", QJsonArray::fromStringList(m_files)}};
     if (mistakes.size() > listed.size())
         outcome["more"] = mistakes.size() - listed.size();
+    qsizetype news = old.count(false);
     if (!m_headsetSays.isEmpty() && loaded) {
         // It has a copy of the files, in a folder of its own
         const auto there = SceneMistake::read({}, m_headsetSays);
@@ -405,6 +425,7 @@ void AgentOutcomes::tell(const QString& result)
             said["file"] = there.file;
         if (there.line > 0)
             said["line"] = there.line;
+        ++news;
         listed.prepend(said);
     }
     outcome["mistakes"] = listed;
@@ -416,7 +437,7 @@ void AgentOutcomes::tell(const QString& result)
     if (!rate.isEmpty())
         outcome["rate"] = rate;
     qInfo().noquote() << QStringLiteral("agent: told what came of the change: %1, %2 new mistakes, %3 pictures a second")
-                             .arg(result).arg(old.count(false) + !m_headsetSays.isEmpty())
+                             .arg(result).arg(news)
                              .arg(rate.isEmpty() ? QStringLiteral("unknown")
                                                  : QString::number(rate.contains("headset") ? rate["headset"].toInt() : rate["window"].toInt()));
     if (loaded) {

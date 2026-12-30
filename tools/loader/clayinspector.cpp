@@ -738,13 +738,14 @@ void ClayInspector::addLogMessage(const QString& msg, const QString& category)
 }
 
 ClayInspector::Diagnostic ClayInspector::makeDiagnostic(const QString& msg, const QString& category,
-                                                       const QString& file, int line) const
+                                                       const QString& file, int line, qint64 loggedAt) const
 {
     Diagnostic d;
     d.generation = currentLoadGeneration();
     d.ts = QDateTime::currentDateTime();
     d.text = msg;
     d.category = category;
+    d.loggedAt = loggedAt;
     parseDiagnosticLocation(msg, d.file, d.line);
     if (d.file.isEmpty()) {
         d.file = file;
@@ -753,11 +754,12 @@ ClayInspector::Diagnostic ClayInspector::makeDiagnostic(const QString& msg, cons
     return d;
 }
 
-void ClayInspector::addWarning(const QString& msg, const QString& category, const QString& file, int line)
+void ClayInspector::addWarning(const QString& msg, const QString& category, const QString& file, int line,
+                               qint64 loggedAt)
 {
-    if (deferToOwnThread([this, msg, category, file, line] { addWarning(msg, category, file, line); }))
+    if (deferToOwnThread([=] { addWarning(msg, category, file, line, loggedAt); }))
         return;
-    const Diagnostic said = makeDiagnostic(msg, category, file, line);
+    const Diagnostic said = makeDiagnostic(msg, category, file, line, loggedAt);
     m_warningBuffer.append(said);
     while (m_warningBuffer.size() > MAX_LOG_ENTRIES)
         m_warningBuffer.removeFirst();
@@ -769,11 +771,12 @@ void ClayInspector::addWarning(const QString& msg, const QString& category, cons
     emit diagnosed(said);
 }
 
-void ClayInspector::addError(const QString& msg, const QString& category, const QString& file, int line)
+void ClayInspector::addError(const QString& msg, const QString& category, const QString& file, int line,
+                               qint64 loggedAt)
 {
-    if (deferToOwnThread([this, msg, category, file, line] { addError(msg, category, file, line); }))
+    if (deferToOwnThread([=] { addError(msg, category, file, line, loggedAt); }))
         return;
-    const Diagnostic said = makeDiagnostic(msg, category, file, line);
+    const Diagnostic said = makeDiagnostic(msg, category, file, line, loggedAt);
     m_errorBuffer.append(said);
     while (m_errorBuffer.size() > MAX_LOG_ENTRIES)
         m_errorBuffer.removeFirst();

@@ -337,7 +337,7 @@ if(TARGET clayagent_scripted)
     # Two, so that neither is long: when it is told and what is new, and the rest
     add_test(NAME loader_agent_outcomes COMMAND tst_agent_outcome
         aMessageIsRead whoseMessageItIs whatIsOld loadedOrNot whatShowsWhileItRuns whatWasThereBefore
-        theSceneBeforeIsNotHeard whatShowsLater aSceneThatIsNeverQuiet)
+        theSceneBeforeIsNotHeard whatShowsLater aSceneThatIsNeverQuiet aFolderWithASpace whatQtSaysWhileItReads)
     add_test(NAME loader_agent_outcomes_more COMMAND tst_agent_outcome
         severalChangesHaveOneOutcome aNewFileHidesNothing saidWhenItIsLoadedAlready aSaveOfTheirOwn anotherSandbox
         aServiceThatKnowsNothingOfIt howManyPictures howManyPicturesInAHeadset onlyTheHostsHeadsetIsAsked theEmptyRoom)

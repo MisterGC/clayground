@@ -80,6 +80,8 @@ private slots:
     void theSceneBeforeIsNotHeard();
     void whatShowsLater();
     void aSceneThatIsNeverQuiet();
+    void aFolderWithASpace();
+    void whatQtSaysWhileItReads();
     void severalChangesHaveOneOutcome();
     void aNewFileHidesNothing_data();
     void aNewFileHidesNothing();
@@ -188,6 +190,11 @@ void TestAgentOutcome::aMessageIsRead_data()
                                               << "empty-room: Ball is left out - Ball.qml:7 Expected token `}'";
     QTest::newRow("one needs another") << "empty-room: A is left out - A.qml:3 Type B unavailable \nB.qml:12 Expected token" << "B.qml" << 12
                                        << "empty-room: A is left out - A.qml:3 Type B unavailable \nB.qml:12 Expected token";
+    QTest::newRow("a space in its path") << "file:///home/ada/room/my parts/Ball.qml:3: ReferenceError: no" << "my parts/Ball.qml" << 3 << "ReferenceError: no";
+    QTest::newRow("a space, within a text") << "no wheel: file:///home/ada/room/my parts/Ball.qml:3 no such type" << "my parts/Ball.qml" << 3
+                                            << "no wheel: my parts/Ball.qml:3 no such type";
+    QTest::newRow("a file in the line of the file") << "file:///home/ada/room/Car.qml:6:9: Expected token `;' \n import \"parts.js\" \n  ^" << "Car.qml" << 6
+                                                    << "Expected token `;'";
     QTest::newRow("with the line of the file") << "file:///home/ada/room/Car.qml:6:9: Expected token `;' \n      color: } \n             ^" << "Car.qml" << 6
                                                << "Expected token `;'";
     QTest::newRow("a file without a line") << "empty-room: Ball is left out - Ball.qml: its root has to be a Node" << "Ball.qml" << 0
@@ -422,6 +429,40 @@ void TestAgentOutcome::aSceneThatIsNeverQuiet()
     QVERIFY2(since.elapsed() < AgentOutcomes::kMostMs + 4000, qPrintable(QString::number(since.elapsed())));
     QCOMPARE(mistakesOf(one).size(), AgentOutcomes::kMostMistakes);
     QVERIFY(one["more"].toInt() > 0);
+}
+
+void TestAgentOutcome::aFolderWithASpace()
+{
+    const auto ball = [](const char* line) { return QByteArray("import QtQuick\nItem {\n    ") + line + "\n}\n"; };
+    write("my parts/Ball.qml", ball(""));
+    start("import QtQuick\nimport \"my parts\"\nItem { Ball {} }\n");
+    change("my parts/Ball.qml", ball("Component.onCompleted: { console.warn('no tyre'); nowhere() }"));
+    auto one = next();
+    QCOMPARE(one["result"], QJsonValue("loaded"));
+    QCOMPARE(mistakesOf(one).size(), 2);
+    COMPARE_MISTAKE(mistakesOf(one)[0], "my parts/Ball.qml", 3, "no tyre");
+    COMPARE_MISTAKE(mistakesOf(one)[1], "my parts/Ball.qml", 3, "ReferenceError");
+
+    change("my parts/Ball.qml", ball("width: }"));
+    one = next();
+    QCOMPARE(one["result"], QJsonValue("failed"));
+    int told = 0;
+    const auto mistakes = mistakesOf(one);
+    for (const auto& each : mistakes)
+        told += each["file"].toString() == "my parts/Ball.qml" && each["line"].toInt() == 3;
+    QVERIFY2(told == 1, QJsonDocument(one).toJson());
+}
+
+// On a thread of its own, from where it comes a moment later
+void TestAgentOutcome::whatQtSaysWhileItReads()
+{
+    start(scene(""));
+    change("Sandbox.qml", scene("    function go2() { console.log(a); let a = 1 }"));
+    const auto one = next();
+    QCOMPARE(one["result"], QJsonValue("loaded"));
+    QVERIFY2(mistakesOf(one).size() == 1, QJsonDocument(one).toJson());
+    COMPARE_MISTAKE(mistakesOf(one)[0], "Sandbox.qml", 5, "used before its declaration");
+    QVERIFY(!mistakesOf(one)[0].contains("old"));
 }
 
 void TestAgentOutcome::severalChangesHaveOneOutcome()
