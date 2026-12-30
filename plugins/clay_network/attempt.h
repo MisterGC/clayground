@@ -20,4 +20,8 @@ inline QString noConnection() { return QStringLiteral("no-connection"); }
 // than Network's connectionTimeout, after which a joiner gives up.
 constexpr int kJoinerMs = 20000;
 
+// How long a relay server has to give an address before it counts as one that
+// does not answer (#797)
+constexpr int kRelayMs = 10000;
+
 } // namespace clay::network::attempt

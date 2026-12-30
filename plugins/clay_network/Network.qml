@@ -1042,12 +1042,17 @@ Item {
     signal _joinerFailed(string nodeId)
     // "local", "direct" or "relay"; empty without a connection to it
     function _routeTo(nodeId) { return _backend.routeTo(nodeId) }
+    // A TURN server for whoever cannot be reached directly (#797), whose login
+    // nothing in a scene can read, as it can iceServers; and whether it answers.
+    function _relayThrough(url, username, password) { return _backend.relayThrough(url, username, password) }
+    signal _relayAnswered(bool answers)
 
     Connections {
         target: _backend
         ignoreUnknownSignals: true
         function onAttemptFailed(reason, message) { root._attemptFailed(reason, message) }
         function onJoinerFailed(nodeId) { root._joinerFailed(nodeId) }
+        function onRelayAnswered(answers) { root._relayAnswered(answers) }
     }
 
     // Test hook, not API: the sequence entries this node keeps for object

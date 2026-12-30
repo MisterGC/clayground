@@ -102,9 +102,16 @@ else()
         COMMAND ${CMAKE_COMMAND}
             -DPATCH=${CMAKE_CURRENT_SOURCE_DIR}/patches/libdatachannel-cmake-minimum.patch
             -P ${CMAKE_CURRENT_SOURCE_DIR}/patches/apply_patch.cmake
+        # Somebody behind a mobile network did not get through a relay server
+        # that only the other one has (#797). Fixed in libjuice 1.6.0, taken
+        # over from there.
+        COMMAND ${CMAKE_COMMAND}
+            -DPATCH=${CMAKE_CURRENT_SOURCE_DIR}/patches/libjuice-relayed-reflexive.patch
+            -P ${CMAKE_CURRENT_SOURCE_DIR}/patches/apply_patch.cmake
         CACHE_KEY_FILES ${CMAKE_CURRENT_SOURCE_DIR}/patches/libdatachannel-pollservice-fd-reuse.patch
                         ${CMAKE_CURRENT_SOURCE_DIR}/patches/libdatachannel-pollservice-wsaenotsock.patch
                         ${CMAKE_CURRENT_SOURCE_DIR}/patches/libdatachannel-cmake-minimum.patch
+                        ${CMAKE_CURRENT_SOURCE_DIR}/patches/libjuice-relayed-reflexive.patch
                         ${CMAKE_CURRENT_SOURCE_DIR}/patches/apply_patch.cmake
     )
 
