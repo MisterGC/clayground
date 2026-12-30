@@ -213,7 +213,12 @@ void PeerJSSignaling::onWsMessage(const std::string &message)
         // the old socket is gone. The close that follows is no second error.
         errorReported_ = true;
         QString errorMsg = obj["payload"].toObject()["msg"].toString();
+        emit idTaken();
         emit errorOccurred(errorMsg.isEmpty() ? QStringLiteral("ID-TAKEN") : errorMsg);
+    }
+    else if (type == "EXPIRE" || type == "LEAVE") {
+        // Said in the name of the one who is not there
+        emit peerMissing(obj["src"].toString());
     }
     else if (type == "HEARTBEAT") {
         // The client keeps the beat (heartbeat_); answering an echo here

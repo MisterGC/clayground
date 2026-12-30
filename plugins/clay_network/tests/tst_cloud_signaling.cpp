@@ -12,7 +12,8 @@
 // PeerJS server's alive timeout - it closes a client it has not had a
 // HEARTBEAT from for idleTimeoutMs. An id it kicked it can hold on to for a
 // while and refuse with ID-TAKEN, as a server does that has not noticed yet
-// that the old connection is gone.
+// that the old connection is gone. A message for somebody who is not there it
+// answers with EXPIRE, at once and not after the 5 s a real one waits.
 
 #include "claynetwork_native.h"
 
@@ -33,6 +34,7 @@
 
 #include <atomic>
 #include <chrono>
+#include <functional>
 #include <map>
 #include <mutex>
 #include <thread>
@@ -183,6 +185,24 @@ public:
         return true;
     }
 
+    // Somebody else has this id
+    void hold(const QString &id, int ms)
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        held_[id.toStdString()] = std::chrono::steady_clock::now() + std::chrono::milliseconds(ms);
+    }
+
+    // What this server lets pass; for one that does not
+    std::function<bool(const QJsonObject &)> passes = [](const QJsonObject &) { return true; };
+    // A message of the server's own, in whosever name
+    void say(const QString &to, const QJsonObject &message)
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        const auto it = clients_.find(to.toStdString());
+        if (it != clients_.end())
+            it->second.ws->send(QJsonDocument(message).toJson(QJsonDocument::Compact).toStdString());
+    }
+
 private:
     struct Client {
         std::shared_ptr<rtc::WebSocket> ws;
@@ -240,12 +260,18 @@ private:
                 }
                 return;
             }
-            auto it = clients_.find(msg["dst"].toString().toStdString());
-            if (it == clients_.end())
+            msg["src"] = QString::fromStdString(src);
+            if (!passes(msg))
                 return;
+            auto it = clients_.find(msg["dst"].toString().toStdString());
+            if (it == clients_.end()) {
+                it = clients_.find(src);
+                if (it == clients_.end())
+                    return;
+                msg = {{"type", "EXPIRE"}, {"src", msg["dst"]}, {"dst", msg["src"]}};
+            }
             target = it->second.ws;
         }
-        msg["src"] = QString::fromStdString(src);
         target->send(QJsonDocument(msg).toJson(QJsonDocument::Compact).toStdString());
     }
 
@@ -609,6 +635,122 @@ private slots:
 
         QTest::qWait(1000);
         QCOMPARE(lost.count(), 0);
+    }
+
+    // A host under a code of the app's choice (#796), and how the connection
+    // to it goes
+    void aHostIsFoundUnderItsOwnCode()
+    {
+        FakePeerJSServer server(FakePeerJSServer::Options{});
+        ClayNetwork host, joiner;
+        host.setSignalingUrl(server.url());
+        host.setHostCode("some-app-482913");
+        host.createRoom();
+        QTRY_VERIFY_WITH_TIMEOUT(host.connected(), 10000);
+        QCOMPARE(host.networkId(), QString("some-app-482913"));
+        QVERIFY(server.registered("some-app-482913"));
+
+        joiner.setSignalingUrl(server.url());
+        joiner.joinRoom("some-app-482913");
+        QTRY_VERIFY_WITH_TIMEOUT(joiner.connected() && host.nodes().size() == 1, 20000);
+        QCOMPARE(joiner.routeTo(joiner.hostId()), QString("local"));
+        QCOMPARE(host.routeTo(joiner.nodeId()), QString("local"));
+        QCOMPARE(host.routeTo("nobody"), QString());
+    }
+
+    void whyNoNetworkCameAbout()
+    {
+        FakePeerJSServer server(FakePeerJSServer::Options{});
+        server.hold("some-app-1", 60000);
+        ClayNetwork host;
+        host.setSignalingUrl(server.url());
+        host.setHostCode("some-app-1");
+        QSignalSpy hostFailed(&host, &ClayNetwork::attemptFailed);
+        host.createRoom();
+        QTRY_COMPARE_WITH_TIMEOUT(hostFailed.count(), 1, 10000);
+        QCOMPARE(hostFailed.first().first().toString(), QString("code-taken"));
+
+        ClayNetwork joiner;
+        joiner.setSignalingUrl(server.url());
+        QSignalSpy failed(&joiner, &ClayNetwork::attemptFailed);
+        QSignalSpy errors(&joiner, &ClayNetwork::errorOccurred);
+        joiner.joinRoom("some-app-2");
+        QTRY_COMPARE_WITH_TIMEOUT(failed.count(), 1, 10000);
+        QCOMPARE(failed.first().first().toString(), QString("nobody-there"));
+        QCOMPARE(errors.count(), 1);
+        QCOMPARE(joiner.status(), ClayNetwork::Error);
+        QVERIFY(joiner.networkId().isEmpty());
+
+        joiner.setSignalingUrl("ws://127.0.0.1:1/peerjs");
+        joiner.joinRoom("some-app-2");
+        QTRY_COMPARE_WITH_TIMEOUT(failed.count(), 2, 10000);
+        QCOMPARE(failed.last().first().toString(), QString("no-server"));
+    }
+
+    // Somebody finds the host and never gets through to it: their place is
+    // free again, and the host hears of it
+    void whoNeverConnectsKeepsNoPlace()
+    {
+        FakePeerJSServer server(FakePeerJSServer::Options{});
+        const QString hostId = QStringLiteral("some-app-3");
+        std::atomic<bool> blocked{true};
+        server.passes = [&](const QJsonObject &message) {
+            return !blocked || message["src"].toString() != hostId;
+        };
+        ClayNetwork host, lost, joiner;
+        host.setSignalingUrl(server.url());
+        host.setHostCode(hostId);
+        host.setMaxNodes(2);
+        QSignalSpy missed(&host, &ClayNetwork::joinerFailed);
+        QSignalSpy joined(&host, &ClayNetwork::playerJoined);
+        host.createRoom();
+        QTRY_VERIFY_WITH_TIMEOUT(host.connected(), 10000);
+        lost.setSignalingUrl(server.url());
+        lost.joinRoom(host.networkId());
+        QTRY_VERIFY_WITH_TIMEOUT(!lost.nodeId().isEmpty(), 10000);
+        const QString id = lost.nodeId();
+        QTRY_COMPARE_WITH_TIMEOUT(missed.count(), 1, 40000);
+        QCOMPARE(missed.first().first().toString(), id);
+        QCOMPARE(joined.count(), 0);
+        lost.leave();
+
+        blocked = false;
+        joiner.setSignalingUrl(server.url());
+        joiner.joinRoom(host.networkId());
+        QTRY_VERIFY_WITH_TIMEOUT(joiner.connected(), 20000);
+    }
+
+    // The server says that somebody who is in wants to join again
+    void nobodyTakesThePlaceOfANode()
+    {
+        FakePeerJSServer server(FakePeerJSServer::Options{});
+        QJsonObject offer;
+        std::mutex offerMutex;
+        server.passes = [&](const QJsonObject &message) {
+            std::lock_guard<std::mutex> lock(offerMutex);
+            if (message["type"].toString() == "OFFER")
+                offer = message;
+            return true;
+        };
+        ClayNetwork host, joiner;
+        host.setSignalingUrl(server.url());
+        QSignalSpy got(&joiner, &ClayNetwork::messageReceived);
+        QSignalSpy joined(&host, &ClayNetwork::playerJoined);
+        host.createRoom();
+        QTRY_VERIFY_WITH_TIMEOUT(host.connected(), 10000);
+        joiner.setSignalingUrl(server.url());
+        joiner.joinRoom(host.networkId());
+        QTRY_VERIFY_WITH_TIMEOUT(joiner.connected() && host.nodes().size() == 1, 20000);
+        const QString before = host.connectionFingerprints(joiner.nodeId());
+        {
+            std::lock_guard<std::mutex> lock(offerMutex);
+            server.say(host.networkId(), offer);
+        }
+        QTest::qWait(1000);
+        QCOMPARE(host.connectionFingerprints(joiner.nodeId()), before);
+        host.broadcast(QVariantMap{{"still", "there"}});
+        QTRY_COMPARE_WITH_TIMEOUT(got.count(), 1, 5000);
+        QCOMPARE(joined.count(), 1);
     }
 };
 

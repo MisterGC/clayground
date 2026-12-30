@@ -1,6 +1,7 @@
 // (c) Clayground Contributors - MIT License, see "LICENSE" file
 
 #include "claynetwork_native.h"
+#include "attempt.h"
 #include "lanaddress.h"
 #include "signaling_peerjs.h"
 #include "signaling_local.h"
@@ -18,6 +19,7 @@
 #include <QDebug>
 #include <QRandomGenerator>
 #include <cstring>
+#include <utility>
 
 namespace {
 // Network codes and LAN secrets use letters and digits that cannot be
@@ -32,6 +34,7 @@ constexpr int kSignalingRetryFirstMs = 1000;
 constexpr int kSignalingRetryMaxMs = 4000;
 namespace hs = clay::network::handshake;
 namespace hostloss = clay::network::hostloss;
+namespace attempt = clay::network::attempt;
 }
 
 ClayNetwork::ClayNetwork(QObject *parent)
@@ -57,6 +60,10 @@ ClayNetwork::ClayNetwork(QObject *parent)
                      this, &ClayNetwork::onSignalingRejected);
     QObject::connect(signaling_.get(), &PeerJSSignaling::disconnected,
                      this, &ClayNetwork::onSignalingDisconnected);
+    QObject::connect(signaling_.get(), &PeerJSSignaling::peerMissing,
+                     this, &ClayNetwork::onSignalingPeerMissing);
+    QObject::connect(signaling_.get(), &PeerJSSignaling::idTaken,
+                     this, [this]() { idTaken_ = true; });
     signalingRetry_.setSingleShot(true);
     QObject::connect(&signalingRetry_, &QTimer::timeout, this, &ClayNetwork::retrySignaling);
     livenessCheck_.setSingleShot(true);
@@ -303,6 +310,13 @@ void ClayNetwork::setWireVersion(int version) {
     }
 }
 
+void ClayNetwork::setHostCode(const QString &code) {
+    if (hostCode_ != code) {
+        hostCode_ = code;
+        emit hostCodeChanged();
+    }
+}
+
 double ClayNetwork::localMs() const { return clock_.nsecsElapsed() / 1e6; }
 QVariantMap ClayNetwork::sessionProperties() const { return replicas_.sessionProperties(); }
 double ClayNetwork::sessionTime() const { return session_.time(localMs()); }
@@ -320,7 +334,9 @@ bool ClayNetwork::refuseWhileSignalingDropped()
         return false;
     status_ = Error;
     emit statusChanged();
-    emit errorOccurred("Signaling server unreachable (link conditioner)");
+    const QString message = QStringLiteral("Signaling server unreachable (link conditioner)");
+    emit attemptFailed(attempt::noServer(), message);
+    emit errorOccurred(message);
     return true;
 }
 
@@ -378,7 +394,7 @@ void ClayNetwork::createRoom()
     if (!signalingUrl_.isEmpty()) {
         // Custom signaling server: use Cloud mode via custom URL
         signaling_->setServerUrl(signalingUrl_);
-        networkId_ = generateNetworkCode();
+        networkId_ = hostCode_.isEmpty() ? generateNetworkCode() : hostCode_;
         emit networkIdChanged();
         signaling_->connect(networkId_);
     } else if (signalingMode_ == Local) {
@@ -403,7 +419,7 @@ void ClayNetwork::createRoom()
         connectLocalSignaling();
     } else {
         // Cloud mode: use PeerJS signaling
-        networkId_ = generateNetworkCode();
+        networkId_ = hostCode_.isEmpty() ? generateNetworkCode() : hostCode_;
         emit networkIdChanged();
 
         // Connect to signaling server with networkId as peerId (host uses networkId)
@@ -677,6 +693,20 @@ QString ClayNetwork::connectionFingerprints(const QString &nodeId) const
     return ends.join(QLatin1Char(' '));
 }
 
+QString ClayNetwork::routeTo(const QString &nodeId) const
+{
+    const auto peer = peers_.constFind(nodeId);
+    if (peer == peers_.constEnd() || !peer->pc)
+        return {};
+    rtc::Candidate here, there;
+    if (!peer->pc->getSelectedCandidatePair(&here, &there))
+        return {};
+    if (here.type() == rtc::Candidate::Type::Relayed || there.type() == rtc::Candidate::Type::Relayed)
+        return QStringLiteral("relay");
+    const QHostAddress address(QString::fromStdString(there.address().value_or(std::string())));
+    return clay::network::isNearby(address) ? QStringLiteral("local") : QStringLiteral("direct");
+}
+
 void ClayNetwork::sendRaw(const QString &nodeId, const QString &json)
 {
     sendToPeer(nodeId, json);
@@ -843,6 +873,13 @@ void ClayNetwork::onSignalingOffer(const QString &fromId, const QString &sdp, co
         return;
     }
 
+    // Every join has an id of its own. Another offer in the name of a node that
+    // is in would take its place.
+    if (peers_.contains(fromId) && peers_[fromId].admitted) {
+        qWarning() << "ClayNetwork: Offer from a node that is connected, ignoring" << fromId;
+        return;
+    }
+
     // Joiners still in the handshake hold a place too
     if (peers_.size() + 1 >= maxNodes_ && !peers_.contains(fromId)) {
         qWarning() << "ClayNetwork: Max nodes reached, rejecting" << fromId;
@@ -863,6 +900,13 @@ void ClayNetwork::onSignalingOffer(const QString &fromId, const QString &sdp, co
         // Store the connectionId for use in ANSWER
         peers_[fromId].connectionId = connectionId;
         peers_[fromId].pc->setRemoteDescription(rtc::Description(sdp.toStdString(), rtc::Description::Type::Offer));
+        // One that never gets through does not keep its place (#796)
+        const std::weak_ptr<rtc::PeerConnection> tried = peers_[fromId].pc;
+        QTimer::singleShot(attempt::kJoinerMs, this, [this, fromId, tried]() {
+            const auto peer = peers_.constFind(fromId);
+            if (peer != peers_.constEnd() && !peer->ready && peer->pc == tried.lock())
+                neverConnected(fromId, attempt::noConnection(), QString());
+        });
     }
 }
 
@@ -887,6 +931,7 @@ void ClayNetwork::onSignalingError(const QString &error)
     if (signalingDown_) {
         // A reconnect that did not get through - the server may still hold
         // our old id for a while (ID-TAKEN) or be unreachable: try again
+        idTaken_ = false;
         emitDiag("signaling", QString("Reconnect failed: %1").arg(error));
         scheduleSignalingRetry();
         return;
@@ -894,7 +939,15 @@ void ClayNetwork::onSignalingError(const QString &error)
     qWarning() << "ClayNetwork: Signaling error:" << error;
     status_ = Error;
     emit statusChanged();
+    emit attemptFailed(std::exchange(idTaken_, false) ? attempt::codeTaken() : attempt::noServer(), error);
     emit errorOccurred(error);
+}
+
+void ClayNetwork::onSignalingPeerMissing(const QString &peerId)
+{
+    // Once connected nobody needs the server to reach the other
+    if (peers_.contains(peerId) && !peers_[peerId].ready)
+        neverConnected(peerId, attempt::nobodyThere(), QStringLiteral("Nobody hosts a network with this code"));
 }
 
 void ClayNetwork::onSignalingRejected(const QString &reason)
@@ -992,7 +1045,8 @@ void ClayNetwork::setupPeerConnection(const QString &peerId, bool isOfferer)
     peer.held = false;
     peer.refused = false;
 
-    pc->onStateChange([this, guard = guard_, peerId](rtc::PeerConnection::State state) {
+    pc->onStateChange([this, guard = guard_, peerId,
+                       own = std::weak_ptr<rtc::PeerConnection>(pc)](rtc::PeerConnection::State state) {
         qDebug() << "ClayNetwork: Peer" << peerId << "state:" << static_cast<int>(state);
 
         static const char* stateNames[] = {
@@ -1003,7 +1057,7 @@ void ClayNetwork::setupPeerConnection(const QString &peerId, bool isOfferer)
 
         if (state == rtc::PeerConnection::State::Closed)
             CLAY_NETWORK_CLOSE_HOOK(this);
-        post(guard, [this, peerId, state, name]() {
+        post(guard, [this, peerId, state, name, own]() {
             emitDiag("ice", QString("Peer %1: %2").arg(peerId.left(8), name));
 
             // Disconnected can recover, so it is not a leave: a peer that
@@ -1011,6 +1065,9 @@ void ClayNetwork::setupPeerConnection(const QString &peerId, bool isOfferer)
             // after the grace period (#299)
             if (state == rtc::PeerConnection::State::Failed ||
                 state == rtc::PeerConnection::State::Closed) {
+                // Not that of an earlier try under the same id
+                if (peers_.contains(peerId) && peers_[peerId].pc != own.lock())
+                    return;
                 peerGone(peerId, hostloss::connectionLost(),
                          QStringLiteral("The connection to the host failed"));
             }
@@ -1685,8 +1742,12 @@ void ClayNetwork::forgetSender(const QString &nodeId)
 
 void ClayNetwork::peerGone(const QString &peerId, const QString &reason, const QString &message)
 {
-    if (!peers_.contains(peerId) || !peers_[peerId].ready)
+    if (!peers_.contains(peerId))
         return;
+    if (!peers_[peerId].ready) {
+        neverConnected(peerId, attempt::noConnection(), QStringLiteral("No connection to the host came about"));
+        return;
+    }
     if (!peers_[peerId].admitted) {
         // Gone in the handshake: no node to report. A joiner has nothing
         // without its host.
@@ -1700,6 +1761,24 @@ void ClayNetwork::peerGone(const QString &peerId, const QString &reason, const Q
         loseHost(reason, message);
     else
         dropPeer(peerId);
+}
+
+void ClayNetwork::neverConnected(const QString &peerId, const QString &reason, const QString &message)
+{
+    if (isHost_) {
+        qWarning() << "ClayNetwork: No connection to" << peerId << "came about";
+        cleanupPeer(peerId);
+        emit joinerFailed(peerId);
+        return;
+    }
+    if (peerId != hostId_)
+        return;
+    qWarning() << "ClayNetwork:" << message;
+    tearDown();
+    status_ = Error;
+    emit statusChanged();
+    emit attemptFailed(reason, message);
+    emit errorOccurred(message);
 }
 
 void ClayNetwork::dropPeer(const QString &peerId)

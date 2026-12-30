@@ -77,6 +77,9 @@ class ClayNetwork : public QObject
     Q_PROPERTY(bool sessionTimeSynced READ sessionTimeSynced NOTIFY sessionClockChanged)
     // Host-owned session properties, the same on every node (#306)
     Q_PROPERTY(QVariantMap sessionProperties READ sessionProperties NOTIFY sessionPropertiesChanged)
+    // For the Dojo's sessions (#796): the code a Cloud host is found under;
+    // empty for a random one
+    Q_PROPERTY(QString hostCode READ hostCode WRITE setHostCode NOTIFY hostCodeChanged)
     // Test hook: a joiner that speaks another wire version (#323)
     Q_PROPERTY(int wireVersion READ wireVersion WRITE setWireVersion NOTIFY wireVersionChanged)
 
@@ -146,6 +149,8 @@ public:
     QString clientToken() const;
     void setClientToken(const QString &token);
     QVariantMap clientTokens() const;
+    QString hostCode() const { return hostCode_; }
+    void setHostCode(const QString &code);
     int wireVersion() const;
     void setWireVersion(int version);
     double sessionTime() const;
@@ -187,6 +192,11 @@ public slots:
     // no connection to (#743)
     QString connectionFingerprints(const QString &nodeId) const;
 
+    // How the connection to nodeId goes (#796): "local" to an address of this
+    // network, "direct" to one outside it, "relay" through a relay server;
+    // empty for a node this one has no connection to
+    QString routeTo(const QString &nodeId) const;
+
     // Replicated objects (#306), see replica.h. A spawn returns the new
     // object's id, empty when refused; owner empty means this node, and
     // onOwnerLeft is "despawn" or "host".
@@ -222,6 +232,11 @@ signals:
     // The host refused this joiner in the handshake (#323); reason is one
     // of handshake.h's codes, errorOccurred(message) follows
     void joinRefused(const QString &reason, const QString &message);
+    // No network came about (#796), with one of the reasons of attempt.h;
+    // errorOccurred(message) follows
+    void attemptFailed(const QString &reason, const QString &message);
+    // Host: somebody found this network, and no connection to them came about
+    void joinerFailed(const QString &nodeId);
     // A joiner lost its host (#376); reason is one of hostloss.h's codes,
     // already in hostLostReason when connected turned false.
     // errorOccurred(message) follows
@@ -269,6 +284,7 @@ signals:
     void appIdChanged();
     void clientTokenChanged();
     void clientTokensChanged();
+    void hostCodeChanged();
     void wireVersionChanged();
     void sessionClockChanged();
 
@@ -280,6 +296,7 @@ private slots:
     void onSignalingError(const QString &error);
     void onSignalingRejected(const QString &reason);
     void onSignalingDisconnected();
+    void onSignalingPeerMissing(const QString &peerId);
 
 private:
     struct PeerConn {
@@ -361,6 +378,8 @@ private:
     // reason is a hostloss.h code, used when the peer is the host
     void peerGone(const QString &peerId, const QString &reason, const QString &message);
     void dropPeer(const QString &peerId);
+    // The connection to a peer never opened
+    void neverConnected(const QString &peerId, const QString &reason, const QString &message);
     void loseHost(const QString &reason, const QString &message);
     // Empty while the host is not lost, cleared by createRoom()/joinRoom()
     void setHostLostReason(const QString &reason);
@@ -477,5 +496,7 @@ private:
     QString appId_;
     QString clientToken_;
     int wireVersion_;
+    QString hostCode_;
+    bool idTaken_ = false;  // why the signaling error that follows
     QVariantMap clientTokens_;  // host: each joiner's token, by node id
 };
