@@ -6,6 +6,7 @@
 #include "notetalk.h"
 #include "sandboxshare.h"
 #include "sessioncarrier.h"
+#include "sessioncode.h"
 
 #include <QHash>
 #include <QObject>
@@ -26,11 +27,21 @@ class QQmlEngine;
 // search on the Wi-Fi and the shapes of the others; it calls what is
 // Q_INVOKABLE here and does what the signals under "To the room" say.
 //
-// Nothing listens, searches or is announced before open().
+// Nothing listens, searches or is announced before open(), and nobody outside
+// the Wi-Fi is asked anything unless it is a session over the internet (#796):
+// one that was shared as that, or joined with a code that says so.
 class Session : public QObject
 {
     Q_OBJECT
     Q_PROPERTY(bool hosting READ hosting CONSTANT)
+    // Set before the room is there
+    Q_PROPERTY(bool overInternet READ overInternet CONSTANT)
+    // Where a session over the internet is found, and under what. An empty
+    // server is the one of Clayground.Network.
+    Q_PROPERTY(QString meetingServer READ meetingServer CONSTANT)
+    Q_PROPERTY(QString meetingName READ meetingName CONSTANT)
+    // Who tells a device how it is seen from outside; as Network.iceServers
+    Q_PROPERTY(QVariantList iceServers READ iceServers CONSTANT)
     // Of LanRooms; another one for tests
     Q_PROPERTY(int port READ port CONSTANT)
     Q_PROPERTY(QString tag READ tag CONSTANT)
@@ -79,7 +90,8 @@ public:
     // 4: one headset can ask the host's agent, everybody hears it (#762).
     // 5: the agent has a character that everybody sees (#763).
     // 6: it glides, and is not made anew at each place (#771).
-    static constexpr int kProtocol = 6;
+    // 7: over the internet the two sides agree on a key first (#796).
+    static constexpr int kProtocol = 7;
 
     ~Session() override;
 
@@ -89,6 +101,12 @@ public:
     virtual bool searching() const { return false; }
     virtual bool showsItself() const = 0;
     int port() const { return m_port; }
+    // The first six digits, or empty for a session on the Wi-Fi
+    QString find() const { return m_find; }
+    bool overInternet() const { return !m_find.isEmpty(); }
+    QString meetingServer() const;
+    QString meetingName() const { return SessionCode::meetingName(m_find); }
+    QVariantList iceServers() const;
 
     // Makes the room in this engine, which has to outlive the session. For
     // somebody in a headset it is the engine of the XrStage.
@@ -174,6 +192,12 @@ public slots:
     virtual void roomsFound(const QVariantList&) {}
     virtual void ownNumberIs(int) {}
     virtual void troubled(int) {}
+    // Of a host over the internet: whether others can find it now, and that
+    // somebody found it and no connection to them came about
+    virtual void reachable(bool) {}
+    virtual void missed() {}
+    // How the connection to this one goes, and how long there and back takes
+    Q_INVOKABLE void measured(const QString& node, const QString& route, int ms) const;
     virtual void failed(const QString& reason, const QString& message) = 0;
 
 signals:
@@ -192,6 +216,7 @@ signals:
     void say(const QString& node, const QVariantMap& message);
     void knock(const QString& code, const QString& door);
     void askNumber(int number);
+    void hostAgain();
     void hangUp();
     void notesTaken(const QString& scene, const QVariantList& notes);
     void noteNews(const QVariantMap& news);
@@ -201,6 +226,8 @@ protected:
     explicit Session(QObject* parent);
     // The room is there
     virtual void opened() {}
+    void setFind(const QString& find) { m_find = find; }
+    virtual QString nameOf(const QString& node) const = 0;
 
 private:
     void aim();
@@ -227,6 +254,7 @@ private:
     AgentWords m_agentWords;
     bool m_wordsAtFigure = false;
     int m_port = 0;
+    QString m_find;
 };
 
 // The one whose sandbox it is.
@@ -237,11 +265,19 @@ class HostSession : public Session
 public:
     // How long a node may be there without proving the code
     static constexpr int kProveMs = 5000;
+    // Over the internet, how long until the meeting server is asked again
+    static constexpr int kAgainMs = 5000;
+    // And how many codes can be tried at once, before it is one a second
+    static constexpr int kTriesAtOnce = 10;
 
     // The secret is what guests know this host again by; one that comes back
     // for the same guests has the same. Another one for every host otherwise.
     explicit HostSession(const QString& code, const QString& secret = {}, QObject* parent = nullptr);
     ~HostSession() override { close(true); }
+
+    // Before open(): found by these six digits at a meeting server, and no more
+    // on the Wi-Fi
+    void shareOverInternet(const QString& find) { setFind(find); }
 
     bool hosting() const override { return true; }
     QString tag() const override { return m_tag; }
@@ -274,10 +310,13 @@ public:
     void heard(const QString& node, const QVariantMap& message) override;
     void ownNumberIs(int number) override;
     void troubled(int trouble) override;
+    void reachable(bool now) override;
+    void missed() override;
     void failed(const QString& reason, const QString& message) override;
 
 protected:
     void opened() override;
+    QString nameOf(const QString& node) const override { return m_guests.value(node).name; }
 
 private:
     struct Guest
@@ -285,6 +324,8 @@ private:
         QString name;
         bool in = false;        // agreed, and sees the scene
         QByteArray word;
+        QString ends;           // of the connection
+        bool tried = false;     // over the internet: has had its one try
         QString id;             // what its token was made for
         bool reads = false;     // has asked for the notes, and hears the news
         NoteTalk::Budget notes;
@@ -295,6 +336,8 @@ private:
     void sendNotes(const QStringList& nodes);
     QJsonObject aboutFor(const QString& node, const QUrlQuery& query);
     void introduce(const QString& node, const QUrlQuery& query);
+    void agreeOnKey(const QString& node, Guest& guest, const QByteArray& theirs);
+    QString codeLine() const;
 
     QString m_code;
     QString m_tag;
@@ -312,6 +355,12 @@ private:
     QString m_notesFile;
     int m_number = 0;
     int m_trouble = 0;
+    bool m_reachable = false;       // over the internet, at the meeting server
+    QString m_away;                 // why not
+    QTimer m_again;
+    // Of codes, by whoever finds the session: at one a second nobody lives to
+    // see a noticeable part of all there are
+    NoteTalk::Budget m_tries{kTriesAtOnce, 1};
 };
 
 // Somebody who joins it.
@@ -335,7 +384,7 @@ public:
 
     bool hosting() const override { return false; }
     QString door() const override { return m_door; }
-    bool searching() const override { return m_phase == Searching; }
+    bool searching() const override { return m_phase == Searching && !overInternet(); }
     bool showsItself() const override { return m_phase == Inside; }
 
     Phase phase() const { return m_phase; }
@@ -377,9 +426,20 @@ signals:
     // agentshare.h says what
     void agentSaid(const QVariantMap& message);
 
+protected:
+    QString nameOf(const QString&) const override { return m_host; }
+
 private:
     void go(Phase phase);
     void tryNext();
+    // Over the internet there is one place to knock at
+    void knockOutside();
+    void knockAgain(int ms);
+    void takeKey(const QVariantMap& message);
+    void begin(const QByteArray& word);
+    void failedOutside(const QString& reason, const QString& message);
+    // Back to the page for the code, which says why
+    void backWith(const QString& notice);
     void onConnected();
     void onTold();
     void giveUpRoom(const QString& notice);
@@ -389,6 +449,10 @@ private:
     SessionCarrier m_carrier;
     LiveSource m_source;
     QTimer m_patience;
+    QTimer m_again;
+    int m_wait = 0;                 // before the last try
+    std::optional<SessionCode::Agreement> m_agreement;  // while it is on its way
+    QString m_ends;
     Phase m_phase = Entering;
     QString m_code;
     int m_number = 0;

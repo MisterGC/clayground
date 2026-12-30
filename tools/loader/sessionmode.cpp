@@ -86,10 +86,12 @@ SessionMode::SessionMode(Side side, ClayLiveLoader* loader, HotReloadContainer* 
     , m_xr(xr)
 {
     if (side == Host) {
-        QString code = SessionCode::read(qEnvironmentVariable(kCodeVar)).code;
-        if (code.isEmpty())
-            code = SessionCode::make();
-        m_host = std::make_unique<HostSession>(code, qEnvironmentVariable(kSecretVar));
+        const auto given = SessionCode::read(qEnvironmentVariable(kCodeVar));
+        m_host = std::make_unique<HostSession>(given.code.isEmpty() ? SessionCode::make() : given.code,
+                                               qEnvironmentVariable(kSecretVar));
+        // By the switch and never by the code
+        if (m_loader->sharesOverInternet())
+            m_host->shareOverInternet(given.find.isEmpty() ? SessionCode::makeFind() : given.find);
         m_bar = new SessionBar(QStringLiteral("End session"), window);
         connect(m_bar, &SessionBar::left, this, [this] {
             m_host->close();
@@ -157,7 +159,9 @@ SessionMode::SessionMode(Side side, ClayLiveLoader* loader, HotReloadContainer* 
 
     if (m_host) {
         m_host->open(engine());
-        qInfo().noquote() << "Session: open on this Wi-Fi, code" << SessionCode::spoken(m_host->code());
+        qInfo().noquote() << (m_host->overInternet() ? "Session: open over the internet, code"
+                                                     : "Session: open on this Wi-Fi, code")
+                          << SessionCode::spoken(m_host->find() + m_host->code());
     }
     tell();
 }

@@ -37,4 +37,21 @@ inline QHostAddress lanAddress()
     return any;
 }
 
+// Whether this address is in the network this device is in. A computer has an
+// IPv6 address there that is known all over the internet.
+inline bool isNearby(const QHostAddress &address)
+{
+    if (address.isLoopback() || address.isLinkLocal() || address.isPrivateUse())
+        return true;
+    // Not called `interface`, which windows.h makes something else of
+    const QList<QNetworkInterface> all = QNetworkInterface::allInterfaces();
+    for (const QNetworkInterface &one : all) {
+        const QList<QNetworkAddressEntry> entries = one.addressEntries();
+        for (const QNetworkAddressEntry &entry : entries)
+            if (entry.prefixLength() > 0 && address.isInSubnet(entry.ip(), entry.prefixLength()))
+                return true;
+    }
+    return false;
+}
+
 } // namespace clay::network

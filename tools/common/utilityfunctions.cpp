@@ -20,6 +20,7 @@ void addCommonArgs(QCommandLineParser &parser)
     parser.addOption({PAUSED_ARG, PAUSED_ARG_DESCR});
     parser.addOption({XR_ARG, XR_ARG_DESCR});
     parser.addOption({SHARE_ARG, SHARE_ARG_DESCR});
+    parser.addOption({INTERNET_ARG, INTERNET_ARG_DESCR});
     parser.addOption({JOIN_ARG, JOIN_ARG_DESCR});
     parser.addOption({AS_ARG, AS_ARG_DESCR, "name"});
     parser.addOption({AGENT_ARG, AGENT_ARG_DESCR, "file"});
@@ -31,6 +32,8 @@ QString sessionArgsError(const QCommandLineParser &parser)
         return QStringLiteral("--join shows somebody else's sandbox: leave out --sbx and --share");
     if (parser.isSet(SHARE_ARG) && !parser.isSet(SBX_ARG))
         return QStringLiteral("--share needs the sandbox to share: --sbx <file>");
+    if (parser.isSet(INTERNET_ARG) && !parser.isSet(SHARE_ARG))
+        return QStringLiteral("--internet goes with --share. Whoever joins needs no option: the code says it");
     // The agent would work in a folder of somebody else's files
     if (parser.isSet(AGENT_ARG) && parser.isSet(JOIN_ARG))
         return QStringLiteral("--agent talks about your own sandbox: it does not go with --join");
