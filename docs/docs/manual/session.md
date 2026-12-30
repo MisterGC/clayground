@@ -278,9 +278,12 @@ answer, each from their own device, and reads the question and the answer.
   alone. It goes 15 seconds after the answer has ended.
 - **At your computer** you can still ask with the key. The answer is heard there only while no
   headset is marked, so you do not hear it twice; *Sound here* switches it on again.
-- **Whether it may change files or search the web** is switched under the scene, as without a
-  session. What it changes shows for everybody like any save of yours, and while it searches,
-  everybody reads that it does.
+- **Whether it may change files, search the web or take pictures** is switched under the scene, as
+  without a session. What it changes shows for everybody like any save of yours, and while it searches,
+  or when it took a picture, everybody reads that.
+- **A picture it takes** is [what you see in your headset](../agent/#letting-it-look-at-the-scene), or the
+  scene from a place it chooses. The others are in it where they stand, and notes that show at your
+  computer can be.
 - **The language** you talk in is chosen there as well. A scene that
   [tells its language](../agent/#the-language) does it from your headset, too: hold Y on the left
   controller for a second to switch the scene, and you ask in the language it shows then. It needs a
@@ -327,7 +330,8 @@ A sandbox that imports from outside its folder, such as a lab with `../kits`, do
 not load at your friend's. The line names such an import.
 
 With an agent, the text of the question and of the answer and the sound of the answer go to
-everybody. What you say goes from your headset to your Dojo and to nobody else.
+everybody. What you say goes from your headset to your Dojo and to nobody else, and a picture the
+agent takes goes from your Dojo to the agent's service.
 
 ## What is not shared
 
