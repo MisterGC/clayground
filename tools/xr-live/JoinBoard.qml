@@ -15,6 +15,8 @@ Rectangle {
     property string title: ""
     property string text: ""
     property string notice: ""
+    // What this app was built from: the other one's Dojo has to be the same
+    property string build: ""
     // The digits so far
     property string typed: ""
 
@@ -104,6 +106,15 @@ Rectangle {
             enabled: board.typed.length >= 12
             text: "Find it"
             onPicked: board.entered(board.typed)
+        }
+        Text {
+            objectName: "build"
+            x: 30; y: 609; width: 800
+            horizontalAlignment: Text.AlignRight
+            textFormat: Text.PlainText
+            color: "#9fb0cc"
+            font.pixelSize: 20
+            text: board.build
         }
     }
 

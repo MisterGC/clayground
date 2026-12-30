@@ -108,6 +108,10 @@ jobs:
         ls ClaygroundDojo/qml/Clayground | tee modules.txt
         # All that were built, but for the example's
         diff modules.txt <(ls ../bin/qml/Clayground | grep -vx MyPlugin)
+        echo "built from:"
+        # What quest-run --for builds the headset's app from (#788)
+        cat ClaygroundDojo/commit.txt
+        diff ClaygroundDojo/commit.txt <(git rev-parse HEAD)
 
     - name: What the tests run
       shell: bash
@@ -174,6 +178,15 @@ jobs:
     - name: Unpack
       shell: pwsh
       run: Expand-Archive "$env:RUNNER_TEMP\download\$env:ZIP" "$env:RUNNER_TEMP\dojo"
+
+    - name: It says what it was built from
+      shell: bash
+      run: |
+        cd "$RUNNER_TEMP/dojo/ClaygroundDojo"
+        for program in claydojo clayliveloader; do
+          "./$program" --version | tee version.txt
+          grep -q "commit $(cut -c 1-8 commit.txt)" version.txt
+        done
 
     - name: Run
       shell: bash

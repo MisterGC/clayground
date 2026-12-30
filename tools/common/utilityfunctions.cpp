@@ -6,6 +6,7 @@
 
 void addCommonArgs(QCommandLineParser &parser)
 {
+    parser.addVersionOption();
     parser.addOption({DYN_PLUGIN_ARG, DYN_PLUGIN_ARG_DESCR, "directory-pair"});
     parser.addOption({DYN_IMPORT_DIR_ARG, DYN_IMPORT_DIR_ARG_DESCR, "directory", "<working directory>"});
     parser.addOption({WATCH_DIR_ARG, WATCH_DIR_ARG_DESCR, "directory"});

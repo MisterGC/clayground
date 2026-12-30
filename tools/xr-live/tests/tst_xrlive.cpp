@@ -44,6 +44,7 @@ QtObject {
     property string pageTitle: ""
     property string pageText: ""
     property string pageNotice: ""
+    property string build: ""
     property string message: ""
     property bool tracking: false
     signal codeEntered(string code)
@@ -768,6 +769,7 @@ void TestXrLive::nothingListensBeforeACode()
     LiveScene scene(m_stage.get());
     Joining joining(m_stage.get(), m_engine.get(), &scene, copy());
     QCOMPARE(m_stage->property("page").toString(), QString("code"));
+    QCOMPARE(m_stage->property("build").toString(), "Clayground " + Session::build());
     QTest::qWait(500);
     QVERIFY(!joining.guest().isOpen());
     QCOMPARE(sockets(), QString());
@@ -966,7 +968,7 @@ void TestXrLive::theHostsNotesAndNotTheirOwn()
     stageComponent.setData("import Clayground.Xr\nXrStage { comfort.storeName: \"\"; askAtFirstStart: false; "
                            "locomotion.castRay: () => ({ hit: false })\n"
                            "property string page; property string pageTitle; property string pageText\n"
-                           "property string pageNotice; property string message\n"
+                           "property string pageNotice; property string message; property string build\n"
                            "signal codeEntered(string code); signal agreed(); signal leaveAsked() }", QUrl());
     std::unique_ptr<QObject> stage(stageComponent.create());
     QVERIFY2(stage, qPrintable(stageComponent.errorString()));

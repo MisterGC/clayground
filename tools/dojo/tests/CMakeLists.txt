@@ -23,6 +23,16 @@ set_tests_properties(dojo_end PROPERTIES
     TIMEOUT 240
 )
 
+# Both say what they were built from (#788)
+foreach(_program claydojo clayliveloader)
+    add_test(NAME ${_program}_version COMMAND ${_program} --version)
+    set_tests_properties(${_program}_version PROPERTIES
+        LABELS "dojo;tools/loader;tools/session"
+        ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
+        PASS_REGULAR_EXPRESSION " [0-9.]+, commit ([0-9a-f]+|unknown)"
+        TIMEOUT 60)
+endforeach()
+
 # A scene with a shader of its own in a real window, the shader changed, and an
 # agent's service to connect to (#786). dojo-package.yml runs the same on the
 # packaged Dojo. Not on Linux: CI has no screen there, and without one no shader

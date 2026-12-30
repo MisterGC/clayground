@@ -13,6 +13,10 @@ Start it from a terminal in this folder:
 
 A shader (.frag, .vert) in the scene's folder is translated when you save it.
 
+A headset can join with the app that was built from the same commit as this
+Dojo. commit.txt says which, and so does .\claydojo --version; the app shows its
+own where you type the code.
+
 The manual: https://clayground.mistergc.dev/docs/manual/dojo/
 
 What else is in this folder, and under which licences: licenses\README.txt

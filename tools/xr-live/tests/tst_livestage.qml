@@ -101,6 +101,21 @@ Item {
             tryCompare(codes, "length", 1);
             compare(codes[0], "482913706155");
         }
+        // To compare with the Dojo of who gave the code (#788)
+        function test_the_app_says_what_it_was_built_from() {
+            const s = makeStage();
+            s._tracking = true;
+            s.page = "code";
+            s.build = "Clayground 2026.16, commit a74a3c68 with changes";
+            const board = s.joinPage.board, line = findChild(board, "build");
+            const find = findChild(board, "find"), lastKey = findChild(board, "key:0");
+            compare(line.text, s.build);
+            verify(line.visible);
+            verify(line.y >= find.y + find.height && line.y >= board.mapFromItem(lastKey, 0, lastKey.height).y
+                   && line.y + line.height <= board.height, "below the keys and the button");
+            s.page = "ask";
+            verify(!line.visible);
+        }
         function test_the_question_has_two_answers_apart() {
             const s = makeStage();
             let yes = 0, no = 0;
