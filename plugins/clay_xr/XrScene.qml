@@ -833,7 +833,7 @@ XrView {
         } else if (!pressed && hand in _taken) {
             const taker = _taken[hand];
             delete _taken[hand];
-            if (taker) taker.letGo(hand);       // it may have gone meanwhile
+            taker.letGo(hand);
         }
     }
 
@@ -843,10 +843,16 @@ XrView {
     //                            direction is 1 long, and both are in the scene
     //   pulled(hand)             this pull was for it
     //   letGo(hand)              and is over
+    // Before it is destroyed it says _askNoMore(): one that is gone is still true
+    // in here, and it may be gone before the hand lets go.
     property var _takers: []
     property var _taken: ({})       // by hand, those that have its pull now
     function _askFirst(taker) { _takers = _takers.filter(t => t && t !== taker).concat(taker); }
-    function _askNoMore(taker) { _takers = _takers.filter(t => t && t !== taker); }
+    function _askNoMore(taker) {
+        _takers = _takers.filter(t => t && t !== taker);
+        for (const hand of Object.keys(_taken))
+            if (_taken[hand] === taker) delete _taken[hand];
+    }
     // The one that a hand is aimed at, unless something of the scene is nearer
     function _takerAt(controller) {
         let nearest = null, reach = Infinity;

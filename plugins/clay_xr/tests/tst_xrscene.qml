@@ -845,6 +845,7 @@ Item {
             }
         }
         function test_what_is_beside_the_scene_is_asked_before_it() {
+            failOnWarning(/TypeError/);
             const s = laserScene();
             const near = createTemporaryObject(takerComponent, top), far = createTemporaryObject(takerComponent, top);
             pulls.target = ends.target = s;
