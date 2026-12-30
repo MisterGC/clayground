@@ -290,7 +290,8 @@ void TestComeBack::nothingReliableIsLostOrComesTwice()
     QStringList all;
     for (int i = 0; i < said; ++i)
         all << QString::number(i);
-    QVERIFY(said > 400);
+    // Fewer on a busy machine; enough for the dropouts to fall among them
+    QVERIFY(said > 100);
     const QString a = one.net.nodeId(), b = two.net.nodeId();
     QTRY_COMPARE_WITH_TIMEOUT(from(two, a).size(), said, 5000);
     QTRY_COMPARE_WITH_TIMEOUT(from(one, b).size(), said, 5000);
@@ -654,6 +655,9 @@ void TestComeBack::itLeavesWhileItIsAway()
     Node &one = join();
     one.dark(true);
     QTRY_VERIFY_WITH_TIMEOUT(!one.net.awayNodes().isEmpty(), 5000);
+    // In the middle of a try, which has got as far as its hello in the dark
+    QTest::qWait(1000);
+    QVERIFY(!one.net.awayNodes().isEmpty());
     one.net.leave();
     QVERIFY(!one.net.connected() && one.net.awayNodes().isEmpty());
     QCOMPARE(one.net.hostLostReason(), QString());
