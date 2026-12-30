@@ -205,6 +205,8 @@ if(TARGET claysession_meeting)
         aFriendSeesEverySave aSaveWithAnErrorReachesNobody nothingRunsBeforeTheAnswer aWrongCodeOpensNothing
         whoCannotProveTheCodeIsNoHost whoLeavesKeepsNothing theHostEndsIt theHostComesBack
         anotherHostWithTheCodeIsAskedAbout theDoorAloneIsNotEnough anotherVersionIsSaid)
+    add_test(NAME loader_session_internet_away COMMAND tst_loader_session
+        whoDropsOutStaysWhereTheyWere whoDoesNotComeBackIsTakenOut)
     add_test(NAME loader_session_internet_people COMMAND tst_loader_session
         eachSeesWhereTheOtherIs everybodyStaysWhereTheyStand aBeamFromAHeadset aBeamIsGoneWithTheConnection twoWhoPointAreToldApart)
     # And where nothing goes directly, through a relay server (#797)
@@ -214,7 +216,7 @@ if(TARGET claysession_meeting)
         notesGoBothWays theLaterOfTwoChangesWins whoComesLaterGetsTheNotes aNoteThatIsWrittenOutlivesTheConnection
         whoProvesNothingHasNoNotes theNotesAreThoseOfTheSharedSandbox aSceneHasNoMoreNotesThanItMay)
     set_tests_properties(loader_session_internet loader_session_internet_people loader_session_internet_notes
-                         loader_session_internet_relay PROPERTIES
+                         loader_session_internet_relay loader_session_internet_away PROPERTIES
         LABELS "network;integration;plugins/clay_network;tools/session"
         ENVIRONMENT "CLAY_SESSION_TEST_OVER=internet;QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software;CLAY_SOUND_MUTE=1;QT_DISABLE_SHADER_DISK_CACHE=1;QT_FORCE_STDERR_LOGGING=1"
         PROCESSORS 3
