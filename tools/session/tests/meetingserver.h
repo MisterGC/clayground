@@ -25,6 +25,8 @@ public:
 
     // For the sessions of this process and of those it starts from now on
     void use() const;
+    // With another server that says how a device is seen from outside
+    void use(const QByteArray& stun) const;
 
     QString url() const;
     // As if it were gone, or back at the same address
@@ -47,6 +49,9 @@ public:
 
     // Before a message goes on: false holds it back
     std::function<bool(QJsonObject&)> cheat = [](QJsonObject&) { return true; };
+    // To the one it is for, also one that was held back; false when they are
+    // not here
+    bool pass(const QJsonObject& message);
 
 private:
     void came();

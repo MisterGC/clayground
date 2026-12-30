@@ -19,6 +19,7 @@
 namespace rtc {
     class PeerConnection;
     class DataChannel;
+    struct IceServer;
 }
 
 class PeerJSSignaling;
@@ -196,6 +197,13 @@ public slots:
     // network, "direct" to one outside it, "relay" through a relay server;
     // empty for a node this one has no connection to
     QString routeTo(const QString &nodeId) const;
+    // For the same (#797): the TURN server this node gets an address at for
+    // whoever cannot reach it directly, beside those of iceServers. It is asked
+    // at once whether it does that, see relayAnswered(). No property, as
+    // iceServers can be read by all that gets hold of the network, and nothing
+    // here gives the login back. An empty url takes the server away; false for
+    // one that is none.
+    bool relayThrough(const QString &url, const QString &username, const QString &password);
 
     // Replicated objects (#306), see replica.h. A spawn returns the new
     // object's id, empty when refused; owner empty means this node, and
@@ -237,6 +245,9 @@ signals:
     void attemptFailed(const QString &reason, const QString &message);
     // Host: somebody found this network, and no connection to them came about
     void joinerFailed(const QString &nodeId);
+    // Whether the server of relayThrough() gave this node an address when it
+    // was asked last
+    void relayAnswered(bool answers);
     // A joiner lost its host (#376); reason is one of hostloss.h's codes,
     // already in hostLostReason when connected turned false.
     // errorOccurred(message) follows
@@ -439,6 +450,11 @@ private:
 
     // ICE configuration
     QVariantList iceServers_;
+    // The one of relayThrough(), and the connection to nobody that asks it
+    void askRelay();
+    void relayTold(const std::weak_ptr<rtc::PeerConnection> &asked, bool answers);
+    std::unique_ptr<rtc::IceServer> relay_;
+    std::shared_ptr<rtc::PeerConnection> relayAsked_;
 
     // Diagnostics
     bool verbose_ = false;

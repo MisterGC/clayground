@@ -92,6 +92,7 @@ SessionMode::SessionMode(Side side, ClayLiveLoader* loader, HotReloadContainer* 
         // By the switch and never by the code
         if (m_loader->sharesOverInternet())
             m_host->shareOverInternet(given.find.isEmpty() ? SessionCode::makeFind() : given.find);
+        m_host->goThrough(m_loader->relay());
         m_bar = new SessionBar(QStringLiteral("End session"), window);
         connect(m_bar, &SessionBar::left, this, [this] {
             m_host->close();
@@ -477,7 +478,13 @@ void SessionMode::tell()
         m_page->hide();
     else
         m_page->show(*m_guest);
-    QString line = QStringLiteral("%1's session: %2").arg(m_guest->hostName(), m_guest->what());
+    const QString route = m_guest->route();
+    QString line = QStringLiteral("%1's session%2: %3")
+                       .arg(m_guest->hostName(),
+                            route.isEmpty()                  ? QString()
+                            : route == QLatin1String("relay") ? QStringLiteral(", through a relay")
+                                                              : QStringLiteral(", direct"),
+                            m_guest->what());
     if (!m_guest->notice().isEmpty())
         line += u'\n' + m_guest->notice();
     m_bar->say(line);

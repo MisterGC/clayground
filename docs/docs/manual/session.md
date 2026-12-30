@@ -12,7 +12,8 @@ they leave.
 
 > **Status.** A Quest 3 has joined a session of a Mac over the Wi-Fi, and the
 > shared pointer and shared notes worked. Two computers have not been tried yet. Over the
-> internet nobody has tried it: it ran on one Mac, with a meeting server on the same Mac.
+> internet nobody has tried it: it ran on one Mac, with a meeting server and a relay server on the
+> same Mac.
 
 ## Start
 
@@ -179,7 +180,10 @@ the same Wi-Fi. To talk to each other, call each other on the phone.
   outside it, also with a wrong digit or one too many.
 
 Not every pair of networks lets two devices connect directly. When it does not work, both of you
-read so; [below](#when-it-does-not-work) is what you can do.
+read so. Then one of you takes another network, or you name [a relay server](#a-relay-server).
+
+Once you are connected, the line under the scene says which way it goes, for you behind each name and
+for your friend behind yours: *direct* or *through the relay*.
 
 ### What others on the internet can see
 
@@ -188,6 +192,7 @@ read so; [below](#when-it-does-not-work) is what you can do.
 | The meeting server, by default the public one of the [PeerJS](https://peerjs.com/) project | The six digits, that it is a session of Clayground, when it is there, and the network addresses of the two of you. No name, no file and none of the twelve digits |
 | A server that tells your device its address as seen from outside, by default Google's (*STUN*) | Your network address, and when you asked |
 | Your friend, and you of them | Each other's network address |
+| [A relay server](#a-relay-server), only when you name one | Your network address and your login there, the network address of everybody who tries to join, and when and how much goes through it. No name, no file and none of the eighteen digits |
 | Somebody who guesses the six digits | That a session is there, and your network address. Without the twelve they learn no name and get no file |
 
 What goes between you is encrypted. Both of you make the key for it from the twelve digits and from
@@ -214,6 +219,90 @@ from the computer, each time:
 tools/quest-run/quest-run xr_live -- --meeting wss://meet.example.org/peerjs --stun stun:meet.example.org:3478
 ```
 
+### A relay server
+
+You need one when both of you read that *no direct connection comes about* and neither can take
+another network. It is a computer on the internet that both of you can reach. It takes what one of you
+sends and passes it on to the other. While a direct connection comes about, nothing goes through it.
+
+Only you name it, whose sandbox it is. Put its address and your login there into a file, for example
+`~/.config/clayground/relay.json`:
+
+```json
+{
+  "address": "turn:relay.example.org:3478",
+  "username": "anna",
+  "password": "a-long-password"
+}
+```
+
+and start your Dojo with it:
+
+```bash
+./build/bin/claydojo --share --internet --relay ~/.config/clayground/relay.json --sbx examples/xr-hall/Sandbox.qml
+```
+
+- **Your friend needs nothing for it**, neither the file nor a login, also in the headset. Your Dojo gets
+  an address at the relay, and your friend is connected to that.
+- **The login stays with you.** It is used at the relay and goes to nobody else. No sandbox can read it
+  from the session, and the Dojo does not start when the file lies in the sandbox's folder, which goes to
+  your friend.
+- **You read at once when it does not work.** The Dojo asks the relay when it starts. If that does not
+  answer, or not to your login, the line under the scene says so within ten seconds.
+
+**What it can see** is in [the table above](#what-others-on-the-internet-can-see). What goes through it is
+encrypted between your two devices as on the direct way, so the relay can neither read nor change it. It
+can hold it back.
+
+**What it does not help with:** a network that lets no UDP out at all, as some offices and hotels do.
+Clayground reaches a relay by UDP only, so an address that begins with `turns:` or ends with
+`?transport=tcp` is refused.
+
+#### Running one
+
+Any TURN server will do, a paid service with a fixed login or a program of your own, such as
+[coturn](https://github.com/coturn/coturn), on a computer with an address on the internet. This is a whole
+`turnserver.conf` for it:
+
+```ini
+listening-port=3478
+min-port=49152
+max-port=49251
+
+realm=relay.example.org
+user=anna:a-long-password
+
+# A place on it is held for ten minutes, and each try to join takes one
+user-quota=50
+total-quota=50
+
+# Only what a session needs
+no-tcp
+no-tls
+no-dtls
+no-tcp-relay
+
+# It must not lead into the network it stands in
+no-multicast-peers
+denied-peer-ip=10.0.0.0-10.255.255.255
+denied-peer-ip=100.64.0.0-100.127.255.255
+denied-peer-ip=169.254.0.0-169.254.255.255
+denied-peer-ip=172.16.0.0-172.31.255.255
+denied-peer-ip=192.168.0.0-192.168.255.255
+denied-peer-ip=fc00::-fdff:ffff:ffff:ffff:ffff:ffff:ffff:ffff
+denied-peer-ip=fe80::-febf:ffff:ffff:ffff:ffff:ffff:ffff:ffff
+```
+
+Its firewall has to let in UDP on port 3478 and on 49152 to 49251. When the computer has another address
+itself than the one it is reached at, as with many providers, add `external-ip=` with both, the outer one
+first: `external-ip=203.0.113.7/10.0.0.5`.
+
+The user is only for you, so take a password you use nowhere else. To change it, change it in both files
+and start both programs again.
+
+> **Status.** A session ran through coturn 4.6.3 with these lines, on one Mac on which nothing else was let
+> through. No relay has been tried on the internet yet.
+
 ### Trying it between two networks
 
 With a Mac, a Quest 3 and a phone, in some ten minutes:
@@ -229,12 +318,12 @@ With a Mac, a Quest 3 and a phone, in some ten minutes:
 5. Look into the Dojo's log. Some six seconds after you came in it says how you are connected and
    how long there and back takes, for example *Session: the connection to Quest 3 is direct, from
    one network to another, 48 ms there and back*. *In the same network* means that the Quest is still
-   in your Wi-Fi.
+   in your Wi-Fi, and *goes through a relay server* that there was no direct way.
 6. Change something and save, point at something, leave a note, and walk about while you look at
    yourself in the Mac's window.
 
 When it says that no direct connection comes about, note which networks they were. That is the case
-a relay server is for, which there is none of yet.
+[a relay server](#a-relay-server) is for.
 
 ## What you see of each other
 
@@ -449,6 +538,8 @@ comes back in without another question. When you start it anew there is a new co
 | *no session with these first six digits* | One of the first six digits is wrong, or the other one's Dojo is not running with `--internet` |
 | *another session has the same first six digits* | It happens by chance once in a million. Your Dojo goes on trying; if it stays so, start it again for another code |
 | *check the last twelve digits* | One of them is wrong. When you are sure of them, somebody has answered in place of the session. Nothing was taken from them, and nothing said to them |
-| *no direct connection comes about* | One of your two networks does not let it through; mobile networks and offices often do not. Let one of you use another network, for example a phone's hotspot |
+| *no direct connection comes about* | One of your two networks does not let it through; mobile networks and offices often do not. Let one of you use another network, for example a phone's hotspot, or name [a relay server](#a-relay-server) |
+| *no connection comes about, and none through the relay server either* | The network of whoever wants to join lets nothing of this kind out. They need another one |
+| *The relay server ... does not answer, or not to the login* | Its address or your login in the file is not right, it is not running, or a firewall keeps UDP from it. Whoever can be reached directly still gets in |
 | *That was too much at once* | More than twenty changes to notes in a moment. Wait a second |
 | *The last change did not load here* | It loaded at the other one's and not at yours, for instance for a plugin you do not have. You keep the scene before it |

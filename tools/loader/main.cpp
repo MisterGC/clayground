@@ -65,6 +65,14 @@ void applyCliArgsToLoader(QCommandLineParser& parser, ClayLiveLoader& loader)
         loader.setXr(parser.isSet(XR_ARG));
         loader.setShares(parser.isSet(SHARE_ARG));
         loader.setSharesOverInternet(parser.isSet(INTERNET_ARG));
+        if (parser.isSet(RELAY_ARG)) {
+            QString error;
+            loader.setRelay(RelaySettings::read(parser.value(RELAY_ARG), parser.values(SBX_ARG), &error));
+            if (!error.isEmpty()) {
+                ClayUtf8::printErr(error);
+                ::exit(1);
+            }
+        }
         loader.setJoins(parser.isSet(JOIN_ARG));
         loader.setSessionName(parser.value(AS_ARG));
         if (parser.isSet(AGENT_ARG)) {
