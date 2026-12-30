@@ -5,8 +5,16 @@
 
 #include <QDir>
 #include <QFileInfo>
+#include <QPointer>
+#include <QQuickItem>
+#include <QQuickWindow>
+#include <QSGRendererInterface>
+#include <QSGTexture>
+#include <QSGTextureProvider>
 #include <QSaveFile>
 #include <QtMath>
+#include <memory>
+#include <rhi/qrhi.h>
 
 namespace ClayScene {
 
@@ -46,6 +54,45 @@ CaptureResult capture(const Host& host, const CaptureRequest& request)
 
     result.image = image;
     return result;
+}
+
+void readTexture(QQuickItem* item, const std::function<void(const QImage&)>& done)
+{
+    auto* window = item->window();
+    if (!window)
+        return;
+    // It runs while the window draws, where the item must not be touched but by Qt
+    auto drawing = std::make_shared<QMetaObject::Connection>();
+    *drawing = QObject::connect(window, &QQuickWindow::afterRendering, item, [=] {
+        auto* provider = item->isTextureProvider() ? item->textureProvider() : nullptr;
+        auto* texture = provider && provider->texture() ? provider->texture()->rhiTexture() : nullptr;
+        auto* rhi = window->rhi();
+        auto* commands = static_cast<QRhiCommandBuffer*>(window->rendererInterface()->getResource(
+            window, QSGRendererInterface::RhiRedirectCommandBuffer));
+        if (!texture || !rhi || !commands) {
+            // Drawn with the next one, which a scene at rest does not have
+            QMetaObject::invokeMethod(item, &QQuickItem::update, Qt::QueuedConnection);
+            return;
+        }
+        QObject::disconnect(*drawing);
+        auto result = std::make_shared<QRhiReadbackResult>();
+        const bool upsideDown = rhi->isYUpInFramebuffer();
+        result->completed = [result, done, upsideDown, asked = QPointer<QQuickItem>(item)] {
+            const QSize size = result->pixelSize;
+            QImage out;
+            if (result->format == QRhiTexture::RGBA8 && result->data.size() >= qsizetype(size.width()) * size.height() * 4)
+                out = QImage(reinterpret_cast<const uchar*>(result->data.constData()), size.width(), size.height(),
+                             QImage::Format_RGBA8888).copy();
+            if (upsideDown)
+                out = out.flipped(Qt::Vertical);
+            if (asked)
+                QMetaObject::invokeMethod(asked, [done, out] { done(out); }, Qt::QueuedConnection);
+        };
+        auto* batch = rhi->nextResourceUpdateBatch();
+        batch->readBackTexture(QRhiReadbackDescription(texture), result.get());
+        commands->resourceUpdate(batch);
+    }, Qt::DirectConnection);
+    item->update();
 }
 
 bool saveImage(const QImage& image, const QString& path, QString* error)

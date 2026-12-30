@@ -25,6 +25,8 @@ set(ENGINE_SRC
     src/engine/segment_curve.h
     src/engine/snes_output.cpp src/engine/snes_output.h
     src/engine/drive_crush.h
+    src/engine/ears.h
+    src/engine/place.cpp src/engine/place.h
     src/engine/engine.cpp src/engine/engine.h
     src/engine/oscillator_voice.cpp src/engine/oscillator_voice.h
     src/engine/oscillator_instrument.cpp src/engine/oscillator_instrument.h
@@ -54,6 +56,7 @@ set(CPP_SRC
     src/song_player.cpp src/song_player.h
     src/sfx_player.cpp src/sfx_player.h
     src/sound_mixer.cpp src/sound_mixer.h
+    src/sound_place.cpp src/sound_place.h
     src/bus_effect_objects.cpp src/bus_effect_objects.h
     src/sound.cpp src/sound.h
     src/music.cpp src/music.h

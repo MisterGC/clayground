@@ -95,19 +95,22 @@ private slots:
         QTest::addColumn<QString>("name");
         QTest::addColumn<QVector3D>("from");
         QTest::addColumn<QVector3D>("at");
+        // Of where its models are: nothing is drawn here, and before that none has a
+        // size. How large they are counts in loader_agent_pictures.
+        QTest::addColumn<QVector3D>("middle");
         // Of a mesh made in the scene the surface: somebody beside its long side,
         // beyond its end, and in the empty corner of the box around it
-        QTest::newRow("beside a pipe") << "pipe" << QVector3D(300, 160, -200) << QVector3D(300, 40, 0);
-        QTest::newRow("beyond its end") << "pipe" << QVector3D(995, 160, 900) << QVector3D(995, 40, 500);
-        QTest::newRow("in the angle of it") << "pipe" << QVector3D(600, 160, 100) << QVector3D(600, 40, 10);
-        QTest::newRow("in the angle, nearer to the other part") << "pipe" << QVector3D(950, 160, 300) << QVector3D(990, 40, 300);
+        QTest::newRow("beside a pipe") << "pipe" << QVector3D(300, 160, -200) << QVector3D(300, 40, 0) << QVector3D(0, 40, 0);
+        QTest::newRow("beyond its end") << "pipe" << QVector3D(995, 160, 900) << QVector3D(995, 40, 500) << QVector3D(0, 40, 0);
+        QTest::newRow("in the angle of it") << "pipe" << QVector3D(600, 160, 100) << QVector3D(600, 40, 10) << QVector3D(0, 40, 0);
+        QTest::newRow("in the angle, nearer to the other part") << "pipe" << QVector3D(950, 160, 300) << QVector3D(990, 40, 300) << QVector3D(0, 40, 0);
         // Several with one name
-        QTest::newRow("the first of two") << "post" << QVector3D(-2100, 0, 0) << QVector3D(-2000, 0, 0);
-        QTest::newRow("the second of two") << "post" << QVector3D(-2900, 0, 0) << QVector3D(-3000, 0, 0);
+        QTest::newRow("the first of two") << "post" << QVector3D(-2100, 0, 0) << QVector3D(-2000, 0, 0) << QVector3D(-2000, 0, 0);
+        QTest::newRow("the second of two") << "post" << QVector3D(-2900, 0, 0) << QVector3D(-3000, 0, 0) << QVector3D(-3000, 0, 0);
         // A tank with that name is far above the other one, which has two parts
-        QTest::newRow("a part of it") << "tank 1" << QVector3D(400, 50, 0) << QVector3D(250, 50, 0);
-        QTest::newRow("another one with that name") << "tank 1" << QVector3D(100, 800, 0) << QVector3D(100, 900, 0);
-        QTest::newRow("one that draws nothing") << "door" << QVector3D(5, 5, 5) << QVector3D(0, 7, 0);
+        QTest::newRow("a part of it") << "tank 1" << QVector3D(400, 50, 0) << QVector3D(250, 50, 0) << QVector3D(200, 50, 0);
+        QTest::newRow("another one with that name") << "tank 1" << QVector3D(100, 800, 0) << QVector3D(100, 900, 0) << QVector3D(100, 900, 0);
+        QTest::newRow("one that draws nothing") << "door" << QVector3D(5, 5, 5) << QVector3D(0, 7, 0) << QVector3D(0, 7, 0);
     }
 
     void theNearestPlaceOnAThing()
@@ -122,6 +125,14 @@ private slots:
         QVERIFY(!ClayScene::nearestOn(m_scene, &m_engine, "no such thing", from));
         QVERIFY(!ClayScene::nearestOn(m_scene, &m_engine, "", from));
         QVERIFY(!ClayScene::nearestOn(nullptr, &m_engine, name, from));
+
+        // And its middle, to look at it (#798)
+        QFETCH(QVector3D, middle);
+        const auto mid = ClayScene::middleOf(m_scene, &m_engine, name, from);
+        QVERIFY(mid);
+        QVERIFY2((*mid - middle).length() < 0.1f, qPrintable(QString("%1 %2 %3").arg(mid->x()).arg(mid->y()).arg(mid->z())));
+        QVERIFY(!ClayScene::middleOf(m_scene, &m_engine, "no such thing", from));
+        QVERIFY(!ClayScene::middleOf(nullptr, &m_engine, name, from));
     }
 
     void whatAViewIsSeenThrough()

@@ -73,6 +73,12 @@ private slots:
     void aServiceThatCannotSearch_data();
     void aServiceThatCannotSearch();
     void anotherServiceThatCannotSearch();
+    void aPicture();
+    void withoutTheSwitchThereIsNoPicture();
+    void whatADojoDoesNotHave();
+    void everyRequestHasOneReply();
+    void aServiceThatTakesNoPictures_data();
+    void aServiceThatTakesNoPictures();
     void anAgentThatCannotUseTheFolder();
     void aServiceThatIsNotThere();
     void theAgentGoesDuringAnAnswer();
@@ -627,6 +633,145 @@ void TestAgent::anotherServiceThatCannotSearch()
     QTRY_COMPARE_WITH_TIMEOUT(m_agent->heardOf("start").size(), 3, 5000);
     QVERIFY(!m_agent->heardOf("start").last().contains("maySearchWeb"));
     QVERIFY(!m_talk->maySearchWeb());
+}
+
+void TestAgent::aPicture()
+{
+    m_agent->canTakePictures = true;
+    begin();
+    QSignalSpy wanted(m_talk.get(), &AgentTalk::pictureWanted);
+    QVERIFY(m_talk->canTakePictures());
+    QVERIFY(!m_talk->mayTakePictures());
+    const auto start = m_agent->heardOf("start").first();
+    QCOMPARE(start["mayTakePictures"], QJsonValue(false));
+    QVERIFY(start["instructions"].toString().contains("May take pictures"));
+    m_talk->setMayTakePictures(true);
+    askAndWait();
+    QCOMPARE(m_agent->heardOf("permit").size(), 1);
+    QCOMPARE(m_agent->heardOf("permit").first(), QJsonObject({{"type", "permit"}, {"mayTakePictures", true}}));
+    QVERIFY(!m_talk->mayChangeFiles());
+
+    m_agent->request("r1", "picture", {{"at", "pump_2"}});
+    QTRY_COMPARE(wanted.size(), 1);
+    QCOMPARE(wanted[0][0].toString(), "r1");
+    QCOMPARE(wanted[0][1].toJsonObject()["at"], QJsonValue("pump_2"));
+    QCOMPARE(m_talk->pictures(), 0);
+    m_talk->givePicture("r1", {{"mime", "image/jpeg"}, {"data", "abc"}});
+    QCOMPARE(m_talk->pictures(), 1);
+    QTRY_COMPARE(m_agent->replyTo("r1"),
+                 QJsonObject({{"type", "reply"}, {"request", "r1"}, {"mime", "image/jpeg"}, {"data", "abc"}}));
+    // None is none
+    m_agent->request("r2", "picture");
+    QTRY_COMPARE(wanted.size(), 2);
+    m_talk->givePicture("r2", {{"failed", "notFound"}});
+    QCOMPARE(m_talk->pictures(), 1);
+    QTRY_COMPARE(m_agent->replyTo("r2")["failed"], QJsonValue("notFound"));
+    m_agent->sentence("That is a pump.");
+    m_agent->end();
+    QTRY_COMPARE(m_talk->phase(), AgentTalk::Resting);
+    // They are of this question
+    QCOMPARE(m_talk->pictures(), 1);
+    askAndWait();
+    QCOMPARE(m_talk->pictures(), 0);
+}
+
+void TestAgent::withoutTheSwitchThereIsNoPicture()
+{
+    m_agent->canTakePictures = true;
+    begin();
+    QSignalSpy wanted(m_talk.get(), &AgentTalk::pictureWanted);
+    askAndWait();
+    m_agent->request("r1", "picture");
+    QTRY_COMPARE(m_agent->replyTo("r1")["failed"], QJsonValue("notAllowed"));
+    QVERIFY(m_agent->replyTo("r1")["message"].toString().contains("May take pictures"));
+    QCOMPARE(wanted.size(), 0);
+    // On while it writes, and off while one is taken: that one does not go
+    m_talk->setMayTakePictures(true);
+    m_agent->request("r2", "picture");
+    QTRY_COMPARE(wanted.size(), 1);
+    m_talk->setMayTakePictures(false);
+    m_talk->givePicture("r2", {{"data", "secret"}});
+    QTRY_COMPARE(m_agent->replyTo("r2")["failed"], QJsonValue("notAllowed"));
+    QVERIFY(!m_agent->replyTo("r2").contains("data"));
+    QCOMPARE(m_talk->pictures(), 0);
+}
+
+void TestAgent::whatADojoDoesNotHave()
+{
+    m_agent->canTakePictures = true;
+    begin();
+    m_talk->setMayTakePictures(true);
+    QSignalSpy wanted(m_talk.get(), &AgentTalk::pictureWanted);
+    askAndWait();
+    m_agent->request("r1", "a cup of tea");
+    QTRY_COMPARE(m_agent->replyTo("r1")["failed"], QJsonValue("unknown"));
+    QCOMPARE(wanted.size(), 0);
+}
+
+void TestAgent::everyRequestHasOneReply()
+{
+    m_agent->canTakePictures = true;
+    begin();
+    m_talk->setMayTakePictures(true);
+    QSignalSpy wanted(m_talk.get(), &AgentTalk::pictureWanted);
+    askAndWait();
+    const QString old = m_agent->id();
+    // The same one twice
+    m_agent->request("r1", "picture");
+    m_agent->request("r1", "picture");
+    m_agent->request("r2", "picture");
+    QTRY_COMPARE(wanted.size(), 2);
+    // Stopped while they are taken, and what comes of them is not sent
+    m_talk->stop();
+    QTRY_COMPARE(m_agent->heardOf("reply").size(), 2);
+    QCOMPARE(m_agent->replyTo("r1")["failed"], QJsonValue("over"));
+    QCOMPARE(m_agent->replyTo("r2")["failed"], QJsonValue("over"));
+    m_talk->givePicture("r1", {{"data", "late"}});
+    // For a question that is stopped, and one nobody asked
+    m_agent->request("r3", "picture");
+    m_agent->request("r4", "picture", {{"id", "q99"}});
+    QTRY_COMPARE(m_agent->heardOf("reply").size(), 4);
+    QCOMPARE(m_agent->replyTo("r3")["failed"], QJsonValue("over"));
+    QCOMPARE(m_agent->replyTo("r4")["failed"], QJsonValue("over"));
+    // Nothing about a question comes after its end
+    askAndWait();
+    m_agent->request("r5", "picture");
+    QTRY_COMPARE(wanted.size(), 3);
+    m_agent->end();
+    QTRY_COMPARE(m_talk->phase(), AgentTalk::Resting);
+    m_talk->givePicture("r5", {{"data", "late"}});
+    askAndWait();
+    QCOMPARE(m_agent->heardOf("reply").size(), 4);
+    QCOMPARE(m_talk->pictures(), 0);
+    // Without a name there is nothing to answer
+    m_agent->request("", "picture");
+    m_agent->sentence("Yes.");
+    QTRY_COMPARE(m_talk->answer(), "Yes. ");
+    QCOMPARE(wanted.size(), 3);
+}
+
+void TestAgent::aServiceThatTakesNoPictures_data()
+{
+    QTest::addColumn<bool>("said");
+    QTest::newRow("says so") << true;
+    QTest::newRow("says nothing") << false;
+}
+
+void TestAgent::aServiceThatTakesNoPictures()
+{
+    QFETCH(bool, said);
+    if (said)
+        m_agent->canTakePictures = false;
+    begin();
+    m_talk->setMayTakePictures(true);
+    QVERIFY(!m_talk->mayTakePictures());
+    askAndWait();
+    QCOMPARE(m_agent->heardOf("permit").size(), 0);
+    const auto start = m_agent->heardOf("start").first();
+    QVERIFY(!start.contains("mayTakePictures"));
+    // To the letter what it was told before there were pictures
+    QCOMPARE(start["instructions"].toString(), AgentTalk::instructionsFor(m_dir->filePath("one/Sandbox.qml")));
+    QVERIFY(!start["instructions"].toString().contains("picture"));
 }
 
 void TestAgent::anAgentThatCannotUseTheFolder()

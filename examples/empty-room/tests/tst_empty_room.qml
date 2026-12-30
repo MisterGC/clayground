@@ -2,12 +2,14 @@
 //
 // The empty room (#789): what its list names stands in it, a part with a mistake
 // takes nothing else away, every example of agent.md loads as a part, and what is
-// made for a hand can be operated by the mouse and by a trigger.
+// made for a hand can be operated by the mouse and by a trigger. What sounds is
+// heard from where it stands (#802), but by nobody here: CLAY_SOUND_MUTE is set.
 
 import QtQuick
 import QtQuick3D
 import QtTest
 import Clayground.Common
+import Clayground.Sound
 import Clayground.Text
 import "../kit"
 import ".."
@@ -36,9 +38,12 @@ Item {
                 signal moved()
             }
             property QtObject locomotion: QtObject {
+                property Node origin: Node { parent: headset }
                 function headScenePosition() { return Qt.vector3d(5, 160, 250); }
             }
             property bool encodesColors: false
+            property bool tracking: true
+            property Node head: Node { parent: headset }
             property var answer: null
             function rayPick(from, direction) { return answer; }
         }
@@ -49,10 +54,21 @@ Item {
     Component { id: buttonComponent; PushButton { property int clicks: 0; onClicked: ++clicks } }
     Component { id: carryComponent; Carry { Model { objectName: "Load"; source: "#Cube" } } }
     Component { id: handsComponent; Hands {} }
+    Component { id: recorderComponent; SpeechRecorder {} }
+    Component { id: playerComponent; SfxPlayer { recipe: ({ layers: [{ source: "sine", length: 50 }] }) } }
 
     TestCase {
         name: "EmptyRoom"
         when: windowShown
+
+        // The first sound opens the output. What a machine without a sound device
+        // or a library says to that, it says once, and here nothing fails for it.
+        function initTestCase() {
+            const player = createTemporaryObject(playerComponent, top);
+            player.play();
+            verify(player.playing);
+            wait(100);
+        }
 
         // But for Qt's own word that this platform draws no 3D
         function init() { failOnWarning(/^(?!.*(QSGRendererInterface|QRhi))/); }
@@ -197,6 +213,11 @@ Item {
             const look = node => {
                 if (node instanceof Model && node.source.toString().startsWith("#"))
                     verify(node.pickable, data.tag + ": " + node.source + " " + node.objectName);
+                if (node instanceof Sound3D) {
+                    compare(node.error, "");
+                    compare(node.sounding, node.on, "what goes on and on has begun by itself");
+                    compare(node.loudness, 0, "nobody is in this room");
+                }
                 for (const child of node.children) look(child);
             };
             look(part);
@@ -206,7 +227,7 @@ Item {
         function test_there_is_an_example_for_everything() {
             const all = examples().join("\n");
             for (const what of ["#Cube", "#Sphere", "#Cylinder", "#Cone", "Box3D", "Poly3D", "Line3D", "Sign", "NumberAnimation",
-                                "FrameAnimation", "DynamicRigidBody", "PushButton", "Toggle", "Slide", "Carry", "Gauge", "Plot2D"])
+                                "FrameAnimation", "DynamicRigidBody", "PushButton", "Toggle", "Slide", "Carry", "Sound3D", "Gauge", "Plot2D"])
                 verify(all.includes(what + (what[0] === "#" ? '"' : " ")), what);
         }
 
@@ -221,6 +242,134 @@ Item {
             tryVerify(() => ball.position.y > 10, 1000);
             tower.destroy();
             wait(0);
+        }
+
+        // ------------------------------------------------ what sounds
+
+        function frogIn(room) {
+            const file = Qt.createComponent(Qt.resolvedUrl("parts/Frog.qml"));
+            compare(file.errorString(), "");
+            const frog = file.createObject(room);
+            verify(frog);
+            return frog;
+        }
+
+        function test_a_sound_goes_on_or_is_played_once() {
+            const r = room(["Frog"]), frog = r.parts.Frog;
+            verify(frog.hum.sounding);
+            verify(!frog.croak.sounding);
+            const hands = handsOn(frog.button);
+            hands.take("mouse", eye, towards(0, 0, 0));
+            hands.letGo("mouse");
+            verify(frog.croak.sounding, "from a button");
+            tryVerify(() => !frog.croak.sounding, 5000);
+            wait(700);
+            verify(frog.hum.sounding, "longer than its recipe lasts");
+            frog.hum.play();
+            verify(frog.hum.sounding);
+            frog.hum.on = false;
+            verify(!frog.hum.sounding);
+            frog.hum.on = true;
+            verify(frog.hum.sounding);
+        }
+
+        function test_in_a_window_it_is_heard_from_its_place() {
+            const s = createTemporaryObject(sandboxComponent, top);
+            const frog = frogIn(s.room);
+            const stand = (x, z, turned) => { s.yaw = 0; s.pitch = 0; s.walker.placeHead(Qt.vector3d(x, 0, z), turned); };
+            frog.position = Qt.vector3d(0, 165, 0);
+            stand(0, 300, 0);
+            tryVerify(() => frog.hum.loudness > 0 && Math.abs(frog.hum.pan) < 0.01, 1000);
+            let before = frog.hum.loudness;
+            for (const z of [200, 120]) {
+                stand(0, z, 0);
+                tryVerify(() => frog.hum.loudness > before + 0.05, 1000, "nearer is louder, at " + z);
+                before = frog.hum.loudness;
+            }
+            stand(-300, 0, 0);
+            tryVerify(() => frog.hum.pan > 0.95, 1000, "I am to the left of it");
+            stand(300, 0, 0);
+            tryVerify(() => frog.hum.pan < -0.95, 1000);
+            s.yaw = 90;
+            tryVerify(() => Math.abs(frog.hum.pan) < 0.05, 1000, "I look at it");
+            frog.position = Qt.vector3d(300, 165, -300);
+            tryVerify(() => frog.hum.pan > 0.95, 1000, "it has gone to my right");
+            stand(2000, 0, 0);
+            tryCompare(frog.hum, "loudness", 0, 1000);
+            frog.destroy();
+            wait(0);
+        }
+
+        // As XrStage takes a scene over, see below
+        function test_in_a_headset_it_is_heard_from_its_place() {
+            const r = room([]);
+            const headset = createTemporaryObject(headsetComponent, scene);
+            const frog = frogIn(r);
+            wait(100);
+            compare(frog.hum.loudness, 0, "nobody is here yet");
+            r.parent = headset;
+            // The head is at 5, 160, 250, see headsetComponent
+            frog.position = Qt.vector3d(-300, 160, 250);
+            tryVerify(() => frog.hum.pan < -0.95 && frog.hum.loudness > 0.3, 1000);
+            const off = frog.hum.loudness;
+            headset.head.eulerRotation = Qt.vector3d(0, 90, 0);
+            tryVerify(() => Math.abs(frog.hum.pan) < 0.05, 1000, "the head turned");
+            headset.locomotion.origin.eulerRotation = Qt.vector3d(0, 90, 0);
+            tryVerify(() => frog.hum.pan > 0.95, 1000, "and the room with it");
+            frog.position = Qt.vector3d(-100, 160, 250);
+            tryVerify(() => frog.hum.loudness > off + 0.1, 1000);
+            r.parent = scene;
+            frog.destroy();
+            wait(0);
+        }
+
+        function test_it_is_quiet_while_somebody_speaks() {
+            const s = createTemporaryObject(sandboxComponent, top);
+            const frog = frogIn(s.room);
+            tryVerify(() => frog.hum.loudness > 0, 1000);
+            const recorder = createTemporaryObject(recorderComponent, top);
+            verify(recorder.start());
+            compare(frog.hum.loudness, 0);
+            verify(frog.hum.sounding);
+            recorder.cancel();
+            verify(frog.hum.loudness > 0);
+            frog.destroy();
+            wait(0);
+        }
+
+        function test_a_mistake_in_a_sound_is_told() {
+            ignoreWarning(/empty-room: a sound is silent - .*lenght/);
+            const r = room(["RedBall", "Hoarse"]);
+            compare(Object.keys(r.parts), ["RedBall", "Hoarse"], "the thing stands there");
+            compare(r.mistakes.length, 0);
+            tryVerify(() => r.silent.length === 1);
+            compare(r.silent[0].name, "Hoarse");
+            const names = [];
+            const look = node => { if (node.objectName) names.push(node.objectName); for (const c of node.children) look(c); };
+            look(r);
+            const told = names.filter(n => n.startsWith("Mistake in Hoarse: sound: "));
+            compare(told.length, 1, names.join(", "));
+            verify(told[0].includes("lenght") && told[0].length <= 100, told[0]);
+            const voice = r.parts.Hoarse.voice;
+            verify(!voice.sounding);
+            voice.field = "length";
+            verify(voice.sounding, "it begins as soon as it can");
+            tryVerify(() => r.silent.length === 0);
+        }
+
+        function test_a_recipe_that_is_none_is_told_data() {
+            return [
+                { tag: "without round brackets", name: "Brackets", says: /round brackets/ },
+                { tag: "a list", name: "List", says: /round brackets/ },
+                { tag: "none at all", name: "Mute", says: /no recipe/ },
+            ];
+        }
+        function test_a_recipe_that_is_none_is_told(data) {
+            ignoreWarning(/empty-room: a sound is silent - /);
+            const r = room([data.name]);
+            tryVerify(() => r.silent.length === 1);
+            compare(r.silent[0].name, data.name);
+            verify(data.says.test(r.silent[0].reason), r.silent[0].reason);
         }
 
         // ------------------------------------------------ by hand

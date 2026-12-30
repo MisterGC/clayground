@@ -13,6 +13,7 @@
     \li \l SampleInstrument - PCM sample playback with loop points and root note
     \li \l SongPlayer - Plays a \c .song.json pattern file against instruments
     \li \l SfxPlayer - Plays a \c .sfx.json effect recipe, with variation, live or rendered offline
+    \li \l SoundPlace - From which side a sound comes and how loud, by where it and the listener are
     \li \l SpeechRecorder - Records what somebody says while a button is held
     \li \l SpeechPlayer - Plays a voice and says whether it came to its end
     \li \l SpeechState - Whether something records or plays speech, and the volume of the device
@@ -577,6 +578,52 @@
 */
 
 /*!
+    \qmltype SoundPlace
+    \inqmlmodule Clayground.Sound
+    \brief From which side somebody hears a sound, and how loud, by where it
+    is and where they are.
+
+    Plays nothing itself: give \l pan and \l loudness to an \l SfxPlayer that
+    is \c placed, or to a \l SpeechPlayer.
+
+    \code
+    SoundPlace {
+        id: place
+        position: dragon.scenePosition
+        listenerPosition: camera.scenePosition
+        listenerRotation: camera.sceneRotation
+        reach: 2000
+    }
+    SfxPlayer { source: "roar.sfx.json"; placed: true; pan: place.pan; volume: place.loudness }
+    \endcode
+
+    \qmlproperty vector3d SoundPlace::position
+    Where the sound is.
+
+    \qmlproperty vector3d SoundPlace::listenerPosition
+    Where the listener is, in the same space.
+
+    \qmlproperty quaternion SoundPlace::listenerRotation
+    Which way the listener looks. Without a turn that is along \c -z with
+    \c +y up, as a camera does.
+
+    \qmlproperty real SoundPlace::reach
+    How far off the sound is heard, in the units of the places. Default 1000.
+
+    \qmlproperty real SoundPlace::distance
+    How far the listener is from the sound.
+
+    \qmlproperty real SoundPlace::pan
+    -1 for the left side to 1 for the right one. In front and behind are both
+    0. Close to the sound, within 3 % of the reach, it goes towards 0: whoever
+    stands in it has it on both ears.
+
+    \qmlproperty real SoundPlace::loudness
+    1 up to a tenth of the reach, then falling with the square root of the
+    distance, and 0 at the reach.
+*/
+
+/*!
     \qmltype SfxPlayer
     \inqmlmodule Clayground.Sound
     \brief Plays an effect recipe (\c .sfx.json) with variation, and renders
@@ -623,6 +670,14 @@
     \qmlproperty url SfxPlayer::source
     Path to a \c .sfx.json recipe. Sample files in it are relative to it.
 
+    \qmlproperty var SfxPlayer::recipe
+    The recipe written in the QML, an object with the fields of a
+    \c .sfx.json file. While there is one, \l source is not read. Another
+    one is taken as a hot reload is: a loop goes on with it, and one with a
+    mistake leaves the last good one. The round brackets in
+    \c{({ layers: [...] })} are needed: without them QML takes the braces for
+    code, and anything but an object is told as a mistake in \l error.
+
     \qmlproperty bool SfxPlayer::loaded
     True once the recipe parsed and its samples loaded.
 
@@ -648,6 +703,16 @@
 
     \qmlproperty real SfxPlayer::pan
     -1 (left) .. +1 (right), added to each layer's own pan. Default 0.
+
+    \qmlproperty bool SfxPlayer::placed
+    When true, the effect is heard from the side that \l pan says as a thing
+    beside the listener is: later, weaker and duller in the far ear. A
+    layer's own pan is not heard then. \l pan and \l volume are followed
+    without a click while it plays; \l SoundPlace works them out. Holds from
+    the next \l play() on. Default false.
+
+    \qmlproperty bool SfxPlayer::playing
+    True from \l play() until the last layer has ended, or until \l stop().
 
     \qmlproperty string SfxPlayer::bus
     The bus the layers mix into: \c "sfx" (default), \c "music" or

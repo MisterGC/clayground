@@ -203,6 +203,53 @@ void takeModel(Nearest& nearest, QObject* node)
     nearest.take(at);
 }
 
+// Along the axes of the scene, around everything it was given
+struct Box
+{
+    QVector3D low, high;
+    bool any = false;
+
+    void take(const QVector3D& place)
+    {
+        for (int i = 0; i < 3; ++i) {
+            low[i] = any ? qMin(low[i], place[i]) : place[i];
+            high[i] = any ? qMax(high[i], place[i]) : place[i];
+        }
+        any = true;
+    }
+    void takeModel(QObject* node)
+    {
+        const auto bounds = boundsOf(node);
+        if (!bounds)
+            return;
+        const auto transform = node->property("sceneTransform").value<QMatrix4x4>();
+        for (int corner = 0; corner < 8; ++corner)
+            take(transform.map(QVector3D(corner & 1 ? bounds->high.x() : bounds->low.x(),
+                                         corner & 2 ? bounds->high.y() : bounds->low.y(),
+                                         corner & 4 ? bounds->high.z() : bounds->low.z())));
+    }
+};
+
+// `visit` gets each thing with this name, and all that is a part of it
+void walkThings(QObject* scene, const QQmlEngine* engine, const QString& name,
+                const std::function<void(QObject* thing, const QList<QObject*>& parts)>& visit)
+{
+    if (!scene || name.isEmpty())
+        return;
+    const auto isIn = [&](QObject* node) { return isPart(node, engine); };
+    walkNodes(scene, isIn, [&](QObject* node) {
+        if (node->objectName() != name)
+            return true;
+        QList<QObject*> parts{node};
+        walkNodes(node, isIn, [&](QObject* part) {
+            parts << part;
+            return true;
+        });
+        visit(node, parts);
+        return true;
+    });
+}
+
 } // namespace
 
 QStringList thingNames(QObject* scene, const QQmlEngine* engine)
@@ -229,22 +276,35 @@ QStringList thingNames(QObject* scene, const QQmlEngine* engine)
 std::optional<QVector3D> nearestOn(QObject* scene, const QQmlEngine* engine, const QString& name, const QVector3D& to)
 {
     Nearest nearest{to};
-    if (!scene || name.isEmpty())
-        return std::nullopt;
-    const auto isIn = [&](QObject* node) { return isPart(node, engine); };
-    walkNodes(scene, isIn, [&](QObject* node) {
-        if (node->objectName() != name)
-            return true;
+    walkThings(scene, engine, name, [&](QObject* thing, const QList<QObject*>& parts) {
         Nearest here{to};
-        takeModel(here, node);
-        walkNodes(node, isIn, [&](QObject* part) {
+        for (QObject* part : parts)
             takeModel(here, part);
-            return true;
-        });
-        nearest.take(here.at.value_or(node->property("scenePosition").value<QVector3D>()));
-        return true;
+        nearest.take(here.at.value_or(thing->property("scenePosition").value<QVector3D>()));
     });
     return nearest.at;
+}
+
+std::optional<QVector3D> middleOf(QObject* scene, const QQmlEngine* engine, const QString& name, const QVector3D& to)
+{
+    std::optional<QVector3D> middle;
+    float far = std::numeric_limits<float>::max();
+    walkThings(scene, engine, name, [&](QObject* thing, const QList<QObject*>& parts) {
+        Nearest here{to};
+        Box box;
+        for (QObject* part : parts) {
+            takeModel(here, part);
+            box.takeModel(part);
+        }
+        // What draws nothing is where it is
+        const auto place = thing->property("scenePosition").value<QVector3D>();
+        here.take(here.at.value_or(place));
+        if (here.far >= far)
+            return;
+        far = here.far;
+        middle = box.any ? (box.low + box.high) / 2 : place;
+    });
+    return middle;
 }
 
 std::optional<QVector3D> seenAt(QQuickItem* view, const QPointF& pixel, const QQmlEngine* engine)

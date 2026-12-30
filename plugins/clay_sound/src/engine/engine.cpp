@@ -130,6 +130,24 @@ Reverb* Engine::sendReverb(int id)
     return s ? &s->reverb : nullptr;
 }
 
+int Engine::addPlace()
+{
+    places_.push_back(std::make_unique<PlacedNotes>());
+    return static_cast<int>(places_.size()) - 1;
+}
+
+void Engine::removePlace(int id)
+{
+    if (id < 0 || static_cast<size_t>(id) >= places_.size()) return;
+    places_[id].reset();
+}
+
+Place* Engine::place(int id) const
+{
+    if (id < 0 || static_cast<size_t>(id) >= places_.size() || !places_[id]) return nullptr;
+    return &places_[id]->place;
+}
+
 void Engine::renderOffline(float* out, int frames)
 {
     if (frames <= 0) return;
@@ -171,7 +189,7 @@ void Engine::renderStereo(float* out, int frames)
             }
         }
         voices_.push_back({instId, std::move(voice), f.ev.pan, f.ev.gainStage,
-                           f.ev.send, f.ev.sendEcho});
+                           f.ev.send, f.ev.sendEcho, f.ev.place});
     }
 
     // Render each voice into a per-pass scratch buffer so we can apply
@@ -182,6 +200,8 @@ void Engine::renderStereo(float* out, int frames)
     bool busUsed[kBusCount] = {};
     for (auto& send : sends_)
         if (send) send->echoFed = send->reverbFed = false;
+    for (auto& placed : places_)
+        if (placed) placed->fed = false;
     // A buffer's first use in a pass clears it.
     auto clearOnce = [n](std::vector<float>& buf, bool& used) {
         if (used) return;
@@ -203,6 +223,19 @@ void Engine::renderStereo(float* out, int frames)
         std::fill_n(scratch_.begin(), frames, 0.0f);
         av.voice->render(scratch_.data(), frames, bufStart);
 
+        // A product of ones is one, so a centred voice at full gain
+        // adds its samples unscaled, as the mono mix did.
+        const float g = inst->gain() * gainStage(av.gainStage);
+        if (place(av.place)) {
+            PlacedNotes& placed = *places_[av.place];
+            placed.bus = inst->bus();
+            if (static_cast<int>(placed.in.size()) < frames) placed.in.resize(frames);
+            if (!placed.fed) std::fill_n(placed.in.begin(), frames, 0.0f);
+            placed.fed = true;
+            for (int i = 0; i < frames; ++i) placed.in[i] += scratch_[i] * g;
+            continue;
+        }
+
         const int b = static_cast<int>(inst->bus());
         std::vector<float>& mix = busMix_[b];
         if (!busUsed[b]) {
@@ -212,9 +245,6 @@ void Engine::renderStereo(float* out, int frames)
         }
         float pl = 1.0f, pr = 1.0f;
         panGains(std::clamp(inst->pan() + av.pan, -1.0f, 1.0f), pl, pr);
-        // A product of ones is one, so a centred voice at full gain
-        // adds its samples unscaled, as the mono mix did.
-        const float g = inst->gain() * gainStage(av.gainStage);
         const float gl = g * pl;
         const float gr = g * pr;
         for (int i = 0; i < frames; ++i) {
@@ -226,6 +256,16 @@ void Engine::renderStereo(float* out, int frames)
             feed(send->reverbIn, send->reverbFed, gl, gr);
             if (av.sendEcho) feed(send->echoIn, send->echoFed, gl, gr);
         }
+    }
+
+    // Each place adds what is heard of its notes to their bus, and a moment
+    // more after the last one, until the far ear has heard it too.
+    for (auto& placed : places_) {
+        if (!placed || (!placed->fed && !placed->place.ringing())) continue;
+        const int b = static_cast<int>(placed->bus);
+        clearOnce(busMix_[b], busUsed[b]);
+        placed->place.process(placed->fed ? placed->in.data() : nullptr,
+                              busMix_[b].data(), frames, sampleRate_);
     }
 
     // Each send adds its echo and its reverb to its bus. A send with an

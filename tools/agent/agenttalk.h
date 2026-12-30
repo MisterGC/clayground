@@ -73,6 +73,16 @@ public:
     void setMaySearchWeb(bool may);
     bool maySearchWeb() const { return m_link.maySearchWeb(); }
     bool canSearchWeb() const { return m_link.canSearchWeb(); }
+    // And this (#798), with a service that asks for no pictures. Off, it is at
+    // once: none is taken, and one that is being taken does not go.
+    void setMayTakePictures(bool may);
+    bool mayTakePictures() const { return m_link.mayTakePictures(); }
+    bool canTakePictures() const { return m_link.canTakePictures(); }
+    // The answer to pictureWanted(): the fields of the reply, with `data` in it for
+    // a picture and `failed` for none
+    void givePicture(const QString& request, const QJsonObject& picture);
+    // How many the agent got for the last question
+    int pictures() const { return m_pictures; }
 
     Phase phase() const { return m_phase; }
     // Whether some of the answer is still to be turned into sound
@@ -88,14 +98,19 @@ public:
     // Which service is not there, and why; empty when both are
     QString missing() const;
 
-    // `searches` for an agent that can search the web
-    static QString instructionsFor(const QString& sandbox, bool searches = false);
+    // What every agent is told at least
+    static QString instructionsFor(const QString& sandbox);
     // A sentence as it is said: no marks of Markdown, in pieces that are not
     // too long
     static QStringList spoken(const QString& sentence);
 
 signals:
     void changed();
+    // The agent wants to see the scene, and may: `wish` says from where, as the
+    // manual has it. Each wants one givePicture().
+    void pictureWanted(const QString& request, const QJsonObject& wish);
+    // The agent has changed a file, and the scene will show it in a moment
+    void fileChanged();
     // The next piece of the answer, after all before it, and what the agent
     // points at from then on, by its name; empty for nothing new (#763)
     void sound(const QByteArray& wav, const QString& pointsTo);
@@ -103,12 +118,13 @@ signals:
     void hushed();
 
 private:
-    static QString instructions(const QString& sandbox, const QString& own, bool searches);
+    static AgentLink::Instructions instructions(const QString& sandbox);
     static QString ownInstructions(const QString& sandbox);
     void go(Phase phase);
     void understood(const SpeechService::Heard& heard, const QString& language, const QString& asker,
                     const QJsonValue& pointsAt);
     void sayNext();
+    void refusePicture(const QString& request);
     QString voice() const;
 
     AgentSettings m_settings;
@@ -128,6 +144,7 @@ private:
     QQueue<Piece> m_toSay;
     QString m_pointsTo;         // marked, and nothing is said about it yet
     QStringList m_things;
+    int m_pictures = 0;
     bool m_saying = false;
     bool m_silent = false;      // the rest of this answer has no sound
     bool m_first = false;       // no sound of this answer yet
