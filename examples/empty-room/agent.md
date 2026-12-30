@@ -377,7 +377,8 @@ comes out, a mouth or a crater. It is heard from that side and gets louder the n
 - **"Mistake in Volcano: sound: ..."** in the names of the scene is a thing that stands there and is silent,
   as there is a mistake in a `recipe`.
 
-A `recipe` is a stack of `layers` that sound together. There are no sound files: make every sound of these.
+A `recipe` is a stack of `layers` that sound together: `recipe: ({ layers: [ ... ] })`, with the round
+brackets. There are no sound files: make every sound of these.
 
 | Field of a layer | Meaning |
 |---|---|

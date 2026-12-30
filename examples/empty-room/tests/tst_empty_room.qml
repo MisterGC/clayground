@@ -357,6 +357,21 @@ Item {
             tryVerify(() => r.silent.length === 0);
         }
 
+        function test_a_recipe_that_is_none_is_told_data() {
+            return [
+                { tag: "without round brackets", name: "Brackets", says: /round brackets/ },
+                { tag: "a list", name: "List", says: /round brackets/ },
+                { tag: "none at all", name: "Mute", says: /no recipe/ },
+            ];
+        }
+        function test_a_recipe_that_is_none_is_told(data) {
+            ignoreWarning(/empty-room: a sound is silent - /);
+            const r = room([data.name]);
+            tryVerify(() => r.silent.length === 1);
+            compare(r.silent[0].name, data.name);
+            verify(data.says.test(r.silent[0].reason), r.silent[0].reason);
+        }
+
         // ------------------------------------------------ by hand
 
         // Hands whose ray meets the first model of a handle

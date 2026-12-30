@@ -16,7 +16,9 @@ Node {
     property real volume: 1             // 0 to 1
     property real reach: 1000           // how far off it is heard, in centimetres
     readonly property bool sounding: player.playing
-    readonly property string error: player.error
+    // Why it is silent, or ""
+    readonly property string error: player.recipe === undefined ? "it has no recipe" : player.error
+    onErrorChanged: if (_ready) _tell()
 
     // Once. A sound that goes on and on does so anyway.
     function play() {
@@ -76,12 +78,11 @@ Node {
         // Quiet while somebody speaks into this device: a volcano beside them
         // would be in their question to the agent
         volume: sound._heard && !SpeechState.recording ? sound.volume * place.loudness : 0
-        onErrorChanged: if (sound._ready) sound._tell()
     }
 
     function _tell() {
-        if (player.error !== "")
-            console.warn("empty-room: a sound is silent - " + player.error);
-        if (_room) _room.tellSound(sound, player.error);
+        if (error !== "")
+            console.warn("empty-room: a sound is silent - " + error);
+        if (_room) _room.tellSound(sound, error);
     }
 }
