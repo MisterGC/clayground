@@ -79,6 +79,8 @@ private slots:
     void aChangedConnectionIsNone();
     void theServerIsGoneAndBack();
     void theSessionGoesOnWithoutTheServer();
+    void whatTheServerSaysLaterChangesNothing_data();
+    void whatTheServerSaysLaterChangesNothing();
     void nobodyIsThereYet();
     void theDigitsAreTaken();
     void theWiFiAsksNobodyOutside_data();
@@ -393,6 +395,58 @@ void TestSessionInternet::theSessionGoesOnWithoutTheServer()
     anna->close();
     QTRY_VERIFY2_WITH_TIMEOUT(ben->notice().contains("has ended the session"), qPrintable(ben->notice()), 10000);
     QCOMPARE(ben->phase(), GuestSession::Searching);
+}
+
+// It has brought the two together, and has no more say in it
+void TestSessionInternet::whatTheServerSaysLaterChangesNothing_data()
+{
+    QTest::addColumn<QJsonObject>("message");
+    QTest::newRow("ERROR") << QJsonObject{{"type", "ERROR"}, {"payload", QJsonObject{{"msg", "no"}}}};
+    QTest::newRow("ID-TAKEN") << QJsonObject{{"type", "ID-TAKEN"}, {"payload", QJsonObject{{"msg", "no"}}}};
+    QTest::newRow("OPEN") << QJsonObject{{"type", "OPEN"}};
+    QTest::newRow("EXPIRE") << QJsonObject{{"type", "EXPIRE"}, {"src", name()}};
+    QTest::newRow("REJECT") << QJsonObject{{"type", "REJECT"}, {"payload", QJsonObject{{"reason", "no"}}}};
+}
+
+void TestSessionInternet::whatTheServerSaysLaterChangesNothing()
+{
+    QFETCH(QJsonObject, message);
+    const auto anna = host();
+    QTRY_VERIFY_WITH_TIMEOUT(m_server->has(name()), 10000);
+    const auto ben = guest();
+    QTRY_COMPARE_WITH_TIMEOUT(ben->phase(), GuestSession::Asking, 15000);
+    ben->agree();
+    QTRY_COMPARE_WITH_TIMEOUT(ben->phase(), GuestSession::Inside, 15000);
+    const auto stands = [](const Session& session) {
+        const auto* net = session.room()->property("net").value<QObject*>();
+        // Connected, and not in an error either
+        return net->property("connected").toBool() && net->property("status").toInt() == 2;
+    };
+    QVERIFY(stands(*anna) && stands(*ben));
+    // Another one after each connection, so nobody was out for a moment either
+    const auto connection = [&ben] {
+        auto* net = ben->room()->property("net").value<QObject*>();
+        QVariant ends;
+        QMetaObject::invokeMethod(net, "connectionFingerprints", Q_RETURN_ARG(QVariant, ends),
+                                  Q_ARG(QVariant, net->property("hostId")));
+        return ends.toString();
+    };
+    const QString first = connection();
+    QVERIFY(!first.isEmpty());
+
+    m_server->sayToAll(message);
+    // Longer than a host waits before it asks the server again
+    QTest::qWait(HostSession::kAgainMs + 1500);
+    QVERIFY(stands(*anna));
+    QVERIFY(stands(*ben));
+    QCOMPARE(connection(), first);
+    QCOMPARE(ben->phase(), GuestSession::Inside);
+    QCOMPARE(ben->notice(), QString());
+    QVERIFY2(anna->line().contains("Here: Ben") && !anna->line().contains("meeting server"), qPrintable(anna->line()));
+    const QString before = ben->source().state().value("version").toString();
+    write("import QtQuick\nItem { width: 5 }\n");
+    anna->share(m_dir->filePath("room/Sandbox.qml"));
+    QTRY_VERIFY_WITH_TIMEOUT(ben->source().state().value("version").toString() != before, 15000);
 }
 
 void TestSessionInternet::nobodyIsThereYet()

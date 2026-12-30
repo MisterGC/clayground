@@ -157,6 +157,9 @@ void PeerJSSignaling::onWsMessage(const std::string &message)
     qDebug() << "PeerJSSignaling: Message type:" << type;
 
     if (type == "OPEN") {
+        // Once for each connection to the server
+        if (connected_)
+            return;
         // Server acknowledged our connection - NOW we're ready
         qDebug() << "PeerJSSignaling: Server acknowledged connection, signaling ready";
         connected_ = true;

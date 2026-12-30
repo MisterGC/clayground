@@ -56,6 +56,12 @@ int MeetingServer::asked()
     return m_asked;
 }
 
+void MeetingServer::sayToAll(const QJsonObject& message)
+{
+    for (auto* client : std::as_const(m_clients))
+        client->sendTextMessage(QString::fromUtf8(QJsonDocument(message).toJson(QJsonDocument::Compact)));
+}
+
 bool MeetingServer::knows(const QString& code) const
 {
     for (int i = 0; i + 8 <= code.size(); ++i)

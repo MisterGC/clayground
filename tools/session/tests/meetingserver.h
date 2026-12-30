@@ -35,6 +35,8 @@ public:
     // Somebody else has this one
     void take(const QString& id) { m_taken.insert(id); }
     void giveBack(const QString& id) { m_taken.remove(id); }
+    // A message of its own to everybody who is connected to it
+    void sayToAll(const QJsonObject& message);
 
     // How often anybody has asked it anything, or the STUN server
     int asked();

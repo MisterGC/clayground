@@ -937,6 +937,12 @@ void ClayNetwork::onSignalingError(const QString &error)
         return;
     }
     qWarning() << "ClayNetwork: Signaling error:" << error;
+    // The network stands without the server. When the connection to it is lost,
+    // that is said by onSignalingDisconnected.
+    if (connected_) {
+        idTaken_ = false;
+        return;
+    }
     status_ = Error;
     emit statusChanged();
     emit attemptFailed(std::exchange(idTaken_, false) ? attempt::codeTaken() : attempt::noServer(), error);

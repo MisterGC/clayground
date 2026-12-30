@@ -124,7 +124,8 @@ if(BUILD_TESTING AND NOT (ANDROID OR IOS OR EMSCRIPTEN))
         add_executable(tst_session_internet tests/tst_session_internet.cpp)
         target_link_libraries(tst_session_internet PRIVATE claysession claysession_meeting Qt6::Test)
         add_dependencies(tst_session_internet clay_qml_modules)
-        # Three, so that none is long: the way in, who cheats, and no way in
+        # Four, so that none is long: the way in, who cheats, no way in, and a
+        # server that goes on talking
         add_test(NAME session_internet COMMAND tst_session_internet
             aSessionComesAbout anotherCodeOpensNothing theWiFiAsksNobodyOutside settingsThatAreNone)
         add_test(NAME session_internet_cheated COMMAND tst_session_internet
@@ -132,7 +133,8 @@ if(BUILD_TESTING AND NOT (ANDROID OR IOS OR EMSCRIPTEN))
             aChangedConnectionIsNone)
         add_test(NAME session_internet_trouble COMMAND tst_session_internet
             theServerIsGoneAndBack theSessionGoesOnWithoutTheServer nobodyIsThereYet theDigitsAreTaken)
-        set_tests_properties(session_internet session_internet_cheated session_internet_trouble PROPERTIES
+        add_test(NAME session_internet_later COMMAND tst_session_internet whatTheServerSaysLaterChangesNothing)
+        set_tests_properties(session_internet session_internet_cheated session_internet_trouble session_internet_later PROPERTIES
             LABELS "network;integration;tools;plugins/clay_network"
             ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software;QT_FORCE_STDERR_LOGGING=1"
             TIMEOUT 180)

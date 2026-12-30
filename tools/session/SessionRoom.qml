@@ -77,7 +77,12 @@ QtObject {
             if (!connected) room._takeAllOut();
         }
         onMessageReceived: (from, data) => room.session.heard(from, data)
-        on_AttemptFailed: (reason, message) => room.session.failed(reason, message)
+        on_AttemptFailed: (reason, message) => {
+            if (connected) return;
+            room.session.failed(reason, message);
+            // What is left of this try would be in the way of the next one
+            if (room.session.overInternet) leave();
+        }
         on_JoinerFailed: room.session.missed()
         onAcceptingJoinsChanged: if (room.session.overInternet && room.session.hosting) room.session.reachable(acceptingJoins)
         onPeerStatsChanged: room._measure()
