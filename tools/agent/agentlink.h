@@ -3,6 +3,8 @@
 
 #include "agentsettings.h"
 
+#include <QHash>
+#include <QJsonObject>
 #include <QJsonValue>
 #include <QObject>
 #include <QSet>
@@ -10,7 +12,6 @@
 #include <QStringList>
 #include <QTimer>
 
-class QJsonObject;
 class QWebSocket;
 
 // The connection to the agent's service (#761). What the two say to each other
@@ -26,6 +27,18 @@ public:
     static constexpr int kProtocol = 1;
     // For the first message of a service that was reached
     static constexpr int kPatienceMs = 5000;
+    // Of one message, either way
+    static constexpr qsizetype kMostMessage = 1024 * 1024;
+
+    // What a conversation begins with: always the first and the last, and between
+    // them what is only for an agent that can do it
+    struct Instructions
+    {
+        QString general;
+        QString web;
+        QString pictures;
+        QString scene;
+    };
 
     explicit AgentLink(const AgentSettings& settings, QObject* parent = nullptr);
     ~AgentLink() override;
@@ -35,9 +48,8 @@ public:
     // Why not, for a person to read
     QString why() const { return m_why; }
 
-    // A new conversation, which knows nothing of the one before. An agent that
-    // can search the web is told the second instructions instead.
-    void begin(const QString& instructions, const QString& searching, const QString& folder);
+    // A new conversation, which knows nothing of the one before
+    void begin(const Instructions& instructions, const QString& folder);
     // From the next question on, and the conversation goes on
     void setMayChangeFiles(bool may);
     bool mayChangeFiles() const { return m_may; }
@@ -46,6 +58,10 @@ public:
     void setMaySearchWeb(bool may);
     bool maySearchWeb() const { return m_maySearch; }
     bool canSearchWeb() const { return m_canSearch; }
+    // And for pictures of the scene (#798), which the service asks for
+    void setMayTakePictures(bool may);
+    bool mayTakePictures() const { return m_mayPicture; }
+    bool canTakePictures() const { return m_canPicture; }
 
     // The language they chose, by its English name, or empty for as spoken. The
     // instructions say it. It is no part of a question: what a service makes of
@@ -61,6 +77,13 @@ public:
                 const QStringList& things = {}, const QString& language = {});
     void stop(const QString& id);
 
+    // The answer to requested(), once for each. False when nothing went: the
+    // question it was for is over.
+    bool reply(const QString& request, const QJsonObject& answer);
+    // The same when there is nothing to give: `failed` is one word for the service,
+    // `why` is for the agent to read
+    void refuse(const QString& request, const QString& failed, const QString& why);
+
 signals:
     void changed();
     // "thinking", "writing", "changing" or "searching"
@@ -70,6 +93,9 @@ signals:
     void fileChanged(const QString& id, const QString& path);
     // `result` is "answered", "stopped" or "failed", then with `why`
     void ended(const QString& id, const QString& result, const QString& why);
+    // The service wants something of the Dojo for this question (#798): `what` it
+    // is, and all of the message, which says more about it
+    void requested(const QString& id, const QString& request, const QString& what, const QJsonObject& wish);
     // The agent may change files and cannot
     void cannotChangeFiles(const QString& why);
 
@@ -85,16 +111,18 @@ private:
     QTimer m_patience;
     bool m_there = false;
     QString m_why;
-    QString m_instructions;
-    QString m_searching;
+    Instructions m_instructions;
     QString m_folder;
     bool m_may = false;
     bool m_canSearch = false;
     bool m_maySearch = false;
+    bool m_canPicture = false;
+    bool m_mayPicture = false;
     bool m_wanted = false;      // a conversation, as soon as the service is there
     bool m_talks = false;       // there is one, or it was asked for
     int m_count = 0;
     QSet<QString> m_open;       // asked, and not ended
+    QHash<QString, QString> m_requests; // not replied to, and the question of each
     bool m_asked = false;       // something, in this conversation
     QStringList m_told;         // the names this conversation knows
     QString m_language;

@@ -45,6 +45,16 @@ About searching the web:
 - Never put names, places, numbers or other text from the files of the scene into a search, unless they said it in the question.
 )";
 
+const char* const kAboutPictures = R"(
+About pictures of the scene:
+
+- You can ask for a picture of the scene: of what they see at this moment, or from a place you choose. You may do so only while the switch "May take pictures" under the scene is on. When you need one and may not, say that this switch allows it.
+- When you have changed how something looks, look at it before you say that it is done, from a place where the change shows. When something is wrong, repair it.
+- When you want to see a thing whole, go far enough away and look at it by its name.
+- A figure in the picture that stands there and does nothing else is you. Others in it are people who look at the scene.
+- Do not describe a picture unless they ask what is in it.
+)";
+
 double seconds(const QElapsedTimer& since)
 {
     return since.elapsed() / 1000.0;
@@ -85,8 +95,20 @@ AgentTalk::AgentTalk(const AgentSettings& settings, QObject* parent)
             m_toSay << Piece{piece, std::exchange(m_pointsTo, {})};
         sayNext();
     });
-    connect(&m_link, &AgentLink::fileChanged, this, [](const QString&, const QString& path) {
+    connect(&m_link, &AgentLink::fileChanged, this, [this](const QString&, const QString& path) {
         qInfo().noquote() << "agent: changed" << path;
+        emit fileChanged();
+    });
+    connect(&m_link, &AgentLink::requested, this, [this](const QString& id, const QString& request, const QString& what,
+                                                         const QJsonObject& wish) {
+        if (id != m_id)
+            m_link.refuse(request, QStringLiteral("over"), QStringLiteral("The question was stopped."));
+        else if (what != QLatin1String("picture"))
+            m_link.refuse(request, QStringLiteral("unknown"), QStringLiteral("This Dojo cannot give that."));
+        else if (!mayTakePictures())
+            refusePicture(request);
+        else
+            emit pictureWanted(request, wish);
     });
     connect(&m_link, &AgentLink::ended, this, [this](const QString& id, const QString& result, const QString& why) {
         if (id != m_id)
@@ -114,22 +136,21 @@ void AgentTalk::enter(const QString& sandbox)
         forget();
     }
     m_sandbox = sandbox;
-    const QString own = ownInstructions(sandbox);
-    m_link.begin(instructions(sandbox, own, false), instructions(sandbox, own, true), QFileInfo(sandbox).absolutePath());
+    m_link.begin(instructions(sandbox), QFileInfo(sandbox).absolutePath());
 }
 
-QString AgentTalk::instructionsFor(const QString& sandbox, bool searches)
+QString AgentTalk::instructionsFor(const QString& sandbox)
 {
-    return instructions(sandbox, ownInstructions(sandbox), searches);
+    const auto all = instructions(sandbox);
+    return all.general + all.scene;
 }
 
-QString AgentTalk::instructions(const QString& sandbox, const QString& own, bool searches)
+AgentLink::Instructions AgentTalk::instructions(const QString& sandbox)
 {
-    QString out = QString::fromUtf8(kInstructions);
-    if (searches)
-        out += QString::fromUtf8(kAboutTheWeb);
-    out += QStringLiteral("\nThe scene that is shown is the file %1.\n").arg(QFileInfo(sandbox).fileName());
-    return own.isEmpty() ? out : out + QStringLiteral("\nWhoever made the scene says about it:\n\n") + own;
+    QString scene = QStringLiteral("\nThe scene that is shown is the file %1.\n").arg(QFileInfo(sandbox).fileName());
+    if (const QString own = ownInstructions(sandbox); !own.isEmpty())
+        scene += QStringLiteral("\nWhoever made the scene says about it:\n\n") + own;
+    return {QString::fromUtf8(kInstructions), QString::fromUtf8(kAboutTheWeb), QString::fromUtf8(kAboutPictures), scene};
 }
 
 QString AgentTalk::ownInstructions(const QString& sandbox)
@@ -184,6 +205,33 @@ void AgentTalk::setMaySearchWeb(bool may)
     emit changed();
 }
 
+void AgentTalk::setMayTakePictures(bool may)
+{
+    if (m_link.mayTakePictures() == may)
+        return;
+    m_link.setMayTakePictures(may);
+    qInfo().noquote() << "agent:" << (mayTakePictures() ? "may take pictures of the scene" : "may not take pictures of the scene");
+    emit changed();
+}
+
+void AgentTalk::givePicture(const QString& request, const QJsonObject& picture)
+{
+    if (!mayTakePictures()) {
+        refusePicture(request);
+        return;
+    }
+    if (m_link.reply(request, picture) && picture.contains("data")) {
+        ++m_pictures;
+        emit changed();
+    }
+}
+
+void AgentTalk::refusePicture(const QString& request)
+{
+    m_link.refuse(request, QStringLiteral("notAllowed"),
+                  QStringLiteral("You may not take pictures: the switch \"May take pictures\" under the scene is off."));
+}
+
 QString AgentTalk::missing() const
 {
     QStringList out;
@@ -230,6 +278,7 @@ void AgentTalk::forget()
     m_written.clear();
     m_notice.clear();
     m_settingsNotice.clear();
+    m_pictures = 0;
     emit changed();
 }
 
