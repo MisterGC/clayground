@@ -28,6 +28,8 @@ add_library (${PROJECT_NAME} STATIC
     carrier.cpp
     carrier.h
     commit.cpp
+    cpace.cpp
+    cpace.h
     livesource.cpp
     livesource.h
     notetalk.cpp
