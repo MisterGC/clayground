@@ -189,6 +189,12 @@ target_link_libraries(tst_loader_session PRIVATE
     Qt6::QuickWidgets
     Qt6::Widgets
 )
+# What a session over the internet meets at (#796), and what one on the Wi-Fi
+# has to leave alone
+if(TARGET claysession_meeting)
+    target_link_libraries(tst_loader_session PRIVATE claysession_meeting)
+    target_compile_definitions(tst_loader_session PRIVATE CLAY_MEETING_SERVER)
+endif()
 add_dependencies(tst_loader_session clayliveloader clay_qml_modules)
 add_test(NAME loader_session COMMAND tst_loader_session)
 # Real connections, held against the clock, as the other network tests. All
@@ -200,6 +206,25 @@ set_tests_properties(loader_session PROPERTIES
     PROCESSORS 3
     TIMEOUT 360
 )
+# The same over the internet, in three parts beside each other: saves and who
+# gets in, heads, hands and pointers, and notes
+if(TARGET claysession_meeting)
+    add_test(NAME loader_session_internet COMMAND tst_loader_session
+        aFriendSeesEverySave aSaveWithAnErrorReachesNobody nothingRunsBeforeTheAnswer aWrongCodeOpensNothing
+        whoCannotProveTheCodeIsNoHost whoLeavesKeepsNothing theHostEndsIt theHostComesBack
+        anotherHostWithTheCodeIsAskedAbout theDoorAloneIsNotEnough anotherVersionIsSaid)
+    add_test(NAME loader_session_internet_people COMMAND tst_loader_session
+        eachSeesWhereTheOtherIs everybodyStaysWhereTheyStand aBeamFromAHeadset aBeamIsGoneWithTheConnection twoWhoPointAreToldApart)
+    add_test(NAME loader_session_internet_notes COMMAND tst_loader_session
+        notesGoBothWays theLaterOfTwoChangesWins whoComesLaterGetsTheNotes aNoteThatIsWrittenOutlivesTheConnection
+        whoProvesNothingHasNoNotes theNotesAreThoseOfTheSharedSandbox aSceneHasNoMoreNotesThanItMay)
+    set_tests_properties(loader_session_internet loader_session_internet_people loader_session_internet_notes PROPERTIES
+        LABELS "network;integration;plugins/clay_network;tools/session"
+        ENVIRONMENT "CLAY_SESSION_TEST_OVER=internet;QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software;CLAY_SOUND_MUTE=1;QT_DISABLE_SHADER_DISK_CACHE=1;QT_FORCE_STDERR_LOGGING=1"
+        PROCESSORS 3
+        TIMEOUT 240
+    )
+endif()
 # The others are in the picture, with the platform's own graphics
 add_test(NAME loader_session_drawn COMMAND tst_loader_session theOtherIsDrawn aWholeBuilding
     aBeamFromAHeadset aBeamFromAWindow aNoteByMouseAndKeyboard)
@@ -377,6 +402,7 @@ if(TARGET clayagent_scripted AND TARGET ClayXr)
         claysession
         clayagent
         clayagent_scripted
+        claysession_meeting
         Qt6::Core
         Qt6::Test
         Qt6::Quick
@@ -412,6 +438,15 @@ if(TARGET clayagent_scripted AND TARGET ClayXr)
     set_tests_properties(loader_session_agent loader_session_agent_character loader_session_agent_place loader_session_agent_choices loader_session_agent_text loader_session_no_agent PROPERTIES
         LABELS "network;integration;tools/agent;tools/xr-live;tools/session;plugins/clay_network;plugins/clay_sound;plugins/clay_xr"
         ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software;CLAY_SOUND_MUTE=1;QT_DISABLE_SHADER_DISK_CACHE=1;QT_FORCE_STDERR_LOGGING=1"
+        PROCESSORS 3
+        TIMEOUT 240
+    )
+    # The voice of the agent and the question from the headset over the internet (#796)
+    add_test(NAME loader_session_agent_internet COMMAND tst_session_agent
+        askedInAHeadsetAndHeardByAll theQuestionSaysWhatTheHeadsetPointsAt)
+    set_tests_properties(loader_session_agent_internet PROPERTIES
+        LABELS "network;integration;tools/agent;tools/xr-live;tools/session;plugins/clay_network;plugins/clay_sound;plugins/clay_xr"
+        ENVIRONMENT "CLAY_SESSION_TEST_OVER=internet;QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software;CLAY_SOUND_MUTE=1;QT_DISABLE_SHADER_DISK_CACHE=1;QT_FORCE_STDERR_LOGGING=1"
         PROCESSORS 3
         TIMEOUT 240
     )

@@ -34,6 +34,8 @@ Node {
     readonly property var parts: _parts
     // Why the others are not: [{ name, reason }]
     readonly property var mistakes: _mistakes
+    // Those that are there with a mistake in a sound, in the same way
+    readonly property var silent: _silent
 
     // ---------------------------------------------------- whoever is in it
 
@@ -56,6 +58,18 @@ Node {
             const shown = room.headset || room.view;
             return shown ? shown.rayPick(from, direction) : null;
         }
+    }
+
+    // Where the ears are of whoever is in it, for Sound3D: { at, turned } in the
+    // scene, or null while nobody knows.
+    function ears() {
+        if (headset) {
+            const walk = headset.locomotion;
+            return headset.tracking ? { at: walk.headScenePosition(),
+                                        turned: walk.origin.sceneRotation.times(headset.head.rotation) } : null;
+        }
+        const camera = view ? view.camera : null;
+        return camera ? { at: camera.scenePosition, turned: camera.sceneRotation } : null;
     }
 
     // What is pointed at has the place in its name while that is the floor: a
@@ -165,6 +179,28 @@ Node {
         _mistakes = wrong;
     }
 
+    // From a Sound3D: why it is silent, or "". Later, as it says so while its part
+    // is still being made.
+    property var _silent: []
+    property var _told: []
+    function tellSound(sound, reason) {
+        _told.push({ sound: sound, reason: reason });
+        Qt.callLater(_hearOfSounds);
+    }
+    function _hearOfSounds() {
+        const of = _silent.filter(s => s.sound);
+        for (const told of _told.splice(0)) {
+            let part = told.sound;
+            while (part && part.parent !== stand) part = part.parent;
+            const name = Object.keys(_parts).find(n => _parts[n] === part);
+            const known = of.findIndex(s => s.sound === told.sound);
+            if (known >= 0) of.splice(known, 1);
+            if (name && told.reason !== "")
+                of.push({ name: name, sound: told.sound, reason: "sound: " + told.reason });
+        }
+        if (of.length > 0 || _silent.length > 0) _silent = of;
+    }
+
     // "RedBall" is said "Red ball"
     function _spoken(name) {
         const words = name.replace(/_/g, " ").replace(/([a-z0-9])([A-Z])/g, "$1 $2").trim().toLowerCase();
@@ -178,7 +214,7 @@ Node {
     // What is wrong stands to the left of where people begin, a place that agent.md
     // keeps free. The name says it to an agent, in the 100 letters it is told.
     Repeater3D {
-        model: room._mistakes
+        model: room._mistakes.concat(room._silent)
         Node {
             id: sign
             required property var modelData
@@ -197,7 +233,9 @@ Node {
                     Text {
                         id: text
                         anchors { fill: parent; margins: 20 }
-                        text: sign.modelData.name + " is left out, it has a mistake:\n" + sign.modelData.reason
+                        text: sign.modelData.name + (sign.modelData.sound ? " is silent, there is a mistake in its "
+                                                                          : " is left out, it has a mistake:\n")
+                              + sign.modelData.reason
                         color: "white"
                         font.pixelSize: 34
                         wrapMode: Text.Wrap

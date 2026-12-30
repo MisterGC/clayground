@@ -15,6 +15,7 @@
 
 #include "bus.h"
 #include "bus_effects.h"
+#include "place.h"
 #include "scheduler.h"
 #include "snes_output.h"
 #include <atomic>
@@ -116,6 +117,15 @@ public:
     Echo*   sendEcho(int id);
     Reverb* sendReverb(int id);
 
+    // A place is where a set of notes is heard from (a SfxPlayer that is
+    // `placed`). A note names one through NoteEvent::place: it then plays
+    // from there instead of through its instrument's pan and its own, on
+    // its instrument's bus, and feeds no send. Ids are never reused; a note
+    // naming a removed or unknown place plays as without one.
+    int    addPlace();
+    void   removePlace(int id);
+    Place* place(int id) const;
+
     // A gain stage is a volume a set of notes shares, whatever
     // instrument plays them (a SongPlayer's volume). A note names one
     // through NoteEvent::gainStage; its gain is read on every mix pass,
@@ -140,6 +150,14 @@ private:
         int gainStage = -1;
         int send = -1;
         bool sendEcho = false;
+        int place = -1;
+    };
+
+    struct PlacedNotes {
+        Place place;
+        Bus bus = Bus::Sfx;             // of the instrument that rang last
+        std::vector<float> in;          // mono, the notes heard from there
+        bool fed = false;               // per pass
     };
 
     struct Send {
@@ -170,6 +188,7 @@ private:
     // unique_ptr so the atomics stay put when the vector grows.
     std::vector<std::unique_ptr<std::atomic<float>>> gainStages_;
     std::vector<std::unique_ptr<Send>> sends_;  // sparse: nullptr after remove
+    std::vector<std::unique_ptr<PlacedNotes>> places_;  // the same
 };
 
 } // namespace clay::sound

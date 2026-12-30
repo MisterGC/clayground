@@ -1,11 +1,12 @@
 // (c) Clayground Contributors - MIT License, see "LICENSE" file
 //
-// What the two ears of somebody hear of a voice beside them (#763). Three
-// things tell a side: the far ear hears it a moment later, weaker, and dull,
-// as the head is in between. Plain arithmetic, so a test needs no device.
+// A voice as the two ears of somebody hear it who has it beside them (#763),
+// see engine/ears.h. Plain arithmetic, so a test needs no device.
 
 #ifndef CLAY_SOUND_EAR_MIXER_H
 #define CLAY_SOUND_EAR_MIXER_H
+
+#include "engine/ears.h"
 
 #include <QByteArray>
 
@@ -29,9 +30,6 @@ std::optional<Mono> readWav(const QByteArray &wav);
 class EarMixer
 {
 public:
-    // How much later the far ear hears what is right beside the head
-    static constexpr double FAR_SECONDS = 0.00065;
-
     EarMixer(Mono voice, int outputRate);
 
     // Fills left and right in turn. `pan` is -1 for the left side to 1 for the
@@ -47,13 +45,7 @@ private:
     Mono voice_;
     double step_;           // of the voice's samples for each one that goes out
     double at_ = 0.0;
-    float follow_;
-    float dull_;
-    float pan_ = 0.0f;
-    float volume_ = 0.0f;
-    bool begun_ = false;
-    float left_ = 0.0f;     // what the dull ear heard last
-    float right_ = 0.0f;
+    Ears ears_;
 };
 
 } // namespace clay::sound

@@ -94,8 +94,8 @@ Rectangle {
                     text: modelData
                     onPicked: {
                         if (modelData === "\u2190") board.typed = board.typed.slice(0, -1);
-                        // Twelve, and the number of the host's address
-                        else if (board.typed.length < 15) board.typed += modelData;
+                        // Six and twelve, for a session over the internet
+                        else if (board.typed.length < 18) board.typed += modelData;
                     }
                 }
             }
@@ -103,7 +103,8 @@ Rectangle {
         Button {
             objectName: "find"
             x: 440; y: 532; width: 390
-            enabled: board.typed.length >= 12
+            // Twelve, with up to three for the number of the host's address
+            enabled: (board.typed.length >= 12 && board.typed.length <= 15) || board.typed.length === 18
             text: "Find it"
             onPicked: board.entered(board.typed)
         }

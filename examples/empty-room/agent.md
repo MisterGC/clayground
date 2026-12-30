@@ -59,6 +59,7 @@ and how you point at it. Without one, the root is called like its file.
 - Light and shadow are there. Add a light only when it is a lamp, a `PointLight` with
   `brightness` of 1 to 5 and no shadow, and only a few.
 - Use only what these examples import. There is no network, no file and no camera in a part.
+- No sound but by `Sound3D`: anything else is heard from everywhere and from nowhere.
 - Colours by name or as `"#e0483d"`. The room is light, so take full colours and no white.
 - A headset draws the scene 72 times a second: stay below some 200 models in all. For many
   equal things use one `Repeater3D`.
@@ -355,6 +356,213 @@ Node {
             materials: PrincipledMaterial { baseColor: "#2f9e62"; roughness: 0.5 }
         }
     }
+}
+```
+
+## Sounds
+
+A `Sound3D` from `import "../kit"` sounds from where it stands: put it into the thing, where the sound
+comes out, a mouth or a crater. It is heard from that side and gets louder the nearer somebody comes.
+
+| It has | |
+|---|---|
+| `recipe` | what it sounds like, see below |
+| `play()` | plays it once, for instance in the `onClicked` of a `PushButton` |
+| `on` | while `true` it goes on and on: `true` for a sea, `power.on` for a machine with a `Toggle` |
+| `reach` | how far off it can still be heard, 1000: a frog 800, a dinosaur 2000, a volcano 4000 |
+| `volume` | 0 to 1, for a sound that is too loud |
+
+- Take one `Sound3D` for each sound. For a sound now and then take a `Timer` that calls `play()`.
+- Give a sound to what people expect one from, or when they ask for one. Only one or two may go on
+  and on in the whole room, and quietly.
+- **"Mistake in Volcano: sound: ..."** in the names of the scene is a thing that stands there and is silent,
+  as there is a mistake in a `recipe`.
+
+A `recipe` is a stack of `layers` that sound together: `recipe: ({ layers: [ ... ] })`, with the round
+brackets. There are no sound files: make every sound of these.
+
+| Field of a layer | Meaning |
+|---|---|
+| `source` | `"sine"`, `"triangle"`, `"square"`, `"sawtooth"` for a tone, `"noise"` for wind, water, fire, breath |
+| `length`, `offset` | how long it lasts, and when it begins, in ms, up to 10000 |
+| `freq` | the tone in Hz |
+| `gain` | loudness in dB, 0 or less: -6 is half |
+| `envelope` | `attack`, `decay`, `release` in ms, `sustain` 0 to 1. A blow has `decay` and `sustain: 0`; what goes on and on has `attack` and `release` of the same length, so that nothing is heard where it begins again |
+| `pitch` | a tone that slides: `start` and `end` in semitones, `time` in ms |
+| `filter` | `type` `"lowpass"` (dull), `"highpass"` or `"bandpass"`, `cutoff` in Hz, `amount` in octaves by which its own `attack`, `decay` and `sustain` open it |
+| `lfo` | trembling: `target` `"pitch"`, `"volume"` or `"cutoff"`, `shape` `"sine"` or `"smooth_random"`, `rate` in Hz, `depth` |
+| `burst` | crackling, croaking, rattling: the layer many times, `count` within `duration`, with a `jitter` |
+| `fm` | metal and bells: `ratio: 2.76`, `index: 4`, `decay`, `sustain: 0` |
+| `drive` | rough and distorted, in dB, 10 to 20 |
+| `vary` | a little different each time: `({ detune: [-2, 2] })` |
+
+Small loudspeakers play next to nothing below 200 Hz, so a deep sound needs something above that, too.
+Any other field is a mistake.
+
+A volcano that rumbles by itself and erupts when a button is pressed:
+
+```qml
+import QtQuick
+import QtQuick3D
+import Clayground.Canvas3D
+import "../kit"
+
+Node {
+    objectName: "Volcano"
+    position: Qt.vector3d(0, 0, -150)
+
+    Model {
+        objectName: "Mountain"
+        source: "#Cone"
+        scale: Qt.vector3d(3, 1.8, 3)
+        pickable: true
+        materials: PrincipledMaterial { baseColor: "#6b4a3a"; roughness: 0.9 }
+    }
+    Model {
+        id: lava
+        objectName: "Lava"
+        property real glow: 0.6
+        source: "#Sphere"
+        y: 172
+        scale: Qt.vector3d(0.4, 0.25, 0.4)
+        pickable: true
+        materials: PrincipledMaterial { baseColor: "#e0483d"; emissiveFactor: Qt.vector3d(lava.glow, lava.glow * 0.3, 0) }
+        SequentialAnimation on glow {
+            id: flash
+            running: false
+            NumberAnimation { to: 3; duration: 80 }
+            NumberAnimation { to: 0.6; duration: 3000 }
+        }
+    }
+
+    Sound3D {
+        y: 172
+        reach: 4000
+        on: true
+        recipe: ({ layers: [
+            { source: "noise", length: 6000, gain: 3, envelope: { attack: 1500, release: 1500 },
+              filter: { type: "lowpass", cutoff: 250 },
+              lfo: { target: "cutoff", shape: "smooth_random", rate: 3, depth: 0.8 } },
+            { source: "noise", length: 20, gain: -4, envelope: { decay: 20, sustain: 0 },
+              filter: { type: "bandpass", cutoff: 1200 },
+              burst: { count: 40, duration: 4400, jitter: { time: 1, gain: 6, cutoff: 1 } } }
+        ] })
+    }
+    Sound3D {
+        id: eruption
+        y: 172
+        reach: 6000
+        recipe: ({ layers: [
+            { source: "noise", length: 3500, gain: -8, drive: 10,
+              envelope: { attack: 20, decay: 3400, sustain: 0, decayCurve: 0.4 },
+              filter: { type: "lowpass", cutoff: 400, amount: 3, decay: 2500, sustain: 0 } },
+            { source: "sine", freq: 110, length: 900, gain: -10, envelope: { attack: 5, decay: 890, sustain: 0 },
+              pitch: { start: 14, end: -7, time: 700 } },
+            { source: "noise", offset: 300, length: 30, gain: -9, envelope: { decay: 30, sustain: 0 },
+              filter: { type: "bandpass", cutoff: 1300 },
+              burst: { count: 50, duration: 3000, density: 0.2, jitter: { time: 1, gain: 9, cutoff: 1.2 } } }
+        ] })
+    }
+
+    Box3D {
+        objectName: "Post"
+        position: Qt.vector3d(0, 0, 220)
+        width: 20; height: 95; depth: 20
+        color: "#8a94a1"
+        useToonShading: true
+        pickable: true
+    }
+    PushButton {
+        objectName: "Eruption button"
+        position: Qt.vector3d(0, 95, 220)
+        text: "Erupt"
+        onClicked: { eruption.play(); flash.restart(); }
+    }
+}
+```
+
+A sea with a switch, a frog that croaks now and then, and a monster that roars:
+
+```qml
+import QtQuick
+import QtQuick3D
+import Clayground.Canvas3D
+import "../kit"
+
+Node {
+    objectName: "Shore"
+
+    Box3D {
+        objectName: "Sea"
+        position: Qt.vector3d(0, 0, -400)
+        width: 800; height: 2; depth: 400
+        color: "#3d7bd9"
+        pickable: true
+        Sound3D {
+            y: 20
+            reach: 4000
+            on: waves.on
+            recipe: ({ layers: [
+                { source: "noise", length: 8000, gain: -1, envelope: { attack: 3000, release: 3000 },
+                  filter: { type: "lowpass", cutoff: 350, amount: 2, attack: 3000, decay: 3500, sustain: 0 } }
+            ] })
+        }
+    }
+
+    Model {
+        objectName: "Frog"
+        source: "#Sphere"
+        position: Qt.vector3d(120, 8, -180)
+        scale: Qt.vector3d(0.2, 0.15, 0.2)
+        pickable: true
+        materials: PrincipledMaterial { baseColor: "#2f9e62"; roughness: 0.5 }
+    }
+    Sound3D {
+        id: croak
+        position: Qt.vector3d(120, 12, -170)
+        reach: 800
+        recipe: ({ variation: { pool: 5 }, layers: [
+            { source: "sawtooth", freq: 420, length: 22, envelope: { attack: 1, decay: 21, sustain: 0 },
+              filter: { type: "bandpass", cutoff: 950, resonance: 0.5 },
+              burst: { count: 14, duration: 340, density: 1.3, jitter: { gain: 2, freq: 0.5 } },
+              vary: { detune: [-2, 2] } }
+        ] })
+    }
+    Timer { interval: 4000; repeat: true; running: true; onTriggered: croak.play() }
+
+    Box3D {
+        objectName: "Monster"
+        position: Qt.vector3d(-200, 0, -200)
+        width: 60; height: 150; depth: 60
+        color: "#7a5bb0"
+        useToonShading: true
+        pickable: true
+        Sound3D {
+            id: roar
+            position: Qt.vector3d(0, 130, 30)
+            reach: 2000
+            recipe: ({ variation: { pool: 4 }, layers: [
+                { source: "sawtooth", freq: 140, length: 1900, gain: -8, drive: 14,
+                  envelope: { attack: 180, release: 900 }, pitch: { start: 5, end: -6, time: 1700 },
+                  filter: { type: "bandpass", cutoff: 600, amount: 1.2, attack: 400, decay: 1400, sustain: 0 },
+                  lfo: { target: "pitch", shape: "smooth_random", rate: 32, depth: 3 }, vary: { detune: [-2, 2] } },
+                { source: "noise", length: 1900, gain: -6, envelope: { attack: 250, release: 1000 },
+                  filter: { type: "bandpass", cutoff: 1100 },
+                  lfo: { target: "volume", shape: "smooth_random", rate: 28, depth: 0.9 } }
+            ] })
+        }
+    }
+
+    Box3D {
+        objectName: "Post"
+        position: Qt.vector3d(0, 0, 60)
+        width: 70; height: 95; depth: 20
+        color: "#8a94a1"
+        useToonShading: true
+        pickable: true
+    }
+    Toggle { id: waves; objectName: "Switch of the sea"; position: Qt.vector3d(-20, 95, 60); text: "Sea"; on: true }
+    PushButton { objectName: "Roar button"; position: Qt.vector3d(20, 95, 60); text: "Roar"; onClicked: roar.play() }
 }
 ```
 

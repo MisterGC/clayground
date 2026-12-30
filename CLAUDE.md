@@ -175,6 +175,8 @@ runtime. `labs/CMakeLists.txt` exists only to register the kits' node suites.
 - `claydojo --share --sbx path/Sandbox.qml` opens a session on the Wi-Fi and
   `claydojo --join` shows it at another computer, with every save that loads;
   `xr_live` joins one from the Quest (`tools/session`, `tools/loader/sessionmode`).
+  With `--internet` it is found at a PeerJS server instead of on the Wi-Fi; tests use
+  the one in `tools/session/tests/meetingserver.*`, never the public one.
   It runs one person's code on another's device: what goes, who gets an answer
   and the question before it are held by `ctest -R session`. An app that links
   `claysession` has to be `DEVELOPMENT`. Manual: `docs/docs/manual/session.md`.

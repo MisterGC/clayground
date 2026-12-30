@@ -311,6 +311,58 @@ var seed = wind.play()                 // pass after pass, until stop()
 var two = wind.renderOffline(seed, 1, 0, 2)  // two passes of the loop
 ```
 
+`playing` is true from `play()` until the last layer has ended, or until
+`stop()`.
+
+A recipe can be written in the QML instead of a file, so that a thing and its
+sound are one component. It takes the same fields, and a mistake in it is told
+in `error` in the same way:
+
+```qml
+SfxPlayer {
+    id: blip
+    recipe: ({ layers: [ { source: "sine", freq: 660, length: 90,
+                           envelope: { decay: 90, sustain: 0 } } ] })
+}
+```
+
+#### A sound that comes from a thing
+
+`SoundPlace` works out from which side somebody hears a thing and how loud, and
+a player that is `placed` plays it that way:
+
+```qml
+SoundPlace {
+    id: place
+    position: dragon.scenePosition
+    listenerPosition: camera.scenePosition
+    listenerRotation: camera.sceneRotation
+    reach: 2000                         // how far off it is heard
+}
+SfxPlayer {
+    id: roar
+    source: "sfx/roar.sfx.json"
+    placed: true
+    pan: place.pan
+    volume: place.loudness
+}
+```
+
+- **The side**: with `placed` the ear on the far side hears the sound 0.65 ms
+  later, 7 dB weaker and duller, as the head is in between - the way a
+  `SpeechPlayer` with `placed` plays a voice. Without it, `pan` turns the far
+  loudspeaker down to silence, which in headphones is a sound inside one ear.
+  In front and behind sound the same.
+- **The loudness** is 1 up to a tenth of the `reach`, falls with the square
+  root of the distance from there, and is 0 at the `reach`.
+- Both can change while it plays, for a thing that moves or a head that turns.
+  They are followed without a click, and heard after what the output has
+  buffered, up to 200 ms.
+- `position` and the two of the listener are plain places in one space, so a
+  2D game can use it, too, and a headset gives the head's.
+- A placed sound is one point: the `pan` of a recipe's layers is not heard.
+- All sounds share one output, so any number of things can sound.
+
 The wheel detent of `demo/sfx/` (lock_picker's, four layers):
 
 ```json

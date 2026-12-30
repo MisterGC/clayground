@@ -49,15 +49,16 @@ QtObject {
 
     property Network _network: Network {
         id: network
-        signalingMode: Network.SignalingMode.Local
+        // Over the internet only where the session is one (#796). Somebody who
+        // joins on the Wi-Fi never gets another code than a LAN's from LanRooms.
+        signalingMode: room.session.overInternet ? Network.SignalingMode.Cloud : Network.SignalingMode.Local
+        signalingUrl: room.session.meetingServer
         // Says the same in every version, or two of them would never find
         // out that they do not fit together
         appId: "org.clayground.session"
         maxNodes: 8
         password: room.session.door
-        // Nobody outside the Wi-Fi is asked for the way: empty would be the
-        // default servers, and one without an address is none
-        iceServers: [{ urls: "" }]
+        iceServers: room.session.iceServers
 
         onNodeJoined: (node) => {
             if (!isHost) return;
@@ -67,6 +68,7 @@ QtObject {
         }
         onNodeLeft: (node) => {
             room._takeOut(node);
+            delete room._pongs[node];
             if (isHost) room.session.nodeWent(node);
         }
         onConnectedChanged: {
@@ -75,6 +77,15 @@ QtObject {
             if (!connected) room._takeAllOut();
         }
         onMessageReceived: (from, data) => room.session.heard(from, data)
+        on_AttemptFailed: (reason, message) => {
+            if (connected) return;
+            room.session.failed(reason, message);
+            // What is left of this try would be in the way of the next one
+            if (room.session.overInternet) leave();
+        }
+        on_JoinerFailed: room.session.missed()
+        onAcceptingJoinsChanged: if (room.session.overInternet && room.session.hosting) room.session.reachable(acceptingJoins)
+        onPeerStatsChanged: room._measure()
         // What refused and what broke off are said here, too, a moment later
         onJoinRefused: (reason, message) => room.session.failed(reason, message)
         onHostLost: (reason, message) => room.session.failed(reason, message)
@@ -85,7 +96,7 @@ QtObject {
     property LanRooms _lanRooms: LanRooms {
         id: lanRooms
         appId: network.appId
-        open: room.session.hosting && network.isHost && network.connected
+        open: room.session.hosting && !room.session.overInternet && network.isHost && network.connected
         code: network.networkId
         // Read by whoever is on the Wi-Fi: no name of a person or a file
         name: room.session.tag
@@ -104,6 +115,7 @@ QtObject {
         function onSay(node, message) { network.sendTo(node, message); }
         function onKnock(code) { network.join(code); }
         function onAskNumber(number) { lanRooms.ask(String(number)); }
+        function onHostAgain() { network.leave(); room._host(); }
         function onHangUp() { network.leave(); }
         function onSceneChanged() { room._openBook(); }
         function onNotesTaken(scene, notes) { room._takeNotes(scene, notes); }
@@ -117,7 +129,23 @@ QtObject {
         if (session.port > 0) lanRooms.port = session.port;
         _portSet = true;
         session.ownNumberIs(lanRooms.ownNumber);
-        if (session.hosting) network.host();
+        if (session.hosting) _host();
+    }
+    function _host() {
+        if (session.overInternet) network._hostAs(session.meetingName);
+        else network.host();
+    }
+
+    // How each connection goes, once: at the third answer to a ping, as the
+    // first ones are held up by all there is to do then
+    property var _pongs: ({})
+    function _measure() {
+        const stats = network.peerStats;
+        for (const node of Object.keys(stats)) {
+            if (stats[node].latency < 0) continue;
+            _pongs[node] = (_pongs[node] || 0) + 1;
+            if (_pongs[node] === 3) session.measured(node, network._routeTo(node), stats[node].latency);
+        }
     }
 
     // --------------------------------------------------------------- the notes
@@ -365,6 +393,7 @@ QtObject {
         one.destroy();
     }
     function _takeAllOut() {
+        _pongs = {};
         for (const node of Object.keys(_shapes)) _takeOut(node);
         _sent = null;
     }

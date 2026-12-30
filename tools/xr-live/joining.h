@@ -11,7 +11,8 @@
 class LiveScene;
 class QQmlEngine;
 
-// Somebody in a headset joins the session of a dojo on the same Wi-Fi (#743):
+// Somebody in a headset joins the session of a dojo on the same Wi-Fi (#743),
+// or over the internet with a code that says so (#796):
 // what the app does when nobody started it over the cable. The stage's board
 // asks for the code and whether the other one's program may run here; the
 // scene is loaded and exchanged as one that comes over the cable.

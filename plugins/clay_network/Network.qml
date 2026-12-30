@@ -1034,6 +1034,22 @@ Item {
     function _releaseNode(nodeId) { _backend.releaseNode(nodeId) }
     function _removeNode(nodeId) { _backend.removeNode(nodeId) }
 
+    // For the same, and not in a browser either (#796): a Cloud host that is
+    // found under this code, why no network came about, and that somebody
+    // found this one and did not get through to it. attempt.h has the reasons.
+    function _hostAs(code) { _backend.hostCode = code; host() }
+    signal _attemptFailed(string reason, string message)
+    signal _joinerFailed(string nodeId)
+    // "local", "direct" or "relay"; empty without a connection to it
+    function _routeTo(nodeId) { return _backend.routeTo(nodeId) }
+
+    Connections {
+        target: _backend
+        ignoreUnknownSignals: true
+        function onAttemptFailed(reason, message) { root._attemptFailed(reason, message) }
+        function onJoinerFailed(nodeId) { root._joinerFailed(nodeId) }
+    }
+
     // Test hook, not API: the sequence entries this node keeps for object
     // states, which despawns free again (net gym, #306)
     function _objectSequenceEntries() {
@@ -1055,6 +1071,8 @@ Item {
         running: root.connectionTimeout > 0 && root.status === Network.Status.Connecting
         onTriggered: {
             root.connectionTimedOut()
+            root._attemptFailed(root.connectionPhase === "signaling" ? "no-server" : "no-connection",
+                                "Connection timed out")
             root.errorOccurred("Connection timed out (" + root.connectionPhase + " phase)")
             root.leave()
         }

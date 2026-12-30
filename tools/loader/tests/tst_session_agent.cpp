@@ -15,6 +15,7 @@
 #include "linesin.h"
 #include "livescene.h"
 #include "mainwindow.h"
+#include "meetingserver.h"
 #include "scriptedservices.h"
 #include "sessionmode.h"
 
@@ -54,7 +55,12 @@
 #include <memory>
 
 namespace {
-const char* kCode = "482913706155";
+// As in tst_session.cpp: over the internet with CLAY_SESSION_TEST_OVER=internet
+bool overInternet()
+{
+    return qEnvironmentVariable("CLAY_SESSION_TEST_OVER") == QLatin1String("internet");
+}
+QByteArray code() { return overInternet() ? "042517482913706155" : "482913706155"; }
 
 // A scene that can be switched, as the manual has it
 const char* kLanguages = "property bool german: true\n"
@@ -419,6 +425,7 @@ private:
     std::unique_ptr<MainWindow> m_window;
     std::unique_ptr<Guest> m_headset;
     std::unique_ptr<Guest> m_other;
+    std::unique_ptr<MeetingServer> m_server;
 };
 
 void TestSessionAgent::init()
@@ -426,7 +433,9 @@ void TestSessionAgent::init()
     m_dir = std::make_unique<QTemporaryDir>();
     // Tests run beside each other, and beside a session somebody has open
     qputenv("CLAY_SESSION_PORT", QByteArray::number(20000 + QRandomGenerator::global()->bounded(20000)));
-    qputenv("CLAY_SESSION_CODE", kCode);
+    qputenv("CLAY_SESSION_CODE", code());
+    m_server = std::make_unique<MeetingServer>();
+    m_server->use();
     qputenv("CLAY_STORAGE_DIR", m_dir->filePath("host-store").toUtf8());
     write(m_dir->filePath("host.wav"), voice(1));
     qputenv("CLAY_MICROPHONE_FILE", m_dir->filePath("host.wav").toUtf8());
@@ -448,6 +457,11 @@ void TestSessionAgent::cleanup()
     m_loader.reset();
     m_agent.reset();
     m_speech.reset();
+    if (overInternet())
+        QVERIFY2(!m_server->knows(QString::fromLatin1(code().right(12))), "the meeting server was told the secret digits");
+    else
+        QVERIFY2(m_server->asked() == 0, "somebody outside the Wi-Fi was asked");
+    m_server.reset();
     QVERIFY2(!logs.contains("cannot do"), logs.right(3000).constData());
 }
 
@@ -457,6 +471,7 @@ void TestSessionAgent::host(Agent agent)
     m_loader->addSandboxes({m_dir->filePath("room/Sandbox.qml")});
     m_loader->setSbxIndex(0);
     m_loader->setShares(true);
+    m_loader->setSharesOverInternet(overInternet());
     m_loader->setSessionName("Anna");
     if (agent == WithAgent) {
         QVERIFY(m_agent->listen());
@@ -477,8 +492,8 @@ void TestSessionAgent::join(const QString& other)
 {
     m_headset = std::make_unique<Guest>("headset", m_dir->filePath("one"), 2);
     m_other = std::make_unique<Guest>(other, m_dir->filePath("two"), 3);
-    m_headset->tell("codeEntered('" + QByteArray(kCode) + "')");
-    m_other->tell(other == "window" ? "code " + QByteArray(kCode) : "codeEntered('" + QByteArray(kCode) + "')");
+    m_headset->tell("codeEntered('" + code() + "')");
+    m_other->tell(other == "window" ? "code " + code() : "codeEntered('" + code() + "')");
     TRY((*m_headset)["asked"].toBool() && (*m_other)["asked"].toBool());
     m_headset->tell("agreed()");
     m_other->tell(other == "window" ? "yes" : "agreed()");
@@ -951,7 +966,7 @@ void TestSessionAgent::theMarkStaysWithTheHeadset()
     m_headset->tell("leaveAsked()");
     TRY(!(*m_headset)["inside"].toBool() && !(*m_headset)["agent"].toBool());
     QTRY_VERIFY(!button("agentHeadset")->isVisible());
-    m_headset->tell("codeEntered('" + QByteArray(kCode) + "')");
+    m_headset->tell("codeEntered('" + code() + "')");
     TRY((*m_headset)["asked"].toBool());
     m_headset->tell("agreed()");
     TRY((*m_headset)["inside"].toBool() && (*m_headset)["agent"].toBool());
@@ -1517,6 +1532,7 @@ void TestSessionAgent::twoHeadsetsWithoutAnAgent()
         m_loader->addSandboxes({m_dir->filePath("room/Sandbox.qml")});
         m_loader->setSbxIndex(0);
         m_loader->setShares(true);
+        m_loader->setSharesOverInternet(overInternet());
         m_loader->setSessionName("Anna");
         QString error;
         m_loader->setAgent(AgentSettings::read(settingsFile(*m_dir, m_agent->port(), m_speech->port()), &error));
@@ -1583,7 +1599,7 @@ void TestSessionAgent::twoHeadsetsWithoutAnAgent()
     one.tell("leaveAsked()");
     TRY(!one["inside"].toBool() && two["people"].toInt() == 1);
     QCOMPARE(one["page"].toString(), "code");
-    one.tell("codeEntered('" + QByteArray(kCode) + "')");
+    one.tell("codeEntered('" + code() + "')");
     TRY(one["asked"].toBool());
     one.tell("agreed()");
     TRY(one["inside"].toBool() && one["version"].toInt() == 2 && one["people"].toInt() == 2 && two["people"].toInt() == 2);

@@ -64,6 +64,7 @@ void applyCliArgsToLoader(QCommandLineParser& parser, ClayLiveLoader& loader)
         loader.setStartPaused(parser.isSet(PAUSED_ARG));
         loader.setXr(parser.isSet(XR_ARG));
         loader.setShares(parser.isSet(SHARE_ARG));
+        loader.setSharesOverInternet(parser.isSet(INTERNET_ARG));
         loader.setJoins(parser.isSet(JOIN_ARG));
         loader.setSessionName(parser.value(AS_ARG));
         if (parser.isSet(AGENT_ARG)) {

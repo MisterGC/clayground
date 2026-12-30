@@ -50,6 +50,10 @@ signals:
     // The host turned this joiner away (a full network) before any data
     // channel existed - a refusal like the handshake's, not a failure (#323)
     void rejected(const QString &reason);
+    // Somebody else has the id at the server; errorOccurred follows
+    void idTaken();
+    // The server has given up on a message for this id: nobody is there
+    void peerMissing(const QString &peerId);
 
 private:
     void onWsOpen();

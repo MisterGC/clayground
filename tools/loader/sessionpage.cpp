@@ -108,7 +108,8 @@ void SessionPage::show(const GuestSession& guest)
                      : phase == GuestSession::Searching ? QStringLiteral("Looking for the session")
                                                         : QStringLiteral("Fetching the scene"));
     m_text->setText(entering ? QStringLiteral("Whoever has the scene starts the Dojo with --share and reads "
-                                              "you the code it shows. Both of you have to be on the same Wi-Fi.")
+                                              "you the code it shows. With twelve digits both of you have to be on "
+                                              "the same Wi-Fi, eighteen go over the internet.")
                     : m_asks ? guest.question()
                              : QStringLiteral("A moment ..."));
     m_code->setVisible(entering);

@@ -154,6 +154,10 @@ Switch on *May change files*, then ask. With `--share` as well you do it
 - **What is made to be used** you press, pull or carry: with the mouse in a window, and with the
   trigger in a headset, where the grip shows you the beam you aim with. It works in a headset that
   joined your session or shows the room through the Dojo.
+- **What is built can make sounds**: a volcano that rumbles, a frog, a machine with a switch. The agent
+  describes the sound itself, no sound file is needed. You hear it from where the thing stands, louder
+  the nearer you come. While the microphone is open, the things are quiet. In a shared session everybody
+  hears what sounds by itself; what a button starts is heard only where it was pressed.
 - **Every change begins all parts anew**: what you had set goes back, and what fell falls again. You
   stay where you are.
 - **In a window** W A S D walk, Q and E turn, dragging looks around, and Space aims a teleport.
@@ -162,7 +166,9 @@ What the agent knows about building is in the room's `agent.md`: the examples in
 so add your own there. How the room looks is at the top of `Room.qml`.
 
 > **Status.** A real agent has built, changed, set in motion and taken away things in it, asked by
-> text and not by voice. It was shown in Meta's simulator; nobody has stood in it in a headset yet.
+> text and not by voice. It has given a dinosaur its roar, a steam engine its puffing and a bird its call,
+> too. Where these are heard from and how loud was measured; nobody has listened to them yet.
+> It was shown in Meta's simulator; nobody has stood in it in a headset yet.
 
 ## The language
 
