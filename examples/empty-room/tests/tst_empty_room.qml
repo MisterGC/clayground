@@ -55,10 +55,20 @@ Item {
     Component { id: carryComponent; Carry { Model { objectName: "Load"; source: "#Cube" } } }
     Component { id: handsComponent; Hands {} }
     Component { id: recorderComponent; SpeechRecorder {} }
+    Component { id: playerComponent; SfxPlayer { recipe: ({ layers: [{ source: "sine", length: 50 }] }) } }
 
     TestCase {
         name: "EmptyRoom"
         when: windowShown
+
+        // The first sound opens the output. What a machine without a sound device
+        // or a library says to that, it says once, and here nothing fails for it.
+        function initTestCase() {
+            const player = createTemporaryObject(playerComponent, top);
+            player.play();
+            verify(player.playing);
+            wait(100);
+        }
 
         // But for Qt's own word that this platform draws no 3D
         function init() { failOnWarning(/^(?!.*(QSGRendererInterface|QRhi))/); }
