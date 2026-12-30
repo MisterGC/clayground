@@ -29,6 +29,8 @@ public:
     void showMayChange(bool may);
     // Not there with a service that cannot search (#768)
     void showMaySearch(bool offered, bool may);
+    // Nor this with one that asks for no pictures (#798)
+    void showMayPicture(bool offered, bool may);
     // These and "as spoken"; `chosen` is the code of one, or empty
     void offerLanguages(const QStringList& languages, const QString& chosen);
     // The button that ends the answer, or takes its text away; none for ""
@@ -43,6 +45,7 @@ public:
 signals:
     void mayChangeAsked(bool may);
     void maySearchAsked(bool may);
+    void mayPictureAsked(bool may);
     // Before the list of them is seen
     void languagesOpened();
     void languagePicked(const QString& language);
@@ -57,6 +60,7 @@ private:
     QLabel* m_line;
     QPushButton* m_may;
     QPushButton* m_search;
+    QPushButton* m_picture;
     QPushButton* m_language;
     QMenu* m_languages;
     QActionGroup* m_oneLanguage;

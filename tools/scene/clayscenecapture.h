@@ -4,6 +4,9 @@
 #include <QImage>
 #include <QRect>
 #include <QString>
+#include <functional>
+
+class QQuickItem;
 
 namespace ClayScene {
 
@@ -30,6 +33,14 @@ struct CaptureResult
 // intersect the rendered image is an error, never a silent clamp - a picture
 // of the wrong thing is worse than no picture.
 CaptureResult capture(const Host& host, const CaptureRequest& request = {});
+
+// The next picture of an item that draws into a texture of its own, a View3D for
+// instance, for a window that QQuickItem::grabToImage() does not work in: that of a
+// VR view counts as not visible (#798). The item has to be drawn, beside what is
+// seen of its window for instance, and by the thread that calls: a VR view and a
+// QQuickWidget do that, a QQuickView does not. `done` comes with the events after
+// it; never when nothing is drawn, or when the item goes before that.
+void readTexture(QQuickItem* item, const std::function<void(const QImage&)>& done);
 
 // Writes a PNG, creating parent directories as needed.
 bool saveImage(const QImage& image, const QString& path, QString* error = nullptr);

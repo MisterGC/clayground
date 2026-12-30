@@ -69,6 +69,8 @@ public:
     // `asked` is the spot they pointed at with their question: it is shown when it
     // is on such a thing (#771). Else the nearest place on one.
     std::optional<QVector3D> find(const QString& name, const std::optional<QVector3D>& asked = {}) const;
+    // The middle of the one that is nearest to `from`, to look at it (#798)
+    std::optional<QVector3D> middleOf(const QString& name, const QVector3D& from) const;
 
 signals:
     void placed();

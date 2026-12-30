@@ -229,6 +229,31 @@ agent searches, the line under the scene says so.
 - **What it finds was written by strangers.** With *May change files* on as well, such a text could
   talk the agent into a change. So keep the folder in git.
 
+## Letting it look at the scene
+
+*May take pictures* lets the agent see the scene and what came of its changes. It is there when the
+agent's service says that it asks for pictures. It is off when the Dojo starts and amber while it is
+on, and it stays on when you go to another sandbox. Switched off, it holds at once: no picture is taken
+from then on, and one that is being taken is not sent.
+
+- **What you see.** When you ask at the window, that is all the sandbox shows in it, also in 2D. The
+  text of the answer and the line under the scene are not in it. When you ask from a headset, the Dojo
+  draws the scene as it is seen from where your head is. In a shared session that is the Dojo's own copy of
+  the scene: what you moved in your headset alone is not moved in the picture.
+- **From a place it chooses**, in a scene with a 3D view: looking at a place, or at the middle of a
+  thing by its name. That is a picture of the 3D scene alone.
+- **You notice nothing of it in your view.** It neither moves nor flickers, as the picture is drawn beside
+  it. The character and the people of a session are in the picture where they stand.
+- **The line under the scene says so**, and in a session the text in the headsets does: *The agent took a
+  picture of the scene*. Until your next question it goes on saying how many there were.
+- **After a change it sees the new scene.** The Dojo waits until the scene is loaded again. When it does
+  not load, the agent gets a picture of the one before and is told that.
+
+A picture is taken by the Dojo's window, so the window must not be minimised.
+
+> **Status.** It was run with a scripted service, at a window, with a headset's app that joined a session,
+> and with `--xr` in Meta's simulator. No model has looked at a picture yet.
+
 ## What the scene says about itself
 
 A text file `agent.md` beside the sandbox's file goes to the agent with the Dojo's own
@@ -265,6 +290,10 @@ until the first sentence was there, and until the end. It does not have what was
 - **The text of your question**, your name, the folder and the instructions go to the agent's
   service. Your name is your login name, or the one after `--as`. Where the service sends
   them is its own matter.
+- **Pictures of the scene** go to the agent's service while *May take pictures* is on, and from there to its
+  model, which may run on somebody else's computer. What is in them goes along: everything the sandbox
+  shows, and in a session the shapes of the others and notes that show at your computer. The Dojo keeps none, writes none to
+  a file, and its log has only their size.
 - **With `--share`** you can also ask from your headset, and
   [everybody hears the answer](../session/#asking-an-agent-together). Their devices talk to your
   Dojo only, never to the two services. With `--join` you have no agent of your own: the sandbox
@@ -282,20 +311,23 @@ the HTTP status 401, and a second program with 409. Otherwise it speaks first, w
 seconds:
 
 ```json
-{"type":"hello","protocol":1,"agent":{"name":"my-agent","model":"some-model","canSearchWeb":true}}
+{"type":"hello","protocol":1,"agent":{"name":"my-agent","model":"some-model","canSearchWeb":true,"canTakePictures":true}}
 ```
 
-`canSearchWeb` says whether the agent can search the web when it is allowed to. Without the
-field it cannot, and the Dojo offers no switch for it.
+`canSearchWeb` says whether the agent can search the web when it is allowed to, and `canTakePictures`
+whether the service asks for [pictures of the scene](#what-the-service-can-ask-for). Without the
+field it does not, and the Dojo offers no switch for it, says nothing about it and is as it was before
+there was one.
 
 **From the Dojo:**
 
 | `type` | Fields | Meaning |
 |---|---|---|
-| `start` | `instructions`, `folder`, `mayChangeFiles`, `maySearchWeb` | A new conversation that knows nothing of the one before. `folder` is absolute. It can come again before the first question, when the language was changed: that is in the `instructions`. `maySearchWeb` is there only for an agent that can search |
+| `start` | `instructions`, `folder`, `mayChangeFiles`, `maySearchWeb`, `mayTakePictures` | A new conversation that knows nothing of the one before. `folder` is absolute. It can come again before the first question, when the language was changed: that is in the `instructions`. `maySearchWeb` is there only for an agent that can search, and `mayTakePictures` only for a service that asks for pictures |
 | `ask` | `id`, `text`, `asker`, `pointsAt` | A question. The `id` is new for every question. It can come right after `start`. `pointsAt` is what they point at, an object with `name`, `kind` (its type) and `source` (the file it is in), each left out when it is not known. An empty object is something that nothing is known of; without `pointsAt` they point at nothing. When the language they chose is another one than the instructions of this conversation say, an empty line and a line such as `(From now on answer in German.)` follow the question in `text`, once. After that `text` can end in a line of its own in square brackets with the names in the scene, the first time and whenever they are others |
 | `stop` | `id` | The answer to this question is not wanted any more. The conversation goes on |
-| `permit` | `mayChangeFiles` or `maySearchWeb` | From the next question on; the conversation goes on. The one that is left out stays as it is |
+| `permit` | `mayChangeFiles`, `maySearchWeb` or `mayTakePictures` | From the next question on; the conversation goes on. What is left out stays as it is. For pictures it holds at once, and the Dojo itself keeps to it |
+| `reply` | `request`, and what was asked for, or `failed` and `message` | The answer to a [`request`](#what-the-service-can-ask-for) |
 
 **From the service:**
 
@@ -308,6 +340,7 @@ field it cannot, and the Dojo offers no switch for it.
 | `text` | `id`, `text` | A piece of the answer, which can end within a word. All of them in their order are the answer |
 | `sentence` | `id`, `text` | A whole sentence of what came as `text`, to be spoken at once. A name in double square brackets, in `text` and here, is what the character points at with this sentence; the instructions tell the agent so |
 | `changed` | `id`, `path` | A file was changed |
+| `request` | `id`, `request`, `what`, and more for each `what` | The service wants [something of the Dojo](#what-the-service-can-ask-for) while it works on this question |
 | `end` | `id`, `result`, `message` | The question is over: `answered`, `stopped`, or `failed`, and `message` says why |
 | `error` | `message` | A message could not be used |
 
@@ -325,6 +358,53 @@ connects again and sends `start`, and never asks a question a second time. A mes
 < {"type":"text","id":"q1","text":"mp."}
 < {"type":"sentence","id":"q1","text":"That is a pump."}
 < {"type":"end","id":"q1","result":"answered"}
+```
+
+### What the service can ask for
+
+While a question is open the service can ask the Dojo for something. `request` is a name of its own for
+that, a new one each time, and `what` is the thing. The Dojo answers each `request` with one `reply` that
+has the same `request`. Several can be open; the Dojo does them one after the other. After the question's
+`end` there is no `reply` any more, so take that as the end of the wait, too.
+
+A `reply` with `failed` brings nothing. `failed` is one of these words, and `message` says it in a sentence
+that can be given to the agent:
+
+| `failed` | |
+|---|---|
+| `unknown` | This Dojo does not have such a `what`. Older and newer ones have others |
+| `notAllowed` | The switch under the scene is off |
+| `over` | The question was stopped, or there is no such question |
+| `notUnderstood` | A field is not what it has to be |
+| `notFound` | Nothing in the scene has this name |
+| `noScene` | No scene is shown, or one without a 3D view when a place was given |
+| `notThere` | Whoever asked is not in the scene now, their headset has lost the connection for instance. From a place there is a picture |
+| `notDrawn` | The scene was not drawn in time, eight seconds at most |
+
+**`"what": "picture"`** is a picture of the scene.
+
+| Field of the `request` | Meaning |
+|---|---|
+| `from` | The place it is taken from, `[x, y, z]` in the coordinates of the 3D scene. It needs `at`. Left out it is where the eyes of whoever asked are |
+| `at` | What is in its middle: a place, or the name of a thing, as in the question's list of names. `"this"` is where they pointed with their question. Of several things with the name it is the nearest to `from` |
+
+Without either it is what they see at this moment.
+
+| Field of the `reply` | Meaning |
+|---|---|
+| `mime`, `data` | `image/jpeg`, or `image/png` from a Dojo that cannot write that, and the file in base64 |
+| `width`, `height` | Its size. The longer side has 1024 pixels at most |
+| `from`, `way` | Where it was taken from, and the direction it looks in, of length 1. Not there in a scene without a 3D view |
+| `old` | `true` when the last save did not load, and this is the scene from before it |
+
+A picture that would make the message longer than 1 MiB is made smaller. After a `changed` the Dojo waits for the
+scene to be loaded again, or for one and a half seconds when it is not, so send `changed` before the `request`.
+
+```
+< {"type":"request","id":"q1","request":"r1","what":"picture","from":[0,120,300],"at":"pump_2"}
+> {"type":"reply","request":"r1","what":"picture","mime":"image/jpeg","data":"/9j/4AAQ...","width":1024,"height":768,"from":[0,120,300],"way":[0,-0.2,-0.98]}
+< {"type":"request","id":"q1","request":"r2","what":"picture","at":"pump_9"}
+> {"type":"reply","request":"r2","what":"picture","failed":"notFound","message":"Nothing in the scene is called \"pump_9\"."}
 ```
 
 ## What the speech service has to understand

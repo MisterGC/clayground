@@ -432,3 +432,8 @@ std::optional<QVector3D> AgentPresence::find(const QString& name, const std::opt
             return asked;
     return nearest(from);
 }
+
+std::optional<QVector3D> AgentPresence::middleOf(const QString& name, const QVector3D& from) const
+{
+    return ClayScene::middleOf(scene(), m_container->engine(), name, from);
+}

@@ -4,7 +4,6 @@
 
 #include <QFile>
 #include <QJsonDocument>
-#include <QJsonObject>
 #include <QNetworkProxy>
 #include <QNetworkRequest>
 
@@ -26,10 +25,9 @@ AgentLink::AgentLink(const AgentSettings& settings, QObject* parent)
     });
 }
 
-void AgentLink::begin(const QString& instructions, const QString& searching, const QString& folder)
+void AgentLink::begin(const Instructions& instructions, const QString& folder)
 {
     m_instructions = instructions;
-    m_searching = searching;
     m_folder = folder;
     m_wanted = true;
     if (m_there)
@@ -42,7 +40,12 @@ void AgentLink::start()
     m_told.clear();
     m_asked = false;
     m_toldLanguage = m_language;
-    QString instructions = m_canSearch ? m_searching : m_instructions;
+    QString instructions = m_instructions.general;
+    if (m_canSearch)
+        instructions += m_instructions.web;
+    if (m_canPicture)
+        instructions += m_instructions.pictures;
+    instructions += m_instructions.scene;
     if (!m_language.isEmpty())
         instructions += QStringLiteral("\nThey have chosen %1. Answer in %1, also when a question is in another language "
                                        "or has words of one, until a line in round brackets below a question says "
@@ -51,6 +54,8 @@ void AgentLink::start()
                         {"folder", m_folder}, {"mayChangeFiles", m_may}};
     if (m_canSearch)
         message.insert("maySearchWeb", m_maySearch);
+    if (m_canPicture)
+        message.insert("mayTakePictures", m_mayPicture);
     send(message);
 }
 
@@ -84,6 +89,15 @@ void AgentLink::setMaySearchWeb(bool may)
         send({{"type", "permit"}, {"maySearchWeb", may}});
 }
 
+void AgentLink::setMayTakePictures(bool may)
+{
+    if (m_mayPicture == may || !m_canPicture)
+        return;
+    m_mayPicture = may;
+    if (m_there && m_talks)
+        send({{"type", "permit"}, {"mayTakePictures", may}});
+}
+
 QString AgentLink::ask(const QString& text, const QString& asker, const QJsonValue& pointsAt,
                        const QStringList& things, const QString& language)
 {
@@ -115,8 +129,29 @@ QString AgentLink::ask(const QString& text, const QString& asker, const QJsonVal
 
 void AgentLink::stop(const QString& id)
 {
-    if (m_there && m_open.contains(id))
-        send({{"type", "stop"}, {"id", id}});
+    if (!m_there || !m_open.contains(id))
+        return;
+    send({{"type", "stop"}, {"id", id}});
+    // Whoever waits for something is told that it does not come
+    const auto requests = m_requests.keys(id);
+    for (const QString& request : requests)
+        refuse(request, QStringLiteral("over"), QStringLiteral("The question was stopped."));
+}
+
+bool AgentLink::reply(const QString& request, const QJsonObject& answer)
+{
+    if (!m_requests.remove(request))
+        return false;
+    QJsonObject message = answer;
+    message.insert("type", "reply");
+    message.insert("request", request);
+    send(message);
+    return true;
+}
+
+void AgentLink::refuse(const QString& request, const QString& failed, const QString& why)
+{
+    reply(request, {{"failed", failed}, {"message", why}});
 }
 
 void AgentLink::hear(const QString& message)
@@ -146,6 +181,8 @@ void AgentLink::hear(const QString& message)
         m_canSearch = agent["canSearchWeb"].toBool();
         // It may be another service than before
         m_maySearch = m_maySearch && m_canSearch;
+        m_canPicture = agent["canTakePictures"].toBool();
+        m_mayPicture = m_mayPicture && m_canPicture;
         qInfo().noquote() << "agent: connected to" << agent["name"].toString() << agent["model"].toString();
         if (m_wanted)
             start();
@@ -160,6 +197,15 @@ void AgentLink::hear(const QString& message)
         qInfo().noquote() << "agent: no conversation -" << why();
     } else if (type == QLatin1String("error")) {
         qWarning().noquote() << "agent: a message was refused -" << why();
+    } else if (type == QLatin1String("request")) {
+        const QString request = said["request"].toString();
+        if (request.isEmpty() || m_requests.contains(request))
+            return;
+        m_requests.insert(request, id);
+        if (m_open.contains(id))
+            emit requested(id, request, said["what"].toString(), said);
+        else
+            refuse(request, QStringLiteral("over"), QStringLiteral("This question is over."));
     } else if (!m_open.contains(id)) {
         return;
     } else if (type == QLatin1String("state")) {
@@ -172,6 +218,9 @@ void AgentLink::hear(const QString& message)
         emit fileChanged(id, said["path"].toString());
     } else if (type == QLatin1String("end")) {
         m_open.remove(id);
+        const auto requests = m_requests.keys(id);
+        for (const QString& request : requests)
+            m_requests.remove(request);
         emit ended(id, said["result"].toString(), why());
     }
 }
@@ -213,9 +262,8 @@ void AgentLink::open()
     }
     m_socket = new QWebSocket(QString(), QWebSocketProtocol::VersionLatest, this);
     m_socket->setProxy(QNetworkProxy::NoProxy);
-    constexpr quint64 kMost = 1024 * 1024;
-    m_socket->setMaxAllowedIncomingFrameSize(kMost);
-    m_socket->setMaxAllowedIncomingMessageSize(kMost);
+    m_socket->setMaxAllowedIncomingFrameSize(quint64(kMostMessage));
+    m_socket->setMaxAllowedIncomingMessageSize(quint64(kMostMessage));
     connect(m_socket, &QWebSocket::textMessageReceived, this, &AgentLink::hear);
     // Both lead to lose(), and the first one has the reason
     connect(m_socket, &QWebSocket::errorOccurred, this, [this] { lose(refusal(m_socket->errorString())); });
@@ -247,6 +295,7 @@ void AgentLink::lose(const QString& why)
         qInfo().noquote() << "agent: the service is not there -" << why;
     m_there = false;
     m_talks = false;
+    m_requests.clear();
     m_why = why;
     m_again.start();
     if (news)
