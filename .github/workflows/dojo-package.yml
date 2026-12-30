@@ -162,6 +162,7 @@ jobs:
           vtool -arch arm64 -show-build "$f" 2>/dev/null | awk -v f="$f" '$1 == "minos" { print $2, f }'
         done | sort -V > ../minos.txt
         wc -l < ../minos.txt
+        [ -s ../minos.txt ]
         tail -n 1 ../minos.txt
         newest=$(tail -n 1 ../minos.txt | cut -d ' ' -f 1)
         [ "$(printf '%s\n' "$newest" "$MACOS_MIN" | sort -V | tail -n 1)" = "$MACOS_MIN" ]
