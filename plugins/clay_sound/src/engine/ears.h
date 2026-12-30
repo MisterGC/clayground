@@ -72,9 +72,9 @@ private:
     static constexpr float FAR_GAIN = 0.45f;
     static constexpr double FAR_HZ = 2500.0;
 
-    static float heard(float bright, float dull, float far)
+    static float heard(float bright, float dull, float away)
     {
-        return (bright + (dull - bright) * far) * (1.0f + (FAR_GAIN - 1.0f) * far);
+        return (bright + (dull - bright) * away) * (1.0f + (FAR_GAIN - 1.0f) * away);
     }
 
     float follow_;

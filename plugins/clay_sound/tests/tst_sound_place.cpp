@@ -172,10 +172,10 @@ void SoundPlaceTest::nearIsLouderThanFar()
     place.setReach(1000);
     QCOMPARE(place.loudness(), 1.0);
     double before = 2;
-    for (int far = 100; far <= 1000; far += 50) {
-        place.setPosition({ 0, 0, float(-far) });
-        QCOMPARE(place.distance(), double(far));
-        QVERIFY2(place.loudness() < before, qPrintable(QString::number(far)));
+    for (int away = 100; away <= 1000; away += 50) {
+        place.setPosition({ 0, 0, float(-away) });
+        QCOMPARE(place.distance(), double(away));
+        QVERIFY2(place.loudness() < before, qPrintable(QString::number(away)));
         before = place.loudness();
     }
     QCOMPARE(place.loudness(), 0.0);
@@ -200,7 +200,7 @@ void SoundPlaceTest::whoeverStandsInItHasItOnBothEars()
 void SoundPlaceTest::theEarOnThatSideHearsItLouderAndSooner_data()
 {
     QTest::addColumn<float>("x");
-    QTest::addColumn<int>("near");
+    QTest::addColumn<int>("closer");
     QTest::newRow("left") << -400.f << 0;
     QTest::newRow("right") << 400.f << 1;
 }
@@ -208,11 +208,11 @@ void SoundPlaceTest::theEarOnThatSideHearsItLouderAndSooner_data()
 void SoundPlaceTest::theEarOnThatSideHearsItLouderAndSooner()
 {
     QFETCH(float, x);
-    QFETCH(int, near);
+    QFETCH(int, closer);
     m_scene->setProperty("thing", QVector3D(x, 0, 300));
     play();
     const auto heard = listen(0.5);
-    const double weaker = dB(level(heard, 1 - near), level(heard, near));
+    const double weaker = dB(level(heard, 1 - closer), level(heard, closer));
     QVERIFY2(weaker < -6 && weaker > -9, qPrintable(QString::number(weaker)));
     // When the wave goes up through 0 in either ear, a period being 2.5 ms
     const auto rises = [&heard](int ear, size_t from) {
@@ -220,24 +220,24 @@ void SoundPlaceTest::theEarOnThatSideHearsItLouderAndSooner()
             if (heard[2 * (i - 1) + size_t(ear)] < 0 && heard[2 * i + size_t(ear)] >= 0) return i;
         return size_t(0);
     };
-    const size_t first = rises(near, 100);
-    const double late = double(rises(1 - near, first) - first) / RATE;
+    const size_t first = rises(closer, 100);
+    const double late = double(rises(1 - closer, first) - first) / RATE;
     QVERIFY2(late > 0.0005 && late < 0.0009, qPrintable(QString::number(late)));
 }
 
 void SoundPlaceTest::whoComesNearerHearsItLouder()
 {
     play();
-    const auto from = [this](float far) {
-        m_scene->setProperty("eyes", QVector3D(0, 0, far));
+    const auto from = [this](float away) {
+        m_scene->setProperty("eyes", QVector3D(0, 0, away));
         listen(0.2);
         return both(listen(0.3));
     };
-    const double close = from(100), off = from(400), far = from(800), gone = from(1100);
+    const double close = from(100), off = from(400), away = from(800), gone = from(1100);
     // By what SoundPlace says
     const double expected = 20 * std::log10(0.5 * (1 - 1.0 / 9));
     QVERIFY2(qAbs(dB(off, close) - expected) < 0.2, qPrintable(QString::number(dB(off, close))));
-    QVERIFY(far > 0 && far < off * 0.6);
+    QVERIFY(away > 0 && away < off * 0.6);
     QVERIFY(gone < close * 1e-3);
 }
 

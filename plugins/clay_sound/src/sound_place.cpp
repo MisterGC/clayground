@@ -7,7 +7,7 @@
 
 namespace {
 // Of the reach: as loud as it gets up to here
-constexpr double NEAR = 0.1;
+constexpr double FULL = 0.1;
 // Of the reach: nearer than this the side means less and less. Whoever stands
 // in a sound has it on both ears, and a small step does not throw it across.
 constexpr double AROUND = 0.03;
@@ -49,14 +49,14 @@ void SoundPlace::setReach(qreal reach)
 void SoundPlace::work()
 {
     const QVector3D way = listenerRotation_.normalized().conjugated().rotatedVector(position_ - listenerPosition_);
-    const double distance = way.length(), near = reach_ * NEAR;
+    const double distance = way.length(), full = reach_ * FULL;
     const double pan = distance > 0.0 ? std::clamp(way.x() / std::max(distance, reach_ * AROUND), -1.0, 1.0) : 0.0;
     double loudness = 1.0;
     if (distance >= reach_) {
         loudness = distance > 0.0 ? 0.0 : 1.0;
-    } else if (distance > near) {
-        const double gone = (distance - near) / (reach_ - near);
-        loudness = std::sqrt(near / distance) * (1.0 - gone * gone);
+    } else if (distance > full) {
+        const double gone = (distance - full) / (reach_ - full);
+        loudness = std::sqrt(full / distance) * (1.0 - gone * gone);
     }
     if (distance_ == distance && pan_ == pan && loudness_ == loudness) return;
     distance_ = distance;
