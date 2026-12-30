@@ -19,7 +19,7 @@ Dojo is the primary development tool for Clayground projects. It monitors your s
     --sbx examples/visualfx/Sandbox.qml
 ```
 
-On Windows the Dojo also comes [as a package]({{ site.baseurl }}/docs/getting-started/desktop-packages/#the-dojo-as-a-package)
+For Windows and for a Mac with an Apple chip the Dojo also comes [as a package]({{ site.baseurl }}/docs/getting-started/desktop-packages/#the-dojo-as-a-package)
 that needs neither Qt nor a compiler.
 
 ## Command-Line Options
