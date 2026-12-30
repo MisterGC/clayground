@@ -88,6 +88,13 @@ static constexpr const char* INTERNET_ARG_DESCR =
                       "on the internet brings the two of you together and "
                       "learns the first six digits and your two addresses.";
 
+static constexpr const char* RELAY_ARG = "relay";
+static constexpr const char* RELAY_ARG_DESCR =
+                      "With --share --internet: a relay server that passes the "
+                      "data on where a network lets no direct connection come "
+                      "about. The file says in JSON its address and your login "
+                      "there. Whoever joins needs neither.";
+
 static constexpr const char* JOIN_ARG = "join";
 static constexpr const char* JOIN_ARG_DESCR =
                       "Joins somebody's session: asks for its code, says whose "

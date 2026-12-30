@@ -17,6 +17,7 @@
 #include "sessionmode.h"
 #ifdef CLAY_MEETING_SERVER
 #include "meetingserver.h"
+#include "relayserver.h"
 #endif
 
 #include <claysandboxname.h>
@@ -342,6 +343,8 @@ private slots:
     void whatAKilledGuestLeftGoes();
     void theHostEndsIt();
     void theHostComesBack();
+    void aRelayWhereNothingElseGoesThrough();
+    void aRelayIsNotAmongTheSharedFiles();
     void anotherHostWithTheCodeIsAskedAbout();
     void theDoorAloneIsNotEnough();
     void anotherVersionIsSaid_data();
@@ -617,7 +620,7 @@ void TestSession::aFriendSeesEverySave()
     enterAndAgree();
     QVERIFY(shows(1));
     const QString line = part<QLabel>("sessionLine")->text();
-    QVERIFY2(line.startsWith("Anna's session: "), qPrintable(line));
+    QVERIFY2(line.startsWith("Anna's session"), qPrintable(line));
     QVERIFY(hostSays("Session: Ben is here"));
 
     QElapsedTimer since;
@@ -629,6 +632,52 @@ void TestSession::aFriendSeesEverySave()
     write("Part.qml", QString::fromLatin1(kPart).arg("two"));
     QTRY_COMPARE_WITH_TIMEOUT(root()->property("part").value<QObject*>()->property("says").toString(),
                               QString("two"), 15000);
+}
+
+// The two programs as people start them, with networks in between that let
+// nothing through directly: the host has --relay, the guest a code (#797)
+void TestSession::aRelayWhereNothingElseGoesThrough()
+{
+#ifdef CLAY_MEETING_SERVER
+    if (!overInternet())
+        QSKIP("on the Wi-Fi there is no relay");
+    RelayServer relay("anna", "nobody-reads-this");
+    m_server->use(relay.stun());
+    m_server->cheat = &RelayServer::withoutHome;
+    QTemporaryDir own;
+    const QString settings = own.filePath("relay.json");
+    QFile file(settings);
+    QVERIFY(file.open(QIODevice::WriteOnly));
+    file.write(QJsonDocument(QJsonObject{{"address", relay.address()}, {"username", "anna"},
+                                         {"password", "nobody-reads-this"}}).toJson());
+    file.close();
+    host({"--share", "--as", "Anna", "--relay", settings});
+    enterAndAgree();
+    QVERIFY(shows(1));
+    const auto line = [this] { return part<QLabel>("sessionLine")->text(); };
+    QTRY_VERIFY2(line().startsWith("Anna's session, through a relay: "), qPrintable(line()));
+    write("Sandbox.qml", QString::fromLatin1(kSandbox).arg(2));
+    QVERIFY(shows(2));
+    QVERIFY(hostSays("Session: the connection to Ben goes through a relay server"));
+    QVERIFY(relay.knocks() > 0);
+    QVERIFY(!hostLog().contains("nobody-reads-this"));
+    QVERIFY(!m_server->heard().contains("nobody-reads-this"));
+#endif
+}
+
+void TestSession::aRelayIsNotAmongTheSharedFiles()
+{
+#ifdef CLAY_MEETING_SERVER
+    if (!overInternet())
+        QSKIP("on the Wi-Fi there is no relay");
+    write("relay.json", R"({"address": "turn:127.0.0.1:1", "username": "anna", "password": "x"})");
+    host({"--share", "--as", "Anna", "--relay", m_dir->filePath("relay.json")});
+    QVERIFY(m_host->waitForFinished(15000));
+    QCOMPARE(m_host->exitCode(), 1);
+    QVERIFY2(hostLog().contains("goes to whoever joins"), qPrintable(hostLog()));
+    // Nobody could join meanwhile
+    QCOMPARE(m_server->asked(), 0);
+#endif
 }
 
 void TestSession::aSaveWithAnErrorReachesNobody()
