@@ -321,6 +321,35 @@ set_tests_properties(network_peer_liveness PROPERTIES
     TIMEOUT 120
 )
 
+# Coming back (#325): a joiner whose connection drops is away and then the node
+# it was, with its objects and all messages; after the hold time it has left.
+# Up to four backends in one process over Local signaling.
+add_executable(tst_comeback
+    tst_comeback.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/../claynetwork_native.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/../link_conditioner.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/../signaling_peerjs.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/../signaling_local.cpp
+)
+
+set_target_properties(tst_comeback PROPERTIES AUTOMOC ON)
+
+target_include_directories(tst_comeback PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/..)
+
+target_link_libraries(tst_comeback PRIVATE
+    Qt6::Core
+    Qt6::Network
+    Qt6::Qml
+    Qt6::Test
+    LibDataChannel::LibDataChannel
+)
+
+add_test(NAME network_comeback COMMAND tst_comeback -maxwarnings 0)
+set_tests_properties(network_comeback PROPERTIES
+    LABELS "network;integration"
+    TIMEOUT 240
+)
+
 # A close that libdatachannel reports after its object is gone (#357, #359):
 # the test hook holds the close callback while the test destroys the object.
 # The hook is compiled into this target only.

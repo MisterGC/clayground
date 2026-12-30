@@ -19,7 +19,7 @@ namespace clay::network::handshake {
 
 // Bump whenever a message on the data channels changes in a way an older
 // build would misread
-constexpr int kWireVersion = 5;  // 2: keyed state batches, "t":"b" (#302)
+constexpr int kWireVersion = 6;  // 2: keyed state batches, "t":"b" (#302)
                                  // 3: "ts" in session time, "st" on pongs
                                  //    and the welcome (#304)
                                  // 4: replicated objects - "t":"o"
@@ -27,6 +27,11 @@ constexpr int kWireVersion = 5;  // 2: keyed state batches, "t":"b" (#302)
                                  // 5: a browser's state channel is a
                                  //    second channel on its connection,
                                  //    no second connection (#307)
+                                 // 6: a joiner comes back after a dropout -
+                                 //    "re", "key" and "hold" in the
+                                 //    handshake, "n" on pings and pongs,
+                                 //    "node_away", "node_back" and "out"
+                                 //    (#325)
 // A joiner that opened its channel and sent no hello for this long is
 // refused: it is a build from before the handshake
 constexpr int kTimeoutMs = 5000;
@@ -39,6 +44,10 @@ inline QString incompatibleApp() { return QStringLiteral("incompatible-app"); }
 inline QString wrongPassword() { return QStringLiteral("wrong-password"); }
 inline QString handshakeFailed() { return QStringLiteral("handshake-failed"); }
 inline QString refused() { return QStringLiteral("refused"); }
+// Only to one that comes back (#325): its place is not held any more
+inline QString placeGone() { return QStringLiteral("place-gone"); }
+// In place of a reason's own words, the same from both backends
+inline QString networkFull() { return QStringLiteral("Network full"); }
 
 // reason is empty when the other side passed
 struct Verdict {
