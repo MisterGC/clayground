@@ -4,6 +4,10 @@
 // loader with --share, the guest is the loader's own window in this process,
 // whose buttons are pressed here. They find each other with LanRooms on a port
 // of this test's own and talk through a real connection.
+//
+// With CLAY_SESSION_TEST_OVER=internet it is a session over the internet (#796)
+// instead, through a meeting server in this process. That one is there without
+// it as well, and is asked nothing then.
 
 #include "clayinspector.h"
 #include "clayliveloader.h"
@@ -11,6 +15,9 @@
 #include "linesin.h"
 #include "mainwindow.h"
 #include "sessionmode.h"
+#ifdef CLAY_MEETING_SERVER
+#include "meetingserver.h"
+#endif
 
 #include <claysandboxname.h>
 #include <clayscenequery.h>
@@ -50,6 +57,31 @@
 namespace {
 const char* kCode = "482913706155";
 const char* kSecret = "00112233445566778899aabbccddeeff";
+const char* kFind = "042517";
+
+bool overInternet()
+{
+    return qEnvironmentVariable("CLAY_SESSION_TEST_OVER") == QLatin1String("internet");
+}
+// What the guest types
+QString typed(const char* code = kCode)
+{
+    return QLatin1String(overInternet() ? kFind : "") + QLatin1String(code);
+}
+// A host in a process of a test
+void prepare(HostSession& host)
+{
+    if (overInternet())
+        host.shareOverInternet(QLatin1String(kFind));
+}
+// Somebody with a network and no session finds the same one
+void prepare(QObject& network, const HostSession& host)
+{
+    network.setProperty("password", host.door());
+    network.setProperty("signalingUrl", host.meetingServer());
+    if (overInternet())
+        network.setProperty("signalingMode", 0);
+}
 
 // A camera that somebody moves, a file of its own, and a number to tell the
 // versions apart
@@ -228,6 +260,7 @@ int window(int argc, char** argv)
     loader.addSandboxes({QString::fromLocal8Bit(argv[2])});
     loader.setSbxIndex(0);
     loader.setShares(true);
+    loader.setSharesOverInternet(overInternet());
     loader.setSessionName("Anna");
     MainWindow window(&loader);
     window.show();
@@ -260,6 +293,7 @@ int headset(int argc, char** argv)
     }
     HostSession host(QString::fromLatin1(kCode), QString::fromLatin1(kSecret));
     host.setName("Anna");
+    prepare(host);
     const QString file = QString::fromLocal8Bit(argv[2]);
     host.share(file);
     if (!host.open(&engine))
@@ -376,7 +410,7 @@ private:
     Beam seen() const { return beamsOf(*guest()).value(0); }
     QQuickWidget* scene() const { return container()->findChild<QQuickWidget*>(); }
     void stopHost();
-    void join(const QString& code = QString::fromLatin1(kCode));
+    void join(const QString& code = typed());
     void enterAndAgree();
     // Until the scene of this version shows at the guest
     bool shows(int version, int ms = 15000);
@@ -394,6 +428,9 @@ private:
     template <typename T> T* part(const char* name) const { return m_window->findChild<T*>(QLatin1String(name)); }
     void press(const char* name) { QTest::mouseClick(part<QPushButton>(name), Qt::LeftButton); }
 
+#ifdef CLAY_MEETING_SERVER
+    std::unique_ptr<MeetingServer> m_server;
+#endif
     std::unique_ptr<QTemporaryDir> m_dir;
     std::unique_ptr<QProcess> m_host;
     QByteArray m_hostLog;
@@ -412,6 +449,13 @@ void TestSession::init()
     write("Part.qml", QString::fromLatin1(kPart).arg("one"));
     write("Sandbox.qml", QString::fromLatin1(kSandbox).arg(1));
     m_hostLog.clear();
+#ifdef CLAY_MEETING_SERVER
+    m_server = std::make_unique<MeetingServer>();
+    m_server->use();
+#else
+    if (overInternet())
+        QSKIP("needs Qt WebSockets");
+#endif
 }
 
 void TestSession::cleanup()
@@ -421,6 +465,12 @@ void TestSession::cleanup()
     m_window.reset();
     m_loader.reset();
     stopHost();
+#ifdef CLAY_MEETING_SERVER
+    if (overInternet())
+        QVERIFY2(!m_server->knows(kCode), "the meeting server was told the secret digits");
+    else
+        QVERIFY2(m_server->asked() == 0, "somebody outside the Wi-Fi was asked");
+#endif
     QVERIFY2(!QFileInfo::exists(m_dir->filePath(".guest/notes")), "notes were kept at the guest");
     // A test that told the other process something it does not know has tested
     // something else
@@ -439,11 +489,14 @@ void TestSession::host(const QStringList& more)
     m_host = std::make_unique<QProcess>();
     m_host->setProcessChannelMode(QProcess::MergedChannels);
     auto environment = QProcessEnvironment::systemEnvironment();
-    environment.insert("CLAY_SESSION_CODE", kCode);
+    environment.insert("CLAY_SESSION_CODE", typed());
     environment.insert("CLAY_SESSION_SECRET", kSecret);
     environment.insert("CLAY_STORAGE_DIR", m_dir->filePath(".store"));
     m_host->setProcessEnvironment(environment);
-    m_host->start(LOADER_BIN, QStringList{"--sbx", m_dir->filePath("Sandbox.qml")} + more);
+    QStringList all = QStringList{"--sbx", m_dir->filePath("Sandbox.qml")} + more;
+    if (overInternet() && all.contains("--share"))
+        all << "--internet";
+    m_host->start(LOADER_BIN, all);
     QVERIFY(m_host->waitForStarted());
 }
 
@@ -473,7 +526,7 @@ void TestSession::hostAtWindow()
     auto environment = QProcessEnvironment::systemEnvironment();
     environment.insert("QT_QPA_PLATFORM", "offscreen");
     environment.insert("QT_QUICK_BACKEND", "software");
-    environment.insert("CLAY_SESSION_CODE", kCode);
+    environment.insert("CLAY_SESSION_CODE", typed());
     environment.insert("CLAY_SESSION_SECRET", kSecret);
     environment.insert("CLAY_STORAGE_DIR", m_dir->filePath(".store"));
     m_host->setProcessEnvironment(environment);
@@ -590,7 +643,7 @@ void TestSession::aSaveWithAnErrorReachesNobody()
     QCOMPARE(guest()->notice(), QString());
     // Who joins now gets what worked last
     press("sessionLeave");
-    part<QLineEdit>("sessionCode")->setText(kCode);
+    part<QLineEdit>("sessionCode")->setText(typed());
     press("sessionYes");
     QTRY_COMPARE_WITH_TIMEOUT(guest()->phase(), GuestSession::Asking, 15000);
     press("sessionYes");
@@ -627,14 +680,18 @@ void TestSession::nothingRunsBeforeTheAnswer()
 void TestSession::aWrongCodeOpensNothing()
 {
     host();
-    join("482913706156");
+    join(typed("482913706156"));
     QTRY_VERIFY_WITH_TIMEOUT(guest()->notice().contains("another code"), 15000);
     QVERIFY(guest()->hostName().isEmpty());
     QVERIFY(!root());
     QVERIFY(!hostLog().contains("Ben"));
 
-    // Not even a try with too few
-    press("sessionNo");
+    // Not even a try with too few. Over the internet the page for the code is
+    // back already.
+    if (overInternet())
+        QCOMPARE(guest()->phase(), GuestSession::Entering);
+    else
+        press("sessionNo");
     part<QLineEdit>("sessionCode")->setText("4829");
     press("sessionYes");
     QCOMPARE(guest()->phase(), GuestSession::Entering);
@@ -649,6 +706,9 @@ public:
     Pretender() : HostSession(QStringLiteral("000000000000")) {}
     QString door() const override
     {
+        // Over the internet there is none, and everybody is let as far as that
+        if (HostSession::overInternet())
+            return HostSession::door();
         return SessionCode::door(SessionCode::key(QString::fromLatin1(kCode), tag()));
     }
 };
@@ -659,13 +719,15 @@ void TestSession::whoCannotProveTheCodeIsNoHost()
     engine.addImportPath(QCoreApplication::applicationDirPath() + "/qml");
     Pretender other;
     other.setName("Anna");
+    prepare(other);
     other.share(m_dir->filePath("Sandbox.qml"));
     QVERIFY(other.open(&engine));
     join();
-    QTRY_VERIFY_WITH_TIMEOUT(guest()->notice().contains("could not prove"), 15000);
+    QTRY_VERIFY_WITH_TIMEOUT(guest()->notice().contains(overInternet() ? "answered in its place" : "could not prove"),
+                             15000);
     // Not even whose session it says to be is shown
     QVERIFY(guest()->hostName().isEmpty());
-    QCOMPARE(guest()->phase(), GuestSession::Searching);
+    QCOMPARE(guest()->phase(), overInternet() ? GuestSession::Entering : GuestSession::Searching);
     QVERIFY(!guest()->source().hasVersion());
     QVERIFY(!root());
     other.close();
@@ -844,7 +906,7 @@ void TestSession::whoLeavesKeepsNothing()
     QVERIFY(part<QWidget>("sessionPage")->isVisible());
     QVERIFY(hostSays("Session: Ben has left"));
     // And is asked again the next time
-    part<QLineEdit>("sessionCode")->setText(kCode);
+    part<QLineEdit>("sessionCode")->setText(typed());
     press("sessionYes");
     QTRY_COMPARE_WITH_TIMEOUT(guest()->phase(), GuestSession::Asking, 15000);
 }
@@ -877,16 +939,17 @@ void TestSession::whatAKilledGuestLeftGoes()
 
 void TestSession::theHostEndsIt()
 {
-    qputenv("CLAY_SESSION_CODE", kCode);
+    qputenv("CLAY_SESSION_CODE", typed().toLatin1());
     m_loader = std::make_unique<ClayLiveLoader>();
     m_loader->addSandboxes({m_dir->filePath("Sandbox.qml")});
     m_loader->setSbxIndex(0);
     m_loader->setShares(true);
+    m_loader->setSharesOverInternet(overInternet());
     m_window = std::make_unique<MainWindow>(m_loader.get());
     m_window->show();
     qunsetenv("CLAY_SESSION_CODE");
     const auto line = [this] { return part<QLabel>("sessionLine")->text(); };
-    QTRY_VERIFY2_WITH_TIMEOUT(line().contains("code 482 913 706 155") && line().contains(m_dir->path())
+    QTRY_VERIFY2_WITH_TIMEOUT(line().contains("code " + SessionCode::spoken(typed())) && line().contains(m_dir->path())
                                   && line().contains("2 files"), qPrintable(line()), 10000);
 
     QQmlEngine engine;
@@ -894,7 +957,7 @@ void TestSession::theHostEndsIt()
     GuestSession ben(m_dir->filePath(".came"));
     ben.setName("Ben");
     connect(&ben.source(), &LiveSource::ready, &ben, [&](const QString& folder) { ben.shown(folder); });
-    QVERIFY(ben.enter(&engine, kCode));
+    QVERIFY(ben.enter(&engine, typed()));
     QTRY_COMPARE_WITH_TIMEOUT(ben.phase(), GuestSession::Asking, 15000);
     ben.agree();
     QTRY_VERIFY_WITH_TIMEOUT(line().contains("Here: Ben"), 15000);
@@ -936,6 +999,7 @@ void TestSession::anotherHostWithTheCodeIsAskedAbout()
     engine.addImportPath(QCoreApplication::applicationDirPath() + "/qml");
     auto anna = std::make_unique<HostSession>(QString::fromLatin1(kCode));
     anna->setName("Anna");
+    prepare(*anna);
     anna->share(m_dir->filePath("Sandbox.qml"));
     QVERIFY(anna->open(&engine));
     enterAndAgree();
@@ -946,6 +1010,7 @@ void TestSession::anotherHostWithTheCodeIsAskedAbout()
     write("Sandbox.qml", QString::fromLatin1(kSandbox).arg(2));
     HostSession other(QString::fromLatin1(kCode));
     other.setName("Carol");
+    prepare(other);
     other.share(m_dir->filePath("Sandbox.qml"));
     QVERIFY(other.open(&engine));
     QTRY_COMPARE_WITH_TIMEOUT(guest()->phase(), GuestSession::Asking, 15000);
@@ -978,6 +1043,7 @@ void TestSession::theDoorAloneIsNotEnough()
     QQmlEngine engine;
     engine.addImportPath(QCoreApplication::applicationDirPath() + "/qml");
     HostSession host(QString::fromLatin1(kCode));
+    prepare(host);
     host.share(m_dir->filePath("Sandbox.qml"));
     QVERIFY(host.open(&engine));
     auto* net = host.room()->property("net").value<QObject*>();
@@ -997,7 +1063,7 @@ Network {
 })", QUrl());
     std::unique_ptr<QObject> node(component.create());
     QVERIFY2(node, qPrintable(component.errorString()));
-    node->setProperty("password", host.door());
+    prepare(*node, host);
     QMetaObject::invokeMethod(node.get(), "join", Q_ARG(QVariant, net->property("networkId")));
     QTRY_VERIFY_WITH_TIMEOUT(node->property("connected").toBool(), 15000);
     QElapsedTimer there;
@@ -1048,6 +1114,7 @@ void TestSession::anotherVersionIsSaid()
     QQmlEngine engine;
     engine.addImportPath(QCoreApplication::applicationDirPath() + "/qml");
     HostSession other(QString::fromLatin1(kCode));
+    prepare(other);
     other.setName("Anna");
     other.share(m_dir->filePath("Sandbox.qml"));
     const_cast<SandboxShare&>(other.files()).setAbout(
@@ -1063,6 +1130,8 @@ void TestSession::anotherVersionIsSaid()
 
 void TestSession::withoutTheSwitchNobodyIsFound()
 {
+    if (overInternet())
+        QSKIP("of the Wi-Fi alone");
     host({});
     QVERIFY(hostSays("QML loaded successfully"));
     QVERIFY(!hostLog().contains("Session"));
@@ -1083,6 +1152,8 @@ void TestSession::withoutTheSwitchNobodyIsFound()
 // usual one was asked first and had to refuse (#787)
 void TestSession::aGuestAsksOnItsOwnPortOnly()
 {
+    if (overInternet())
+        QSKIP("of the Wi-Fi alone");
     QQmlEngine engine;
     engine.addImportPath(QCoreApplication::applicationDirPath() + "/qml");
     QQmlComponent component(&engine);
@@ -1350,7 +1421,7 @@ void TestSession::twoWhoPointAreToldApart()
         auto one = std::make_unique<GuestSession>(m_dir->filePath(QLatin1String(folder)));
         auto* raw = one.get();
         connect(&raw->source(), &LiveSource::ready, raw, [raw](const QString& version) { raw->shown(version); });
-        raw->enter(&engine, QString::fromLatin1(kCode));
+        raw->enter(&engine, typed());
         if (QTest::qWaitFor([&] { return raw->phase() == GuestSession::Asking; }, 15000))
             raw->agree();
         if (!QTest::qWaitFor([&] { return raw->phase() == GuestSession::Inside; }, 15000))
@@ -1621,6 +1692,7 @@ void TestSession::whoProvesNothingHasNoNotes()
     QQmlEngine engine;
     engine.addImportPath(QCoreApplication::applicationDirPath() + "/qml");
     HostSession host(QString::fromLatin1(kCode));
+    prepare(host);
     qputenv("CLAY_STORAGE_DIR", m_dir->filePath(".store").toUtf8());
     writeNotesFile(2);
     host.share(m_dir->filePath("Sandbox.qml"));
@@ -1649,7 +1721,7 @@ Network {
 })", QUrl());
     std::unique_ptr<QObject> node(component.create());
     QVERIFY2(node, qPrintable(component.errorString()));
-    node->setProperty("password", host.door());
+    prepare(*node, host);
     QMetaObject::invokeMethod(node.get(), "join", Q_ARG(QVariant, net->property("networkId")));
     QTRY_VERIFY_WITH_TIMEOUT(node->property("connected").toBool(), 15000);
     QMetaObject::invokeMethod(node.get(), "speak", Q_ARG(QVariant, host.scene()));
@@ -1697,6 +1769,7 @@ void TestSession::theNotesAreThoseOfTheSharedSandbox()
     QQmlEngine engine;
     engine.addImportPath(QCoreApplication::applicationDirPath() + "/qml");
     HostSession host(QString::fromLatin1(kCode));
+    prepare(host);
     host.setName("Anna");
     host.share(m_dir->filePath("Sandbox.qml"));
     QVERIFY(host.open(&engine));
@@ -1752,6 +1825,7 @@ void TestSession::aSceneHasNoMoreNotesThanItMay()
     QQmlEngine engine;
     engine.addImportPath(QCoreApplication::applicationDirPath() + "/qml");
     HostSession host(QString::fromLatin1(kCode));
+    prepare(host);
     host.share(m_dir->filePath("Sandbox.qml"));
     QVERIFY(host.open(&engine));
     QString node;
