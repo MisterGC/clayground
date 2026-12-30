@@ -38,7 +38,17 @@ int main(int argc, char* argv[])
     parser.addOption({QStringLiteral("word"), QStringLiteral("What the server wants to hear; else "
                       "from CLAY_LIVE_WORD, where a process list does not show it."),
                       QStringLiteral("word")});
+    // As the Dojo has them from its surroundings, which an app in a headset has
+    // not (#796)
+    parser.addOption({QStringLiteral("meeting"), QStringLiteral("The meeting server of sessions over the "
+                      "internet, in place of the usual one."), QStringLiteral("url")});
+    parser.addOption({QStringLiteral("stun"), QStringLiteral("The STUN server for them, or none."),
+                      QStringLiteral("address")});
     parser.parse(app.arguments());
+    if (parser.isSet(QStringLiteral("meeting")))
+        qputenv("CLAY_SESSION_MEETING", parser.value(QStringLiteral("meeting")).toUtf8());
+    if (parser.isSet(QStringLiteral("stun")))
+        qputenv("CLAY_SESSION_STUN", parser.value(QStringLiteral("stun")).toUtf8());
 
     QQmlEngine engine;
     engine.addImportPath(QStringLiteral(":/"));
