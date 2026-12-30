@@ -48,12 +48,17 @@ public:
     static constexpr double kAtOnce = 20;
     static constexpr double kPerSecond = 5;
 
+    explicit Budget(double atOnce = kAtOnce, double perSecond = kPerSecond)
+        : m_atOnce(atOnce), m_perSecond(perSecond), m_left(atOnce) {}
+
     bool take(double cost = 1);
     // For tests, which do not wait
-    void pass(double seconds) { m_left = qMin(kAtOnce, m_left + seconds * kPerSecond); }
+    void pass(double seconds) { m_left = qMin(m_atOnce, m_left + seconds * m_perSecond); }
 
 private:
-    double m_left = kAtOnce;
+    double m_atOnce;
+    double m_perSecond;
+    double m_left;
     QElapsedTimer m_since;
 };
 

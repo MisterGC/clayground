@@ -55,6 +55,9 @@ public:
     // else's here. --as names the person at this computer.
     bool shares() const { return shares_; }
     void setShares(bool on) { shares_ = on; }
+    // --internet (#796): with the first, not only on this Wi-Fi
+    bool sharesOverInternet() const { return sharesOverInternet_; }
+    void setSharesOverInternet(bool on) { sharesOverInternet_ = on; }
     bool joins() const { return joins_; }
     void setJoins(bool on) { joins_ = on; }
     QString sessionName() const { return sessionName_; }
@@ -132,6 +135,7 @@ private:
     bool startPaused_ = false;
     bool xr_ = false;
     bool shares_ = false;
+    bool sharesOverInternet_ = false;
     bool joins_ = false;
     QString sessionName_;
     AgentSettings agent_;
