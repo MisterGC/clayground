@@ -69,6 +69,22 @@ with tempfile.TemporaryDirectory() as work:
     git(source, "commit", "-q", "-a", "-m", "two")
     check("a new commit is told", stamp()[0] == git(source, "rev-parse", "HEAD") + "\n", stamp())
 
+    # git status fails there, which must not pass for "no changes"
+    library = os.path.join(work, "library")
+    put(os.path.join(library, "a.txt"), "a\n")
+    git(library, "init", "-q")
+    git(library, "add", ".")
+    git(library, "commit", "-q", "-m", "a")
+    git(source, "-c", "protocol.file.allow=always", "submodule", "--quiet", "add", library, "thirdparty/library")
+    git(source, "commit", "-q", "-m", "three")
+    check("with a submodule", stamp()[0] == git(source, "rev-parse", "HEAD") + "\n", stamp())
+    put(os.path.join(source, "VERSION"), "2026.18\n")
+    os.rename(os.path.join(source, ".git", "modules"), os.path.join(work, "modules"))
+    check("git cannot tell whether there are changes: unknown, not a bare hash",
+          stamp() == ("unknown\n", '#define CLAY_COMMIT "unknown"\n'), stamp())
+    os.rename(os.path.join(work, "modules"), os.path.join(source, ".git", "modules"))
+    check("once it can, they are told", stamp()[0].endswith(" with changes\n"), stamp())
+
     inner = os.path.join(source, "thirdparty", "clayground")
     put(os.path.join(inner, "VERSION"), "2026.17\n")
     check("in a folder of another repository: unknown, not that one's", stamp(inner)[0] == "unknown\n", stamp(inner))

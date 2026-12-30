@@ -6,7 +6,8 @@
 #
 #   <OUT>/commit.txt     the full hash, with " with changes" behind it when what
 #                        is built has changes that are not committed; "unknown"
-#                        for source without git. A package of the Dojo carries it.
+#                        for source without git, or when git cannot tell. A
+#                        package of the Dojo carries it.
 #   <OUT>/claycommit.h   the same for people, the hash cut to eight characters
 #
 # Run by every build and not by configure, which a new commit does not start
@@ -32,8 +33,12 @@ if(commit)
     string(SUBSTRING "${commit}" 0 8 short)
     execute_process(COMMAND "${GIT}" status --porcelain --untracked-files=no
             --ignore-submodules=untracked -- ${built}
-        WORKING_DIRECTORY "${SOURCE}" OUTPUT_VARIABLE changes ERROR_QUIET)
-    if(changes)
+        WORKING_DIRECTORY "${SOURCE}" OUTPUT_VARIABLE changes RESULT_VARIABLE failed)
+    if(failed)
+        # A broken submodule, for one: no answer is not "no changes"
+        set(commit "unknown")
+        set(short "unknown")
+    elseif(changes)
         string(APPEND commit " with changes")
         string(APPEND short " with changes")
     endif()
