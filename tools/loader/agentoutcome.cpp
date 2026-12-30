@@ -181,6 +181,11 @@ AgentOutcomes::AgentOutcomes(HotReloadContainer* container, XrMode* xr, HostSess
         });
 }
 
+QString AgentOutcomes::headsetSays() const
+{
+    return m_host ? m_host->agent().whyNotShown() : QString();
+}
+
 QString AgentOutcomes::folder() const
 {
     return QFileInfo(m_container->source().toLocalFile()).absolutePath();
@@ -200,6 +205,7 @@ void AgentOutcomes::forget()
     m_refused.clear();
     m_beforeLoad.clear();
     m_loadBegan = {};
+    m_headsetBeforeLoad.clear();
     m_follows = false;
     // The first load is made in place of the scene, and not beside it
     m_hears = Candidate;
@@ -215,6 +221,7 @@ void AgentOutcomes::changed(const QString& id, const QString& path)
         if (m_later.isActive())
             tellLater();
         m_before = loaded ? m_beforeLoad : known();
+        m_headsetBefore = loaded ? m_headsetBeforeLoad : headsetSays();
         m_files.clear();
         m_wasLoaded = false;
     }
@@ -266,12 +273,14 @@ void AgentOutcomes::onLoadingStarted()
     m_loadBegan = QDateTime::currentDateTime();
     m_readFrom = loggedNow();
     m_beforeLoad = known();
+    m_headsetBeforeLoad = headsetSays();
     m_candidate.clear();
     m_hears = Candidate;
     m_later.stop();
     if (m_step == Idle && !m_lateFiles.isEmpty() && m_late.elapsed() < kLateMs) {
         m_files = m_lateFiles;
         m_before = m_beforeLoad;
+        m_headsetBefore = m_headsetBeforeLoad;
         m_step = Waiting;
     }
     m_lateFiles.clear();
@@ -425,8 +434,13 @@ void AgentOutcomes::tell(const QString& result)
             said["file"] = there.file;
         if (there.line > 0)
             said["line"] = there.line;
-        ++news;
-        listed.prepend(said);
+        if (SceneMistake::old({there}, {SceneMistake::read({}, m_headsetBefore)}).first()) {
+            said["old"] = true;
+            listed.append(said);
+        } else {
+            ++news;
+            listed.prepend(said);
+        }
     }
     outcome["mistakes"] = listed;
     QJsonObject rate;

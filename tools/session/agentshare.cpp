@@ -198,6 +198,7 @@ void AgentShare::setMine(const QString& node)
     if (who == m_mine)
         return;
     m_mine = who;
+    m_whyNotShown.clear();
     m_voice.clear();
     setAsks(Nothing);
     qInfo().noquote() << "Session:" << (who.isEmpty() ? QStringLiteral("no headset is the host's")
@@ -229,6 +230,7 @@ void AgentShare::come(const QString& node, const QString& name, const QString& w
 void AgentShare::go(const QString& node)
 {
     if (mine() == node) {
+        m_whyNotShown.clear();
         m_voice.clear();
         setAsks(Nothing);
     }
@@ -240,6 +242,7 @@ void AgentShare::close()
 {
     m_guests.clear();
     m_mine.clear();
+    m_whyNotShown.clear();
     m_voice.clear();
     setAsks(Nothing);
     m_soon.stop();
@@ -304,6 +307,11 @@ void AgentShare::hear(const QString& node, const QVariantMap& message)
     if (what == QLatin1String("scene")) {
         if (node == mine())
             emit sceneSaid(NoteTalk::words(message.value("l").toString(), kMostLanguage), message.value("s").toBool());
+        return;
+    }
+    if (what == QLatin1String("shows")) {
+        if (node == mine())
+            m_whyNotShown = NoteTalk::words(message.value("why").toString(), kMostLine);
         return;
     }
     if (what == QLatin1String("drawn")) {

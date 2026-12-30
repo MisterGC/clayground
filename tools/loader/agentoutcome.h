@@ -96,6 +96,8 @@ private:
     void tellLater();
     void forget();
     void add(QList<SceneMistake>& to, const SceneMistake& mistake);
+    // Why the scene there is now does not show in the headset; empty when it does
+    QString headsetSays() const;
     QList<SceneMistake> known() const { return m_shown + m_refused; }
     QJsonArray list(const QList<SceneMistake>& mistakes, const QList<bool>& old) const;
     QString folder() const;
@@ -114,12 +116,14 @@ private:
     QDateTime m_loadBegan;
     qint64 m_readFrom = 0;              // the candidate was read from here to there
     qint64 m_readTo = 0;
+    QString m_headsetBeforeLoad;        // as m_beforeLoad, of what the headset said
 
     Step m_step = Idle;
     QString m_id;
     QStringList m_files;
     bool m_wasLoaded = false;           // the scene, since the first of them
     QList<SceneMistake> m_before;       // known before the first change that is not told yet
+    QString m_headsetBefore;            // and why that scene did not load in the headset
     QTimer m_reload;
     QTimer m_load;
     QTimer m_settle;

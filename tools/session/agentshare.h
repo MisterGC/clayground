@@ -74,6 +74,9 @@ private:
 //                                  headset of the host alone (#768)
 //     drawn {id, rate, why}        the answer to "count": pictures a second, or
 //                                  why the scene did not load there
+//     shows {why}                  whenever another version came to the headset
+//                                  of the host, and when it becomes theirs: why
+//                                  it did not load there, empty when it did
 //   host to guest
 //     is {on, mine, why}           whether it can be asked, whether this is the
 //                                  headset of the host, and why it cannot
@@ -122,6 +125,9 @@ public:
     // Asks the host's headset how it draws this version of the scene (#799).
     // drawn() has the answer, and there may never be one.
     void count(const QString& version);
+    // Why the version that came last does not show in the host's headset; empty
+    // when it does, or when there is none
+    QString whyNotShown() const { return m_whyNotShown; }
 
     // Those who can ask when they are marked, in the order they came
     QList<Headset> headsets() const;
@@ -182,6 +188,7 @@ private:
     int m_sounds = 0;
     int m_counts = 0;
     bool m_isCounting = false;
+    QString m_whyNotShown;
     AgentPieces::Joiner m_voice{AgentPieces::kMostVoice};
     QJsonValue m_pointsAt;
 };

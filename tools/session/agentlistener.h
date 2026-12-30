@@ -84,6 +84,7 @@ private:
     void show();
     void forget();
     void foresee(std::optional<AgentPose::Doing> doing);
+    void sayShows();
     void count();
     void sayDrawn(int rate, const QString& why);
 

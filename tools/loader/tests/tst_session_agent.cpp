@@ -377,6 +377,7 @@ private slots:
     void everybodySeesOneCharacter();
     void aPictureOfWhatTheHeadsetSees();
     void whatCameOfAChangeInTheHeadset();
+    void whatTheHeadsetCouldNotShowBefore();
     void itComesAlongWithWhoAsks();
     void itComesAlongWhileTheAnswerGoesOn();
     void theyLookAroundWhereTheyArrive();
@@ -1120,6 +1121,50 @@ void TestSessionAgent::whatCameOfAChangeInTheHeadset()
     const auto mistake = one["mistakes"].toArray().first().toObject();
     QCOMPARE(mistake["where"], QJsonValue("headset"));
     QVERIFY2(mistake["text"].toString().contains("no View3D"), qPrintable(mistake["text"].toString()));
+}
+
+void TestSessionAgent::whatTheHeadsetCouldNotShowBefore()
+{
+    m_agent->hearsOutcomes = true;
+    host(WithAgent);
+    join("window");
+    const auto flat = [&](int version) {
+        write(m_dir->filePath("room/Sandbox.qml"),
+              "import QtQuick\nItem { property int version: " + QByteArray::number(version) + " }\n");
+    };
+    // The person did that, before the headset was theirs
+    flat(2);
+    TRY((*m_headset)["message"].toString().contains("no View3D"));
+    mark("Quest 3");
+    TRY((*m_headset)["mine"].toBool());
+    m_window->agent()->askAbout(toneWav(400), {});
+    TRY(m_agent->heardOf("ask").size() == 1);
+    const auto outcome = [&] {
+        const auto had = m_agent->heardOf("outcome").size();
+        m_agent->changed("Sandbox.qml");
+        [[maybe_unused]] const bool came = QTest::qWaitFor([&] { return m_agent->heardOf("outcome").size() > had; }, 20000);
+        const auto all = m_agent->heardOf("outcome").value(had)["mistakes"].toArray();
+        QList<QJsonObject> out;
+        for (const auto& one : all)
+            if (one.toObject()["where"] == QJsonValue("headset"))
+                out << one.toObject();
+        return out;
+    };
+    flat(3);
+    auto said = outcome();
+    QCOMPARE(said.size(), 1);
+    QCOMPARE(said[0]["old"], QJsonValue(true));
+    save(4);
+    QCOMPARE(outcome().size(), 0);
+    // This time the change did it
+    flat(5);
+    said = outcome();
+    QCOMPARE(said.size(), 1);
+    QVERIFY(!said[0].contains("old"));
+    flat(6);
+    said = outcome();
+    QCOMPARE(said.size(), 1);
+    QCOMPARE(said[0]["old"], QJsonValue(true));
 }
 
 void TestSessionAgent::aPictureOfWhatTheHeadsetSees()

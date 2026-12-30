@@ -390,7 +390,7 @@ if(TARGET clayagent_scripted AND TARGET ClayXr)
     # the web, how long its text is there, and what a session is without one
     add_test(NAME loader_session_agent COMMAND tst_session_agent
         askedInAHeadsetAndHeardByAll theQuestionSaysWhatTheHeadsetPointsAt aPictureOfWhatTheHeadsetSees
-        whatCameOfAChangeInTheHeadset aSaveCutsNothingOff onlyTheHostAsks
+        whatCameOfAChangeInTheHeadset whatTheHeadsetCouldNotShowBefore aSaveCutsNothingOff onlyTheHostAsks
         theMarkStaysWithTheHeadset theAgentGoesAndTheSessionStays)
     add_test(NAME loader_session_agent_character COMMAND tst_session_agent everybodySeesOneCharacter itComesAlongWithWhoAsks
         itComesAlongWhileTheAnswerGoesOn)

@@ -97,6 +97,7 @@ void AgentListener::setAgent(bool on, bool mine, const QString& why)
         tellHere(QStringLiteral("This is %1's headset now. Hold %2, speak and let go to ask the agent. What you say "
                                 "goes to %1's computer.").arg(m_guest->hostName(), m_button));
         sceneSays(m_language, false);
+        sayShows();
     }
     emit changed();
 }
@@ -112,7 +113,14 @@ void AgentListener::sceneCame(const QString& version, const QString& why)
 {
     m_version = version;
     m_whyNot = why;
+    sayShows();
     count();
+}
+
+void AgentListener::sayShows()
+{
+    if (m_mine)
+        m_guest->sayAgent({{"agent", "shows"}, {"why", m_whyNot}});
 }
 
 // Once it is the version the host asks about. When it never comes here, the host
