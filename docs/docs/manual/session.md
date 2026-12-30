@@ -66,7 +66,7 @@ controller brings the board back, to leave.
 
 It has to be the same version of Clayground as the other one's Dojo, so install it
 again after an update. That includes the changes that brought the pointers, the notes, the
-agent and its character: an app or a Dojo from before says when joining that the two do not fit together.
+agent and its character, and what the agent hears of its changes: an app or a Dojo from before says when joining that the two do not fit together.
 
 ### An app for somebody else's Dojo
 
@@ -331,7 +331,8 @@ not load at your friend's. The line names such an import.
 
 With an agent, the text of the question and of the answer and the sound of the answer go to
 everybody. What you say goes from your headset to your Dojo and to nobody else, and a picture the
-agent takes goes from your Dojo to the agent's service.
+agent takes goes from your Dojo to the agent's service. After a change of the agent your own headset tells your
+Dojo how many pictures a second it draws, or why the scene did not load in it.
 
 ## What is not shared
 
