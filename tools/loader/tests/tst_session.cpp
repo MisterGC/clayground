@@ -29,6 +29,7 @@
 #include <QLockFile>
 #include <QPlainTextEdit>
 #include <QMouseEvent>
+#include <QNetworkDatagram>
 #include <QProcess>
 #include <QPushButton>
 #include <QQmlComponent>
@@ -41,6 +42,7 @@
 #include <QTemporaryDir>
 #include <QTest>
 #include <QTimer>
+#include <QUdpSocket>
 #include <QVector3D>
 #include <functional>
 #include <memory>
@@ -323,6 +325,7 @@ private slots:
     void aSceneHasNoMoreNotesThanItMay();
     void aNoteByMouseAndKeyboard();
     void withoutTheSwitchNobodyIsFound();
+    void aGuestAsksOnItsOwnPortOnly();
 
 private:
     void write(const QString& name, const QString& text);
@@ -1041,6 +1044,44 @@ void TestSession::withoutTheSwitchNobodyIsFound()
 #endif
     join();
     QTRY_VERIFY_WITH_TIMEOUT(guest()->notice().contains("No session found"), 15000);
+}
+
+// With a port of its own, as every test here has: whoever shares a scene on the
+// usual one was asked first and had to refuse (#787)
+void TestSession::aGuestAsksOnItsOwnPortOnly()
+{
+    QQmlEngine engine;
+    engine.addImportPath(QCoreApplication::applicationDirPath() + "/qml");
+    QQmlComponent component(&engine);
+    component.setData("import Clayground.Network\nLanRooms {}", QUrl());
+    const std::unique_ptr<QObject> rooms(component.create());
+    QVERIFY2(rooms, qPrintable(component.errorString()));
+    const int usual = rooms->property("port").toInt();
+    const int own = qEnvironmentVariableIntValue("CLAY_SESSION_PORT");
+    QVERIFY(usual > 0 && own > 0 && usual != own);
+
+    // On this address alone and shared, so that a session somebody has open
+    // on this computer goes on hearing the network
+    QUdpSocket atUsual, atOwn;
+    const auto shared = QUdpSocket::ShareAddress | QUdpSocket::ReuseAddressHint;
+    QVERIFY2(atUsual.bind(QHostAddress::LocalHost, quint16(usual), shared), qPrintable(atUsual.errorString()));
+    QVERIFY2(atOwn.bind(QHostAddress::LocalHost, quint16(own), shared), qPrintable(atOwn.errorString()));
+    // Whoever asked there for a session, by the port they ask from
+    const auto hear = [](QUdpSocket& socket, QSet<int>& asked) {
+        while (socket.hasPendingDatagrams()) {
+            const QNetworkDatagram question = socket.receiveDatagram();
+            const auto said = QJsonDocument::fromJson(question.data()).object();
+            if (said["clay"].toString() == "rooms?" && said["app"].toString() == "org.clayground.session")
+                asked.insert(question.senderPort());
+        }
+    };
+    QSet<int> askedUsual, askedOwn;
+    join();
+    QVERIFY(QTest::qWaitFor([&] { hear(atOwn, askedOwn); return !askedOwn.isEmpty(); }, 5000));
+    QTest::qWait(300);
+    hear(atUsual, askedUsual);
+    // Others on this computer may ask on the usual port, this guest may not
+    QVERIFY2(!askedUsual.intersects(askedOwn), "the guest asked on the usual port as well");
 }
 
 // Somebody in a headset in the other process: seen here from the hand to the
