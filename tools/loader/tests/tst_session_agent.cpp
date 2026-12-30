@@ -605,17 +605,18 @@ void TestSessionAgent::theQuestionSaysWhatTheHeadsetPointsAt()
     QCOMPARE(told()["kind"].toString(), "Model");
     QCOMPARE(told()["source"].toString(), "Sandbox.qml");
     QVERIFY(!told().toObject().contains("name"));
-    // Where on it, 200 from their hand, and where their eyes are (#800)
+    // Where on it, 200 from their hand, which way it faces, and where their eyes are (#800)
     const auto place = [](const QJsonValue& from) { return AgentPoses::place(from.toVariant()).value_or(QVector3D()); };
     const auto theirs = [&] { return place(m_agent->heardOf("ask").last().value("from")); };
     const auto isExact = [&] {
         const QVector3D way = place(told()["at"]) - theirs();
-        return qAbs(theirs().y() - 160) < 1 && way.length() > 150 && way.length() < 280;
+        return told()["normal"] == QJsonValue(QJsonArray{0, 0, 1}) && qAbs(theirs().y() - 160) < 1
+            && way.length() > 150 && way.length() < 280;
     };
     QVERIFY2(isExact(), QJsonDocument(m_agent->heardOf("ask").last()).toJson());
     m_headset->tell("point something");
     askFromHeadset(3);
-    QCOMPARE(told().toObject().keys(), QStringList({"at"}));
+    QCOMPARE(told().toObject().keys(), QStringList({"at", "normal"}));
     QVERIFY2(isExact(), QJsonDocument(m_agent->heardOf("ask").last()).toJson());
     m_headset->tell("point nowhere");
     askFromHeadset(4);
