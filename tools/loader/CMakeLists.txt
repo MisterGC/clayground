@@ -13,6 +13,8 @@ add_executable(${PROJECT_NAME}
     agentmode.h
     agentglide.cpp
     agentglide.h
+    agentpicture.cpp
+    agentpicture.h
     agentplace.cpp
     agentplace.h
     agentpresence.cpp

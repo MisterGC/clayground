@@ -1,6 +1,7 @@
 // (c) Clayground Contributors - MIT License, see "LICENSE" file
 #pragma once
 
+#include "agentpicture.h"
 #include "agentpresence.h"
 #include "talkkey.h"
 
@@ -46,6 +47,7 @@ public:
     // The character in the scene (#763)
     AgentFigure* figure() { return &m_figure; }
     AgentPresence* presence() { return m_presence; }
+    AgentPictures* pictures() { return m_pictures; }
 
     // For the tests: a question as it comes from a headset
     Q_INVOKABLE void askAbout(const QByteArray& wav, const QJsonValue& pointsAt) { ask(wav, pointsAt); }
@@ -77,6 +79,7 @@ private:
     AgentSound m_sound;
     AgentFigure m_figure;
     AgentPresence* m_presence;
+    AgentPictures* m_pictures;
     PushToTalk m_button;
     TalkKey m_key;
     AgentBar* m_bar;
@@ -87,6 +90,9 @@ private:
     // With --xr --share they read it in the headset, where nothing puts it away
     AgentWords m_words;
     QTimer m_stays;
+    // The line says for a moment that a picture was taken (#798)
+    QTimer m_taken;
+    int m_pictureCount = 0;
     // Where the last question pointed, for an answer about "this"
     std::optional<QVector3D> m_asked;
     QString m_askedName;

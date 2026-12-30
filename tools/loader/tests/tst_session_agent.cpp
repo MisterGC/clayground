@@ -28,6 +28,7 @@
 #include <QElapsedTimer>
 #include <QFile>
 #include <QFileInfo>
+#include <QImage>
 #include <QJSValue>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -374,6 +375,7 @@ private slots:
     void theMarkStaysWithTheHeadset();
     void theAgentGoesAndTheSessionStays();
     void everybodySeesOneCharacter();
+    void aPictureOfWhatTheHeadsetSees();
     void itComesAlongWithWhoAsks();
     void itComesAlongWhileTheAnswerGoesOn();
     void theyLookAroundWhereTheyArrive();
@@ -1069,6 +1071,80 @@ void TestSessionAgent::everybodySeesOneCharacter()
     // With the service it goes
     m_agent->close();
     TRY(!(*m_headset)["character"].toBool() && !(*m_other)["character"].toBool() && !own->character());
+}
+
+// Drawn by the host, from where the headset says its head is (#798). Without a
+// screen the place alone is looked at.
+void TestSessionAgent::aPictureOfWhatTheHeadsetSees()
+{
+    // Before them red, behind them blue, and nothing else is these colours
+    write(m_dir->filePath("room/Sandbox.qml"), R"(import QtQuick
+import QtQuick3D
+Item {
+    property int version: 1
+    component Wall: Model {
+        property color tint
+        source: "#Rectangle"; y: 160; scale: Qt.vector3d(12, 12, 1)
+        materials: PrincipledMaterial { baseColor: tint; lighting: PrincipledMaterial.NoLighting }
+    }
+    View3D {
+        anchors.fill: parent
+        camera: PerspectiveCamera { y: 150; z: 300 }
+        Wall { z: -400; tint: "#ff0000"; objectName: "front" }
+        Wall { z: 600; eulerRotation.y: 180; tint: "#0000ff"; objectName: "back" }
+    }
+}
+)");
+    m_agent->canTakePictures = true;
+    host(WithAgent);
+    join("window");
+    mark("Quest 3");
+    TRY((*m_headset)["mine"].toBool());
+    button("agentMayPicture")->click();
+    m_headset->tell("locomotion.headPosition = Qt.vector3d(30, 170, -50)");
+    askFromHeadset(1);
+
+    const auto isAt = [](const QJsonValue& value, const QVector3D& place) {
+        const auto is = AgentPoses::place(value.toVariant());
+        return is && (*is - place).length() < 1;
+    };
+    int count = 0;
+    const auto picture = [&](const QJsonObject& wish) {
+        const QString name = QStringLiteral("r%1").arg(++count);
+        m_agent->request(name, "picture", wish);
+        [[maybe_unused]] const bool came = QTest::qWaitFor([&] { return !m_agent->replyTo(name).isEmpty(); }, 10000);
+        return m_agent->replyTo(name);
+    };
+    const bool drawn = QGuiApplication::platformName() != "offscreen" && QGuiApplication::platformName() != "minimal";
+    const auto isAll = [&](const QJsonObject& reply, const QColor& color) {
+        const QImage image = QImage::fromData(QByteArray::fromBase64(reply["data"].toString().toLatin1()));
+        // Their own shape is around where the picture is taken, and not in it
+        for (const QPoint at : {QPoint(512, 384), QPoint(400, 300), QPoint(620, 300), QPoint(400, 460), QPoint(620, 460)}) {
+            const QColor seen = image.pixelColor(at);
+            if (qAbs(seen.red() - color.red()) + qAbs(seen.green() - color.green()) + qAbs(seen.blue() - color.blue()) > 40)
+                return false;
+        }
+        return true;
+    };
+    // They stand under the scene's camera, at 300, and it takes a moment until the
+    // others see them walk
+    const QVector3D eyes(30, 170, 250);
+    TRY(m_window->agent()->figure()->pose().sees && (*m_window->agent()->figure()->pose().sees - eyes).length() < 1);
+    QJsonObject reply = picture({});
+    QVERIFY2(isAt(reply["from"], eyes), qPrintable(trouble()));
+    QVERIFY(isAt(QJsonArray{reply["way"][0].toDouble() * 100, reply["way"][1].toDouble() * 100, reply["way"][2].toDouble() * 100},
+                 {0, 0, -100}));
+    QVERIFY(reply.contains("data"));
+    if (drawn)
+        QVERIFY(isAll(reply, "#ff0000"));
+    // From there to a thing that is behind them
+    reply = picture({{"at", "back"}});
+    QVERIFY(isAt(reply["from"], eyes) && reply["way"][2].toDouble() > 0.9);
+    if (drawn)
+        QVERIFY(isAll(reply, "#0000ff"));
+    // Everybody reads it, and nothing of the picture goes to them
+    TRY(m_headset->said("doing").contains("took a picture") && m_other->said("doing").contains("took a picture"));
+    QVERIFY(line().contains("took a picture"));
 }
 
 void TestSessionAgent::itComesAlongWithWhoAsks()

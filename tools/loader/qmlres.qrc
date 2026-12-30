@@ -9,6 +9,7 @@
     <file>AnnotationOverlay.qml</file>
     <file>AnnotationNote.qml</file>
     <file>AnnotationRegion.qml</file>
+    <file>AgentEye.qml</file>
     <file>fonts/Caveat.ttf</file>
 </qresource>
 </RCC>

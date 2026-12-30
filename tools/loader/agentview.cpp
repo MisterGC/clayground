@@ -35,6 +35,7 @@ AgentBar::AgentBar(QWidget* parent)
     , m_line(plainLabel("agentLine", this))
     , m_may(new QPushButton(QStringLiteral("May change files"), this))
     , m_search(new QPushButton(QStringLiteral("May search the web"), this))
+    , m_picture(new QPushButton(QStringLiteral("May take pictures"), this))
     , m_language(new QPushButton(this))
     , m_languages(new QMenu(m_language))
     , m_oneLanguage(new QActionGroup(this))
@@ -52,7 +53,7 @@ AgentBar::AgentBar(QWidget* parent)
                   "QPushButton { color: white; background-color: #2a3f6f; padding: 4px 12px;"
                   " border: 1px solid #53617e; border-radius: 4px; }"
                   "#agentSoundHere:checked { background-color: #3d7bd9; }"
-                  "#agentMayChange:checked, #agentMaySearch:checked { background-color: #ffb020; color: #101420; }");
+                  "#agentMayChange:checked, #agentMaySearch:checked, #agentMayPicture:checked { background-color: #ffb020; color: #101420; }");
     // A long line does not make the window wider
     m_line->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
     m_may->setObjectName("agentMayChange");
@@ -61,6 +62,11 @@ AgentBar::AgentBar(QWidget* parent)
     m_search->setCheckable(true);
     m_search->setFocusPolicy(Qt::NoFocus);
     m_search->hide();
+    m_picture->setObjectName("agentMayPicture");
+    m_picture->setCheckable(true);
+    m_picture->setFocusPolicy(Qt::NoFocus);
+    m_picture->setToolTip(QStringLiteral("Of the scene. They go to the agent's service, and from there to its model"));
+    m_picture->hide();
     m_language->setObjectName("agentLanguage");
     m_language->setFocusPolicy(Qt::NoFocus);
     m_language->setMenu(m_languages);
@@ -88,6 +94,7 @@ AgentBar::AgentBar(QWidget* parent)
     row->addWidget(m_headset);
     row->addWidget(m_here);
     row->addStretch(1);
+    row->addWidget(m_picture);
     row->addWidget(m_search);
     row->addWidget(m_may);
     rows->addLayout(row);
@@ -100,6 +107,7 @@ AgentBar::AgentBar(QWidget* parent)
     m_button->hide();
     connect(m_may, &QPushButton::toggled, this, &AgentBar::mayChangeAsked);
     connect(m_search, &QPushButton::toggled, this, &AgentBar::maySearchAsked);
+    connect(m_picture, &QPushButton::toggled, this, &AgentBar::mayPictureAsked);
     connect(m_languages, &QMenu::aboutToShow, this, &AgentBar::languagesOpened);
     connect(m_button, &QPushButton::clicked, this, &AgentBar::pressed);
     connect(m_here, &QPushButton::toggled, this, &AgentBar::soundHereAsked);
@@ -181,6 +189,12 @@ void AgentBar::showMaySearch(bool offered, bool may)
 {
     m_search->setChecked(may);
     m_search->setVisible(offered);
+}
+
+void AgentBar::showMayPicture(bool offered, bool may)
+{
+    m_picture->setChecked(may);
+    m_picture->setVisible(offered);
 }
 
 void AgentBar::offerLanguages(const QStringList& languages, const QString& chosen)

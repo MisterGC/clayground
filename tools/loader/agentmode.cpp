@@ -43,6 +43,15 @@ AgentMode::AgentMode(const AgentSettings& settings, ClayLiveLoader* loader, HotR
         if (m_host)
             m_host->setWordsAtFigure(m_figure.showsWords());
     });
+    m_pictures = new AgentPictures(container, xr, m_presence, this);
+    m_pictures->setAsker([this] { return asker(); });
+    connect(&m_talk, &AgentTalk::fileChanged, m_pictures, &AgentPictures::expectReload);
+    connect(&m_talk, &AgentTalk::pictureWanted, this, [this](const QString& request, const QJsonObject& wish) {
+        m_pictures->take(wish, m_asked, [this, request](const QJsonObject& reply) { m_talk.givePicture(request, reply); });
+    });
+    m_taken.setSingleShot(true);
+    m_taken.setInterval(3000);
+    connect(&m_taken, &QTimer::timeout, this, &AgentMode::tell);
     m_watches.setInterval(250);
     connect(&m_watches, &QTimer::timeout, this, &AgentMode::tellFigure);
 
@@ -87,6 +96,7 @@ AgentMode::AgentMode(const AgentSettings& settings, ClayLiveLoader* loader, HotR
     connect(&m_elsewhere, &QTimer::timeout, this, &AgentMode::tell);
     connect(&m_talk, &AgentTalk::sound, this, &AgentMode::hear);
     connect(&m_talk, &AgentTalk::hushed, this, [this] {
+        m_pictures->drop();
         m_elsewhere.stop();
         m_figure.hush();
         m_sound.hush();
@@ -97,6 +107,7 @@ AgentMode::AgentMode(const AgentSettings& settings, ClayLiveLoader* loader, HotR
 
     connect(m_bar, &AgentBar::mayChangeAsked, &m_talk, &AgentTalk::setMayChangeFiles);
     connect(m_bar, &AgentBar::maySearchAsked, &m_talk, &AgentTalk::setMaySearchWeb);
+    connect(m_bar, &AgentBar::mayPictureAsked, &m_talk, &AgentTalk::setMayTakePictures);
     connect(m_bar, &AgentBar::pressed, this, &AgentMode::end);
 
     connect(m_bar, &AgentBar::languagesOpened, &m_talk, &AgentTalk::readVoices);
@@ -296,9 +307,21 @@ void AgentMode::end()
 void AgentMode::tell()
 {
     const QString missing = m_talk.missing();
+    const int pictures = m_talk.pictures();
+    if (pictures > m_pictureCount)
+        m_taken.start();
+    else if (!pictures)
+        m_taken.stop();
+    m_pictureCount = pictures;
+    // Of the last question, for whoever looked away when it was taken
+    const QString taken = pictures == 0 ? QString()
+        : pictures == 1 ? QStringLiteral(". It took a picture of the scene")
+                        : QStringLiteral(". It took %1 pictures of the scene").arg(pictures);
     // For everybody, wherever they read it
     QString doing;
-    if (m_talk.phase() == AgentTalk::Hearing)
+    if (m_taken.isActive() && m_talk.phase() != AgentTalk::Resting)
+        doing = QStringLiteral("The agent took a picture of the scene ...");
+    else if (m_talk.phase() == AgentTalk::Hearing)
         doing = QStringLiteral("Turning what was said into text ...");
     else if (m_talk.phase() == AgentTalk::Thinking)
         doing = QStringLiteral("The agent thinks ...");
@@ -314,13 +337,14 @@ void AgentMode::tell()
     else if (!doing.isEmpty())
         m_bar->say(doing, AgentBar::Plain);
     else if (answers())
-        m_bar->say(QStringLiteral("The agent answers. Tap %1 to stop it").arg(TalkKey::name()), AgentBar::Plain);
+        m_bar->say(QStringLiteral("The agent answers. Tap %1 to stop it").arg(TalkKey::name()) + taken, AgentBar::Plain);
     else if (own)
-        m_bar->say(QStringLiteral("Ask the agent from your headset, or hold %1 here").arg(TalkKey::name()), AgentBar::Plain);
+        m_bar->say(QStringLiteral("Ask the agent from your headset, or hold %1 here").arg(TalkKey::name()) + taken, AgentBar::Plain);
     else
-        m_bar->say(QStringLiteral("Hold %1 and ask the agent something").arg(TalkKey::name()), AgentBar::Plain);
+        m_bar->say(QStringLiteral("Hold %1 and ask the agent something").arg(TalkKey::name()) + taken, AgentBar::Plain);
     m_bar->showMayChange(m_talk.mayChangeFiles());
     m_bar->showMaySearch(m_talk.canSearchWeb(), m_talk.maySearchWeb());
+    m_bar->showMayPicture(m_talk.canTakePictures(), m_talk.mayTakePictures());
     m_bar->offerLanguages(m_talk.languages(), m_talk.language());
 
     // What concerns the settings is for whoever sits here

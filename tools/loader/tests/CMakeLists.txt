@@ -52,6 +52,8 @@ add_executable(tst_annotations
     ../agentmode.h
     ../agentglide.cpp
     ../agentglide.h
+    ../agentpicture.cpp
+    ../agentpicture.h
     ../agentplace.cpp
     ../agentplace.h
     ../agentpresence.cpp
@@ -136,6 +138,8 @@ add_executable(tst_loader_session
     ../agentmode.h
     ../agentglide.cpp
     ../agentglide.h
+    ../agentpicture.cpp
+    ../agentpicture.h
     ../agentplace.cpp
     ../agentplace.h
     ../agentpresence.cpp
@@ -213,6 +217,8 @@ if(TARGET clayagent_scripted)
         ../agentmode.h
         ../agentglide.cpp
         ../agentglide.h
+        ../agentpicture.cpp
+        ../agentpicture.h
         ../agentplace.cpp
         ../agentplace.h
         ../agentpresence.cpp
@@ -277,6 +283,17 @@ if(TARGET clayagent_scripted)
         PROCESSORS 2
         TIMEOUT 120
     )
+    # Pictures for the agent (#798): what is in them, and that nobody sees them taken
+    add_test(NAME loader_agent_pictures COMMAND tst_agent_mode onScreenAPictureFromAPlace onScreenTheirOwnViewStays
+        onScreenWhatAHeadsetSees onScreenATextureIsRead aPictureAfterAChange)
+    add_test(NAME loader_agent_pictures_opengl COMMAND tst_agent_mode onScreenATextureIsRead)
+    set_tests_properties(loader_agent_pictures loader_agent_pictures_opengl PROPERTIES
+        LABELS "integration;render;tools/agent"
+        ENVIRONMENT "CLAY_SOUND_MUTE=1;QT_DISABLE_SHADER_DISK_CACHE=1"
+        PROCESSORS 2
+        TIMEOUT 120
+    )
+    set_property(TEST loader_agent_pictures_opengl APPEND PROPERTY ENVIRONMENT "QSG_RHI_BACKEND=opengl")
     set_tests_properties(loader_agent PROPERTIES
         LABELS "integration;tools/agent;plugins/clay_sound"
         ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software;CLAY_SOUND_MUTE=1"
@@ -326,7 +343,8 @@ if(TARGET clayagent_scripted AND TARGET ClayXr)
     # Six, so that none is long: with an agent, its character, where it goes, the language and
     # the web, how long its text is there, and what a session is without one
     add_test(NAME loader_session_agent COMMAND tst_session_agent
-        askedInAHeadsetAndHeardByAll theQuestionSaysWhatTheHeadsetPointsAt aSaveCutsNothingOff onlyTheHostAsks
+        askedInAHeadsetAndHeardByAll theQuestionSaysWhatTheHeadsetPointsAt aPictureOfWhatTheHeadsetSees
+        aSaveCutsNothingOff onlyTheHostAsks
         theMarkStaysWithTheHeadset theAgentGoesAndTheSessionStays)
     add_test(NAME loader_session_agent_character COMMAND tst_session_agent everybodySeesOneCharacter itComesAlongWithWhoAsks
         itComesAlongWhileTheAnswerGoesOn)
@@ -337,6 +355,14 @@ if(TARGET clayagent_scripted AND TARGET ClayXr)
     add_test(NAME loader_session_agent_text COMMAND tst_session_agent
         aRefusalCanBeReadWhileTheAnswerGrows theTextComesAlong theTextGoesByItself)
     add_test(NAME loader_session_no_agent COMMAND tst_session_agent twoHeadsetsWithoutAnAgent)
+    # What is in the picture, with the platform's own graphics (#798)
+    add_test(NAME loader_session_agent_drawn COMMAND tst_session_agent aPictureOfWhatTheHeadsetSees)
+    set_tests_properties(loader_session_agent_drawn PROPERTIES
+        LABELS "network;integration;render;tools/agent;tools/session"
+        ENVIRONMENT "CLAY_SOUND_MUTE=1;QT_DISABLE_SHADER_DISK_CACHE=1;QT_FORCE_STDERR_LOGGING=1"
+        PROCESSORS 3
+        TIMEOUT 120
+    )
     set_tests_properties(loader_session_agent loader_session_agent_character loader_session_agent_place loader_session_agent_choices loader_session_agent_text loader_session_no_agent PROPERTIES
         LABELS "network;integration;tools/agent;tools/xr-live;tools/session;plugins/clay_network;plugins/clay_sound;plugins/clay_xr"
         ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software;CLAY_SOUND_MUTE=1;QT_DISABLE_SHADER_DISK_CACHE=1;QT_FORCE_STDERR_LOGGING=1"
