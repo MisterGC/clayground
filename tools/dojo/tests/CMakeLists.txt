@@ -22,3 +22,21 @@ set_tests_properties(dojo_end PROPERTIES
     PROCESSORS 2
     TIMEOUT 240
 )
+
+# A scene with a shader of its own in a real window, the shader changed, and an
+# agent's service to connect to (#786). dojo-package.yml runs the same on the
+# packaged Dojo. Not on Linux: CI has no screen there, and without one no shader
+# is drawn.
+find_package(Python3 COMPONENTS Interpreter)
+if(Python3_FOUND AND TARGET clayagent_scripted AND (WIN32 OR APPLE))
+    add_test(NAME dojo_scene
+        COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/run_dojo_scene_test.py
+                --dojo $<TARGET_FILE:claydojo>
+    )
+    set_tests_properties(dojo_scene PROPERTIES
+        LABELS "dojo;integration;render;tools/loader;tools/agent;tools/common"
+        ENVIRONMENT "CLAY_SOUND_MUTE=1;QT_DISABLE_SHADER_DISK_CACHE=1"
+        PROCESSORS 2
+        TIMEOUT 240
+    )
+endif()

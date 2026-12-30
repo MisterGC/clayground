@@ -38,7 +38,13 @@ void LabelBatchInstancing::setAtlas(LabelGlyphAtlas *atlas)
 {
     if (m_atlas == atlas)
         return;
+    if (m_atlas)
+        disconnect(m_atlas, nullptr, this, nullptr);
     m_atlas = atlas;
+    // Another font empties the atlas, also the first one, which a list declared
+    // in QML is there before: its text showed nothing (#789).
+    if (m_atlas)
+        connect(m_atlas, &LabelGlyphAtlas::fontChanged, this, &LabelBatchInstancing::reshape);
     emit atlasChanged();
     reshape();
 }

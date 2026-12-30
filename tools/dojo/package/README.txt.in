@@ -1,0 +1,18 @@
+Clayground Dojo @CLAYGROUND_PROJECT_VERSION@ for Windows
+
+It shows a scene written in QML and loads it again whenever you save. Nothing has
+to be installed for it. Unpack the whole folder; it can lie anywhere.
+
+Start it from a terminal in this folder:
+
+    .\claydojo --sbx C:\path\to\Sandbox.qml
+
+    .\claydojo --share --sbx C:\path\to\Sandbox.qml     friends on your Wi-Fi see it too
+    .\claydojo --join                                   see what a friend shares
+    .\claydojo --help                                   everything it can do
+
+A shader (.frag, .vert) in the scene's folder is translated when you save it.
+
+The manual: https://clayground.mistergc.dev/docs/manual/dojo/
+
+What else is in this folder, and under which licences: licenses\README.txt

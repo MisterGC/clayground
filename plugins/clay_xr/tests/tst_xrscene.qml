@@ -792,6 +792,47 @@ Item {
             verify(s._rightRay.visible && !s._rightRay.laser, "the panel's ray stays");
         }
 
+        // For buttons and levers of the scene, whoever exchanges it (#789)
+        SignalSpy { id: pulls; signalName: "triggerPressed" }
+        SignalSpy { id: ends; signalName: "triggerReleased" }
+        function test_a_scene_is_told_of_the_trigger() {
+            const s = laserScene();
+            pulls.target = ends.target = s;
+            pulls.clear();
+            ends.clear();
+            s._leftTrigger.read(0.6);
+            compare(pulls.count, 1);
+            compare(pulls.signalArguments[0][0], "left");
+            s._leftTrigger.read(1);
+            s._rightTrigger.read(1);
+            compare(pulls.count, 2, "each hand for itself, and once");
+            compare(pulls.signalArguments[1][0], "right");
+            s._leftTrigger.read(0);
+            compare(ends.count, 1);
+            compare(ends.signalArguments[0][0], "left");
+            s.openSettings();
+            compare(ends.count, 1);
+            s._rightTrigger.read(0);
+            compare(ends.count, 2, "let go, though a page is open by now");
+            s._rightTrigger.read(1);
+            s._rightTrigger.read(0);
+            compare([pulls.count, ends.count], [2, 2], "a click on the page is the page's");
+            s.closeSettings();
+            s.pointing = true;
+            s._rightTrigger.read(1);
+            s._rightTrigger.read(0);
+            s.pointing = false;
+            compare([pulls.count, ends.count], [2, 2], "and one on a panel the panel's");
+            s.notes.folder = top.folder;
+            s.notes.scene = "trigger";
+            s.notes.on = true;
+            verify(s.notes.active);
+            s._rightTrigger.read(1);
+            s._rightTrigger.read(0);
+            compare([pulls.count, ends.count], [2, 2], "and with notes it leaves one");
+            pulls.target = ends.target = null;
+        }
+
         function test_with_the_laser_on_i_move_as_before() {
             const s = laserScene();
             press(s._laserButtons.rightGrip);

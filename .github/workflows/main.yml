@@ -41,7 +41,7 @@ concurrency:
 
 env:
   # One Qt version for every platform, the Quest included; package.yml,
-  # docs-check.yml and release-dev-server.yml pin the same. Pinned, because a
+  # dojo-package.yml, docs-check.yml and release-dev-server.yml pin the same. Pinned, because a
   # wildcard fails while a new version is still being copied to the mirrors.
   # A release needs a version without a published high CVE (qt_cve_check.py).
   # On the web the browser sound gates below pass on 6.11.3 (measured
@@ -55,7 +55,7 @@ env:
   # compiler's packages in a folder of its own, and aqtinstall 3.3.0, the
   # newest release, looks in the old one. This is the commit that merged the
   # fix (miurahr/aqtinstall#1000). Once a release after 3.3.0 is on PyPI, drop
-  # AQT_SOURCE_WINDOWS and every aqtsource here and in package.yml.
+  # AQT_SOURCE_WINDOWS and every aqtsource here, in package.yml and in dojo-package.yml.
   AQT_SOURCE_WINDOWS: 'git+https://github.com/miurahr/aqtinstall.git@8c3695d4a4e1ceabf6a74dc6c79681656dc6b74b'
   EMSDK_VERSION: '4.0.7'
   # The Quest build's own pins, the versions tools/quest-run and the manual's

@@ -25,7 +25,8 @@
 class ClayShaderBaker
 {
 public:
-    // True for the shader stages a sandbox may bake (.frag, .vert).
+    // True for the shader stages a sandbox may bake (.frag, .vert). Not for
+    // those of a CustomMaterial, which have a MAIN() instead of a main().
     static bool isShaderSource(const QString& path);
 
     // The qsb executable: $CLAY_QSB when set, else one beside the running

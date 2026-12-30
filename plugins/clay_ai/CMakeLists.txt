@@ -57,6 +57,8 @@ else()
         GIT_TAG b11374
         GIT_SHALLOW TRUE
     )
+    set_property(GLOBAL APPEND PROPERTY CLAY_LICENSE_TEXTS
+        "llama.cpp|${llama_cpp_SOURCE_DIR}/LICENSE")
 
     set(PLATFORM_SOURCES
         src/llmengine_llama.cpp

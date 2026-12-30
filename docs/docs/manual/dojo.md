@@ -19,6 +19,9 @@ Dojo is the primary development tool for Clayground projects. It monitors your s
     --sbx examples/visualfx/Sandbox.qml
 ```
 
+On Windows the Dojo also comes [as a package]({{ site.baseurl }}/docs/getting-started/desktop-packages/#the-dojo-as-a-package)
+that needs neither Qt nor a compiler.
+
 ## Command-Line Options
 
 | Option | Description |
@@ -104,6 +107,9 @@ ShaderEffect {
     fragmentShader: "shaders/floor.frag.qsb"   // baked from shaders/floor.frag
 }
 ```
+
+The shaders of a `CustomMaterial` in a 3D scene are left alone: they have a
+`MAIN()` instead of a `main()`, and Qt compiles them itself when it draws.
 
 A shader that does not compile does not reload silently into an effect that
 stopped drawing: qsb's message, with file and line, shows up in the Dojo and

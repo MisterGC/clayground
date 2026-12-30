@@ -149,6 +149,8 @@ def main():
     ap.add_argument("--lab", required=True, help="a lab directory under labs/")
     ap.add_argument("--flow", default="series-parallel")
     ap.add_argument("--step", type=int, default=3)
+    ap.add_argument("--packaged", action="store_true",
+                    help="the loader is not in its build, so there is no kernel for --lab-src")
     ap.add_argument("--timeout", type=float, default=60.0)
     args = ap.parse_args()
     args.loader = os.path.abspath(args.loader)
@@ -280,7 +282,8 @@ def run(args, sandbox, work, loaders):
     t0 = time.time()
     # as a dojo respawn starts it: its own options (--lab-src, --paused) and
     # --restore-view beside them
-    ld2 = Loader(args, sandbox, work, ["--restore-view", "--paused", "--lab-src"], "restart")
+    own = ["--paused"] if args.packaged else ["--paused", "--lab-src"]
+    ld2 = Loader(args, sandbox, work, ["--restore-view"] + own, "restart")
     loaders.append(ld2)
     g2 = ld2.wait_for_generation(0)
     took = time.time() - t0

@@ -35,6 +35,7 @@ private slots:
     void withoutOneBesideItQtsIsTaken();
     void aToolThatCannotStart_data();
     void aToolThatCannotStart();
+    void aMaterialsShaderIsLeftAlone();
 
 private:
     static QString beside() { return QCoreApplication::applicationDirPath() + "/" + QSB; }
@@ -116,6 +117,26 @@ void TestShaderBaker::aToolThatCannotStart()
     QVERIFY2(error.contains("cannot start " + tool), qPrintable(error));
     QVERIFY2(error.contains(source), qPrintable(error));
     QVERIFY2(!error.contains("timed out"), qPrintable(error));
+}
+
+// The Dojo said "qsb failed" about every CustomMaterial of a sandbox (#789)
+void TestShaderBaker::aMaterialsShaderIsLeftAlone()
+{
+    QTemporaryDir dir;
+    const auto put = [&dir](const QString& name, const QByteArray& code) {
+        QFile f(dir.filePath(name));
+        return f.open(QIODevice::WriteOnly) && f.write(code) == code.size();
+    };
+    QVERIFY(put("floor.vert", "VARYING vec3 at;\nvoid MAIN()\n{\n    at = VERTEX;\n}\n"));
+    QVERIFY(put("floor.frag", "void MAIN() { FRAGCOLOR = vec4(1.0); }\n"));
+    QVERIFY(put("glow.frag", "#version 440\nlayout(location = 0) out vec4 c;\nvoid main() { c = vec4(1.0); }\n"));
+    QVERIFY(!ClayShaderBaker::isShaderSource(dir.filePath("floor.vert")));
+    QVERIFY(!ClayShaderBaker::isShaderSource(dir.filePath("floor.frag")));
+    QVERIFY(ClayShaderBaker::isShaderSource(dir.filePath("glow.frag")));
+    const auto done = ClayShaderBaker::bakeStale(dir.path());
+    QCOMPARE(done.errors, QStringList());
+    QCOMPARE(done.baked, 1);
+    QVERIFY(QFileInfo::exists(dir.filePath("glow.frag.qsb")));
 }
 
 QTEST_GUILESS_MAIN(TestShaderBaker)

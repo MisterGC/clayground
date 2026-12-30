@@ -62,6 +62,10 @@ if(CLAY_GAMEPAD_SDL)
         GIT_TAG release-3.4.18
         GIT_SHALLOW TRUE
     )
+    # HIDAPI may be taken under one of three licences; the BSD one here
+    set_property(GLOBAL APPEND PROPERTY CLAY_LICENSE_TEXTS
+        "SDL3|${SDL3_SOURCE_DIR}/LICENSE.txt"
+        "hidapi|${SDL3_SOURCE_DIR}/src/hidapi/LICENSE-bsd.txt")
 
     list(APPEND GAMEPAD_SOURCES
         gamepadbackend_sdl.cpp
