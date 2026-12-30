@@ -11,6 +11,11 @@ import subprocess
 import sys
 import tempfile
 
+# Under a rebase or a hook git names its own repository to all that runs, and the
+# "git init" of a test would write into that one (#799)
+for name in ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE"):
+    os.environ.pop(name, None)
+
 CMAKE, GIT = sys.argv[1:]
 SCRIPT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "commit.cmake")
 failed = []

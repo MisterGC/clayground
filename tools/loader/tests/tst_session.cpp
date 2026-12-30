@@ -1904,6 +1904,10 @@ void TestSession::aNoteByMouseAndKeyboard()
 
 int main(int argc, char** argv)
 {
+    // Under a rebase or a hook git names its own repository to all that runs, and
+    // the "git init" here would write into that one (#799)
+    for (const char* name : {"GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE"})
+        qunsetenv(name);
     if (argc == 3 && qstrcmp(argv[1], "--window") == 0)
         return window(argc, argv);
     if (argc == 3 && qstrcmp(argv[1], "--headset") == 0)

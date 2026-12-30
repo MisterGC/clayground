@@ -212,6 +212,13 @@ class TestXrLive : public QObject
     Q_OBJECT
 
 private slots:
+    // Under a rebase or a hook git names its own repository to all that runs, and
+    // the "git init" here would write into that one (#799)
+    void initTestCase()
+    {
+        for (const char* name : {"GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE"})
+            qunsetenv(name);
+    }
     void init();
     void cleanup();
 
