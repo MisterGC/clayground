@@ -588,28 +588,44 @@ def commit_in(package, inside=False):
 
 def checkout_of(commit, repo, source, log):
     """Brings a commit, with its submodules, into a checkout of its own; its
-    whole hash. It comes from repo, or from where that one is from."""
+    whole hash. Only what is on a branch or a tag of repo, or of the origin of
+    repo, is built; anything else is refused before a file of it is there."""
     def git(*args, cwd=repo):
         p = subprocess.run(["git", *args], cwd=cwd, stdin=subprocess.DEVNULL,
                            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
         return p.stdout.decode().strip() if p.returncode == 0 else None
 
+    def fetch(place, name, *more):
+        """The branches and tags of a place, below refs/<name>."""
+        return logged(["git", "fetch", "--quiet", "--no-tags", "--prune", place,
+                       f"+refs/heads/*:refs/{name}/heads/*", f"+refs/tags/*:refs/{name}/tags/*", *more],
+                      log, cwd=source) == 0
+
+    def on(name):
+        return git("for-each-ref", "--count=1", "--contains", commit, f"refs/{name}/", cwd=source)
+
     here = git("rev-parse", "--verify", "--quiet", commit + "^{commit}")
-    origin = git("remote", "get-url", "origin")
     if not here and len(commit) < 40:
         raise Stop(SETUP, f"{commit} is no commit in {repo}. Run git fetch there, or give the whole hash.")
-    if not here and not origin:
-        raise Stop(SETUP, f"the commit {commit} is not in {repo}, and that has no origin to ask")
     commit = here or commit
+    origin = git("remote", "get-url", "origin")
     os.makedirs(source, exist_ok=True)
     if not os.path.exists(os.path.join(source, ".git")):
         must("making the checkout", ["git", "init", "--quiet"], log, cwd=source)
-    note(f"getting the commit {commit[:8]}" + ("" if here else f" from {origin}"))
-    if logged(["git", "fetch", "--quiet", "--no-tags", "--depth", "1", repo if here else origin, commit],
-              log, cwd=source) != 0:
-        raise Stop(SETUP, f"the commit {commit} could not be fetched from {repo if here else origin}, "
-                          f"the whole output is in {log}. A package that a pull request built names a "
-                          "commit that GitHub keeps for a while only.")
+    note(f"looking for the commit {commit[:8]}")
+    # What repo knows of its origin comes along, so that asking the origin itself
+    # brings little. It counts for nothing: such a ref can be made from anything.
+    fetch(repo, "here", "+refs/remotes/origin/*:refs/known/*")
+    if not on("here"):
+        if origin:
+            note(f"it is on no branch or tag here, asking {origin}")
+            if not fetch(origin, "origin"):
+                raise Stop(SETUP, f"{origin} does not answer, the whole output is in {log}")
+        if not origin or not on("origin"):
+            raise Stop(SETUP, f"the commit {commit} is on no branch and no tag of {repo}"
+                       + (f" or {origin}" if origin else ", and that has no origin to ask")
+                       + ", so nothing is built from it. A package that a pull request built names such "
+                         "a commit: take one that was built from a branch.")
     must("the checkout", ["git", "checkout", "--quiet", "--force", "--detach", commit], log, cwd=source)
     must("fetching the submodules",
          ["git", "submodule", "update", "--init", "--recursive", "--force"], log, cwd=source)

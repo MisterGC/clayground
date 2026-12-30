@@ -126,8 +126,31 @@ with Desk(devices=[]) as desk:
     check("a commit that is not here comes from the origin", code == 0 and result["build"]["commit"] == elsewhere,
           str(result) + err)
     code, result, _ = desk.result("--for", "0" * 40)
-    check("one that is not there either: exit 2, and why", code == 2 and "could not be fetched" in result["error"],
+    check("one that is not there either: exit 2, and why", code == 2 and "no branch and no tag" in result["error"],
           str(result))
+
+    # The origin hands this one out when asked for it, as GitHub does for pull
+    # requests, but no branch and no tag has it
+    git(desk, "checkout", "-q", "--detach", cwd="other")
+    git(desk, "commit", "-q", "--allow-empty", "-m", "loose", cwd="other")
+    loose = git(desk, "rev-parse", "HEAD", cwd="other")
+    git(desk, "push", "-q", "origin", "HEAD:refs/pull/7/head", cwd="other")
+    git(desk, "config", "uploadpack.allowAnySHA1InWant", "true", cwd="origin.git")
+    built = desk.calls().count("cmake ")
+
+    def refused(name):
+        code, result, _ = desk.result("--for", package(desk, loose + "\n", "loose.zip"))
+        head = git(desk, "rev-parse", "HEAD", cwd=ROOT + "source")
+        check(name + ": exit 2, nothing checked out, configured or built",
+              code == 2 and "no branch and no tag" in result["error"] and head == elsewhere
+              and desk.calls().count("cmake ") == built, str(result))
+
+    refused("a commit that the origin has on no branch or tag")
+    git(desk, "fetch", "-q", "origin", "refs/pull/7/head:refs/remotes/origin/pr/7")
+    refused("the same when it was fetched into this repository")
+    git(desk, "push", "-q", "origin", "HEAD:refs/tags/v1", cwd="other")
+    code, result, err = desk.result("--for", loose)
+    check("with a tag there it is built", code == 0 and result["build"]["commit"] == loose, str(result) + err)
 
 with Desk(devices=[], says="0" * 40 + "\n") as desk:
     old, new = repository(desk)

@@ -81,7 +81,9 @@ tools/quest-run/quest-run --for ClaygroundDojo-windows-x64.zip
 
 It reads the commit from `commit.txt` in the package, builds the app from that commit in a
 checkout of its own and signs it. The last lines name the file, for example
-`xr_live-2026.16-1a2b3c4d.apk`. A commit in place of the package works as well.
+`xr_live-2026.16-1a2b3c4d.apk`. A commit in place of the package works as well. It has to be on a
+branch or a tag of your repository or of its origin; a package that a pull request built names
+one that is not, so take a package built from a branch.
 
 **To compare the two:** the app shows its commit at the bottom of the board where you type the
 code. The Dojo says it with `claydojo --version`.
