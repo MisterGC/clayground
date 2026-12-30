@@ -129,6 +129,13 @@ with Desk(install="adb: failed to install x.apk: Failure [INSTALL_FAILED_UPDATE_
     check("signed with another key: exit 5 and the way out",
           code == 5 and "-s 2G0YC1 uninstall org.clayground.my_room" in out, out)
 
+with Desk() as desk:
+    desk.file("later-app")
+    code, out, err = desk.run("my_room", "--seconds", "1")
+    calls = desk.calls()
+    check("an app with a higher version code is there: built again with a new one, installed",
+          code == 0 and calls.count(" install -r ") == 2 and "-DCLAY_QUEST_VERSION_CODE=" in calls, out + err)
+
 with Desk(lost=True) as desk:
     code, out, _ = desk.run("my_room")
     check("the connection is lost: exit 3", code == 3 and "connection to the headset was lost" in out, out)

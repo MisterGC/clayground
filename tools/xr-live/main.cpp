@@ -66,6 +66,7 @@ int main(int argc, char* argv[])
         return 1;
     }
 
+    qInfo().noquote() << "xr-live: Clayground" << Session::build();
     const QUrl server(parser.value(QStringLiteral("live")));
     const QString kept = QStandardPaths::writableLocation(QStandardPaths::CacheLocation);
     if (!parser.isSet(QStringLiteral("live"))) {

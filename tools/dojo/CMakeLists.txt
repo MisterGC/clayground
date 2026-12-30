@@ -19,8 +19,6 @@ add_executable(${PROJECT_NAME}
 )
 
 target_compile_features(${PROJECT_NAME} PUBLIC cxx_std_17)
-target_compile_definitions(${PROJECT_NAME}
-    PUBLIC CLAY_DOJO_VERSION="${CLAYGROUND_PROJECT_VERSION}")
 
 target_link_libraries(${PROJECT_NAME}
 PRIVATE
@@ -54,7 +52,7 @@ if(WIN32)
         QT_TOOLS qsb
         QML_DIRS package . ../loader ../session
         WITHOUT MyPlugin
-        FILES ${CMAKE_CURRENT_BINARY_DIR}/README.txt
+        FILES ${CMAKE_CURRENT_BINARY_DIR}/README.txt ${CMAKE_BINARY_DIR}/clay_commit/commit.txt
         LICENSES)
 endif()
 

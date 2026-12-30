@@ -70,6 +70,8 @@ if args[0] == "connect":
 serial, args = args[1], args[2:]
 if args[0] == "tcpip": put("listening"); print("restarting in TCP mode port: 5555"); sys.exit()
 if args[0] == "install":
+    if has("later-app") and int(open(ROOT + "/version-code").read() if has("version-code") else 1) == 1:
+        print("adb: failed to install x.apk: Failure [INSTALL_FAILED_VERSION_DOWNGRADE: Downgrade detected]"); sys.exit(1)
     if "install" not in scene: open(ROOT + "/apk", "w").write(hashlib.sha256(open(args[-1], "rb").read()).hexdigest())
     print(scene.get("install", "Performing Streamed Install\nSuccess"))
     sys.exit(0 if "install" not in scene else 1)
@@ -120,18 +122,24 @@ else: sys.exit("stand-in adb: " + line)
 '''
 
 FAKE_CMAKE = r'''#!%(python)s
-import json, os, sys
+import json, os, subprocess, sys
 ROOT = %(root)r
+scene = json.load(open(ROOT + "/scene.json"))
 args = sys.argv[1:]
 with open(ROOT + "/calls", "a") as f:
     f.write("cmake " + " ".join(args) + " JAVA_HOME=" + os.environ["JAVA_HOME"] + "\n")
 if args[0] != "--build":     # a configure: -S <source> -B <build> ..., or <build>
+    code = ""
     if args[0].startswith("-DCLAY_QUEST_VERSION_CODE="):
-        open(ROOT + "/version-code", "w").write(args.pop(0).partition("=")[2])
+        code = args.pop(0).partition("=")[2]
+        open(ROOT + "/version-code", "w").write(code)
+    if args[0].startswith("-DCLAY_QUEST_VERSION_NAME="): args.pop(0)
     build = args[3] if args[0] == "-S" else args[0]
     os.makedirs(build + "/quest-apps", exist_ok=True)
     open(build + "/build.ninja", "w").close()
-    open(build + "/CMakeCache.txt", "w").write("Qt6_DIR:PATH=" + ROOT + "/Qt/6.11.3/android_arm64_v8a/lib/cmake/Qt6\n")
+    open(build + "/CMakeCache.txt", "w").write("Qt6_DIR:PATH=" + ROOT + "/Qt/6.11.3/android_arm64_v8a/lib/cmake/Qt6\n"
+        + ("CLAY_QUEST_VERSION_CODE:UNINITIALIZED=" + code + "\n" if code else ""))
+    if args[0] == "-S": open(build + "/source", "w").write(args[1])
     for app in open(ROOT + "/project/CMakeLists.txt").read().split():
         app, _, mark = app.partition(":")
         json.dump({"name": app, "development": mark == "development", "id": "org.clayground." + app, "version": "1.2",
@@ -142,6 +150,11 @@ elif os.path.exists(ROOT + "/broken"):
 else:
     apk = args[1] + "/" + args[3].replace("_make_apk", ".apk")
     if not os.path.exists(apk): open(apk, "w").write("apk")
+    source = open(args[1] + "/source").read()
+    if os.path.exists(source + "/.git"):       # as tools/session/commit.cmake
+        os.makedirs(args[1] + "/clay_commit", exist_ok=True)
+        commit = subprocess.run(["git", "rev-parse", "HEAD"], cwd=source, stdout=subprocess.PIPE, text=True).stdout
+        open(args[1] + "/clay_commit/commit.txt", "w").write(scene.get("says", commit))
 '''
 
 FAKE_SIGNER = r'''#!%(python)s

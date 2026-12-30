@@ -27,6 +27,7 @@ add_library (${PROJECT_NAME} STATIC
     agentvoice.h
     carrier.cpp
     carrier.h
+    commit.cpp
     livesource.cpp
     livesource.h
     notetalk.cpp
@@ -73,6 +74,18 @@ file(STRINGS ${CMAKE_CURRENT_SOURCE_DIR}/../../VERSION _clayground_version LIMIT
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/../../VERSION)
 target_compile_definitions(${PROJECT_NAME} PRIVATE
     CLAY_SESSION_VERSION="${_clayground_version}")
+# And the commit it is built from (#788), asked for by each build. Whatever has
+# this library says it; the Dojo's package takes commit.txt along.
+find_package(Git QUIET)
+set(_commit_dir ${CMAKE_BINARY_DIR}/clay_commit)
+add_custom_target(clay_commit
+    COMMAND ${CMAKE_COMMAND} "-DSOURCE=${CMAKE_CURRENT_SOURCE_DIR}/../.." "-DOUT=${_commit_dir}"
+            "-DGIT=${GIT_EXECUTABLE}" -P ${CMAKE_CURRENT_SOURCE_DIR}/commit.cmake
+    BYPRODUCTS ${_commit_dir}/claycommit.h ${_commit_dir}/commit.txt
+    COMMENT "Asking git for the commit"
+    VERBATIM)
+add_dependencies(${PROJECT_NAME} clay_commit)
+target_include_directories(${PROJECT_NAME} PRIVATE ${_commit_dir})
 target_compile_features(${PROJECT_NAME} PUBLIC cxx_std_17)
 target_link_libraries(${PROJECT_NAME}
 PUBLIC
@@ -95,4 +108,12 @@ if(BUILD_TESTING AND NOT (ANDROID OR IOS OR EMSCRIPTEN))
         LABELS "tools"
         ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
         TIMEOUT 120)
+
+    find_package(Python3 COMPONENTS Interpreter)
+    if(Python3_Interpreter_FOUND AND GIT_EXECUTABLE)
+        add_test(NAME session_commit
+            COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/run_commit_tests.py
+                    ${CMAKE_COMMAND} ${GIT_EXECUTABLE})
+        set_tests_properties(session_commit PROPERTIES LABELS "tools;unit" TIMEOUT 60)
+    endif()
 endif()

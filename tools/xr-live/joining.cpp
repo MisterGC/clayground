@@ -17,6 +17,7 @@ Joining::Joining(QObject* stage, QQmlEngine* engine, LiveScene* scene, const QSt
     , m_agent(&m_guest)
 {
     m_guest.setCanAsk(true);
+    m_stage->setProperty("build", QStringLiteral("Clayground %1").arg(Session::build()));
     m_agent.setButton(m_stage->property("askButton").toString());
     m_agent.setPointsAt([this] { return pointedByLaser(m_stage); });
     connect(&m_agent, &AgentListener::changed, this, &Joining::listen);

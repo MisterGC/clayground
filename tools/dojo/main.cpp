@@ -6,6 +6,7 @@
 #include "claystorage.h"
 #include "clayutf8.h"
 #include "quitonsignal.h"
+#include "session.h"
 #include "sessioncode.h"
 #include <agentsettings.h>
 #include <QTimer>
@@ -96,7 +97,7 @@ int main(int argc, char *argv[])
 
     QGuiApplication app(argc, argv);
     QGuiApplication::setApplicationName("ClayDojo");
-    QGuiApplication::setApplicationVersion(CLAY_DOJO_VERSION);
+    QGuiApplication::setApplicationVersion(Session::build());
     quitOnSignal();
 
     // Declared before the engine so it outlives it: the engine's QML binds to

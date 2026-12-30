@@ -112,6 +112,8 @@ public:
     static QString plain(const QString& name);
     static QString ownName();
     static QString version();
+    // The version and the commit it was built from, for a person to compare
+    static QString build();
     // Why two programs do not fit together, for a person to read; empty when
     // they do. `whose` is "Anna's session" or "Ben's program".
     static QString misfit(const QString& whose, const QString& theirVersion, int theirProtocol);

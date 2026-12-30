@@ -43,14 +43,17 @@ include(CMakeParseArguments)
 #   DEVELOPMENT - The app is a tool for whoever develops with it and must not
 #                 reach anyone else: quest-upload refuses it.
 #
-# On Android the package carries the licence texts of the libraries the
-# plugins build into it, in assets/licenses; a Windows package has them with
-# clay_app_package(... LICENSES). A plugin that brings one adds
+# On Android the package carries the licence texts of Qt and of the libraries
+# the plugins build into it, in assets/licenses; making it needs Python 3. A
+# Windows package has them with clay_app_package(... LICENSES). A plugin that
+# brings a library adds
 # "<name>|<file>" to the global property CLAY_LICENSE_TEXTS. An app with an
 # ANDROID_DIR of its own packs them itself.
 #
 # CLAY_QUEST_VERSION_CODE, a cache variable, is the version code of the QUEST
-# apps; a release channel refuses one it has had. quest-upload sets it.
+# apps; a release channel refuses one it has had. quest-upload sets it, and so
+# does quest-run --for, with CLAY_QUEST_VERSION_NAME in place of VERSION: the
+# version and commit that Android shows for the app (#788).
 #
 # Requirements:
 #   Qt6 with components Core, Qml, and Quick.
@@ -309,14 +312,40 @@ macro(clay_app CLAY_APP_NAME)
             set_target_properties(${PROJECT_NAME} PROPERTIES
                 QT_ANDROID_APP_ICON "@drawable/icon")
 
-            # Whoever gets the package gets the terms of what is linked into
-            # it: Apache-2.0, for one, asks for that (#702)
+            # Whoever gets the package gets the terms of what is in it, Qt's
+            # and those of every library a plugin builds in: Apache-2.0, for
+            # one, asks for that (#702, #731). Before the package is made, as
+            # Qt's tool then takes them from the package's source directory.
             get_property(_clay_app_texts GLOBAL PROPERTY CLAY_LICENSE_TEXTS)
+            set(_clay_app_licenses "${CLAY_APP_TEMPLATE_DIR}/licenses.py")
+            set(_clay_app_sbom "${QT6_INSTALL_PREFIX}/sbom")
+            set(_clay_app_text_args "")
+            set(_clay_app_text_files "")
             foreach(_text IN LISTS _clay_app_texts)
-                string(REGEX MATCH "^([^|]+)[|](.+)$" _ "${_text}")
-                configure_file("${CMAKE_MATCH_2}"
-                               "${_clay_app_android_dir}/assets/licenses/${CMAKE_MATCH_1}.txt" COPYONLY)
+                list(APPEND _clay_app_text_args --text "${_text}")
+                string(REGEX REPLACE "^[^|]+[|]" "" _text "${_text}")
+                list(APPEND _clay_app_text_files "${_text}")
             endforeach()
+            # Not REQUIRED: configuring needs no Python, making the package does
+            find_package(Python3 COMPONENTS Interpreter)
+            if(Python3_Interpreter_FOUND)
+                set(_clay_app_licenses_command "${Python3_EXECUTABLE}" "${_clay_app_licenses}"
+                    --android "${_clay_app_android_dir}/assets/licenses"
+                    --qt-sbom "${_clay_app_sbom}" ${_clay_app_text_args})
+            else()
+                set(_clay_app_licenses_command ${CMAKE_COMMAND} -E echo
+                    "clay_app: the licence texts need Python 3, and configure found none - install it and configure again"
+                    COMMAND ${CMAKE_COMMAND} -E false)
+            endif()
+            file(GLOB _clay_app_parts "${_clay_app_sbom}/*.spdx.json" "${CLAY_APP_TEMPLATE_DIR}/licenses/*.txt")
+            add_custom_command(OUTPUT "${_clay_app_android_dir}/assets/licenses/README.txt"
+                COMMAND ${_clay_app_licenses_command}
+                DEPENDS "${_clay_app_licenses}" ${_clay_app_parts} ${_clay_app_text_files}
+                COMMENT "Collecting the licence texts of ${PROJECT_NAME}"
+                VERBATIM)
+            add_custom_target(${PROJECT_NAME}_licenses
+                DEPENDS "${_clay_app_android_dir}/assets/licenses/README.txt")
+            add_dependencies(${PROJECT_NAME} ${PROJECT_NAME}_licenses)
         endif()
 
         if(CLAY_APP_APP_ID)
@@ -361,6 +390,10 @@ macro(clay_app CLAY_APP_NAME)
             if(CLAY_QUEST_VERSION_CODE)
                 set_target_properties(${PROJECT_NAME} PROPERTIES
                     QT_ANDROID_VERSION_CODE "${CLAY_QUEST_VERSION_CODE}")
+            endif()
+            if(CLAY_QUEST_VERSION_NAME)
+                set_target_properties(${PROJECT_NAME} PROPERTIES
+                    QT_ANDROID_VERSION_NAME "${CLAY_QUEST_VERSION_NAME}")
             endif()
             if(NOT ANDROID_ABI STREQUAL "arm64-v8a")
                 message(WARNING "clay_app: ${PROJECT_NAME} is a QUEST app, and a Quest runs "

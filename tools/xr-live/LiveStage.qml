@@ -36,6 +36,7 @@ XrStage {
     property string pageTitle: ""
     property string pageText: ""
     property string pageNotice: ""
+    property string build: ""
     signal codeEntered(string code)
     signal agreed()
     signal leaveAsked()
@@ -148,6 +149,7 @@ XrStage {
                     title: stage.pageTitle
                     text: stage.pageText
                     notice: stage.pageNotice
+                    build: stage.build
                     // Later: the board is still handling its click
                     onEntered: (code) => Qt.callLater(stage.codeEntered, code)
                     onAgreed: Qt.callLater(stage.agreed)

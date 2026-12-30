@@ -435,13 +435,17 @@ jobs:
           sleep "$wait"
         done
 
-    # An app for testers has to carry the terms of what is linked into it
-    - name: Check the Licence Texts in the Package
+    # Whoever gets an app gets the terms of what is in it: Qt's, those of what
+    # Qt has in it, and those of every library a plugin builds in (#731). A
+    # library in the package that licenses.py does not know fails as well.
+    - name: Check the Licence Texts in the Packages
       run: |
-        unzip -l build/examples/xr-meet/android-build/xr_meet.apk > content.txt
-        for name in mbedtls libdatachannel libjuice usrsctp plog; do
-          grep -q "assets/licenses/$name.txt" content.txt || { echo "no licence text of $name"; exit 1; }
+        needs=()
+        for name in mbedtls libdatachannel libjuice usrsctp plog csv-parser mio jsonata earcut simple-svg-writer qml-box2d Box2D Caveat; do
+          needs+=(--needs "$name")
         done
+        python3 cmake/clay_app/licenses.py --check build/examples/xr-meet/android-build/xr_meet.apk --app xr_meet "${needs[@]}"
+        python3 cmake/clay_app/licenses.py --check build/tools/xr-live/android-build/xr_live.apk --app xr_live "${needs[@]}"
 
     # Qt finds what plays a sound file by its name at run time, so a package
     # without it builds and is silent (#760)
