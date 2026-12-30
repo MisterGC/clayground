@@ -67,7 +67,11 @@ function(clay_fetch name)
     set(declare ${arg_UNPARSED_ARGUMENTS})
     string(TOUPPER "${name}" upper)
 
-    if(CLAY_FETCH_CACHE AND NOT FETCHCONTENT_SOURCE_DIR_${upper})
+    # FetchContent writes the copy chosen below into the build dir's cache. That
+    # is no choice of anybody's: taken for one, a build dir stayed with its first
+    # copy, and a new patch never reached it (#797).
+    string(FIND "${FETCHCONTENT_SOURCE_DIR_${upper}}" "${CLAY_FETCH_CACHE}/${name}-" own)
+    if(CLAY_FETCH_CACHE AND (NOT FETCHCONTENT_SOURCE_DIR_${upper} OR own EQUAL 0))
         # The checkout's own path is in the arguments (the patch script); it
         # must not make every worktree a copy of its own
         string(REPLACE "${CMAKE_SOURCE_DIR}" "<src>" key "${declare}")

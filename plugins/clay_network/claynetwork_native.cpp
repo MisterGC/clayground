@@ -18,6 +18,7 @@
 #include <QUuid>
 #include <QDebug>
 #include <QRandomGenerator>
+#include <algorithm>
 #include <cstring>
 #include <utility>
 
@@ -693,6 +694,21 @@ QString ClayNetwork::connectionFingerprints(const QString &nodeId) const
     return ends.join(QLatin1Char(' '));
 }
 
+// A host that is reached through its relay can get through before the joiner has
+// heard of that address from the signaling server, and then stays somebody the
+// joiner knows from nowhere. By the time anybody asks, it has been told.
+static bool isToldRelay(const rtc::PeerConnection &pc, const rtc::Candidate &there)
+{
+    const auto told = pc.remoteDescription();
+    if (there.type() != rtc::Candidate::Type::PeerReflexive || !told)
+        return false;
+    const auto all = told->candidates();
+    return std::any_of(all.cbegin(), all.cend(), [&there](const rtc::Candidate &one) {
+        return one.type() == rtc::Candidate::Type::Relayed
+            && one.address() == there.address() && one.port() == there.port();
+    });
+}
+
 QString ClayNetwork::routeTo(const QString &nodeId) const
 {
     const auto peer = peers_.constFind(nodeId);
@@ -701,10 +717,65 @@ QString ClayNetwork::routeTo(const QString &nodeId) const
     rtc::Candidate here, there;
     if (!peer->pc->getSelectedCandidatePair(&here, &there))
         return {};
-    if (here.type() == rtc::Candidate::Type::Relayed || there.type() == rtc::Candidate::Type::Relayed)
+    if (here.type() == rtc::Candidate::Type::Relayed || there.type() == rtc::Candidate::Type::Relayed
+        || isToldRelay(*peer->pc, there))
         return QStringLiteral("relay");
     const QHostAddress address(QString::fromStdString(there.address().value_or(std::string())));
     return clay::network::isNearby(address) ? QStringLiteral("local") : QStringLiteral("direct");
+}
+
+bool ClayNetwork::relayThrough(const QString &url, const QString &username, const QString &password)
+{
+    relay_.reset();
+    if (!url.isEmpty()) {
+        try {
+            relay_ = std::make_unique<rtc::IceServer>(url.toStdString());
+        } catch (const std::exception &) {
+            return false;
+        }
+        if (relay_->type != rtc::IceServer::Type::Turn) {
+            relay_.reset();
+            return false;
+        }
+        relay_->username = username.toStdString();
+        relay_->password = password.toStdString();
+    }
+    askRelay();
+    return true;
+}
+
+void ClayNetwork::askRelay()
+{
+    if (relayAsked_)
+        relayAsked_->close();
+    relayAsked_.reset();
+    if (!relay_)
+        return;
+    rtc::Configuration config;
+    config.iceServers.push_back(*relay_);
+    relayAsked_ = std::make_shared<rtc::PeerConnection>(config);
+    const std::weak_ptr<rtc::PeerConnection> asked = relayAsked_;
+    relayAsked_->onLocalCandidate([this, guard = guard_, asked](rtc::Candidate candidate) {
+        if (candidate.candidate().find("typ relay") != std::string::npos)
+            post(guard, [this, asked]() { relayTold(asked, true); });
+    });
+    relayAsked_->onGatheringStateChange([this, guard = guard_, asked](rtc::PeerConnection::GatheringState state) {
+        if (state == rtc::PeerConnection::GatheringState::Complete)
+            post(guard, [this, asked]() { relayTold(asked, false); });
+    });
+    QTimer::singleShot(attempt::kRelayMs, this, [this, asked]() { relayTold(asked, false); });
+    // Nothing is looked for before there is something to connect
+    relayAsked_->createDataChannel("relay");
+}
+
+void ClayNetwork::relayTold(const std::weak_ptr<rtc::PeerConnection> &asked, bool answers)
+{
+    // The first of the three that says something
+    if (!relayAsked_ || asked.lock() != relayAsked_)
+        return;
+    relayAsked_->close();
+    relayAsked_.reset();
+    emit relayAnswered(answers);
 }
 
 void ClayNetwork::sendRaw(const QString &nodeId, const QString &json)
@@ -1038,6 +1109,9 @@ void ClayNetwork::setupPeerConnection(const QString &peerId, bool isOfferer)
             }
         }
     }
+
+    if (relay_)
+        config.iceServers.push_back(*relay_);
 
     emitDiag("ice", QString("ICE config: %1 server(s)").arg(config.iceServers.size()));
 
@@ -1774,6 +1848,9 @@ void ClayNetwork::neverConnected(const QString &peerId, const QString &reason, c
     if (isHost_) {
         qWarning() << "ClayNetwork: No connection to" << peerId << "came about";
         cleanupPeer(peerId);
+        // It may be gone by now
+        if (!relayAsked_)
+            askRelay();
         emit joinerFailed(peerId);
         return;
     }

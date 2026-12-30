@@ -177,6 +177,9 @@ runtime. `labs/CMakeLists.txt` exists only to register the kits' node suites.
   `xr_live` joins one from the Quest (`tools/session`, `tools/loader/sessionmode`).
   With `--internet` it is found at a PeerJS server instead of on the Wi-Fi; tests use
   the one in `tools/session/tests/meetingserver.*`, never the public one.
+  `--relay file` adds a relay server for networks that block direct connections; only
+  the host has its login. `tools/session/tests/relayserver.*` is one, and the NAT
+  without which two on one computer always find the direct way.
   It runs one person's code on another's device: what goes, who gets an answer
   and the question before it are held by `ctest -R session`. An app that links
   `claysession` has to be `DEVELOPMENT`. Manual: `docs/docs/manual/session.md`.
