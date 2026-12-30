@@ -191,8 +191,8 @@ What macOS asks or says the first time:
 - **It could not verify the program**, and does not start it. That is what you see
   without the first line. The package has no Apple developer id, and macOS holds
   back what a browser downloaded from somebody it does not know, each program and
-  library by itself. *Open Anyway* in *System Settings*, *Privacy & Security*
-  allows a single one of them. The line takes the mark of a download off
+  library by itself. *Open Anyway* in *System Settings*, *Privacy & Security* is
+  for one program at a time. The line takes the mark of a download off
   everything in this folder and changes nothing for other programs, so use it for
   a package you got from Clayground's own page on GitHub.
 - **Whether Terminal may use a folder**, when the package or your scene is in
@@ -213,6 +213,6 @@ What macOS asks or says the first time:
 
 > **Status.** The workflow runs the tests of reloading and of several players on
 > both packages, on fresh computers of GitHub's without Qt, and shows a scene with
-> them. Nobody has used one on a computer of their own yet, and what macOS asks
-> about the network, the microphone and your folders is written from Apple's pages
-> and not from having seen it with this package.
+> them. They also check that the line for the Mac takes the mark off every file.
+> Nobody has used a package on a computer of their own yet, so what macOS asks and
+> says the first time is not written from having seen it with this one.
