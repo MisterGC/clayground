@@ -522,7 +522,8 @@ void TestComeBack::itsPlaceIsNobodyElses()
 {
     QVERIFY(open(20000, 2));
     Node &one = join();
-    one.dark(true);
+    // Without a try of its own, which would be the one more that is heard
+    one.net.setLinkConditions({{"blackout", true}, {"dropSignaling", true}});
     QTRY_VERIFY_WITH_TIMEOUT(!host().net.awayNodes().isEmpty(), 5000);
     Node third;
     QSignalSpy refused(&third.net, &ClayNetwork::joinRefused);

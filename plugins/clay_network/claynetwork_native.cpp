@@ -2033,7 +2033,10 @@ void ClayNetwork::neverConnected(const QString &peerId, const QString &reason, c
         // It may be gone by now
         if (!relayAsked_)
             askRelay();
-        emit joinerFailed(peerId);
+        // While somebody is away it is most likely one of their tries (#325),
+        // and they make the next one
+        if (awayNodes_.isEmpty())
+            emit joinerFailed(peerId);
         return;
     }
     if (peerId != hostId_)

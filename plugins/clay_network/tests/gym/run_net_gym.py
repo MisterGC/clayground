@@ -482,9 +482,10 @@ def run_after_join(A, B, C, D, insp, host_id_on_b, cloud, code, procs):
     scenario_host_leaves(A, joiners, host_id_on_b)
 
     # -- 12: the host process is killed (#299) ---------------------------
-    # Where the host is its own signaling server a joiner sees that it is
-    # gone, also with the hold time as it is
-    hold = KILLED_HOLD_MS if cloud else 0
+    # Where the host is its own signaling server a joiner asks there once and
+    # sees that it is gone, also with the hold time as it is. Windows takes 2 s
+    # to say that nobody has the port.
+    hold = KILLED_HOLD_MS if cloud else 2500
     if cloud:
         A.eval([f"netRef.holdTime = {hold}"])
     A.eval(["hostUp()"])
