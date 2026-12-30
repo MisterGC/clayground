@@ -232,6 +232,7 @@ void RelayServer::fromOutside(Given& given)
     while (given.socket.hasPendingDatagrams()) {
         const auto datagram = given.socket.receiveDatagram();
         const quint16 door = doorOf(quint16(datagram.senderPort()), given.socket.localPort());
+        ++m_replies;
         const auto allowed = given.allowed.constFind(QHostAddress(QHostAddress::LocalHost));
         if (allowed == given.allowed.cend() || allowed->hasExpired(kAllowedFor))
             continue;

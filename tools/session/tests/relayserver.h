@@ -43,6 +43,8 @@ public:
     int refused() const { return m_refused; }
     // Everything passed on between two devices
     const QByteArray& passed() const { return m_passed; }
+    // How often somebody outside has sent something to an address here
+    int replies() const { return m_replies; }
     // How often somebody tried a door
     int knocks() const { return m_knocks; }
 
@@ -75,5 +77,6 @@ private:
     std::map<std::pair<quint16, quint16>, std::unique_ptr<QUdpSocket>> m_doors;
     QByteArray m_passed;
     int m_refused = 0;
+    int m_replies = 0;
     int m_knocks = 0;
 };

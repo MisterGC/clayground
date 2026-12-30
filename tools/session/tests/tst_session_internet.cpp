@@ -98,6 +98,7 @@ private slots:
     void settingsThatAreNone();
 
     void aRelayGetsThemThrough();
+    void aRelayThatGetsThroughFirst_data();
     void aRelayThatGetsThroughFirst();
     void nobodyGoesThroughARelayWithoutNeed();
     void theLoginStaysWithTheHost();
@@ -621,24 +622,46 @@ void TestSessionInternet::aRelayGetsThemThrough()
     QCOMPARE(ben->route(), QString());
 }
 
-// The host is through before the guest has heard of the relay's address
+void TestSessionInternet::aRelayThatGetsThroughFirst_data()
+{
+    QTest::addColumn<bool>("beforeTheAnswer");
+    QTest::newRow("before its address") << false;
+    QTest::newRow("before the answer") << true;
+}
+
+// The host is through before the guest has heard of the relay's address, or of
+// anything from the host. Which of the two it is depends on who is faster.
 void TestSessionInternet::aRelayThatGetsThroughFirst()
 {
+    QFETCH(bool, beforeTheAnswer);
     const auto relay = blocked();
     relay->letsIn = true;
-    QList<QJsonObject> held;
-    m_server->cheat = [&held](QJsonObject& message) {
+    QList<QJsonObject> held, answers;
+    bool answered = !beforeTheAnswer;
+    m_server->cheat = [&](QJsonObject& message) {
         if (!RelayServer::withoutHome(message))
             return false;
         const bool late = message["payload"].toObject()["candidate"].toObject()["candidate"].toString()
                               .contains(QLatin1String(" typ relay"));
         if (late)
             held << message;
-        return !late;
+        else if (!answered && message["src"].toString() == name())
+            answers << message;
+        else
+            return true;
+        return false;
     };
     const auto anna = host(kCode, loginAt(*relay));
     QTRY_VERIFY_WITH_TIMEOUT(m_server->has(name()), 10000);
     const auto ben = guest();
+    if (beforeTheAnswer) {
+        // A check of the host has come to the guest, and its reply is back
+        QTRY_VERIFY_WITH_TIMEOUT(relay->replies() > 0, 10000);
+        QVERIFY(!answers.isEmpty());
+        answered = true;
+        for (const QJsonObject& message : std::as_const(answers))
+            QVERIFY(m_server->pass(message));
+    }
     QTRY_COMPARE_WITH_TIMEOUT(ben->phase(), GuestSession::Asking, 15000);
     QCOMPARE(held.size(), 1);
     QVERIFY(m_server->pass(held.first()));
