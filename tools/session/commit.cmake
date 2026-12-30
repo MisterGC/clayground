@@ -42,5 +42,6 @@ else()
     set(short "unknown")
 endif()
 
-file(CONFIGURE OUTPUT "${OUT}/commit.txt" CONTENT "${commit}\n")
+# Scripts read this one: the same on Windows
+file(CONFIGURE OUTPUT "${OUT}/commit.txt" CONTENT "${commit}\n" NEWLINE_STYLE LF)
 file(CONFIGURE OUTPUT "${OUT}/claycommit.h" CONTENT "#define CLAY_COMMIT \"${short}\"\n")

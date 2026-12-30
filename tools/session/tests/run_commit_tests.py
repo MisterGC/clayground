@@ -42,7 +42,8 @@ with tempfile.TemporaryDirectory() as work:
 
     def stamp(folder=source, tool=GIT):
         subprocess.run([CMAKE, f"-DSOURCE={folder}", f"-DOUT={out}", f"-DGIT={tool}", "-P", SCRIPT], check=True)
-        with open(os.path.join(out, "commit.txt")) as f, open(os.path.join(out, "claycommit.h")) as h:
+        # No newline is translated: a script compares it as it is
+        with open(os.path.join(out, "commit.txt"), newline="") as f, open(os.path.join(out, "claycommit.h")) as h:
             return f.read(), h.read()
 
     put(os.path.join(source, "VERSION"), "2026.16\n")
