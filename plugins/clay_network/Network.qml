@@ -184,8 +184,7 @@ Item {
         and with them the keys the data channels are encrypted with.
 
         Applies to desktop and mobile. The browser checks the certificate
-        itself and ignores this property. On Windows the certificate is not
-        checked yet, whatever this says (a libdatachannel limitation).
+        itself and ignores this property.
         Must be set before calling host() or join().
     */
     property bool verifySignalingCertificate: true
