@@ -11,6 +11,7 @@
 #include <QDebug>
 #include <QFile>
 #include <QFileInfo>
+#include <QJSValue>
 #include <QJsonDocument>
 #include <QNetworkAccessManager>
 #include <QNetworkReply>
@@ -58,14 +59,19 @@ void SfxPlayer::setSource(const QUrl &url)
     if (source_ == url) return;
     source_ = url;
     emit sourceChanged();
-    if (written_.isEmpty()) load(/*hot=*/false);
+    if (!written_.isValid()) load(/*hot=*/false);
 }
 
-void SfxPlayer::setRecipe(const QVariantMap &recipe)
+void SfxPlayer::setRecipe(const QVariant &recipe)
 {
-    if (written_ == recipe) return;
-    const bool hot = loaded_ && !written_.isEmpty() && !recipe.isEmpty();
-    written_ = recipe;
+    QVariant written = recipe.metaType() == QMetaType::fromType<QJSValue>()
+        ? recipe.value<QJSValue>().toVariant() : recipe;
+    const bool object = written.metaType() == QMetaType::fromType<QVariantMap>();
+    if (written.isNull() || (object && written.toMap().isEmpty()))
+        written = {};
+    if (written_ == written) return;
+    const bool hot = loaded_ && written_.isValid() && written.isValid();
+    written_ = written;
     load(hot);
 }
 
@@ -244,10 +250,14 @@ void SfxPlayer::load(bool hot)
     const int generation = ++generation_;
     pending_ = {};
 
-    if (!written_.isEmpty()) {
+    if (written_.isValid()) {
         updateWatchedFile({});
+        if (written_.metaType() != QMetaType::fromType<QVariantMap>()) {
+            failLoad(QStringLiteral("a recipe is an object in round brackets: ({ layers: [...] })"), hot, {});
+            return;
+        }
         const QQmlContext *context = qmlContext(this);
-        onRecipeBytes(QJsonDocument::fromVariant(written_).toJson(QJsonDocument::Compact),
+        onRecipeBytes(QJsonDocument::fromVariant(written_.toMap()).toJson(QJsonDocument::Compact),
                       context ? context->baseUrl() : QUrl(), {}, hot);
         return;
     }

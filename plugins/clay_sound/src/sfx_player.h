@@ -48,7 +48,7 @@
 #include <QString>
 #include <QTimer>
 #include <QUrl>
-#include <QVariantMap>
+#include <QVariant>
 #include <QVector>
 
 #include <cstdint>
@@ -65,7 +65,7 @@ class SfxPlayer : public QObject
     QML_ELEMENT
 
     Q_PROPERTY(QUrl    source   READ source   WRITE setSource   NOTIFY sourceChanged)
-    Q_PROPERTY(QVariantMap recipe READ recipe WRITE setRecipe NOTIFY recipeChanged)
+    Q_PROPERTY(QVariant recipe READ recipe WRITE setRecipe NOTIFY recipeChanged)
     Q_PROPERTY(bool    loaded   READ loaded   NOTIFY loadedChanged)
     Q_PROPERTY(QString error    READ error    NOTIFY errorChanged)
     Q_PROPERTY(QString name     READ name     NOTIFY recipeChanged)
@@ -89,8 +89,10 @@ public:
     // The recipe written in place, as the JSON of a file would be. While
     // there is one, `source` is not read. Another one is a hot reload: a
     // loop goes on with it, and one with a mistake leaves the last good one.
-    QVariantMap recipe() const { return written_; }
-    void setRecipe(const QVariantMap &recipe);
+    // Anything but an object is a mistake: { layers: [...] } without its round
+    // brackets is a list for QML.
+    QVariant recipe() const { return written_; }
+    void setRecipe(const QVariant &recipe);
 
     bool    loaded() const { return loaded_; }
     QString error() const { return error_; }
@@ -183,7 +185,7 @@ private:
     void updateWatchedFile(const QString &path);
 
     QUrl source_;
-    QVariantMap written_;
+    QVariant written_;          // invalid while there is none
     bool loaded_ = false;
     QString error_;
     clay::sound::SfxRecipe  recipe_;

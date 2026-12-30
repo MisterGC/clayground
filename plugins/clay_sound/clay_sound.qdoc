@@ -674,7 +674,9 @@
     The recipe written in the QML, an object with the fields of a
     \c .sfx.json file. While there is one, \l source is not read. Another
     one is taken as a hot reload is: a loop goes on with it, and one with a
-    mistake leaves the last good one.
+    mistake leaves the last good one. The round brackets in
+    \c{({ layers: [...] })} are needed: without them QML takes the braces for
+    code, and anything but an object is told as a mistake in \l error.
 
     \qmlproperty bool SfxPlayer::loaded
     True once the recipe parsed and its samples loaded.

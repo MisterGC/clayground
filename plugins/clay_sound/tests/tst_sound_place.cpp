@@ -121,6 +121,8 @@ private slots:
 
     void aRecipeIsWrittenInTheScene();
     void aMistakeInItIsNamed();
+    void whatIsNoObjectIsAMistake_data();
+    void whatIsNoObjectIsAMistake();
     void aNewOneGoesOnWithTheLoop();
     void itSaysWhetherItPlays();
     void itIsSilentOnceItIsGone();
@@ -359,9 +361,35 @@ void SoundPlaceTest::aMistakeInItIsNamed()
     QVERIFY2(player->error().contains("lenght"), qPrintable(player->error()));
     // Put right, it can be played by whoever waits for that
     connect(player, &SfxPlayer::loadedChanged, player, [player] { player->play(); });
-    player->setRecipe({ { "layers", QVariantList{ QVariantMap{ { "source", "sine" }, { "length", 80 } } } } });
+    player->setRecipe(QVariantMap{ { "layers", QVariantList{ QVariantMap{ { "source", "sine" }, { "length", 80 } } } } });
     QVERIFY(player->loaded());
     QVERIFY(player->playing());
+}
+
+void SoundPlaceTest::whatIsNoObjectIsAMistake_data()
+{
+    QTest::addColumn<QByteArray>("written");
+    QTest::addColumn<bool>("mistake");
+    QTest::newRow("without round brackets") << QByteArray("{ layers: [{ source: 'sine', length: 80 }] }") << true;
+    QTest::newRow("a list") << QByteArray("[{ source: 'sine', length: 80 }]") << true;
+    QTest::newRow("an empty list") << QByteArray("[]") << true;
+    QTest::newRow("a text") << QByteArray("'roar'") << true;
+    QTest::newRow("a number") << QByteArray("440") << true;
+    QTest::newRow("nothing in it") << QByteArray("({})") << false;
+    QTest::newRow("nothing") << QByteArray("undefined") << false;
+    QTest::newRow("null") << QByteArray("null") << false;
+}
+
+void SoundPlaceTest::whatIsNoObjectIsAMistake()
+{
+    QFETCH(QByteArray, written);
+    QFETCH(bool, mistake);
+    const auto made = make("import SoundPlaceTest\nSfxPlayer { recipe: " + written + " }");
+    QVERIFY(made);
+    auto *player = qobject_cast<SfxPlayer *>(made.get());
+    QVERIFY(!player->loaded());
+    QCOMPARE(player->error().contains("round brackets"), mistake);
+    QCOMPARE(player->error().isEmpty(), !mistake);
 }
 
 void SoundPlaceTest::aNewOneGoesOnWithTheLoop()
