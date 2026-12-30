@@ -1,0 +1,30 @@
+Clayground Dojo @CLAYGROUND_PROJECT_VERSION@ for a Mac with an Apple chip
+
+It shows a scene written in QML and loads it again whenever you save. Nothing has
+to be installed for it. Unpack the whole folder; it can lie anywhere.
+
+The first time, open Terminal in this folder and type
+
+    xattr -dr com.apple.quarantine .
+
+macOS holds back what a browser downloaded from somebody it does not know, and
+does so for each program and library by itself. This line allows all that is in
+this folder, and nothing else.
+
+Then start it from there:
+
+    ./claydojo --sbx ~/path/to/Sandbox.qml
+
+    ./claydojo --share --sbx ~/path/to/Sandbox.qml     friends on your Wi-Fi see it too
+    ./claydojo --join                                  see what a friend shares
+    ./claydojo --help                                  everything it can do
+
+A shader (.frag, .vert) in the scene's folder is translated when you save it.
+
+A headset can join with the app that was built from the same commit as this
+Dojo. commit.txt says which, and so does ./claydojo --version; the app shows its
+own where you type the code.
+
+The manual: https://clayground.mistergc.dev/docs/manual/dojo/
+
+What else is in this folder, and under which licences: licenses/README.txt
