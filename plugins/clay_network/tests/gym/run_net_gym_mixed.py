@@ -131,6 +131,7 @@ def pairing(H, J, label, page):
           in_order(to_j, 10) and in_order(to_h, 10),
           f"joiner got {[m.get('i') for m in to_j]}, host got {[m.get('i') for m in to_h]}")
     netgym.scenario_dropout(H, J, "the joiner", code)
+    netgym.scenario_missed_too_much(H, J, "the joiner", code)
     return h1[1], j1[1]
 
 

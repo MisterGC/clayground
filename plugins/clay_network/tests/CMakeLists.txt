@@ -351,7 +351,8 @@ add_test(NAME network_comeback COMMAND tst_comeback -maxwarnings 0
     aFullNetworkTakesItBack anotherVersionIsRefused)
 add_test(NAME network_comeback_missed COMMAND tst_comeback -maxwarnings 0
     nothingReliableIsLostOrComesTwice itsObjectsStay whatHappenedToObjectsMeanwhile theNewestStateIsSentAgain
-    whoeverJoinsMeanwhileHearsWhoIsAway theProgramOfTheHostHasEnded aGoodbyeIsForGood)
+    whoeverJoinsMeanwhileHearsWhoIsAway theProgramOfTheHostHasEnded aGoodbyeIsForGood
+    whoHasMissedTooMuchHasLeft)
 add_test(NAME network_comeback_place COMMAND tst_comeback -maxwarnings 0
     afterTheHoldTimeItHasLeft aJoinerGivesUpAfterTheHoldTime withoutAHoldTimeItLeavesAtOnce
     whoeverIsPutOutDoesNotComeBack somebodyHeldApartHasNoPlace itsPlaceIsNobodyElses nobodyElseTakesThePlace

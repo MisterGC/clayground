@@ -439,6 +439,35 @@ def scenario_dropout(host, joiner, name, code, dark_ms=5000):
           f"status={joiner.eval1('status')} id={joiner.eval1('netRef.nodeId')}")
 
 
+def scenario_missed_too_much(host, joiner, name, code):
+    """More said in the dark than is kept for a node, 16 MB (#325): only the
+    joiner finds out that the host has missed some of it, and says goodbye, so
+    nobody waits for the end of the hold time."""
+    for i in (host, joiner):
+        i.eval(["netRef.gracePeriod = 1500", "resetLogs()"])
+    node = joiner.eval1("netRef.nodeId")
+    joiner.eval(["netRef.linkConditions = ({blackout: true})"])
+    away = wait_for(lambda: host.eval1("netRef.awayNodes.length") == 1
+                    and joiner.eval1("netRef.awayNodes.length") == 1, 8)
+    joiner.eval(["Array.from({length: 17}, () => netRef.broadcast({probe: 'large', pad: 'x'.repeat(1 << 20)})).length"])
+    start = time.time()
+    joiner.eval(["netRef.linkConditions = ({})"])
+    over = wait_for(lambda: joiner.eval1("connected") is False
+                    and host.eval1("nodeList.length") == 0, 15)
+    took = time.time() - start
+    log = host.eval1("JSON.stringify(awayLog)")
+    check(f"missed too much: {name} and the host both know at once that it has left",
+          away and over and took < 12 and json.loads(log or "[]") == ["away " + node, "back " + node]
+          and host.eval1("JSON.stringify(leftLog)") == json.dumps([node]),
+          f"after {took:.1f} s, host: {log} left={host.eval1('JSON.stringify(leftLog)')} "
+          f"nodes={host.eval1('nodeList.length')}, {name} connected={joiner.eval1('connected')}")
+    for i in (host, joiner):
+        i.eval([f"netRef.gracePeriod = {GRACE_MS}"])
+    joiner.eval([f"joinNet('{code}')"])
+    check(f"missed too much: {name} joins again",
+          wait_for(lambda: joiner.eval1("connected") is True, 25))
+
+
 # A Cloud joiner cannot tell a host that died from one that is away (#325), so
 # the killed one holds places for this long only
 KILLED_HOLD_MS = 2000

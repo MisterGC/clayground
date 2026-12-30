@@ -306,6 +306,7 @@ def run_part_two(H, J, host_id, code):
     scenario_blackout(H, J, host_id)
     scenario_short_outage(H, [("joiner", J)])
     netgym.scenario_dropout(H, J, "joiner", code)
+    netgym.scenario_missed_too_much(H, J, "joiner", code)
     scenario_signaling_drop(H, J, code)
     scenario_host_leaves(H, [("joiner", J)], host_id)
 

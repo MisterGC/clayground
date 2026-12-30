@@ -917,9 +917,27 @@ EM_JS(void, js_init_joining, (), {
                 if (!welcomed && back) {
                     // Judged at once and not after a queued call: what comes
                     // next is what this node has missed
-                    let good = Module._clay_net_judge_back(instanceId, stringToNewUTF8(msg));
+                    const good = Module._clay_net_judge_back(instanceId, stringToNewUTF8(msg));
                     const place = state.places.get(networkId);
-                    if (good > 0 && !(place && place.confirm(parsed.re.got))) good = -1;
+                    if (good > 0 && !(place && place.confirm(parsed.re.got))) {
+                        // The host has missed too much and cannot know it. It
+                        // has taken this node back already, so without a
+                        // goodbye it would be away once more. The connection
+                        // is not the state's from here on: leaving closes
+                        // that at once, and the goodbye has to be out first.
+                        failed('the host has missed too much', true);
+                        state.peer = null;
+                        state.connections.delete(conn.__clayNode);
+                        const sc = state.stateConns.get(conn.__clayNode);
+                        state.stateConns.delete(conn.__clayNode);
+                        try { conn.__clayRawSend({ t: 'y', sys: 'bye' }); } catch (e) {}
+                        setTimeout(() => {
+                            if (sc) { try { sc.close(); } catch (e) {} }
+                            try { conn.close(); } catch (e) {}
+                            try { peer.destroy(); } catch (e) {}
+                        }, 200);
+                        return;
+                    }
                     if (good <= 0) {
                         failed(parsed.r || 'the host did not take it back', good < 0);
                         return;

@@ -90,6 +90,8 @@ private slots:
     void theSameClientTokenIsNotEnough();
     void anotherVersionIsRefused();
     void itDropsOutAgain();
+    void whoHasMissedTooMuchHasLeft_data();
+    void whoHasMissedTooMuchHasLeft();
     void whoeverJoinsMeanwhileHearsWhoIsAway();
     void itLeavesWhileItIsAway();
     void nobodyIsCalledLikeATry_data();
@@ -354,10 +356,17 @@ void TestComeBack::whatHappenedToObjectsMeanwhile()
     one.dark(false);
     QVERIFY(isBack(one));
     for (Node *node : {&host(), &one, &two}) {
-        // early, late, hosts and taken
-        QTRY_COMPARE_WITH_TIMEOUT(node->net.objects().size(), 4, 5000);
-        for (const QString &there : {early, late, hosts, taken})
-            QVERIFY(!node->net.objectInfo(there).isEmpty());
+        // Exactly these: on the way there it can be four others
+        const auto ids = [node] {
+            QStringList out;
+            for (const QVariant &object : node->net.objects())
+                out << object.toMap().value("id").toString();
+            out.sort();
+            return out;
+        };
+        QStringList all{early, late, hosts, taken};
+        all.sort();
+        QTRY_COMPARE_WITH_TIMEOUT(ids(), all, 5000);
         QCOMPARE(node->net.objectInfo(taken).value("owner").toString(), two.net.nodeId());
         QTRY_COMPARE(node->net.sessionProperties().value("level").toInt(), 7);
     }
@@ -631,6 +640,42 @@ void TestComeBack::itDropsOutAgain()
     QCOMPARE(one.net.nodeId(), id);
     QCOMPARE(host().net.nodes(), QStringList{id});
     QCOMPARE(host().events.filter("away").size(), 3);
+}
+
+void TestComeBack::whoHasMissedTooMuchHasLeft_data()
+{
+    QTest::addColumn<bool>("hostSpeaks");
+    QTest::newRow("the joiner has") << true;
+    QTest::newRow("the host has") << false;
+}
+
+// More than is kept for a node. Whichever of the two has missed it, both know
+// at once that it is over, and nobody waits for the end of the hold time.
+void TestComeBack::whoHasMissedTooMuchHasLeft()
+{
+    QFETCH(bool, hostSpeaks);
+    QVERIFY(open(20000));
+    Node &one = join();
+    const QString id = one.net.nodeId();
+    host().events.clear();
+    one.events.clear();
+    one.dark(true);
+    QTRY_VERIFY_WITH_TIMEOUT(!host().net.awayNodes().isEmpty() && !one.net.awayNodes().isEmpty(), 5000);
+    const QString large(1024 * 1024, 'x');
+    for (int i = 0; i < 17; ++i)
+        (hostSpeaks ? host() : one).say(large);
+    QElapsedTimer since;
+    since.start();
+    one.dark(false);
+    QTRY_VERIFY_WITH_TIMEOUT(!one.net.connected() && host().net.nodes().isEmpty(), 15000);
+    qInfo() << "over" << since.elapsed() << "ms after the link was there again";
+    QVERIFY(since.elapsed() < 5000);
+    QCOMPARE(host().events, hostSpeaks ? (QStringList{"away " + id, "left " + id})
+                                       : (QStringList{"away " + id, "back " + id, "left " + id}));
+    QVERIFY(host().net.awayNodes().isEmpty());
+    QCOMPARE(one.events, (QStringList{"away HOST", "disconnected", "left HOST",
+                                      "lost " + one.net.hostLostReason()}));
+    QVERIFY(one.net.hostLostReason() != "host-left");
 }
 
 void TestComeBack::whoeverJoinsMeanwhileHearsWhoIsAway()

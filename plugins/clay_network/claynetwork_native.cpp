@@ -2470,6 +2470,9 @@ void ClayNetwork::welcomedBack(const QJsonObject &welcome)
         return;
     }
     if (!peers_[hostId_].delivery.confirm(qint64(re["got"].toDouble(-1)))) {
+        // The host has missed too much and cannot know it. It has taken this
+        // node back already, so without a goodbye it would be away once more.
+        writeToLink(peers_[kTry].link, "{\"t\":\"y\",\"sys\":\"bye\"}", false);
         loseHost(cutReason_, cutMessage_);
         return;
     }
