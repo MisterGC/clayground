@@ -6,7 +6,8 @@
 #
 #  The package carries the app, Qt, and every Clayground plugin with the
 #  libraries they link, and starts from wherever it is unpacked:
-#   - macOS:   <FILE_NAME>-macos-<arch>.zip holding "<NAME>.app"
+#   - macOS:   <FILE_NAME>-macos-<arch>.zip holding "<NAME>.app", or the folder
+#              "<NAME>" for a program that is no app bundle
 #   - Windows: <FILE_NAME>-windows-x64.zip holding the folder "<NAME>"
 #   - Linux:   <FILE_NAME>-linux-<arch>.AppImage
 #  The target is not part of `all`; build it by name. Opt-in: an app that
@@ -16,15 +17,16 @@
 #   APP        - the target name given to clay_app
 #
 # Options:
-#   NAME       - what a player sees: the .app's name, the Windows folder,
-#                the Linux desktop entry. Default: APP.
+#   NAME       - what a player sees: the .app's or the folder's name, the
+#                Linux desktop entry. Default: APP.
 #   FILE_NAME  - first part of the package's file name. Default: NAME
 #                without spaces.
 #   ICON       - a square PNG (at most 512 px) for the Linux desktop entry.
 #                Default: Clayground's app icon.
 #   OUTPUT_DIR - where the package is written. Default: <build dir>/package.
 #
-# Options for Windows only, so far (the Dojo's package, #786):
+# Options for a package that is a folder: on Windows, and on macOS for a program
+# that is no app bundle (the Dojo's package, #786, #808):
 #   PROGRAMS   - targets of further programs that go beside the app
 #   QT_TOOLS   - Qt's own programs that go beside it: qsb
 #   QML_DIRS   - more directories whose QML says which Qt modules to bring
@@ -53,8 +55,8 @@
 function(clay_app_package APP)
 
     set(oneValueArgs NAME FILE_NAME ICON OUTPUT_DIR)
-    set(windowsArgs PROGRAMS QT_TOOLS QML_DIRS WITHOUT FILES)
-    cmake_parse_arguments(CLAY_PKG "LICENSES" "${oneValueArgs}" "${windowsArgs}" ${ARGN})
+    set(folderArgs PROGRAMS QT_TOOLS QML_DIRS WITHOUT FILES)
+    cmake_parse_arguments(CLAY_PKG "LICENSES" "${oneValueArgs}" "${folderArgs}" ${ARGN})
 
     if(ANDROID OR IOS OR EMSCRIPTEN)
         message(STATUS "clay_app_package: ${APP} - packages exist for desktop platforms only")
@@ -63,10 +65,12 @@ function(clay_app_package APP)
     if(NOT TARGET ${APP})
         message(FATAL_ERROR "clay_app_package: there is no target ${APP}; call clay_app(${APP} ...) first")
     endif()
-    if(NOT WIN32)
-        foreach(_arg LICENSES ${windowsArgs})
+    get_target_property(_is_bundle ${APP} MACOSX_BUNDLE)
+    if(NOT (WIN32 OR (APPLE AND NOT _is_bundle)))
+        foreach(_arg LICENSES ${folderArgs})
             if(CLAY_PKG_${_arg})
-                message(FATAL_ERROR "clay_app_package: ${APP} - ${_arg} works on Windows only so far")
+                message(FATAL_ERROR "clay_app_package: ${APP} - ${_arg} works for a package that is a "
+                    "folder only so far: on Windows, and on macOS for a program that is no app bundle")
             endif()
         endforeach()
     endif()
@@ -123,7 +127,9 @@ function(clay_app_package APP)
     if(APPLE)
         set(_platform macos)
         set(_tool macdeployqt)
-        set(_bundle $<TARGET_BUNDLE_DIR:${APP}>)
+        if(_is_bundle)
+            set(_bundle $<TARGET_BUNDLE_DIR:${APP}>)
+        endif()
     elseif(WIN32)
         set(_platform windows)
         set(_tool windeployqt)
