@@ -114,90 +114,92 @@ set_tests_properties(annotations PROPERTIES
 )
 
 # --- A session (#743): a real loader with --share, and the window of somebody
-# who joins it, driven here. In bin/, where the QML modules are: it needs the
-# built ones, which the tests on Windows cannot load yet (#192). ---
-if(NOT WIN32)
-    add_executable(tst_loader_session
-        tst_session.cpp
-        ../clayannotationstore.cpp
-        ../clayannotationstore.h
-        ../clayinspector.cpp
-        ../clayinspector.h
-        ../claycontrols.cpp
-        ../claycontrols.h
-        ../clayliveloader.cpp
-        ../clayliveloader.h
-        ../hotreloadcontainer.cpp
-        ../hotreloadcontainer.h
-        ../mainwindow.cpp
-        ../mainwindow.h
-        ../agentmode.cpp
-        ../agentmode.h
-        ../agentglide.cpp
-        ../agentglide.h
-        ../agentplace.cpp
-        ../agentplace.h
-        ../agentpresence.cpp
-        ../agentpresence.h
-        ../agentstay.cpp
-        ../agentstay.h
-        ../agentview.cpp
-        ../agentview.h
-        ../talkkey.cpp
-        ../talkkey.h
-        ../retroeffect.cpp
-        ../retroeffect.h
-        ../notecard.cpp
-        ../notecard.h
-        ../sessionmode.cpp
-        ../sessionmode.h
-        ../sessionpage.cpp
-        ../sessionpage.h
-        ../viewplace.cpp
-        ../viewplace.h
-        ../xrmode.cpp
-        ../xrmode.h
-        ../qmlres.qrc
-    )
-    set_target_properties(tst_loader_session PROPERTIES AUTOMOC ON AUTORCC ON)
-    target_compile_definitions(tst_loader_session PRIVATE
-        LOADER_BIN="$<TARGET_FILE:clayliveloader>"
-        HALL_DIR="${CMAKE_SOURCE_DIR}/examples/xr-hall"
-        CLAY_LOADER_VERSION="${CLAYGROUND_PROJECT_VERSION}"
-    )
-    target_include_directories(tst_loader_session PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/..)
-    target_link_libraries(tst_loader_session PRIVATE
-        claytoolscommon
-        clayscene
-        claysession
-        clayagent
-        Qt6::Core
-        Qt6::Test
-        Qt6::Quick
-        Qt6::Qml
-        Qt6::QuickControls2
-        Qt6::QuickWidgets
-        Qt6::Widgets
-    )
-    add_dependencies(tst_loader_session clayliveloader clay_qml_modules)
-    add_test(NAME loader_session COMMAND tst_loader_session)
-    # Real connections, held against the clock, as the other network tests
-    set_tests_properties(loader_session PROPERTIES
-        LABELS "network;integration;plugins/clay_network"
-        ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software;CLAY_SOUND_MUTE=1;QT_DISABLE_SHADER_DISK_CACHE=1"
-        PROCESSORS 3
-        TIMEOUT 360
-    )
-    # The others are in the picture, with the platform's own graphics
-    add_test(NAME loader_session_drawn COMMAND tst_loader_session theOtherIsDrawn aWholeBuilding
-        aBeamFromAHeadset aBeamFromAWindow aNoteByMouseAndKeyboard)
-    set_tests_properties(loader_session_drawn PROPERTIES
-        LABELS "network;integration;render;plugins/clay_network;examples/xr-hall"
-        ENVIRONMENT "CLAY_SOUND_MUTE=1;QT_DISABLE_SHADER_DISK_CACHE=1"
-        PROCESSORS 3
-        TIMEOUT 180
-    )
-endif()
+# who joins it, driven here. In bin/, beside the modules' libraries, which is
+# where Windows looks for them (#787). ---
+add_executable(tst_loader_session
+    tst_session.cpp
+    linesin.cpp
+    linesin.h
+    ../clayannotationstore.cpp
+    ../clayannotationstore.h
+    ../clayinspector.cpp
+    ../clayinspector.h
+    ../claycontrols.cpp
+    ../claycontrols.h
+    ../clayliveloader.cpp
+    ../clayliveloader.h
+    ../hotreloadcontainer.cpp
+    ../hotreloadcontainer.h
+    ../mainwindow.cpp
+    ../mainwindow.h
+    ../agentmode.cpp
+    ../agentmode.h
+    ../agentglide.cpp
+    ../agentglide.h
+    ../agentplace.cpp
+    ../agentplace.h
+    ../agentpresence.cpp
+    ../agentpresence.h
+    ../agentstay.cpp
+    ../agentstay.h
+    ../agentview.cpp
+    ../agentview.h
+    ../talkkey.cpp
+    ../talkkey.h
+    ../retroeffect.cpp
+    ../retroeffect.h
+    ../notecard.cpp
+    ../notecard.h
+    ../sessionmode.cpp
+    ../sessionmode.h
+    ../sessionpage.cpp
+    ../sessionpage.h
+    ../viewplace.cpp
+    ../viewplace.h
+    ../xrmode.cpp
+    ../xrmode.h
+    ../qmlres.qrc
+)
+set_target_properties(tst_loader_session PROPERTIES AUTOMOC ON AUTORCC ON)
+target_compile_definitions(tst_loader_session PRIVATE
+    LOADER_BIN="$<TARGET_FILE:clayliveloader>"
+    HALL_DIR="${CMAKE_SOURCE_DIR}/examples/xr-hall"
+    CLAY_LOADER_VERSION="${CLAYGROUND_PROJECT_VERSION}"
+)
+target_include_directories(tst_loader_session PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/..)
+target_link_libraries(tst_loader_session PRIVATE
+    claytoolscommon
+    clayscene
+    claysession
+    clayagent
+    Qt6::Core
+    Qt6::Test
+    Qt6::Quick
+    Qt6::Qml
+    Qt6::QuickControls2
+    Qt6::QuickWidgets
+    Qt6::Widgets
+)
+add_dependencies(tst_loader_session clayliveloader clay_qml_modules)
+add_test(NAME loader_session COMMAND tst_loader_session)
+# Real connections, held against the clock, as the other network tests. All
+# session tests read what the other processes log, which on Windows goes to the
+# debugger when there is no console, hence QT_FORCE_STDERR_LOGGING
+set_tests_properties(loader_session PROPERTIES
+    LABELS "network;integration;plugins/clay_network"
+    ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software;CLAY_SOUND_MUTE=1;QT_DISABLE_SHADER_DISK_CACHE=1;QT_FORCE_STDERR_LOGGING=1"
+    PROCESSORS 3
+    TIMEOUT 360
+)
+# The others are in the picture, with the platform's own graphics
+add_test(NAME loader_session_drawn COMMAND tst_loader_session theOtherIsDrawn aWholeBuilding
+    aBeamFromAHeadset aBeamFromAWindow aNoteByMouseAndKeyboard)
+set_tests_properties(loader_session_drawn PROPERTIES
+    LABELS "network;integration;render;plugins/clay_network;examples/xr-hall"
+    ENVIRONMENT "CLAY_SOUND_MUTE=1;QT_DISABLE_SHADER_DISK_CACHE=1;QT_FORCE_STDERR_LOGGING=1"
+    PROCESSORS 3
+    TIMEOUT 180
+)
 
 # --- Talking to an agent (#761) at the real window, with a sandbox that is
 # loaded again: scripted services, a file in place of the microphone, playback at
@@ -285,12 +287,14 @@ endif()
 # --- An agent in a session (#762): the window with --share --agent, and two guests
 # in processes of their own, one of them Clayground Live with its real stage. As
 # the two tests above, and only with Qt's VR module ---
-if(NOT WIN32 AND TARGET clayagent_scripted AND TARGET ClayXr)
+if(TARGET clayagent_scripted AND TARGET ClayXr)
     set(_live ${CMAKE_SOURCE_DIR}/tools/xr-live)
     get_target_property(_loader_sources tst_agent_mode SOURCES)
     list(REMOVE_ITEM _loader_sources tst_agent_mode.cpp)
     add_executable(tst_session_agent
         tst_session_agent.cpp
+        linesin.cpp
+        linesin.h
         ${_loader_sources}
         ${_live}/joining.cpp
         ${_live}/joining.h
@@ -334,7 +338,7 @@ if(NOT WIN32 AND TARGET clayagent_scripted AND TARGET ClayXr)
     add_test(NAME loader_session_no_agent COMMAND tst_session_agent twoHeadsetsWithoutAnAgent)
     set_tests_properties(loader_session_agent loader_session_agent_character loader_session_agent_place loader_session_agent_choices loader_session_agent_text loader_session_no_agent PROPERTIES
         LABELS "network;integration;tools/agent;tools/xr-live;tools/session;plugins/clay_network;plugins/clay_sound;plugins/clay_xr"
-        ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software;CLAY_SOUND_MUTE=1;QT_DISABLE_SHADER_DISK_CACHE=1"
+        ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software;CLAY_SOUND_MUTE=1;QT_DISABLE_SHADER_DISK_CACHE=1;QT_FORCE_STDERR_LOGGING=1"
         PROCESSORS 3
         TIMEOUT 240
     )

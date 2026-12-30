@@ -35,6 +35,7 @@ described on their [GitHub release pages](https://github.com/MisterGC/clayground
 - **On Windows a scene can lie in a folder with an umlaut in its path.** Its SVG pictures were missing, and the log showed other letters in the path. ([#783](https://github.com/MisterGC/clayground/issues/783))
 - **A reload no longer writes to a database under `/tmp`.** Nothing read it, and on Windows there is usually no such folder. ([#783](https://github.com/MisterGC/clayground/issues/783))
 - **When the Dojo ends, nothing of it stays behind.** The live loader, the second program that shows your sandbox, stayed with its window, its session and its connection to the agent when the Dojo was killed or crashed. It now ends too, within five seconds. You can also stop the Dojo from a script: `kill` or `Ctrl+C` on macOS and Linux, `taskkill /PID` without `/F` on Windows, and its exit code is 0. ([#784](https://github.com/MisterGC/clayground/issues/784), [#522](https://github.com/MisterGC/clayground/issues/522))
+- **On Windows a note in a scene is stored also when another program has its file open.** A virus scanner does that for a moment. The note showed, but was missing in the file until the next change to one. ([#787](https://github.com/MisterGC/clayground/issues/787))
 
 ## [2026.16] - 2026-12-27
 

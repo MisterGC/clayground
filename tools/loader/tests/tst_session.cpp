@@ -8,6 +8,7 @@
 #include "clayinspector.h"
 #include "clayliveloader.h"
 #include "hotreloadcontainer.h"
+#include "linesin.h"
 #include "mainwindow.h"
 #include "sessionmode.h"
 
@@ -28,6 +29,7 @@
 #include <QLockFile>
 #include <QPlainTextEdit>
 #include <QMouseEvent>
+#include <QNetworkDatagram>
 #include <QProcess>
 #include <QPushButton>
 #include <QQmlComponent>
@@ -37,15 +39,13 @@
 #include <QQuickItem>
 #include <QQuickWidget>
 #include <QRandomGenerator>
-#include <QSocketNotifier>
 #include <QTemporaryDir>
 #include <QTest>
 #include <QTimer>
+#include <QUdpSocket>
 #include <QVector3D>
-#include <cstdio>
 #include <functional>
 #include <memory>
-#include <unistd.h>
 
 namespace {
 const char* kCode = "482913706155";
@@ -199,34 +199,6 @@ QByteArray notesOf(QObject* notes)
     return QJsonDocument(out).toJson(QJsonDocument::Compact);
 }
 
-// What comes in line by line
-class Lines
-{
-public:
-    template <typename Do> explicit Lines(Do act) : m_input(STDIN_FILENO, QSocketNotifier::Read)
-    {
-        QObject::connect(&m_input, &QSocketNotifier::activated, qApp, [this, act] {
-            char some[4096];
-            const auto size = ::read(STDIN_FILENO, some, sizeof some);
-            if (size <= 0) {
-                m_input.setEnabled(false);
-                qApp->quit();
-                return;
-            }
-            m_read.append(some, size);
-            for (qsizetype end; (end = m_read.indexOf('\n')) >= 0;) {
-                const QString line = QString::fromUtf8(m_read.left(end));
-                m_read.remove(0, end + 1);
-                act(line);
-            }
-        });
-    }
-
-private:
-    QByteArray m_read;
-    QSocketNotifier m_input;
-};
-
 void evaluate(QObject* object, const QString& line)
 {
     QQmlExpression expression(QQmlEngine::contextForObject(object), object, line);
@@ -243,8 +215,7 @@ void writeNotes(QTimer& often, const std::function<QObject*()>& notes)
         if (now == last || now.isEmpty())
             return;
         last = now;
-        std::printf("notes %s\n", now.constData());
-        std::fflush(stdout);
+        writeLine("notes " + now);
     });
 }
 
@@ -261,7 +232,7 @@ int window(int argc, char** argv)
     MainWindow window(&loader);
     window.show();
     const auto notes = [&] { return window.session()->session()->notes(); };
-    Lines lines([&](const QString& line) {
+    LinesIn lines([&](const QString& line) {
         if (line == "line")
             qInfo().noquote() << "line:" << window.findChild<QLabel*>("sessionLine")->text().replace(u'\n', u'|');
         else
@@ -295,7 +266,7 @@ int headset(int argc, char** argv)
         return 1;
     host.enterStage(stage.get());
 
-    Lines lines([&](const QString& line) {
+    LinesIn lines([&](const QString& line) {
         if (line == "share")
             host.share(file);
         else
@@ -308,8 +279,7 @@ int headset(int argc, char** argv)
         for (const Beam& beam : beamsOf(host))
             all << QJsonObject{{"on", beam.on}, {"meets", beam.meets}, {"color", beam.color},
                                {"end", QJsonArray{beam.end.x(), beam.end.y(), beam.end.z()}}};
-        std::printf("sees %s\n", QJsonDocument(all).toJson(QJsonDocument::Compact).constData());
-        std::fflush(stdout);
+        writeLine("sees " + QJsonDocument(all).toJson(QJsonDocument::Compact));
     });
     often.start(20);
     return app.exec();
@@ -355,6 +325,7 @@ private slots:
     void aSceneHasNoMoreNotesThanItMay();
     void aNoteByMouseAndKeyboard();
     void withoutTheSwitchNobodyIsFound();
+    void aGuestAsksOnItsOwnPortOnly();
 
 private:
     void write(const QString& name, const QString& text);
@@ -563,6 +534,9 @@ void TestSession::join(const QString& code)
     m_loader->setJoins(true);
     m_loader->setSessionName("Ben");
     m_window = std::make_unique<MainWindow>(m_loader.get());
+    // By itself it is a third of the screen: on a small one a beam in the
+    // picture is thinner than a pixel
+    m_window->resize(900, 640);
     m_window->show();
     part<QLineEdit>("sessionCode")->setText(code);
     press("sessionYes");
@@ -848,12 +822,12 @@ void TestSession::whatAKilledGuestLeftGoes()
     left.setAutoRemove(false);
     // The lock of a process that is gone
     QProcess gone;
-    gone.start("true", QStringList());
+    gone.start("git", {"--version"});
     const qint64 id = gone.processId();
     QVERIFY(gone.waitForFinished());
     QFile lock(left.filePath(".lock"));
     QVERIFY(lock.open(QIODevice::WriteOnly));
-    lock.write(QByteArray::number(id) + "\ntrue\n" + QSysInfo::machineHostName().toUtf8() + "\n\n\n");
+    lock.write(QByteArray::number(id) + "\ngit\n" + QSysInfo::machineHostName().toUtf8() + "\n\n\n");
     lock.close();
     // One that is in use, and one that somebody else made
     QTemporaryDir used(QDir::temp().filePath("clayground-session-XXXXXX"));
@@ -1070,6 +1044,44 @@ void TestSession::withoutTheSwitchNobodyIsFound()
 #endif
     join();
     QTRY_VERIFY_WITH_TIMEOUT(guest()->notice().contains("No session found"), 15000);
+}
+
+// With a port of its own, as every test here has: whoever shares a scene on the
+// usual one was asked first and had to refuse (#787)
+void TestSession::aGuestAsksOnItsOwnPortOnly()
+{
+    QQmlEngine engine;
+    engine.addImportPath(QCoreApplication::applicationDirPath() + "/qml");
+    QQmlComponent component(&engine);
+    component.setData("import Clayground.Network\nLanRooms {}", QUrl());
+    const std::unique_ptr<QObject> rooms(component.create());
+    QVERIFY2(rooms, qPrintable(component.errorString()));
+    const int usual = rooms->property("port").toInt();
+    const int own = qEnvironmentVariableIntValue("CLAY_SESSION_PORT");
+    QVERIFY(usual > 0 && own > 0 && usual != own);
+
+    // On this address alone and shared, so that a session somebody has open
+    // on this computer goes on hearing the network
+    QUdpSocket atUsual, atOwn;
+    const auto shared = QUdpSocket::ShareAddress | QUdpSocket::ReuseAddressHint;
+    QVERIFY2(atUsual.bind(QHostAddress::LocalHost, quint16(usual), shared), qPrintable(atUsual.errorString()));
+    QVERIFY2(atOwn.bind(QHostAddress::LocalHost, quint16(own), shared), qPrintable(atOwn.errorString()));
+    // Whoever asked there for a session, by the port they ask from
+    const auto hear = [](QUdpSocket& socket, QSet<int>& asked) {
+        while (socket.hasPendingDatagrams()) {
+            const QNetworkDatagram question = socket.receiveDatagram();
+            const auto said = QJsonDocument::fromJson(question.data()).object();
+            if (said["clay"].toString() == "rooms?" && said["app"].toString() == "org.clayground.session")
+                asked.insert(question.senderPort());
+        }
+    };
+    QSet<int> askedUsual, askedOwn;
+    join();
+    QVERIFY(QTest::qWaitFor([&] { hear(atOwn, askedOwn); return !askedOwn.isEmpty(); }, 5000));
+    QTest::qWait(300);
+    hear(atUsual, askedUsual);
+    // Others on this computer may ask on the usual port, this guest may not
+    QVERIFY2(!askedUsual.intersects(askedOwn), "the guest asked on the usual port as well");
 }
 
 // Somebody in a headset in the other process: seen here from the hand to the

@@ -89,7 +89,9 @@ QtObject {
         code: network.networkId
         // Read by whoever is on the Wi-Fi: no name of a person or a file
         name: room.session.tag
-        searching: room.session.searching
+        // Not before the port is set below: the first question would go to
+        // somebody else's session (#787)
+        searching: room._portSet && room.session.searching
         onFoundChanged: room.session.roomsFound(found)
         onOwnNumberChanged: room.session.ownNumberIs(ownNumber)
         onTroubleChanged: room.session.troubled(trouble)
@@ -109,9 +111,11 @@ QtObject {
         function onNoteAnswered(ref, why) { room._answered(ref, why); }
     }
 
+    property bool _portSet: false
     Component.onCompleted: {
         // Before anything is asked or answered
         if (session.port > 0) lanRooms.port = session.port;
+        _portSet = true;
         session.ownNumberIs(lanRooms.ownNumber);
         if (session.hosting) network.host();
     }

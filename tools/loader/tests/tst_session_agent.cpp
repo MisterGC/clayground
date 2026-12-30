@@ -12,6 +12,7 @@
 #include "clayliveloader.h"
 #include "hotreloadcontainer.h"
 #include "joining.h"
+#include "linesin.h"
 #include "livescene.h"
 #include "mainwindow.h"
 #include "scriptedservices.h"
@@ -43,16 +44,13 @@
 #include <QQuickWidget>
 #include <QRandomGenerator>
 #include <QRegularExpression>
-#include <QSocketNotifier>
 #include <QTemporaryDir>
 #include <QTest>
 #include <QTimer>
 #include <QVector3D>
 #include <QtEndian>
-#include <cstdio>
 #include <functional>
 #include <memory>
-#include <unistd.h>
 
 namespace {
 const char* kCode = "482913706155";
@@ -144,37 +142,20 @@ class Report : public QObject
 {
 public:
     Report(std::function<QJsonObject()> now, std::function<void(const QString&)> act)
-        : m_input(STDIN_FILENO, QSocketNotifier::Read)
+        : m_lines(std::move(act))
     {
-        connect(&m_input, &QSocketNotifier::activated, this, [this, act] {
-            char some[4096];
-            const auto size = ::read(STDIN_FILENO, some, sizeof some);
-            if (size <= 0) {
-                m_input.setEnabled(false);
-                qApp->quit();
-                return;
-            }
-            m_read.append(some, size);
-            for (qsizetype end; (end = m_read.indexOf('\n')) >= 0;) {
-                const QString line = QString::fromUtf8(m_read.left(end));
-                m_read.remove(0, end + 1);
-                act(line);
-            }
-        });
         connect(&m_often, &QTimer::timeout, this, [this, now] {
             const QByteArray line = QJsonDocument(now()).toJson(QJsonDocument::Compact);
             if (line == m_last)
                 return;
             m_last = line;
-            std::printf("now %s\n", line.constData());
-            std::fflush(stdout);
+            writeLine("now " + line);
         });
         m_often.start(10);
     }
 
 private:
-    QSocketNotifier m_input;
-    QByteArray m_read;
+    LinesIn m_lines;
     QTimer m_often;
     QByteArray m_last;
 };

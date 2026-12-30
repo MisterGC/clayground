@@ -11,6 +11,7 @@
 #include <QProcess>
 #include <QTemporaryDir>
 #include <QTest>
+#include <QThread>
 
 namespace {
 // Large enough that a write takes a while
@@ -25,6 +26,7 @@ private slots:
     void keepsWhatWasWritten();
     void aKilledAppLeavesAWholeFile();
     void aFailedWriteLeavesTheOldFile();
+    void aFileInUseIsWrittenOnceItIsFree();
     void eachSceneHasAFile();
     void setsAFileAsideOnce();
     void theFolderFollowsTheStorage();
@@ -82,6 +84,31 @@ void TestNoteFile::aFailedWriteLeavesTheOldFile()
     QFile::setPermissions(folder, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
     QVERIFY(!written);
     QCOMPARE(NoteFile::read(path).value("text").toString(), "old");
+}
+
+// As a virus scanner does, or whoever reads the file at that moment
+void TestNoteFile::aFileInUseIsWrittenOnceItIsFree()
+{
+    QTemporaryDir dir;
+    const QString path = dir.filePath("a.json");
+    QVERIFY(NoteFile::write(path, "old"));
+    QFile held(path);
+    QVERIFY(held.open(QIODevice::ReadOnly));
+#ifdef Q_OS_WIN
+    // For good: it is said, and what was there stays
+    QVERIFY(!NoteFile::write(path, "new"));
+    QCOMPARE(NoteFile::read(path).value("text").toString(), "old");
+#endif
+    QThread *frees = QThread::create([&held] {
+        QThread::msleep(50);
+        held.close();
+    });
+    frees->start();
+    const bool written = NoteFile::write(path, "new");
+    frees->wait();
+    delete frees;
+    QVERIFY(written);
+    QCOMPARE(NoteFile::read(path).value("text").toString(), "new");
 }
 
 void TestNoteFile::eachSceneHasAFile()
