@@ -69,6 +69,9 @@ The line under the scene says what goes on.
   understood. It is the thing under the mouse when you let go, or when you began if there is
   nothing then. A thing without an `objectName` is told by its type and the file it is in, so
   give names to what people will talk about.
+- **"There" is the exact place you point at.** In a 3D scene the question also carries that place, on any
+  thing and also on one without a name, the way the surface faces there, and where you are yourself.
+  An agent's service that does not know these fields passes on the name alone.
 - **A save** changes nothing about the answer: its sound and its text go on, and so does
   the conversation. The agent remembers what was said until you open another sandbox, which
   begins a new conversation, or the Dojo starts its loader again, after a rebuilt plugin for
@@ -144,8 +147,8 @@ git -C ~/my-room init && git -C ~/my-room add . && git -C ~/my-room commit -m "A
 Switch on *May change files*, then ask. With `--share` as well you do it
 [from your headset](../session/#asking-an-agent-together).
 
-- **"There" is the place you point at**, with the mouse or the laser pointer: while that is the floor,
-  its name has the place in it.
+- **"There" is the place you point at**, with the mouse or the laser pointer, on the floor or on
+  anything else. While that is the floor its name has the place in it as well, for a service that passes on names alone.
 - **Everything is a part of its own**, a file in the folder `parts`, and `parts.js` lists those that
   stand in the room. What was taken away keeps its file, so the agent can bring it back.
 - **A part with a mistake is left out**, and the others stay. A red sign to the left of the start says
@@ -314,8 +317,8 @@ until the first sentence was there, and until the end. It does not have what was
 ## Where things go
 
 - **Your recording** goes to the speech service and is kept nowhere by the Dojo.
-- **The text of your question**, your name, the folder and the instructions go to the agent's
-  service. Your name is your login name, or the one after `--as`. Where the service sends
+- **The text of your question**, your name, what you point at, where you are in the scene, the folder and
+  the instructions go to the agent's service. Your name is your login name, or the one after `--as`. Where the service sends
   them is its own matter.
 - **Pictures of the scene** go to the agent's service while *May take pictures* is on, and from there to its
   model, which may run on somebody else's computer. What is in them goes along: everything the sandbox
@@ -354,7 +357,7 @@ Without it the Dojo sends no `outcome` and does not speak of any in the `instruc
 | `type` | Fields | Meaning |
 |---|---|---|
 | `start` | `instructions`, `folder`, `mayChangeFiles`, `maySearchWeb`, `mayTakePictures` | A new conversation that knows nothing of the one before. `folder` is absolute. It can come again before the first question, when the language was changed: that is in the `instructions`. `maySearchWeb` is there only for an agent that can search, and `mayTakePictures` only for a service that asks for pictures |
-| `ask` | `id`, `text`, `asker`, `pointsAt` | A question. The `id` is new for every question. It can come right after `start`. `pointsAt` is what they point at, an object with `name`, `kind` (its type) and `source` (the file it is in), each left out when it is not known. An empty object is something that nothing is known of; without `pointsAt` they point at nothing. When the language they chose is another one than the instructions of this conversation say, an empty line and a line such as `(From now on answer in German.)` follow the question in `text`, once. After that `text` can end in a line of its own in square brackets with the names in the scene, the first time and whenever they are others |
+| `ask` | `id`, `text`, `asker`, `pointsAt`, `from` | A question. The `id` is new for every question. It can come right after `start`. `pointsAt` is [what they point at](#what-they-point-at), and without it they point at nothing. `from` is where their eyes are, `[x, y, z]` in the coordinates of the 3D scene: the camera at a window, the head in a headset. It is there also when they point at nothing, and left out in a scene without a 3D view. When the language they chose is another one than the instructions of this conversation say, an empty line and a line such as `(From now on answer in German.)` follow the question in `text`, once. After that `text` can end in a line of its own in square brackets with the names in the scene, the first time and whenever they are others |
 | `stop` | `id` | The answer to this question is not wanted any more. The conversation goes on |
 | `permit` | `mayChangeFiles`, `maySearchWeb` or `mayTakePictures` | From the next question on; the conversation goes on. What is left out stays as it is. For pictures it holds at once, and the Dojo itself keeps to it |
 | `reply` | `request`, and what was asked for, or `failed` and `message` | The answer to a [`request`](#what-the-service-can-ask-for) |
@@ -389,6 +392,27 @@ connects again and sends `start`, and never asks a question a second time. A mes
 < {"type":"text","id":"q1","text":"mp."}
 < {"type":"sentence","id":"q1","text":"That is a pump."}
 < {"type":"end","id":"q1","result":"answered"}
+```
+
+### What they point at
+
+`pointsAt` in an `ask` is an object. Each field is left out when it is not known, so an empty one is something
+that nothing is known of.
+
+| Field | Meaning |
+|---|---|
+| `name` | What the scene calls the thing, or the nearest one with a name that it is a part of |
+| `kind`, `source` | Its type, and the file it is in |
+| `at` | The exact place on it, `[x, y, z]` in the coordinates of the 3D scene. A thing without a name has it, too |
+| `normal` | The way the surface faces there, `[x, y, z]` of length 1 and towards who points: `[0, 1, 0]` is a floor, `[0, 0, 1]` a wall that faces +z, and anything between is a slope |
+
+`at` and `normal` are there in a 3D scene only, and are given in the coordinates of the whole scene. A file whose
+root is moved or turned has others inside. What a scene draws as instances, `DynamicVoxelMap` and `LineBatch3D` for
+instance, cannot be pointed at unless its model is `pickable`, and a surface that is seen from its back never can.
+Then `pointsAt` is what is behind it, or it is left out.
+
+```
+> {"type":"ask","id":"q2","text":"Put a pond there.","asker":"Ada","pointsAt":{"name":"Hill","kind":"Model","source":"parts/Hill.qml","at":[119.6,42.5,-40.2],"normal":[0,0.89443,0.44721]},"from":[0,165,300]}
 ```
 
 ### What the service can ask for
