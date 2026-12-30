@@ -56,6 +56,17 @@ AgentWords AgentWords::fromMap(const QVariantMap& map)
             text("notice", kMostLine), map.value("over").toBool()};
 }
 
+void ClosedWords::hear(const AgentWords& now)
+{
+    const bool asked = (!m_last.question.isEmpty() && now.question != m_last.question)
+        || (m_last.over && !now.over && now.answer.isEmpty());
+    const bool answered = m_last.answer.isEmpty() && !now.answer.isEmpty();
+    const bool told = !now.notice.isEmpty() && now.notice != m_last.notice;
+    if (asked || answered || told)
+        m_closed = false;
+    m_last = now;
+}
+
 // ---------------------------------------------------------------------------
 
 QList<QVariantMap> AgentPieces::cut(const QString& what, int id, const QByteArray& body)

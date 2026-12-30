@@ -5,10 +5,12 @@
 #include <languagechoice.h>
 
 #include <QActionGroup>
+#include <QApplication>
 #include <QEvent>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QMenu>
+#include <QMouseEvent>
 #include <QPushButton>
 #include <QScrollArea>
 #include <QScrollBar>
@@ -261,8 +263,13 @@ AgentCard::AgentCard(QWidget* over)
     all->setContentsMargins(kMargin, 10, kMargin, 10);
     all->addWidget(m_scroll);
     over->installEventFilter(this);
+    // The mouse is told to whatever is under the text, and that is another one
+    // after each load
+    qApp->installEventFilter(this);
     hide();
 }
+
+AgentCard::~AgentCard() = default;
 
 void AgentCard::show(const QString& question, const QString& answer, const QString& notice)
 {
@@ -346,5 +353,75 @@ bool AgentCard::eventFilter(QObject* watched, QEvent* event)
 {
     if (watched == parent() && event->type() == QEvent::Resize && isVisible())
         put();
+    switch (event->type()) {
+    case QEvent::MouseButtonPress:
+    case QEvent::MouseButtonDblClick:
+    case QEvent::MouseMove:
+    case QEvent::MouseButtonRelease:
+        if (auto* on = m_givesBack ? nullptr : qobject_cast<QWidget*>(watched))
+            return takeClick(on, static_cast<QMouseEvent*>(event));
+        break;
+    default:
+        break;
+    }
     return QWidget::eventFilter(watched, event);
+}
+
+// Whether the text is what somebody sees there: it lets the mouse through, so
+// the scene under it is told, and it can be under something else itself
+bool AgentCard::isUnderMouse(const QWidget* on, const QPointF& place) const
+{
+    if (!isVisible() || !rect().contains(mapFromGlobal(place).toPoint()))
+        return false;
+    if (on == this || isAncestorOf(on))
+        return !qobject_cast<const QScrollBar*>(on);
+    const QWidget* beside = on;
+    while (beside && beside->parentWidget() != parentWidget())
+        beside = beside->parentWidget();
+    const auto& all = parentWidget()->children();
+    return beside && all.indexOf(beside) < all.indexOf(this);
+}
+
+// Let go where it was pressed it is a click, and the scene hears nothing of it.
+// Anything else is the scene's, with the press before it.
+bool AgentCard::takeClick(QWidget* on, QMouseEvent* event)
+{
+    const auto type = event->type();
+    if (type == QEvent::MouseButtonPress)
+        m_doubleClick = Nothing;
+    else if (type == QEvent::MouseButtonDblClick && m_doubleClick == Closed)
+        m_doubleClick = SecondPress;
+    if (m_doubleClick == SecondPress) {
+        if (type == QEvent::MouseButtonRelease)
+            m_doubleClick = Nothing;
+        return true;
+    }
+    if (type == QEvent::MouseButtonPress || type == QEvent::MouseButtonDblClick) {
+        m_press.reset();
+        if (event->button() != Qt::LeftButton || event->buttons() != Qt::LeftButton
+            || !isUnderMouse(on, event->globalPosition()))
+            return false;
+        m_press.reset(event->clone());
+        m_pressOn = on;
+        return true;
+    }
+    if (!m_press || on != m_pressOn)
+        return false;
+    if (type == QEvent::MouseButtonRelease && event->button() == Qt::LeftButton) {
+        m_press.reset();
+        m_doubleClick = Closed;
+        emit closed();
+        return true;
+    }
+    if (type == QEvent::MouseMove && (event->globalPosition() - m_press->globalPosition()).manhattanLength()
+                                         < QApplication::startDragDistance())
+        return true;
+    const auto press = std::move(m_press);
+    // On the text itself a drag is nothing
+    if (on == this || isAncestorOf(on))
+        return true;
+    m_givesBack = true;
+    QCoreApplication::sendEvent(on, press.get());
+    m_givesBack = false;
+    return false;
 }

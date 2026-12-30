@@ -62,6 +62,9 @@ public:
     // Whoever made this puts it into the scene that is shown (#763)
     AgentFigure& figure() { return m_figure; }
 
+    // This person has read enough. Nobody else hears of it (#811).
+    void closeWords();
+
 signals:
     void changed();
 
@@ -88,6 +91,7 @@ private:
     AgentWords m_card;           // the host's
     QString m_notice;           // from here
     bool m_away = false;        // the card has been there long enough
+    ClosedWords m_closed;       // or was closed here
     QTimer m_stays;
     QTimer m_noticeStays;
     int m_asks = 0;

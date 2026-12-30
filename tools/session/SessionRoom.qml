@@ -309,6 +309,9 @@ QtObject {
             active: room._wordsShow
             sourceComponent: AgentBoard {
                 words: room.session.agentWords
+                stage: room.stage
+                shown: room._boardStands
+                onClosed: room.session.closeWords()
                 // Clear of what the app itself has to say
                 lower: !!room.stage && !!room.stage.message
             }

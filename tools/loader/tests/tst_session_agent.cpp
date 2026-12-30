@@ -91,6 +91,17 @@ LiveStage {
     id: stage
     property Model target: null
     property bool beam: false
+    property int pulls: 0
+    onTriggerPressed: ++pulls
+    // The right hand at the agent's text, wherever that stands
+    function pullAtText() {
+        const text = _takers[0], from = rightHand.scenePosition;
+        const at = text.mapPositionToScene(Qt.vector3d(0, text.above ? 40 : text.lower ? -520 : -190, 0));
+        rightHand.rotation = locomotion.origin.sceneRotation.inverted()
+            .times(Quaternion.lookAt(from, at));
+        _rightTrigger.read(1);
+        _rightTrigger.read(0);
+    }
     comfort.storeName: ""
     askAtFirstStart: false
     locomotion.castRay: () => ({ hit: false })
@@ -230,6 +241,7 @@ int headset(int argc, char** argv)
         const auto* board = room() ? room()->property("agentBoard").value<QObject*>() : nullptr;
         now["board"] = board && board->property("visible").toBool();
         now["boardX"] = board ? qRound(board->property("scenePosition").value<QVector3D>().x()) : 0;
+        now["pulls"] = stage->property("pulls").toInt();
         now["page"] = stage->property("page").toString();
         now["message"] = stage->property("message").toString();
         return now;
@@ -291,6 +303,9 @@ int window(int argc, char** argv)
             button()->click();
         } else if (line == "yes") {
             button()->click();
+        } else if (line == "click the text") {
+            const auto* card = window.findChild<AgentCard*>("agentCard");
+            QTest::mouseClick(window.windowHandle(), Qt::LeftButton, {}, card->mapTo(&window, card->rect().center()));
         } else if (line == "hold") {
             QTest::keyPress(window.windowHandle(), Qt::Key(TalkKey::kKey));
             QTimer::singleShot(400, &window, [&] {
@@ -378,6 +393,7 @@ private slots:
     void aRefusalCanBeReadWhileTheAnswerGrows();
     void theTextComesAlong();
     void theTextGoesByItself();
+    void eachClosesTheirOwnText();
     void theMarkStaysWithTheHeadset();
     void theAgentGoesAndTheSessionStays();
     void everybodySeesOneCharacter();
@@ -947,6 +963,61 @@ void TestSessionAgent::theTextGoesByItself()
                                   && (*m_other)["words"].toObject().isEmpty(), qPrintable(trouble()), 6000);
     // The host has a button for that
     QVERIFY(m_window->findChild<QLabel*>("agentAnswer")->isVisible());
+}
+
+// With the trigger or a click (#811), and nobody else notices
+void TestSessionAgent::eachClosesTheirOwnText()
+{
+    host(WithAgent);
+    join("window");
+    mark("Quest 3");
+    TRY((*m_headset)["mine"].toBool());
+    m_speech->toneMs = 3000;
+    askFromHeadset(1);
+    m_agent->state("writing");
+    m_agent->sentence("That is a pump.");
+    TRY((*m_headset)["wordsAtFigure"].toBool() && (*m_headset)["playing"].toBool());
+    TRY(m_headset->said("answer") == "That is a pump.");
+    const auto isGone = [&] {
+        return (*m_headset)["words"].toObject().isEmpty() && !(*m_headset)["wordsAtFigure"].toBool()
+            && !(*m_headset)["board"].toBool();
+    };
+    auto* card = m_window->findChild<AgentCard*>("agentCard");
+
+    // Over the character's head
+    m_headset->tell("pullAtText()");
+    TRY(isGone());
+    QVERIFY((*m_headset)["playing"].toBool());
+    m_agent->sentence("It is off.");
+    TRY((*m_other)["read"][1].toString() == "That is a pump. It is off.");
+    QVERIFY(isGone() && card->isVisible());
+
+    // At the window of the other one
+    m_other->tell("click the text");
+    TRY((*m_other)["words"].toObject().isEmpty() && (*m_other)["read"][1].toString().isEmpty());
+    QVERIFY(card->isVisible());
+    m_agent->end();
+    TRY(m_headset->played() == 2 && m_other->played() == 2);
+    QVERIFY(isGone() && (*m_other)["words"].toObject().isEmpty());
+    QVERIFY(m_agent->heardOf("stop").isEmpty());
+    QCOMPARE((*m_headset)["pulls"].toInt(), 0);
+
+    // The next question is there for both, and in front of who is far off
+    m_headset->tell("locomotion.headPosition = Qt.vector3d(3000, 160, 0)");
+    askFromHeadset(2);
+    TRY((*m_headset)["board"].toBool() && m_headset->said("question") == "What is this?");
+    TRY((*m_other)["read"][0].toString() == "What is this?");
+    m_headset->tell("rightHand.position = Qt.vector3d(3020, 120, -30)");
+    m_headset->tell("pullAtText()");
+    TRY(isGone());
+    QCOMPARE((*m_headset)["pulls"].toInt(), 0);
+    // Without a text the pull is the scene's
+    m_headset->tell("_rightTrigger.read(1)");
+    m_headset->tell("_rightTrigger.read(0)");
+    TRY((*m_headset)["pulls"].toInt() == 1);
+    // It is back with the first words
+    m_agent->sentence("A valve.");
+    TRY(m_headset->said("answer") == "A valve." && (*m_headset)["board"].toBool());
 }
 
 void TestSessionAgent::theMarkStaysWithTheHeadset()

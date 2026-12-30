@@ -30,6 +30,24 @@ struct AgentWords
     static AgentWords fromMap(const QVariantMap& map);
 };
 
+// Whether somebody has closed the text of a talk on their device (#811). It
+// stays closed while the answer they closed goes on, and is there again with
+// something new: a question, the first words of an answer, a notice.
+class ClosedWords
+{
+public:
+    void close() { m_closed = true; }
+    // For what is said again in the same words
+    void open() { m_closed = false; }
+    // To be told of every change, closed or not
+    void hear(const AgentWords& now);
+    bool isClosed() const { return m_closed; }
+
+private:
+    AgentWords m_last;
+    bool m_closed = false;
+};
+
 // A recording or a sentence in pieces, as a message holds no more:
 //   {agent, id, z, at, d}       size, place of this piece, and it in base64
 namespace AgentPieces {
