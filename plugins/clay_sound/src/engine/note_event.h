@@ -21,6 +21,7 @@ struct NoteEvent
     int      gainStage      = -1;     // Engine::addGainStage() id scaling this note; -1 = none
     int      send           = -1;     // Engine::addSend() id the note also feeds; -1 = none
     bool     sendEcho       = false;  // the note feeds the send's echo, not only its reverb
+    int      place          = -1;     // Engine::addPlace() id the note is heard from; -1 = none
     uint32_t effectPayload  = 0;      // Reserved for tracker effects; opaque in Stage 0
 };
 

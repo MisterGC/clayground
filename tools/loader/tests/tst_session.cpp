@@ -865,10 +865,32 @@ void TestSession::aPartThatIsBuilt()
     QTest::qWait(1000);
 
     QVERIFY(QDir(m_dir->path()).mkpath("parts"));
-    write("parts/Lamp.qml", "import QtQuick\nimport QtQuick3D\nimport \"../kit\"\nNode { Toggle {} }\n");
+    // What sounds by itself does so on every device, as each runs the scene (#802)
+    write("parts/Lamp.qml", R"(import QtQuick
+import QtQuick3D
+import "../kit"
+Node {
+    property alias hum: hum
+    Toggle {}
+    Sound3D {
+        id: hum
+        on: true
+        recipe: ({ layers: [{ source: "sine", freq: 200, length: 500 }] })
+        onSoundingChanged: console.log("the lamp hums", sounding, loudness > 0)
+    }
+}
+)");
     QTest::qWait(300);
     write("parts.js", ".pragma library\nvar shown = [ \"Lamp\" ];\n");
     QTRY_COMPARE_WITH_TIMEOUT(parts(), QStringLiteral("Lamp0"), 20000);
+    const auto hums = [this] {
+        QJsonValue value;
+        if (root())
+            ClayScene::evalValue(root(), "room.parts.Lamp.hum.sounding && room.parts.Lamp.hum.loudness > 0", &value);
+        return value.toBool();
+    };
+    QTRY_VERIFY_WITH_TIMEOUT(hums(), 5000);
+    QTRY_VERIFY_WITH_TIMEOUT(hostLog().contains("the lamp hums true true"), 5000);
 }
 
 void TestSession::everybodyStaysWhereTheyStand()
