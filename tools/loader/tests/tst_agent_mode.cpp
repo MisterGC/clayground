@@ -34,6 +34,7 @@
 #include <QPointer>
 #include <QPushButton>
 #include <QJSValue>
+#include <QJsonDocument>
 #include <QJsonObject>
 #include <QQmlContext>
 #include <QQmlEngine>
@@ -215,6 +216,8 @@ private slots:
     void onScreenTheirOwnViewStays();
     void onScreenWhatAHeadsetSees();
     void onScreenATextureIsRead();
+    void onScreenThePlaceTheyPointAt_data();
+    void onScreenThePlaceTheyPointAt();
 
 private:
     // A question that waits, from an agent that may take pictures
@@ -435,6 +438,8 @@ Item {
     holdAndLetGo();
     QTRY_COMPARE(m_agent->heardOf("ask").size(), 1);
     QCOMPARE(told(), QJsonValue(QJsonObject{{"name", "pump_2"}, {"kind", "Item"}, {"source", "Sandbox.qml"}}));
+    // There is no place in a scene without a 3D view, and nowhere to stand
+    QVERIFY(!m_agent->heardOf("ask").last().contains("from"));
 
     // One without a name
     pointAt(250, 50);
@@ -1159,6 +1164,81 @@ void TestAgentMode::onScreenWhatAHeadsetSees()
     QVERIFY(isNear(imageOf(picture({})).pixelColor(512, 384), "#ffff00"));
 }
 
+// A person at 0 100 500 who looks along -z, at things that stand in the middle
+void TestAgentMode::onScreenThePlaceTheyPointAt_data()
+{
+    QTest::addColumn<QByteArray>("thing");
+    QTest::addColumn<QVector3D>("on");      // a place they see, and point at
+    QTest::addColumn<QVector3D>("normal");
+    QTest::addColumn<QString>("name");
+    QTest::newRow("a floor") << QByteArray("Model { source: \"#Rectangle\"; objectName: \"Floor\"; eulerRotation.x: -90; "
+                                           "scale: Qt.vector3d(10, 10, 1); pickable: true }")
+                             << QVector3D(60, 0, 100) << QVector3D(0, 1, 0) << "Floor";
+    QTest::newRow("a wall without a name") << QByteArray("Model { source: \"#Cube\"; scale: Qt.vector3d(4, 4, 1) }")
+                                           << QVector3D(120, 130, 50) << QVector3D(0, 0, 1) << "";
+    QTest::newRow("a part of a thing") << QByteArray("Node { objectName: \"house\"; y: 50; Model { source: \"#Cube\"; pickable: true } }")
+                                       << QVector3D(20, 60, 50) << QVector3D(0, 0, 1) << "house";
+    QTest::newRow("a slope") << QByteArray("Model { source: \"#Cube\"; objectName: \"ramp\"; eulerRotation.x: 30; "
+                                           "scale: Qt.vector3d(4, 1, 4) }")
+                             << QVector3D(0, 50 * std::cos(M_PI / 6), 50 * std::sin(M_PI / 6))
+                             << QVector3D(0, std::cos(M_PI / 6), std::sin(M_PI / 6)) << "ramp";
+    // As high as it is wide is another way than its scale has it
+    QTest::newRow("a flat hill") << QByteArray("Model { source: \"#Cone\"; objectName: \"hill\"; scale: Qt.vector3d(4, 1, 4) }")
+                                 << QVector3D(0, 50, 100) << QVector3D(0, 2, 1).normalized() << "hill";
+    QTest::newRow("a sign before a wall") << QByteArray("Node { z: 200; Rectangle { objectName: \"sign\"; x: -100; y: -100; width: 200; height: 200 } }\n"
+                                                        "Model { source: \"#Cube\"; objectName: \"wall\"; scale: Qt.vector3d(9, 9, 1); pickable: true }")
+                                          << QVector3D(30, 40, 200) << QVector3D(0, 0, 1) << "sign";
+}
+
+void TestAgentMode::onScreenThePlaceTheyPointAt()
+{
+    if (QGuiApplication::platformName() == "offscreen" || QGuiApplication::platformName() == "minimal")
+        QSKIP("nothing is drawn here");
+    QFETCH(QByteArray, thing);
+    QFETCH(QVector3D, on);
+    QFETCH(QVector3D, normal);
+    QFETCH(QString, name);
+    write(m_dir->filePath("one/Sandbox.qml"), R"(import QtQuick
+import QtQuick3D
+Item {
+    property int version: 1
+    readonly property alias view: view
+    View3D {
+        id: view
+        anchors.fill: parent; anchors.topMargin: 30
+        camera: PerspectiveCamera { y: 100; z: 500 }
+        )" + thing + "\n    }\n}\n");
+    start(true, false);
+    QTRY_VERIFY(line().startsWith("Hold "));
+    auto* view = root()->property("view").value<QQuickItem*>();
+    auto* widget = m_window->findChild<HotReloadContainer*>()->findChild<QQuickWidget*>();
+    // Not the mouse of whoever sits here
+    const auto pointed = [&] {
+        QVector3D pixel;
+        QMetaObject::invokeMethod(view, "mapFrom3DScene", Q_RETURN_ARG(QVector3D, pixel), Q_ARG(QVector3D, on));
+        return ClayScene::pointedAt(qobject_cast<QQuickItem*>(root()), view->mapToScene(pixel.toPointF()),
+                                    [widget] { widget->grabFramebuffer(); });
+    };
+    QTRY_VERIFY(!pointed().isNull());
+    QTest::qWait(300);
+    m_window->agent()->askAbout(toneWav(400), pointed());
+    QTRY_COMPARE(m_agent->heardOf("ask").size(), 1);
+    const QJsonObject ask = m_agent->heardOf("ask").first();
+    const QByteArray said = QJsonDocument(ask).toJson(QJsonDocument::Compact);
+    const auto place = [](const QJsonValue& from) { return AgentPoses::place(from.toVariant()).value_or(QVector3D(1e6, 0, 0)); };
+    // A pixel is some units deep on a floor
+    QVERIFY2((place(ask["pointsAt"]["at"]) - on).length() < 4, said);
+    QVERIFY2((place(ask["pointsAt"]["normal"]) - normal).length() < 0.05f, said);
+    QVERIFY2(ask["pointsAt"]["name"].toString() == name, said);
+    QCOMPARE(ask["pointsAt"].toObject().contains("name"), !name.isEmpty());
+    QVERIFY2(ask["from"] == QJsonValue(QJsonArray{0, 100, 500}), said);
+    // The scene is as it was
+    QQmlExpression marked(qmlContext(root()), root(), "(function() { let n = 0; const count = of => { for (const c of of.children) "
+                                                      "if (c.objectName !== 'agent') { if (c.pickable) ++n; count(c); } }; "
+                                                      "count(view.scene); return n; })()");
+    QCOMPARE(marked.evaluate().toInt(), int(thing.count("pickable: true")));
+}
+
 // How a picture is taken where the scene is in a VR view, whose window cannot be
 // grabbed. Also with OpenGL, which has a texture the other way up.
 void TestAgentMode::onScreenATextureIsRead()
@@ -1517,8 +1597,6 @@ void TestAgentMode::itPointsWhereTheyPointed()
     };
     QCOMPARE(showsFor(pointed("pipe", spot), "[[this]] A pipe."), spot);
     QCOMPARE(showsFor(pointed("pipe", spot), "[[pipe]] A pipe."), spot);
-    // The agent is not told the spot, only the thing
-    QVERIFY(!m_agent->heardOf("ask").last()["pointsAt"].toObject().contains("at"));
     // A part, and the answer is about the whole
     QCOMPARE(showsFor(pointed("flange", QVector3D(600, 0, 300)), "[[pipe]] That belongs to a pipe."), QVector3D(600, 0, 300));
     // Something else than they pointed at: the one of its name that is nearest to

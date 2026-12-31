@@ -168,7 +168,7 @@ public:
 signals:
     void say(const QString& node, const QVariantMap& message);
     void headsetsChanged();
-    // From the host's headset; `pointsAt` with its place, as
+    // From the host's headset; `pointsAt` with its place and the way that faces, as
     // ClayScene::pointedAt() has it
     void asked(const QByteArray& wav, const QJsonValue& pointsAt);
     void asksChanged();

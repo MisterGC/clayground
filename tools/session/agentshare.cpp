@@ -31,7 +31,7 @@ QJsonValue thingIn(const QVariant& from)
             out.insert(QLatin1String(part), text);
     }
     if (const auto at = AgentPoses::place(map.value("at")))
-        return ClayScene::withPlace(out, *at);
+        return ClayScene::withPlace(out, *at, AgentPoses::place(map.value("normal")).value_or(QVector3D()).normalized());
     return out;
 }
 } // namespace

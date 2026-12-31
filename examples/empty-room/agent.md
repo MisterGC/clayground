@@ -34,8 +34,13 @@ Give the root of a part and everything in it that people may talk about an `obje
 the language they speak: `objectName: "Red ball"`. That is how you are told what they point at
 and how you point at it. Without one, the root is called like its file.
 
+- **The exact place they point at** comes with the question, with `x`, `y` and `z` as in "Where things are"
+  below, and with the way the surface faces there. "Put it there" means that place, on whatever it is: the
+  floor, a table, a wall, a slope, also a thing without a name. Take these numbers as they are and do not
+  guess from the size of the thing. "Onto a surface" below says how something is put there.
+- **Where their eyes are** comes as well. What has a front looks towards them, unless they say otherwise.
 - **"Floor at x 120, z -40, asked from x 0, z 300"** is the floor, at the place they point at, and
-  where they stand. "Put it there" means that place.
+  where they stand. It says the same as the place above, rounded, for when that does not come.
 - **"Mistake in RedBall: ..."** in the names of the scene is a part that was left out, and why. Say so,
   and repair that file when you change something the next time. The number is the line. When it is your own
   change that did it, repair it at once.
@@ -139,6 +144,40 @@ Node {
         color: "#ffcc33"
         useToonShading: true
         pickable: true
+    }
+}
+```
+
+## Onto a surface
+
+The way a surface faces, from the question, is a direction of length 1: `(0, 1, 0)` is a floor or a table
+top, `(1, 0, 0)` a wall that faces `+x`, and anything between is a slope.
+
+- **What stands stays upright**, a house or a tree, also on a slope: its foot is at the place, there some 5
+  lower, so that no gap shows below it.
+- **What lies flat**, a pond or a path, takes the slope: turn `y` to the way the surface faces, as below.
+- **What hangs on a wall** turns its front there: `eulerRotation.y: Math.atan2(n.x, n.z) * 180 / Math.PI`,
+  with `n` for the way the wall faces.
+- Move it out by half its thickness and a little more, or the two surfaces flicker.
+- When it is to move with the thing below it, it is a part of that one. Then its place is counted from there.
+
+```qml
+import QtQuick
+import QtQuick3D
+
+// A pond on a slope at x 120, y 43, z -40
+Node {
+    objectName: "Pond"
+    readonly property vector3d n: Qt.vector3d(0, 0.89443, 0.44721)
+    position: Qt.vector3d(120, 43, -40).plus(n.times(1.5))
+    rotation: Math.abs(n.y) > 0.9999 ? Qt.quaternion(1, 0, 0, 0)
+        : Quaternion.fromAxisAndAngle(Qt.vector3d(0, 1, 0).crossProduct(n).normalized(), Math.acos(n.y) * 180 / Math.PI)
+    Model {
+        objectName: "Water"
+        source: "#Cylinder"
+        scale: Qt.vector3d(1.2, 0.02, 0.8)
+        pickable: true
+        materials: PrincipledMaterial { baseColor: "#3f8fd0"; roughness: 0.1 }
     }
 }
 ```

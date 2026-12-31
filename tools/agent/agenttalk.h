@@ -45,8 +45,8 @@ public:
     // new conversation.
     void enter(const QString& sandbox);
 
-    // `pointsAt` as AgentLink::ask() has it
-    void ask(const QByteArray& wav, const QString& asker, const QJsonValue& pointsAt = {});
+    // `pointsAt` and `from` as AgentLink::ask() has them
+    void ask(const QByteArray& wav, const QString& asker, const QJsonValue& pointsAt = {}, const QJsonValue& from = {});
     // What has a name in the scene, for the questions from now on (#763)
     void setThings(const QStringList& names) { m_things = names; }
     // The answer ends where it is, its sound and its text; the agent remembers
@@ -127,7 +127,7 @@ private:
     static QString ownInstructions(const QString& sandbox);
     void go(Phase phase);
     void understood(const SpeechService::Heard& heard, const QString& language, const QString& asker,
-                    const QJsonValue& pointsAt);
+                    const QJsonValue& pointsAt, const QJsonValue& from);
     void sayNext();
     void refusePicture(const QString& request);
     QString voice() const;
