@@ -163,6 +163,8 @@ public:
 
     // From the session. `who` stays the same when somebody comes back.
     void come(const QString& node, const QString& name, const QString& who, bool canAsk);
+    // The connection is lost and their place is held (#325): nobody holds on that long
+    void away(const QString& node);
     void go(const QString& node);
     void hear(const QString& node, const QVariantMap& message);
     // The session is over
@@ -177,7 +179,7 @@ signals:
     void asksChanged();
     void tapped();
     // Somebody in it has hold of the character, and lets go of it. That comes, too,
-    // when it is not the host's any more, or gone.
+    // when it is not the host's any more, away or gone.
     void carried(const QVector3D& from, const QVector3D& way);
     void putDown();
     // The language of the scene in it, whenever that headset says it

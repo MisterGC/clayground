@@ -639,6 +639,7 @@ void HostSession::nodeAway(const QString& node)
     guest->away = true;
     qInfo().noquote() << "Session: the connection to" << (guest->name.isEmpty() ? node : guest->name)
                       << "is gone, their place is held for" << holdMs() / 1000 << "s";
+    m_agent.away(node);
     emit changed();
 }
 

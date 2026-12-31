@@ -1672,6 +1672,8 @@ void TestSessionAgent::itIsPutDownWhenTheHeadsetGoes()
     TRY(presence->holder() == AgentPresence::Headset && (own->pose().at - QVector3D(-150, 0, 0)).length() < 3);
     m_headset->kill();
     TRY(presence->holder() == AgentPresence::Nobody);
+    // Though their place is held
+    QVERIFY(sharing()->agent().hasMine());
     QVERIFY((own->pose().at - QVector3D(-150, 0, 0)).length() < 3);
     TRY((AgentPoses::place((*m_other)["at"].toVariant()).value_or(QVector3D()) - own->pose().at).length() < 0.1f);
 }

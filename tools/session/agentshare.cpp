@@ -249,6 +249,12 @@ void AgentShare::come(const QString& node, const QString& name, const QString& w
     emit headsetsChanged();
 }
 
+void AgentShare::away(const QString& node)
+{
+    if (mine() == node)
+        endCarry();
+}
+
 void AgentShare::go(const QString& node)
 {
     if (mine() == node) {
