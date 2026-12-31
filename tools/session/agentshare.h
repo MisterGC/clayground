@@ -90,6 +90,9 @@ private:
 //     scene {l, s}                 the language the scene there has, and whether
 //                                  it was switched to it just now; from the
 //                                  headset of the host alone (#768)
+//     move {from, way}             they have hold of the character and point
+//                                  there; without the two they let go of it.
+//                                  From the headset of the host alone (#810)
 //   host to guest
 //     is {on, mine, why}           whether it can be asked, whether this is the
 //                                  headset of the host, and why it cannot
@@ -159,6 +162,10 @@ signals:
     void asked(const QByteArray& wav, const QJsonValue& pointsAt);
     void asksChanged();
     void tapped();
+    // Somebody in it has hold of the character, and lets go of it. That comes, too,
+    // when it is not the host's any more, or gone.
+    void carried(const QVector3D& from, const QVector3D& way);
+    void putDown();
     // The language of the scene in it, whenever that headset says it
     void sceneSaid(const QString& language, bool switched);
 
@@ -173,6 +180,7 @@ private:
         NoteTalk::Budget budget;
     };
     void setAsks(Asks asks);
+    void endCarry();
     Guest* find(const QString& node);
     void tell(const Guest& guest);
     void toAll(const QVariantMap& message);
@@ -186,6 +194,7 @@ private:
     AgentWords m_card;
     AgentPose m_pose;
     Asks m_asks = Nothing;
+    bool m_carries = false;
     QTimer m_soon;
     int m_sounds = 0;
     AgentPieces::Joiner m_voice{AgentPieces::kMostVoice};

@@ -92,7 +92,8 @@ public:
     // 5: the agent has a character that everybody sees (#763).
     // 6: it glides, and is not made anew at each place (#771).
     // 7: over the internet the two sides agree on a key first (#796).
-    static constexpr int kProtocol = 7;
+    // 10: the host's headset can put the character somewhere else (#810).
+    static constexpr int kProtocol = 10;
 
     ~Session() override;
 

@@ -40,7 +40,8 @@ AgentFigure::AgentFigure(QObject* parent)
 
 AgentFigure::~AgentFigure()
 {
-    // Its engine may go right after this
+    // Its engine may go right after this, and whoever listens is on the way out, too
+    blockSignals(true);
     m_character.reset();
     m_gone.reset();
 }
@@ -180,6 +181,14 @@ bool AgentFigure::shows() const
         return m_character->property("shows").toBool();
     // In a window that is not drawn it does nothing, and in a headset it does
     return since < kShowsMs;
+}
+
+void AgentFigure::setMovable(bool movable)
+{
+    if (m_movable == movable)
+        return;
+    m_movable = movable;
+    emit movableChanged();
 }
 
 void AgentFigure::setWords(const AgentWords& words)

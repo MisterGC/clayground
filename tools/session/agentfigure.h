@@ -43,6 +43,8 @@ class AgentFigure : public QObject
     Q_PROPERTY(bool inHeadset READ inHeadset CONSTANT)
     // The XrStage it is on, or null at a window
     Q_PROPERTY(QObject* stage READ stage CONSTANT)
+    // Whether this person can take hold of it and put it somewhere else (#810)
+    Q_PROPERTY(bool movable READ movable NOTIFY movableChanged)
     // It has not been seen here yet
     Q_PROPERTY(bool arrives READ arrives CONSTANT)
     // New with every picture
@@ -92,6 +94,8 @@ public:
     QVariantMap words() const { return m_showsWords ? m_words.toMap() : QVariantMap(); }
     bool inHeadset() const { return m_stage != nullptr; }
     QObject* stage() const { return m_stage; }
+    bool movable() const { return m_movable; }
+    void setMovable(bool movable);
     bool arrives() const { return m_arrives; }
     QVector3D eyes() const { return m_look ? m_look->eyes : QVector3D(); }
     // Where the person at this device looks from, now; nothing while it is not known
@@ -109,6 +113,11 @@ public:
     Q_INVOKABLE void look();
     // And when this person has read enough (#811)
     Q_INVOKABLE void closeWords() { emit wordsClosed(); }
+
+    // Somebody in this headset has hold of it and points there now, 1 long; and they
+    // let go of it
+    Q_INVOKABLE void carry(const QVector3D& from, const QVector3D& way) { emit carried(from, way); }
+    Q_INVOKABLE void putDown() { emit letGo(); }
 
     // Whether its body is about a thing: from when it is to be shown until its arm
     // is down again. What the voice points at lasts longer, as long as it goes on
@@ -128,6 +137,9 @@ signals:
     // Where the voice comes from for this person: -1 left to 1 right, 0 to 1
     void heardFrom(qreal pan, qreal volume);
     void showsWordsChanged();
+    void movableChanged();
+    void carried(const QVector3D& from, const QVector3D& way);
+    void letGo();
     // Takes the text away: connect it queued, as it is still being asked
     void wordsClosed();
 
@@ -149,6 +161,7 @@ private:
     AgentVoice m_voice;
     AgentVoice::Mouth m_mouth;
     bool m_arrives = true;
+    bool m_movable = false;
     std::optional<AgentLook> m_look;
     QVector3D m_at;
     QVector3D m_speed;

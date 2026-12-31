@@ -33,6 +33,13 @@ AgentListener::AgentListener(GuestSession* guest, QObject* parent)
         m_guest->setWordsAtFigure(m_figure.showsWords());
     });
     connect(&m_figure, &AgentFigure::wordsClosed, this, &AgentListener::closeWords, Qt::QueuedConnection);
+    connect(&m_figure, &AgentFigure::carried, this, &AgentListener::carry);
+    connect(&m_figure, &AgentFigure::letGo, this, [this] {
+        // The last place is where it stays
+        sayCarry();
+        m_carried.invalidate();
+        m_guest->sayAgent({{"agent", "move"}});
+    });
     connect(m_guest, &Session::wordsClosed, this, &AgentListener::closeWords, Qt::QueuedConnection);
     connect(m_guest, &GuestSession::agentSaid, this, &AgentListener::hear);
     connect(m_guest, &Session::changed, this, [this] {
@@ -88,6 +95,8 @@ void AgentListener::setAgent(bool on, bool mine, const QString& why)
     m_on = on;
     m_mine = mine;
     m_why = why;
+    // Decided by the host as well; for everybody else a pull goes through it
+    m_figure.setMovable(mine);
     if (m_talk && (!on || !mine) && m_sound->recording())
         breakOff();
     if (isNew) {
@@ -96,6 +105,22 @@ void AgentListener::setAgent(bool on, bool mine, const QString& why)
         sceneSays(m_language, false);
     }
     emit changed();
+}
+
+void AgentListener::carry(const QVector3D& from, const QVector3D& way)
+{
+    m_carry = {{"agent", "move"}, {"from", AgentPoses::list(from)}, {"way", AgentPoses::list(way)}};
+    if (!m_carried.isValid() || m_carried.elapsed() >= kCarriesMs)
+        sayCarry();
+}
+
+void AgentListener::sayCarry()
+{
+    if (m_carry.isEmpty())
+        return;
+    m_guest->sayAgent(m_carry);
+    m_carry.clear();
+    m_carried.start();
 }
 
 void AgentListener::sceneSays(const QString& language, bool switched)

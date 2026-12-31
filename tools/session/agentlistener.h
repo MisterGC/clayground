@@ -4,10 +4,12 @@
 #include "agentfigure.h"
 #include "agentshare.h"
 
+#include <QElapsedTimer>
 #include <QJsonValue>
 #include <QObject>
 #include <QString>
 #include <QTimer>
+#include <QVariantMap>
 #include <functional>
 #include <memory>
 
@@ -34,6 +36,8 @@ public:
     // The character thinks here as soon as the button is let go. When the host
     // has said nothing of it by then, it never will.
     static constexpr int kForeseenMs = 4000;
+    // So often the host hears where the character is to go: it looks as often itself
+    static constexpr int kCarriesMs = 40;
 
     explicit AgentListener(GuestSession* guest, QObject* parent = nullptr);
     ~AgentListener() override;
@@ -76,6 +80,8 @@ private:
     void show();
     void forget();
     void foresee(std::optional<AgentPose::Doing> doing);
+    void carry(const QVector3D& from, const QVector3D& way);
+    void sayCarry();
 
     GuestSession* m_guest;
     AgentFigure m_figure;
@@ -98,6 +104,8 @@ private:
     AgentPieces::Joiner m_piece{AgentPieces::kMostSound};
     std::optional<QVector3D> m_pointsTo;    // with the sentence that is coming
     QTimer m_foreseen;
+    QVariantMap m_carry;        // where it is to go, until that is told
+    QElapsedTimer m_carried;
 };
 
 // What the laser pointer of a headset's stage is on

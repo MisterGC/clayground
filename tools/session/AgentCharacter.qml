@@ -17,7 +17,7 @@
 //
 // It is in the scene and no part of it: it stands beside what the sandbox made,
 // changes none of its lights, and neither a pointer nor somebody who walks meets
-// it.
+// it. A pull of the trigger does, for whoever may put it somewhere else (#810).
 
 import QtQuick
 import QtQuick3D
@@ -141,7 +141,8 @@ Node {
 
     property int _did: -1
     onDoingChanged: _act()
-    Component.onCompleted: _act()
+    Component.onCompleted: { _act(); if (_asker) _asker._askFirst(root); }
+    Component.onDestruction: { if (_asker) _asker._askNoMore(root); _putDown(); }
 
     function _act() {
         // The voice ends before the arm has shown what it spoke of
@@ -312,6 +313,49 @@ Node {
     }
     property real _scan: 0
     on_ScanChanged: if (doing === searching) body.head.offsetEuler = Qt.vector3d(8, 20 * _scan, 0)
+
+    // ------------------------------------------------------ in somebody's hand
+
+    // How far a hand turns, in degrees, or goes, in parts of its height, before it
+    // is moved: nobody pulls a trigger without a tremble
+    property real tremble: 3
+    property real slips: 0.06
+
+    // The stage asks it before the scene, see XrScene._askFirst()
+    readonly property var _asker: figure.stage && figure.stage._askFirst ? figure.stage : null
+    property string _hand: ""       // that has hold of it
+    property var _pulledAt: null    // where that was aimed, until it is moved
+    function meets(from, direction) { return figure.movable && parent ? figure.meets(from, direction) : -1; }
+    function pulled(hand) {
+        // With the other hand on it nothing happens
+        if (_hand !== "") return;
+        _pulledAt = _asker._aimOf(hand);
+        _hand = hand;
+    }
+    function letGo(hand) { if (hand === _hand) _putDown(); }
+    function _putDown() {
+        const moved = _hand !== "" && !_pulledAt;
+        _hand = "";
+        _pulledAt = null;
+        if (moved) figure.putDown();
+    }
+    function _carry() {
+        const aim = _asker ? _asker._aimOf(_hand) : null;
+        if (!aim) return;
+        if (_pulledAt) {
+            const cosine = aim.direction.normalized().dotProduct(_pulledAt.direction.normalized());
+            if (cosine > Math.cos(tremble * Math.PI / 180)
+                && aim.from.minus(_pulledAt.from).length() < figure.size * slips) return;
+            figure.carry(_pulledAt.from, _pulledAt.direction);
+            _pulledAt = null;
+        }
+        figure.carry(aim.from, aim.direction);
+    }
+    FrameAnimation { running: root._hand !== ""; onTriggered: root._carry() }
+    Connections {
+        target: root.figure
+        function onMovableChanged() { if (!root.figure.movable) root._putDown(); }
+    }
 
     // -------------------------------------------------------- the sign over it
 
