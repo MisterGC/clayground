@@ -38,8 +38,13 @@ void MeetingServer::stop()
 
 void MeetingServer::use() const
 {
+    use("stun:127.0.0.1:" + QByteArray::number(m_stun.localPort()));
+}
+
+void MeetingServer::use(const QByteArray& stun) const
+{
     qputenv("CLAY_SESSION_MEETING", url().toLatin1());
-    qputenv("CLAY_SESSION_STUN", "stun:127.0.0.1:" + QByteArray::number(m_stun.localPort()));
+    qputenv("CLAY_SESSION_STUN", stun);
 }
 
 QString MeetingServer::url() const
@@ -94,6 +99,14 @@ void MeetingServer::came()
     }
 }
 
+bool MeetingServer::pass(const QJsonObject& message)
+{
+    auto* to = m_clients.value(message["dst"].toString());
+    if (to)
+        to->sendTextMessage(QString::fromUtf8(QJsonDocument(message).toJson(QJsonDocument::Compact)));
+    return to != nullptr;
+}
+
 void MeetingServer::route(const QString& from, const QString& text)
 {
     m_heard += text.toUtf8() + '\n';
@@ -103,16 +116,10 @@ void MeetingServer::route(const QString& from, const QString& text)
     message["src"] = from;
     if (!cheat(message))
         return;
-    const auto send = [this](const QJsonObject& what) {
-        if (auto* to = m_clients.value(what["dst"].toString()))
-            to->sendTextMessage(QString::fromUtf8(QJsonDocument(what).toJson(QJsonDocument::Compact)));
-    };
-    if (has(message["dst"].toString())) {
-        send(message);
+    if (pass(message))
         return;
-    }
     // A real one waits 5 s for them to come
-    QTimer::singleShot(100, this, [send, message] {
-        send({{"type", "EXPIRE"}, {"src", message["dst"]}, {"dst", message["src"]}});
+    QTimer::singleShot(100, this, [this, message] {
+        pass({{"type", "EXPIRE"}, {"src", message["dst"]}, {"dst", message["src"]}});
     });
 }

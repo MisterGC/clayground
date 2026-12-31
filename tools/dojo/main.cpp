@@ -6,6 +6,7 @@
 #include "claystorage.h"
 #include "clayutf8.h"
 #include "quitonsignal.h"
+#include "relaysettings.h"
 #include "session.h"
 #include "sessioncode.h"
 #include <agentsettings.h>
@@ -50,6 +51,14 @@ bool processCmdLineArgs(const QGuiApplication& app, ClayDojo& restarter)
     if (parser.isSet(AGENT_ARG)) {
         QString error;
         AgentSettings::read(parser.value(AGENT_ARG), &error);
+        if (!error.isEmpty()) {
+            ClayUtf8::printErr("ClayDojo: " + error);
+            return false;
+        }
+    }
+    if (parser.isSet(RELAY_ARG)) {
+        QString error;
+        RelaySettings::read(parser.value(RELAY_ARG), parser.values(SBX_ARG), &error);
         if (!error.isEmpty()) {
             ClayUtf8::printErr("ClayDojo: " + error);
             return false;

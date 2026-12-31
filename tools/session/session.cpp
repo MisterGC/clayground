@@ -41,6 +41,11 @@ constexpr const char* kStunVar = "CLAY_SESSION_STUN";
 const QString kTurnedAway = QStringLiteral("Somebody who does not prove the code was turned away.");
 const QString kNoWay = QStringLiteral("no direct connection comes about: one of the two networks does not let it "
                                       "through. Another network can help, such as a phone's hotspot for one of you.");
+// For the one who can do something about it
+const QString kRelayHelps = QStringLiteral(" So can a relay server: start the Dojo with --relay, the manual says how.");
+const QString kNoWayAtAll = QStringLiteral("no connection comes about, and none through the relay server either: their "
+                                           "network may let nothing of this kind through. Another one can help, such "
+                                           "as a phone's hotspot for them.");
 
 // What is wrong with the two, or empty
 QString settingsError()
@@ -523,10 +528,15 @@ QString HostSession::line() const
             lines << QStringLiteral("Not complete for the others: %1, from outside the folder.")
                          .arg(m_share.outside().first());
     }
+    if (m_relayAway)
+        lines << QStringLiteral("The relay server %1 does not answer, or not to the login in %2. Whoever can be reached "
+                                "directly still gets in.").arg(m_relay.address, QFileInfo(m_relay.file).fileName());
     QStringList here;
     for (const Guest& guest : m_guests)
         if (guest.in)
-            here << guest.name;
+            here << guest.name + (guest.route.isEmpty()                  ? QString()
+                                  : guest.route == QLatin1String("relay") ? QStringLiteral(" (through the relay)")
+                                                                          : QStringLiteral(" (direct)"));
     here.sort();
     if (!here.isEmpty())
         lines << QStringLiteral("Here: %1").arg(here.join(QStringLiteral(", ")));
@@ -672,6 +682,17 @@ QJsonObject HostSession::aboutFor(const QString& node, const QUrlQuery& query)
 
 void HostSession::opened()
 {
+    if (overInternet() && m_relay.isValid()) {
+        // Nobody can be there yet. Kept by the network and by this object, and
+        // where nothing in a scene comes to it.
+        auto* net = room()->property("net").value<QObject*>();
+        QVariant taken;
+        if (!net || !QMetaObject::invokeMethod(net, "_relayThrough", Q_RETURN_ARG(QVariant, taken),
+                                               Q_ARG(QVariant, m_relay.address), Q_ARG(QVariant, m_relay.username),
+                                               Q_ARG(QVariant, m_relay.password))
+            || !taken.toBool())
+            relayAnswered(false);
+    }
     if (!m_scene.isEmpty())
         emit sceneChanged();
 }
@@ -818,8 +839,32 @@ void HostSession::reachable(bool now)
 
 void HostSession::missed()
 {
-    m_news = QStringLiteral("Somebody has found the session, and ") + kNoWay;
+    m_news = QStringLiteral("Somebody has found the session, and ")
+           + (!m_relay.isValid() ? kNoWay + kRelayHelps : m_relayAway ? kNoWay : kNoWayAtAll);
     qWarning().noquote() << "Session:" << m_news;
+    emit changed();
+}
+
+void HostSession::relayAnswered(bool answers)
+{
+    if (answers)
+        qInfo().noquote() << "Session: the relay server" << m_relay.address << "is there for whoever cannot be "
+                             "reached directly";
+    else
+        qWarning().noquote() << "Session: the relay server" << m_relay.address << "gave no address: it does not "
+                                "answer, or not to the login in" << m_relay.file;
+    if (m_relayAway != !answers) {
+        m_relayAway = !answers;
+        emit changed();
+    }
+}
+
+void HostSession::routed(const QString& node, const QString& route)
+{
+    const auto guest = m_guests.find(node);
+    if (!overInternet() || guest == m_guests.end() || guest->route == route)
+        return;
+    guest->route = route;
     emit changed();
 }
 
@@ -1218,6 +1263,7 @@ void GuestSession::leave()
     m_key.clear();
     m_knocking.clear();
     m_hostNode.clear();
+    m_route.clear();
     m_host.clear();
     m_what.clear();
     m_notice.clear();
@@ -1239,11 +1285,20 @@ void GuestSession::giveUpRoom(const QString& notice)
     m_tried.insert(m_knocking);
     m_knocking.clear();
     m_hostNode.clear();
+    m_route.clear();
     emit hangUp();
     go(Searching);
     setNotice(notice);
     QTimer::singleShot(0, this, &GuestSession::tryNext);
     knockAgain(kRetryMs);
+}
+
+void GuestSession::routed(const QString& node, const QString& route)
+{
+    if (!overInternet() || node != m_hostNode || m_route == route)
+        return;
+    m_route = route;
+    emit changed();
 }
 
 void GuestSession::nodeWent(const QString&)
@@ -1291,6 +1346,7 @@ void GuestSession::failed(const QString& reason, const QString& message)
     const QString room = std::exchange(m_knocking, {});
     const bool was = !m_hostNode.isEmpty();
     m_hostNode.clear();
+    m_route.clear();
     m_source.stop();
     m_agreement.reset();
     if (overInternet() && !(was && m_known)) {

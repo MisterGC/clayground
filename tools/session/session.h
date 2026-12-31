@@ -4,6 +4,7 @@
 #include "agentshare.h"
 #include "livesource.h"
 #include "notetalk.h"
+#include "relaysettings.h"
 #include "sandboxshare.h"
 #include "sessioncarrier.h"
 #include "sessioncode.h"
@@ -199,6 +200,10 @@ public slots:
     // somebody found it and no connection to them came about
     virtual void reachable(bool) {}
     virtual void missed() {}
+    // Of one with a relay server: whether that gives it an address
+    virtual void relayAnswered(bool) {}
+    // Over the internet, the way to this one goes: "direct", "local" or "relay"
+    virtual void routed(const QString&, const QString&) {}
     // How the connection to this one goes, and how long there and back takes
     Q_INVOKABLE void measured(const QString& node, const QString& route, int ms) const;
     virtual void failed(const QString& reason, const QString& message) = 0;
@@ -283,6 +288,10 @@ public:
     // Before open(): found by these six digits at a meeting server, and no more
     // on the Wi-Fi
     void shareOverInternet(const QString& find) { setFind(find); }
+    // Then also before open(): what whoever cannot be reached directly goes
+    // through. No property here or of the room has the login: the shapes of the
+    // others stand in the sandbox's scene, and lead to the network.
+    void goThrough(const RelaySettings& relay) { m_relay = relay; }
 
     bool hosting() const override { return true; }
     QString tag() const override { return m_tag; }
@@ -317,6 +326,8 @@ public:
     void troubled(int trouble) override;
     void reachable(bool now) override;
     void missed() override;
+    void relayAnswered(bool answers) override;
+    void routed(const QString& node, const QString& route) override;
     void failed(const QString& reason, const QString& message) override;
 
 protected:
@@ -331,6 +342,7 @@ private:
         QByteArray word;
         QString ends;           // of the connection
         bool tried = false;     // over the internet: has had its one try
+        QString route;          // over the internet, once it is known
         QString id;             // what its token was made for
         bool reads = false;     // has asked for the notes, and hears the news
         NoteTalk::Budget notes;
@@ -363,6 +375,8 @@ private:
     bool m_reachable = false;       // over the internet, at the meeting server
     QString m_away;                 // why not
     QTimer m_again;
+    RelaySettings m_relay;
+    bool m_relayAway = false;       // was asked, and gave no address
     // Of codes, by whoever finds the session: at one a second nobody lives to
     // see a noticeable part of all there are
     NoteTalk::Budget m_tries{kTriesAtOnce, 1};
@@ -408,6 +422,9 @@ public:
     // Why something did not work, or what goes on; empty when all is well
     QString notice() const { return m_notice; }
     void setNotice(const QString& notice);
+    // Over the internet, whether the way goes through a relay server; empty
+    // while there is none
+    QString route() const { return m_route; }
 
     LiveSource& source() { return m_source; }
     // The scene of this version is shown: the older ones can go
@@ -425,6 +442,7 @@ public:
     void nodeWent(const QString& node) override;
     void heard(const QString& node, const QVariantMap& message) override;
     void roomsFound(const QVariantList& rooms) override;
+    void routed(const QString& node, const QString& route) override;
     void failed(const QString& reason, const QString& message) override;
 
 signals:
@@ -467,6 +485,7 @@ private:
     QString m_door;
     QByteArray m_key;
     QString m_hostNode;
+    QString m_route;
     QString m_host;
     QString m_what;
     QString m_notice;

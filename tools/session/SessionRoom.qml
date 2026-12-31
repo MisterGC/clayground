@@ -65,15 +65,20 @@ QtObject {
             // It has the door and has proven nothing yet
             _holdNode(node);
             room.session.nodeCame(node, connectionFingerprints(node));
+            delete room._routes[node];
+            room._route(node);
         }
         onNodeLeft: (node) => {
             room._takeOut(node);
             delete room._pongs[node];
+            delete room._routes[node];
             if (isHost) room.session.nodeWent(node);
         }
         onConnectedChanged: {
-            if (connected && !isHost)
+            if (connected && !isHost) {
                 room.session.nodeCame(hostId, connectionFingerprints(hostId));
+                room._route(hostId);
+            }
             if (!connected) room._takeAllOut();
         }
         onMessageReceived: (from, data) => room.session.heard(from, data)
@@ -84,6 +89,7 @@ QtObject {
             if (room.session.overInternet) leave();
         }
         on_JoinerFailed: room.session.missed()
+        on_RelayAnswered: (answers) => room.session.relayAnswered(answers)
         onAcceptingJoinsChanged: if (room.session.overInternet && room.session.hosting) room.session.reachable(acceptingJoins)
         onPeerStatsChanged: room._measure()
         // What refused and what broke off are said here, too, a moment later
@@ -142,10 +148,21 @@ QtObject {
     function _measure() {
         const stats = network.peerStats;
         for (const node of Object.keys(stats)) {
+            _route(node);
             if (stats[node].latency < 0) continue;
             _pongs[node] = (_pongs[node] || 0) + 1;
             if (_pongs[node] === 3) session.measured(node, network._routeTo(node), stats[node].latency);
         }
+    }
+
+    // Which way each goes. In the first seconds it can still change, from
+    // through a relay server to direct (#797).
+    property var _routes: ({})
+    function _route(node) {
+        const route = network._routeTo(node);
+        if (!route || route === _routes[node]) return;
+        _routes[node] = route;
+        session.routed(node, route);
     }
 
     // --------------------------------------------------------------- the notes
@@ -397,6 +414,7 @@ QtObject {
     }
     function _takeAllOut() {
         _pongs = {};
+        _routes = {};
         for (const node of Object.keys(_shapes)) _takeOut(node);
         _sent = null;
     }
