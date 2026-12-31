@@ -2,12 +2,15 @@
 
 #include "signaling_peerjs.h"
 #include "cacertificates.h"
+#include "trysend.h"
 #include <rtc/rtc.hpp>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QJsonArray>
 #include <QUuid>
 #include <QDebug>
+
+using clay::network::trySend;
 
 PeerJSSignaling::PeerJSSignaling(QObject *parent)
     : QObject(parent)
@@ -18,7 +21,7 @@ PeerJSSignaling::PeerJSSignaling(QObject *parent)
     heartbeat_.setInterval(5000);
     QObject::connect(&heartbeat_, &QTimer::timeout, this, [this]() {
         if (ws_ && ws_->isOpen())
-            ws_->send(std::string("{\"type\":\"HEARTBEAT\"}"));
+            trySend(*ws_, "{\"type\":\"HEARTBEAT\"}");
     });
 }
 
@@ -262,9 +265,8 @@ void PeerJSSignaling::sendMessage(const QString &type, const QString &targetId, 
     msg["dst"] = targetId;
     msg["payload"] = QJsonObject::fromVariantMap(payload);
 
-    std::string jsonStr = QJsonDocument(msg).toJson(QJsonDocument::Compact).toStdString();
     qDebug() << "PeerJSSignaling: Sending" << type << "to" << targetId << "payload keys:" << QJsonObject::fromVariantMap(payload).keys();
-    ws_->send(jsonStr);
+    trySend(*ws_, QJsonDocument(msg).toJson(QJsonDocument::Compact));
 }
 
 void PeerJSSignaling::sendOffer(const QString &targetId, const QString &sdp)

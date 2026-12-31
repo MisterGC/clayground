@@ -433,6 +433,9 @@ private:
     void dropPeer(const QString &peerId);
     // The connection to a peer never opened
     void neverConnected(const QString &peerId, const QString &reason, const QString &message);
+    // Something came for this connection through the signaling server that
+    // libdatachannel cannot use (#833)
+    void brokenMessage(LinkPtr link, const char *what, const std::exception &error);
     // By value: tearDown() clears where they come from (#325)
     void loseHost(QString reason, QString message);
     // ---- Coming back (#325) ----
