@@ -11,7 +11,8 @@ node joins. Each time the two must stay one node each to the other, with
 both channels between them open - the reliable one and the lossy state
 channel - state flowing both ways over the state channel, reliable
 messages arriving in order, and the page's peerStats carrying every field
-the native node's does.
+the native node's does. The joiner's link is dark for five seconds, and it
+comes back as the node it was (#325): the two backends count and prove alike.
 
 Usage:
     python3 run_net_gym_mixed.py --loader <clayliveloader> <starter-dir>
@@ -129,6 +130,8 @@ def pairing(H, J, label, page):
     check(f"{label}: reliable messages arrive both ways, in order",
           in_order(to_j, 10) and in_order(to_h, 10),
           f"joiner got {[m.get('i') for m in to_j]}, host got {[m.get('i') for m in to_h]}")
+    netgym.scenario_dropout(H, J, "the joiner", code)
+    netgym.scenario_missed_too_much(H, J, "the joiner", code)
     return h1[1], j1[1]
 
 

@@ -14,6 +14,7 @@
 #include "link_conditioner.h"
 #include "statebatch.h"
 #include "replica.h"
+#include "resume.h"
 #include "sessionclock.h"
 
 namespace rtc {
@@ -25,6 +26,7 @@ namespace rtc {
 class PeerJSSignaling;
 class LocalSignalingServer;
 class LocalSignalingClient;
+class QTcpSocket;
 
 /*!
     \qmltype ClayNetworkBackend
@@ -67,6 +69,10 @@ class ClayNetwork : public QObject
     Q_PROPERTY(QVariantMap syncStats READ syncStats NOTIFY syncStatsChanged)
     Q_PROPERTY(QVariantMap linkConditions READ linkConditions WRITE setLinkConditions NOTIFY linkConditionsChanged)
     Q_PROPERTY(int gracePeriod READ gracePeriod WRITE setGracePeriod NOTIFY gracePeriodChanged)
+    // How long the host keeps the place of a joiner whose connection dropped,
+    // in ms (#325), and the nodes whose connection is gone right now
+    Q_PROPERTY(int holdTime READ holdTime WRITE setHoldTime NOTIFY holdTimeChanged)
+    Q_PROPERTY(QStringList awayNodes READ awayNodes NOTIFY awayNodesChanged)
     Q_PROPERTY(bool acceptingJoins READ acceptingJoins NOTIFY acceptingJoinsChanged)
     Q_PROPERTY(QString password READ password WRITE setPassword NOTIFY passwordChanged)
     Q_PROPERTY(QString appId READ appId WRITE setAppId NOTIFY appIdChanged)
@@ -142,6 +148,9 @@ public:
     void setLinkConditions(const QVariantMap &conditions);
     int gracePeriod() const;
     void setGracePeriod(int ms);
+    int holdTime() const { return holdTime_; }
+    void setHoldTime(int ms);
+    QStringList awayNodes() const { return awayNodes_; }
     bool acceptingJoins() const;
     QString password() const;
     void setPassword(const QString &password);
@@ -181,7 +190,8 @@ public slots:
     void releaseNode(const QString &nodeId);
     void removeNode(const QString &nodeId);
     // Sends a ping to every peer. A peer that leaves one unanswered, and
-    // sends nothing else either, for gracePeriod ms is dropped (#299)
+    // sends nothing else either, for gracePeriod ms has lost its connection
+    // (#299): it is away for holdTime ms, and then gone (#325)
     void ping();
     int stateAgeMs(const QString &nodeId) const;
     int keyedStateAgeMs(const QString &nodeId, const QString &key) const;
@@ -228,6 +238,11 @@ signals:
     void roomCreated(const QString &networkId);
     void playerJoined(const QString &nodeId);
     void playerLeft(const QString &nodeId);
+    // The connection of a node is gone, and it still has its place; and it is
+    // back as the same node (#325). On a joiner whose own connection is gone
+    // that node is the host.
+    void playerAway(const QString &nodeId);
+    void playerBack(const QString &nodeId);
     // sentAt: the session time (#304) when the sender sent it, or -1 when
     // the sender did not include one
     void messageReceived(const QString &fromId, const QVariant &data, double sentAt);
@@ -290,6 +305,8 @@ signals:
     void syncStatsChanged();
     void linkConditionsChanged();
     void gracePeriodChanged();
+    void holdTimeChanged();
+    void awayNodesChanged();
     void acceptingJoinsChanged();
     void passwordChanged();
     void appIdChanged();
@@ -310,13 +327,24 @@ private slots:
     void onSignalingPeerMissing(const QString &peerId);
 
 private:
+    // One connection. Its callbacks hold it instead of the name of a node:
+    // when somebody comes back, a connection that was made under another name
+    // becomes that of the node they were (#325). Used on the Qt thread only.
+    struct Link {
+        QString peer;           // its key in peers_
+        QString address;        // of the other end, at the signaling server
+        QString connectionId;   // PeerJS connection ID (for ANSWER matching)
+    };
+    using LinkPtr = std::shared_ptr<Link>;
+
     struct PeerConn {
+        // Null while the peer is away
+        LinkPtr link;
         std::shared_ptr<rtc::PeerConnection> pc;
         std::shared_ptr<rtc::DataChannel> dc;
         // Second, unordered channel with maxRetransmits=0 - carries state
         // updates so a lost packet can never head-of-line-block newer ones.
         std::shared_ptr<rtc::DataChannel> dcState;
-        QString connectionId;  // PeerJS connection ID (for ANSWER matching)
         bool ready = false;
         // Passed the handshake (#323): only now is the peer a node, and
         // only now does anything but the handshake go to or come from it
@@ -326,6 +354,12 @@ private:
         // Admitted, but kept apart from the others for now (#743)
         bool held = false;
         bool takesPart() const { return admitted && !held; }
+        // Its place (#325). The key is empty when none is held for it.
+        QString key;
+        clay::network::resume::Delivery delivery;
+        // clock_ time since when it is away, -1 while it is not
+        qint64 awaySinceMs = -1;
+        bool there() const { return admitted && link; }
         bool stateReady = false;
         // Per-peer stats (always on - the counters are cheap)
         int latency = -1;
@@ -359,15 +393,22 @@ private:
             QMetaObject::invokeMethod(guard->owner, std::forward<F>(fn), Qt::QueuedConnection);
     }
 
-    void setupPeerConnection(const QString &peerId, bool isOfferer);
-    void setupDataChannel(const QString &peerId, std::shared_ptr<rtc::DataChannel> dc);
-    void setupStateChannel(const QString &peerId, std::shared_ptr<rtc::DataChannel> dc);
-    void assignChannel(const QString &peerId, std::shared_ptr<rtc::DataChannel> dc, bool isState);
+    // The peer this is the connection of; null once it has another or none
+    PeerConn *peerOf(const LinkPtr &link);
+    // The peer that is reached at this address of the signaling server
+    PeerConn *peerAt(const QString &address);
+    void setupPeerConnection(const QString &peerId, const QString &address, bool isOfferer);
+    void setupDataChannel(const LinkPtr &link, std::shared_ptr<rtc::DataChannel> dc);
+    void setupStateChannel(const LinkPtr &link, std::shared_ptr<rtc::DataChannel> dc);
+    void assignChannel(const LinkPtr &link, std::shared_ptr<rtc::DataChannel> dc, bool isState);
+    // One of the messages both sides count (resume.h): a peer that is away
+    // gets it when it is back
     void sendToPeer(const QString &peerId, const QString &message);
+    void offerToLink(const LinkPtr &link, const QByteArray &utf8);
     void sendStateToPeer(const QString &peerId, const QString &message);
-    void writeToPeer(const QString &peerId, const QByteArray &utf8, bool stateChannel);
+    void writeToLink(const LinkPtr &link, const QByteArray &utf8, bool stateChannel);
     // stateChannel marks the lossy one
-    void handleDataChannelMessage(const QString &fromId, const std::string &message,
+    void handleDataChannelMessage(const LinkPtr &link, const std::string &message,
                                   bool stateChannel);
     void processMessage(const QString &fromId, const std::string &message, bool stateChannel);
     // A message from a peer that has not passed the handshake yet (#323)
@@ -378,6 +419,7 @@ private:
     void refuseJoiner(const QString &peerId, const QString &reason, const QString &message);
     void joinedHost();
     void refusedByHost(const QString &reason, const QString &message);
+    // Counted or not, as resume.h says
     void sendJson(const QString &peerId, const QJsonObject &msg);
     void handleSystemMessage(const QJsonObject &obj);
     void sendRosterTo(const QString &peerId);
@@ -391,7 +433,28 @@ private:
     void dropPeer(const QString &peerId);
     // The connection to a peer never opened
     void neverConnected(const QString &peerId, const QString &reason, const QString &message);
-    void loseHost(const QString &reason, const QString &message);
+    // By value: tearDown() clears where they come from (#325)
+    void loseHost(QString reason, QString message);
+    // ---- Coming back (#325) ----
+    // The connection of a peer is gone and its place is not
+    void letGo(const QString &peerId);
+    void setAway(const QString &nodeId, bool away);
+    void closeConnection(PeerConn &peer);
+    // Ends the places whose time is over, and waits for the next one
+    void checkPlaces();
+    // The connection of `from` is that of `node` from now on
+    void moveConnection(const QString &from, const QString &node);
+    void sendMissed(const QString &nodeId);
+    // Host: somebody says it is a node that was here
+    void takeBack(const QString &peerId, const QJsonObject &hello);
+    // Joiner: whether its own connection is gone, one try to come back, and
+    // that it did not work
+    bool cutOff() const;
+    void comeBack();
+    void sendHelloAgain();
+    void welcomedBack(const QJsonObject &welcome);
+    void tryFailed(const QString &why);
+    void endTry();
     // Empty while the host is not lost, cleared by createRoom()/joinRoom()
     void setHostLostReason(const QString &reason);
     void sendGoodbye();
@@ -400,7 +463,9 @@ private:
     // Pings a peer that has gone quiet, so its deadline starts right after
     // the silence does and not at the next 2 s ping
     void probeQuietPeers();
-    QString pingJson() const;
+    // "n" is how many of its messages have come, so the peer can forget them
+    QJsonObject withCount(const QString &peerId, QJsonObject msg);
+    void sendPing(const QString &peerId);
     // The pings that sync a joiner's session clock right after the welcome
     void syncBurst();
     // This node's monotonic clock in ms, what the session clock reads
@@ -501,6 +566,24 @@ private:
     QTimer livenessCheck_;
     QTimer quietProbe_;
     bool acceptingJoins_ = false;
+
+    // Coming back after a dropout (#325)
+    int holdTime_ = clay::network::resume::kHoldMs;
+    QStringList awayNodes_;
+    QTimer placeCheck_;
+    // On a joiner: how long the host holds its place, why the connection was
+    // lost, and its tries to come back
+    int holdMs_ = 0;
+    QString saidToken_;     // the client token it joined with
+    QString cutReason_;
+    QString cutMessage_;
+    int tries_ = 0;
+    QTimer tryEnds_;
+    QTimer tryAgain_;
+    std::unique_ptr<QTcpSocket> knock_;
+    // This node's id at the signaling server: its node id, until it had to
+    // come back
+    QString signalId_;
     // The Cloud signaling connection of a live network dropped; retries
     // re-register under the same id until it is back (#299)
     bool signalingDown_ = false;

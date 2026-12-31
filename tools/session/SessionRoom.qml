@@ -59,6 +59,7 @@ QtObject {
         maxNodes: 8
         password: room.session.door
         iceServers: room.session.iceServers
+        holdTime: room.session.holdMs
 
         onNodeJoined: (node) => {
             if (!isHost) return;
@@ -73,6 +74,15 @@ QtObject {
             delete room._pongs[node];
             delete room._routes[node];
             if (isHost) room.session.nodeWent(node);
+        }
+        // Whoever is away stays where they are (#325), see Person.away
+        onNodeAway: (node) => room.session.nodeAway(node)
+        onNodeBack: (node) => {
+            room.session.nodeBack(node);
+            // It is another connection, and may go another way
+            delete room._pongs[node];
+            delete room._routes[node];
+            room._route(node);
         }
         onConnectedChanged: {
             if (connected && !isHost) {
@@ -370,7 +380,7 @@ QtObject {
             Beam {
                 // Nobody is shown to point who has not been heard of for a
                 // second: they may be gone
-                body: one.quiet ? null : one.body
+                body: one.quiet || one.away ? null : one.body
                 tint: one.color
                 encodes: room.stage !== null && room.stage.encodesColors === true
                 eye: room._eye
@@ -384,11 +394,16 @@ QtObject {
         if (!one) {
             one = _shape.createObject(people, {
                 nodeId: node, network: network, eyes: Qt.binding(() => room._eyes),
-                color: _freeColor() });
+                color: _freeColor(), away: Qt.binding(() => room._isAway(node)) });
             _shapes[node] = one;
         }
         one.atWindow = data.window === 1;
         one.take(data, sentAt);
+    }
+    // A guest hears of everybody through the host, so without it all are away
+    function _isAway(node) {
+        const away = network.awayNodes;
+        return away.includes(node) || (!network.isHost && away.includes(network.hostId));
     }
     // One for each of the seven others there can be. The two that are near the
     // red of one's own beam come last.

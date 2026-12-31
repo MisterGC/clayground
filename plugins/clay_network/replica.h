@@ -342,6 +342,23 @@ public:
             io_.sendTo(nodeId, sessionOp(session_));
     }
 
+    // A node is back after a dropout (#325), or this one is, at its host: the
+    // operations it missed are sent again on their own, and lossy states are
+    // not. So the newest state of each object that it does not own - from a
+    // joiner, of each of its own. One that came in the meantime is newer.
+    void sendStatesTo(const QString &nodeId)
+    {
+        if (!active() || !io_.sendTo)
+            return;
+        for (const Object &o : std::as_const(objects_)) {
+            if (!o.hasState || o.stateSeq == 0)
+                continue;
+            if (isHost_ ? o.owner != nodeId : o.owner == me_)
+                io_.sendTo(nodeId, stateOp(o.id, o.state, o.stateSeq, o.stateAt,
+                                           isHost_ ? o.owner : QString()));
+        }
+    }
+
     // A node left. Its sequence entries go; on the host each object it
     // owned despawns or passes to the host, as the object declared.
     void nodeLeft(const QString &nodeId)
