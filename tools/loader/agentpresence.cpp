@@ -16,6 +16,7 @@
 #include <QMetaProperty>
 #include <QQmlEngine>
 #include <QQuickItem>
+#include <QQuickWindow>
 #include <QtMath>
 #include <algorithm>
 #include <cmath>
@@ -87,12 +88,17 @@ bool isCovered(QQuickItem* item, const QQuickItem* root, const QQuickItem* view,
 // Whether something shows between the view and whoever presses there (#810): what is
 // drawn after it. Unlike above, however large it is, as a page over the whole window
 // has the press. Only what often is a layer to be seen through, and does not say so,
-// is one when it is that large: a shader's picture or a drawing.
+// is one when it is that large: a shader's picture or a drawing. `root` is all of the
+// window and not the sandbox's own item: popups, dialogs and the list of a ComboBox are
+// beside that.
 bool showsOver(const QQuickItem* item, const QQuickItem* root, const QQuickItem* view, const QPointF& at, bool& isAfterView)
 {
     if (!item->isVisible() || item->opacity() < 0.1)
         return false;
     const bool isThere = item->contains(item->mapFromItem(root, at));
+    // All of a popup is one, whatever it is made of, and a modal one has every press
+    if (item->inherits("QQuickPopupItem") && (isThere || (item->parent() && item->parent()->property("modal").toBool())))
+        return true;
     if (item->clip() && !isThere)
         return false;
     const auto paints = [&] {
@@ -459,8 +465,8 @@ bool AgentPresence::isUnder(const QPointF& at) const
     const auto scene = here();
     if (scene.meets && scene.meets(ray->from, ray->way, float(far)))
         return false;
-    const auto* root = m_container->rootObject();
-    if (!isSeenAt(view(), root, root->mapFromScene(at)))
+    const auto* window = view()->window();
+    if (!window || !isSeenAt(view(), window->contentItem(), at))
         return false;
     const QPointF pixel = view()->mapFromScene(at);
     const auto seen = scene.seen ? scene.seen(pixel) : std::nullopt;

@@ -219,6 +219,7 @@ private slots:
     void aDragPutsItElsewhere();
     void aShortPressDoesNothing();
     void whatIsNearerThanItIsPressed();
+    void whatIsOpenHasThePress();
     void itStaysWhereItWasPut();
     void itComesWhenTheCameraHasGone();
     void whoHasItKeepsIt();
@@ -2454,6 +2455,81 @@ void TestAgentMode::whatIsNearerThanItIsPressed()
         QVERIFY2((figure()->pose().at - before).length() > 50, shows);
     }
     QCOMPARE(sandboxHeard(), heard);
+}
+
+// Popups are not below the sandbox's own item, they are beside it in the window
+void TestAgentMode::whatIsOpenHasThePress()
+{
+    write(m_dir->filePath("one/Sandbox.qml"), QByteArray(kScene).replace("%1", "1")
+              .replace("import QtQuick3D\n", "import QtQuick3D\nimport QtQuick.Controls.Basic\n")
+              .replace("Item {\n    property int version", R"(Item {
+    id: root
+    property int heard: 0
+    property point over: Qt.point(0, 0)
+    readonly property var parts: ({ popup: popup, dialog: dialog, list: list.popup, modal: modal })
+    Popup {
+        id: popup
+        x: root.over.x - 60; y: root.over.y - 60; width: 120; height: 120; padding: 0
+        closePolicy: Popup.NoAutoClose
+        background: null
+        contentItem: MouseArea { onPressed: ++root.heard }
+    }
+    Dialog {
+        id: dialog
+        x: root.over.x - 80; y: root.over.y - 60; width: 160; height: 120; padding: 0
+        modal: true
+        closePolicy: Popup.NoAutoClose
+        contentItem: Button { text: "Go on"; onPressed: ++root.heard }
+    }
+    ComboBox {
+        id: list
+        x: root.over.x - 60; y: root.over.y - 90; width: 120; height: 30
+        model: ["one", "two", "three"]
+        onActivated: ++root.heard
+    }
+    Popup { id: modal; width: 30; height: 30; modal: true; dim: false; closePolicy: Popup.NoAutoClose }
+    property int version)"));
+    start();
+    QTRY_VERIFY(figure()->character());
+    QTest::qWait(700);
+    QTRY_VERIFY(figure()->character());
+    auto* window = m_window->windowHandle();
+    const QPoint there = chest(), elsewhere = pixelOf({-100, 0, 60});
+    root()->setProperty("over", QPointF(m_window->findChild<HotReloadContainer*>()->findChild<QQuickWidget*>()->mapFrom(m_window.get(), there)));
+    const auto heard = [&] { return root()->property("heard").toInt(); };
+    const auto now = figure()->pose();
+    int clicks = 0;
+    for (const QString& name : {"popup", "dialog", "list", "modal"}) {
+        auto* part = root()->property("parts").value<QJSValue>().property(name).toQObject();
+        QVERIFY2(part, qPrintable(name));
+        const auto open = [&] {
+            QMetaObject::invokeMethod(part, "open");
+            [&] { QTRY_VERIFY2(part->property("opened").toBool(), qPrintable(name)); }();
+        };
+        open();
+        // As a hand does: an entry of a list that just opened is not pressed before
+        // the mouse has moved
+        for (const int x : {-3, 0}) {
+            QTest::mouseMove(window, there + QPoint(x, 0));
+            QTest::qWait(50);
+        }
+        QTest::mouseClick(window, Qt::LeftButton, {}, there);
+        // The last one is elsewhere, and still nothing behind it is pressed
+        clicks += name != "modal";
+        QTRY_VERIFY2(heard() == clicks, qPrintable(name));
+        QTest::qWait(QApplication::doubleClickInterval() + 50);
+        if (!part->property("opened").toBool())
+            open();
+        drag(there, elsewhere);
+        QVERIFY2(figure()->pose() == now, qPrintable(name));
+        clicks = heard();
+        QMetaObject::invokeMethod(part, "close");
+        QTRY_VERIFY2(!part->property("visible").toBool(), qPrintable(name));
+        QTest::qWait(QApplication::doubleClickInterval() + 50);
+    }
+    // Closed, they are no more in the way
+    drag(there, elsewhere);
+    QVERIFY(figure()->pose().at.x() < 0);
 }
 
 // While it talks, points and changes files, and after a save
