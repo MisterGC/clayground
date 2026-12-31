@@ -5,6 +5,8 @@ if (NOT (ANDROID OR IOS OR EMSCRIPTEN))
     include (claytest)
     clay_add_qml_test(empty_room_qml IMPORTS_BUILT_MODULE
         DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/tests)
+    # It reads the pages the agent looks things up in (#801)
+    set_property(TEST qml_empty_room_qml APPEND PROPERTY LABELS "tools/agent")
     # What is built there can sound, and nobody is to hear a test
     set_property(TEST qml_empty_room_qml APPEND PROPERTY ENVIRONMENT
         "CLAY_SOUND_MUTE=1" "CLAY_MICROPHONE_FILE=${CMAKE_CURRENT_SOURCE_DIR}/../xr-voice/chime.wav")

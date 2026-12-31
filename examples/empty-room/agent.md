@@ -59,11 +59,14 @@ and how you point at it. Without one, the root is called like its file.
 
 ## Rules for every part
 
-- `pickable: true` on every `Model`, `Box3D` and `Limb3D`. What is not pickable cannot be pointed at, and people
+- `pickable: true` on every `Model`, `Box3D`, `Limb3D` and `StaticVoxelMap`. What is not pickable cannot be pointed at, and people
   walk through it.
 - Light and shadow are there. Add a light only when it is a lamp, a `PointLight` with
   `brightness` of 1 to 5 and no shadow, and only a few.
-- Use only what these examples import. There is no network, no file and no camera in a part.
+- Use what these examples import, and what a page about Clayground shows, when you can look one up: voxels,
+  characters or many lines at once are there. An example there whose root is a `Node` works as a part as it is. The
+  room itself has the view, the camera and the `PhysicsWorld`: never put one of them into a part.
+- There is no network and no file in a part.
 - No sound but by `Sound3D`: anything else is heard from everywhere and from nowhere.
 - Colours by name or as `"#e0483d"`. The room is light, so take full colours and no white.
 - A headset draws the scene 72 times a second: stay below some 200 models in all. For many
