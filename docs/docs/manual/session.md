@@ -199,7 +199,9 @@ What goes between you is encrypted. Both of you make the key for it from the twe
 this one connection, so somebody in between ends up with another key, the meeting server included.
 It cannot find the digits out from what it has seen either. It can only guess: one code for each
 connection, and after ten wrong ones your Dojo answers one a second. For all codes that takes some
-30,000 years. What it can do is keep you from finding each other.
+30,000 years. What it can do is keep you from finding each other, also again after a dropout. Those who
+are connected stay so whatever it says. A broken message, from the server or from somebody who
+guesses the six digits, is ignored, and a try to join that it belongs to starts again.
 
 ### A meeting server of your own
 
