@@ -40,10 +40,12 @@ from run_view_reload_test import check as say  # noqa: E402
 NEEDED = {"shapes", "lines", "labels", "voxels", "physics", "characters", "sounds", "lab"}
 
 # What is said about the scene: with a file of it or of Clayground, about an
-# object, or by one of Clayground's types. The rest is Qt's word about the
-# computer: no graphics card, no sound library, a missing font.
+# object, or by one of Clayground's types. Those in C++ name no file, and some
+# begin with a word of their own. The rest is Qt's word about the computer: no
+# graphics card, no sound library, a missing font.
 ABOUT_THE_SCENE = re.compile(r"file:///|qrc:/|of the example|\.qml|of the object|of base|is overridden|"
-                             r"\b(Box3D|Poly3D|Line|Label|Limb|Voxel|Sfx|Synth|Mood|Sound|Lab|Character|Clay[A-Z])")
+                             r"\b(Box3D|Poly3D|Line|Label|Limb|Voxel|Sfx|Synth|Mood|Chip[A-Z]|Sound|Lab|Character|Clay[A-Z])|"
+                             r"^WARNING  (poly3d|voxel fill): ")
 
 # A page's example, the change that makes it wrong, and what it stands for
 WRONG = [
@@ -52,6 +54,9 @@ WRONG = [
     ("voxels", "fill([", "fillAll([", "a function"),
     ("labels", "LabelBatch3D.World", "LabelBatch3D.Global", "a value"),
     ("shapes", "import Clayground.Canvas3D", "import Clayground.Canvas4D", "a module"),
+    ("voxels", '["#e0483d", 0.2]', '["#e0483d", "some"]', "a way to write shares"),
+    ("shapes", "holes: [[Qt.vector2d(-20, -20), Qt.vector2d(20, -20), Qt.vector2d(20, 20), Qt.vector2d(-20, 20)]]",
+     "holes: [[Qt.vector2d(-20, -20)]]", "a way to write holes"),
     ("sounds", "fm: {", "fmm: {", "a field of a sound"),
     ("sounds", 'type: "bandpass"', 'type: "bandpas"', "a value of a sound"),
 ]
