@@ -863,6 +863,13 @@ Item {
             near.far = wall - 50;
             pull();
             compare(near.told, ["+right", "-right"], "the nearer one has it");
+            // One that follows the hand compares with where it was
+            const was = s._aimOf("right"), hand = Qt.vector3d(s.rightHand.position.x, s.rightHand.position.y, s.rightHand.position.z);
+            fuzzyCompare(was.from.minus(s.rightHand.scenePosition).length(), 0, 1e-3);
+            fuzzyCompare(was.direction.minus(s.rightHand.forward).length(), 0, 1e-3);
+            s.rightHand.position = hand.plus(Qt.vector3d(50, 0, 0));
+            fuzzyCompare(was.from.minus(s.rightHand.scenePosition).length(), 50, 1e-2, "and that stays as it was");
+            s.rightHand.position = hand;
             compare(far.told, []);
             compare([pulls.count, ends.count], [1, 1], "and the scene nothing");
             near.far = far.far = wall + 1;
