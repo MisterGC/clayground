@@ -463,7 +463,7 @@ void Limb3dGeometry::setPoints(const QList<QVector3D> &points)
         return;
     m_shape.points = points;
     changed();
-    checkCountsLater();
+    checkLater();
     emit pointsChanged();
     emit poseChanged();
     emit trianglesChanged();
@@ -475,7 +475,7 @@ void Limb3dGeometry::setRadii(const QList<float> &radii)
         return;
     m_shape.radii = radii;
     changed();
-    checkCountsLater();
+    checkLater();
     emit radiiChanged();
     emit trianglesChanged();
 }
@@ -486,7 +486,7 @@ void Limb3dGeometry::setBend(const QList<QVector3D> &bend)
         return;
     m_shape.bend = bend;
     changed();
-    checkCountsLater();
+    checkLater();
     emit bendChanged();
     emit poseChanged();
 }
@@ -554,36 +554,75 @@ int Limb3dGeometry::triangles() const
     return int(buildLimb3DMesh(m_shape).indices.size() / 3);
 }
 
-// What does not fit together is drawn as well as it can be, and said once: a
-// list with one number too few is easily written and hard to see
-void Limb3dGeometry::checkCountsLater()
+// Whether the lists are worth a closer look. It is asked for every picture of a limb
+// that moves, so it looks at the numbers and makes no mesh.
+bool Limb3dGeometry::isSuspicious() const
 {
-    if (m_checkPending)
-        return;
     const qsizetype points = m_shape.points.size(), radii = m_shape.radii.size();
-    if (points >= 2 && (radii == points || radii == 1) && m_shape.bend.size() <= points) {
-        m_told.clear();
-        return;
-    }
-    m_checkPending = true;
-    QMetaObject::invokeMethod(this, [this] { m_checkPending = false; checkCounts(); }, Qt::QueuedConnection);
+    if (points == 0)
+        return false;
+    if (points < 2 || (radii != points && radii != 1) || m_shape.bend.size() > points)
+        return true;
+    if (!std::all_of(m_shape.points.begin(), m_shape.points.end(), isFinite)
+        || !std::all_of(m_shape.bend.begin(), m_shape.bend.end(), isFinite)
+        || !std::all_of(m_shape.radii.begin(), m_shape.radii.end(), [](float r) { return std::isfinite(r); }))
+        return true;
+    const float thickest = *std::max_element(m_shape.radii.begin(), m_shape.radii.end());
+    return thickest <= 0
+           || std::all_of(m_shape.points.begin(), m_shape.points.end(), [&](const QVector3D &p) {
+                  return (p - m_shape.points[0]).length() < 0.01f * thickest;
+              });
 }
 
-void Limb3dGeometry::checkCounts()
+// What does not fit together is drawn as well as it can be, and what cannot be drawn
+// is not. Either is said once: a list with one number too few is hard to see, and
+// a leg that is not there is easily missed.
+void Limb3dGeometry::checkLater()
+{
+    if (m_checkPending || !isSuspicious())
+        return;
+    m_checkPending = true;
+    QMetaObject::invokeMethod(this, [this] { m_checkPending = false; check(); }, Qt::QueuedConnection);
+}
+
+void Limb3dGeometry::check()
 {
     const qsizetype points = m_shape.points.size(), radii = m_shape.radii.size();
+    if (points == 0)
+        return;
+    const auto noNumber = [](const QList<QVector3D> &list) {
+        return std::find_if_not(list.begin(), list.end(), isFinite) - list.begin();
+    };
+    const qsizetype badPoint = noNumber(m_shape.points), badBend = noNumber(m_shape.bend);
+    const qsizetype badRadius = std::find_if_not(m_shape.radii.begin(), m_shape.radii.end(),
+                                                 [](float r) { return std::isfinite(r); }) - m_shape.radii.begin();
+    const auto nothing = [](const char *list, qsizetype index) {
+        return QStringLiteral("Limb3D: %1[%2] is not a number - nothing drawn").arg(QLatin1String(list)).arg(index);
+    };
     QString wrong;
     if (points == 1)
-        wrong = QStringLiteral("Limb3D: one point is no line, it needs two or more in 'points'");
-    else if (points > 1 && radii == 0)
-        wrong = QStringLiteral("Limb3D: 'radii' is missing, it needs one number for each point");
-    else if (points > 1 && radii != 1 && radii != points)
+        wrong = QStringLiteral("Limb3D: one point is no line, it needs two or more in 'points' - nothing drawn");
+    else if (radii == 0)
+        wrong = QStringLiteral("Limb3D: 'radii' is missing, it needs one number for each point - nothing drawn");
+    else if (badPoint < points)
+        wrong = nothing("points", badPoint);
+    else if (badRadius < radii)
+        wrong = nothing("radii", badRadius);
+    else if (badBend < m_shape.bend.size())
+        wrong = nothing("bend", badBend);
+    else if (*std::max_element(m_shape.radii.begin(), m_shape.radii.end()) <= 0)
+        wrong = QStringLiteral("Limb3D: no radius is above 0 - nothing drawn");
+    else if (buildLimb3DMesh(m_shape).isEmpty())
+        wrong = QStringLiteral("Limb3D: all points are in one place - nothing drawn");
+    else if (radii != 1 && radii != points)
         wrong = QStringLiteral("Limb3D: %1 radii for %2 points, it needs one for each").arg(radii).arg(points);
-    else if (points > 1 && m_shape.bend.size() > points)
+    else if (m_shape.bend.size() > points)
         wrong = QStringLiteral("Limb3D: %1 entries in 'bend' for %2 points").arg(m_shape.bend.size()).arg(points);
-    if (!wrong.isEmpty() && wrong != m_told)
-        qmlWarning(parent() ? parent() : this) << wrong;
-    m_told = wrong;
+    // Not again when it comes back: a walk has the same mistake in every step
+    if (wrong.isEmpty() || m_told.contains(wrong))
+        return;
+    m_told.insert(wrong);
+    qmlWarning(parent() ? parent() : this) << wrong;
 }
 
 QSSGRenderGraphObject *Limb3dGeometry::updateSpatialNode(QSSGRenderGraphObject *node)

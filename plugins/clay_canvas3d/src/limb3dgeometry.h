@@ -14,6 +14,7 @@
 #include <QList>
 #include <QQuaternion>
 #include <QQuick3DGeometry>
+#include <QSet>
 #include <QVariantList>
 #include <QVector3D>
 
@@ -111,13 +112,14 @@ private:
     void changed();
     void rebuild();
     // After the event at hand, as QML sets one property after the other
-    void checkCountsLater();
-    void checkCounts();
+    bool isSuspicious() const;
+    void checkLater();
+    void check();
 
     Limb3DShape m_shape;
     bool m_dirty = true;
     bool m_checkPending = false;
-    QString m_told;
+    QSet<QString> m_told;
 };
 
 #endif // LIMB3DGEOMETRY_H

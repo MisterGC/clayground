@@ -342,6 +342,47 @@ private slots:
         QCoreApplication::processEvents();
     }
 
+    void saysWhyNothingIsDrawn_data()
+    {
+        QTest::addColumn<QList<QVector3D>>("points");
+        QTest::addColumn<QList<float>>("radii");
+        QTest::addColumn<QList<QVector3D>>("bend");
+        QTest::addColumn<QString>("says");
+        const QList<QVector3D> line{{0, 0, 0}, {0, 50, 0}, {0, 90, 0}};
+        const float none = float(qQNaN()), endless = float(qInf());
+        QTest::newRow("a bend that is none") << line << QList<float>{5} << QList<QVector3D>{{0, 0, 0}, {none, 0, 0}} << "bend\\[1\\] is not a number";
+        QTest::newRow("an endless point") << QList<QVector3D>{{0, 0, 0}, {0, endless, 0}} << QList<float>{5} << QList<QVector3D>{} << "points\\[1\\] is not a number";
+        QTest::newRow("a radius that is none") << line << QList<float>{none, 5, 5} << QList<QVector3D>{} << "radii\\[0\\] is not a number";
+        QTest::newRow("no thickness") << line << QList<float>{0, 0, 0} << QList<QVector3D>{} << "no radius is above 0";
+        QTest::newRow("no length") << QList<QVector3D>{{1, 2, 3}, {1, 2, 3}} << QList<float>{5} << QList<QVector3D>{} << "all points are in one place";
+        QTest::newRow("one point") << QList<QVector3D>{{1, 2, 3}} << QList<float>{5} << QList<QVector3D>{} << "one point is no line";
+        QTest::newRow("no radii") << line << QList<float>{} << QList<QVector3D>{} << "'radii' is missing";
+    }
+    void saysWhyNothingIsDrawn()
+    {
+        QFETCH(QList<QVector3D>, points);
+        QFETCH(QList<float>, radii);
+        QFETCH(QList<QVector3D>, bend);
+        QFETCH(QString, says);
+        QVERIFY(buildLimb3DMesh({points, radii, bend}).isEmpty());
+        Limb3dGeometry geometry;
+        QTest::ignoreMessage(QtWarningMsg, QRegularExpression("Limb3D: " + says + ".* - nothing drawn"));
+        geometry.setPoints(points);
+        geometry.setRadii(radii);
+        geometry.setBend(bend);
+        QCoreApplication::processEvents();
+        // Once, also when it is right in between, as in every step of a walk
+        QTest::failOnWarning(QRegularExpression("Limb3D"));
+        geometry.setPoints({{0, 0, 0}, {0, 50, 0}, {0, 90, 0}});
+        geometry.setRadii({5});
+        geometry.setBend({});
+        QCoreApplication::processEvents();
+        geometry.setPoints(points);
+        geometry.setRadii(radii);
+        geometry.setBend(bend);
+        QCoreApplication::processEvents();
+    }
+
     void isMadeInAFractionOfAPicture()
     {
         Limb3DShape shape = trunk();
