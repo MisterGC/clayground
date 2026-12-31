@@ -41,6 +41,8 @@ class AgentFigure : public QObject
     // In a headset it carries the text
     Q_PROPERTY(QVariantMap words READ words NOTIFY changed)
     Q_PROPERTY(bool inHeadset READ inHeadset CONSTANT)
+    // The XrStage it is on, or null at a window
+    Q_PROPERTY(QObject* stage READ stage CONSTANT)
     // It has not been seen here yet
     Q_PROPERTY(bool arrives READ arrives CONSTANT)
     // New with every picture
@@ -89,6 +91,7 @@ public:
     QVariant pointsTo() const;
     QVariantMap words() const { return m_showsWords ? m_words.toMap() : QVariantMap(); }
     bool inHeadset() const { return m_stage != nullptr; }
+    QObject* stage() const { return m_stage; }
     bool arrives() const { return m_arrives; }
     QVector3D eyes() const { return m_look ? m_look->eyes : QVector3D(); }
     // Where the person at this device looks from, now; nothing while it is not known
@@ -100,6 +103,8 @@ public:
 
     // From AgentCharacter.qml, once a picture
     Q_INVOKABLE void look();
+    // And when this person has read enough (#811)
+    Q_INVOKABLE void closeWords() { emit wordsClosed(); }
 
     // Whether its body is about a thing: from when it is to be shown until its arm
     // is down again. What the voice points at lasts longer, as long as it goes on
@@ -119,6 +124,8 @@ signals:
     // Where the voice comes from for this person: -1 left to 1 right, 0 to 1
     void heardFrom(qreal pan, qreal volume);
     void showsWordsChanged();
+    // Takes the text away: connect it queued, as it is still being asked
+    void wordsClosed();
 
 private:
     void put();

@@ -177,6 +177,9 @@ public:
     void setAgentWords(const AgentWords& words);
     QVariantMap agentWords() const { return m_agentWords.isEmpty() ? QVariantMap() : m_agentWords.toMap(); }
 
+    // From the room: this person has read enough (#811)
+    Q_INVOKABLE void closeWords() { emit wordsClosed(); }
+
     void setWordsAtFigure(bool at);
     bool wordsAtFigure() const { return m_wordsAtFigure; }
     // Where the eyes of somebody else are; nothing while they are not shown
@@ -213,6 +216,8 @@ signals:
     void enlargeChanged();
     void sceneChanged();
     void agentWordsChanged();
+    // As AgentFigure::wordsClosed()
+    void wordsClosed();
     void wordsAtFigureChanged();
     // From the room: a note is opened, closed, or something about it is new
     void draftChanged();

@@ -62,6 +62,10 @@ The line under the scene says what goes on.
   the rest is still being written.
 - **Tap the key** to stop the answer, or press *Stop*. A new question stops the old answer,
   too. When nothing is said any more, a tap or *Hide text* takes the text away.
+- **Click the text** to close it as soon as you have read it. The voice goes on, and the rest
+  of that answer stays closed. Your next question, the first words of the next answer or a
+  message that something went wrong show it again. The scene hears nothing of the click; a drag
+  that begins on the text is the scene's, and a text that is too long can still be scrolled.
 - **The scene never gets this key.** Together with another key or a mouse button it is not
   for the agent: the recording is dropped, and the scene gets the other key as ever. So you
   can still type `@` on a keyboard where that takes Option.
@@ -106,7 +110,10 @@ and in a sandbox without a 3D view the answer is text and voice alone.
   name it shows the place that is nearest to you. So it pays to give names to what people will talk
   about.
 - **The text stands over its head**, and moves there with your view. While the character is not
-  in the picture, the text is at the lower edge of the scene.
+  in the picture, the text is at the lower edge of the scene. In a headset you close it by pointing
+  a controller at it and pulling the trigger, with or without the beam. The pull does nothing in
+  the scene, unless something you can point at is nearer than the text. While the settings or
+  another panel are open, or you take notes, the trigger is theirs.
 - **The voice comes from where it stands**: from the left or the right, and a little quieter from
   far off.
 - **Where it stands.** A person of 125 units, to the right of where people start and a little
@@ -161,6 +168,8 @@ Switch on *May change files*, then ask. With `--share` as well you do it
   describes the sound itself, no sound file is needed. You hear it from where the thing stands, louder
   the nearer you come. While the microphone is open, the things are quiet. In a shared session everybody
   hears what sounds by itself; what a button starts is heard only where it was pressed.
+- **Living things bend**: an animal, a person or a plant is made of smooth bodies that get thicker and
+  thinner, so an elephant walks and lifts its trunk without a gap in its skin. Say what it is to do.
 - **Every change begins all parts anew**: what you had set goes back, and what fell falls again. You
   stay where you are.
 - **In a window** W A S D walk, Q and E turn, dragging looks around, and Space aims a teleport.

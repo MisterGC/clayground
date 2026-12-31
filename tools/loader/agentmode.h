@@ -71,6 +71,11 @@ private:
     void end();
     bool answers() const;
     void tell();
+    // Something went wrong, perhaps as it did before
+    void complain(const QString& notice);
+    void closeWords();
+    // What the headset of --xr shows
+    void showWords(const AgentWords& words);
 
     ClayLiveLoader* m_loader;
     HotReloadContainer* m_container;
@@ -93,6 +98,9 @@ private:
     QTimer m_elsewhere;
     // With --xr --share they read it in the headset, where nothing puts it away
     AgentWords m_words;
+    // Closed by whoever sits here, or in the headset of --xr (#811)
+    ClosedWords m_closed;
+    bool m_wasClosed = false;
     QTimer m_stays;
     // The line says for a moment that a picture was taken (#798)
     QTimer m_taken;
