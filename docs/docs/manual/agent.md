@@ -126,9 +126,23 @@ and in a sandbox without a 3D view the answer is text and voice alone.
   on already. It goes around you and not through what you look at. When you turn, lean over something
   or take a step or two, it stays, also while you ask, and so it does while it points at something.
   In a window it comes when you ask and do not see it.
+- **You can put it somewhere else** when it stands in your way. In a window press the left mouse
+  button on it, drag it and let go. In a headset point a controller at it, with or without the beam,
+  hold the trigger, point to where it is to stand and let go. It goes along with your hand, on the
+  ground or onto what stands there, such as a table. At a wall it stands before the wall, and where
+  there is no room for it, it stays at the last place that had some. In a headset it knows only what
+  is `pickable`, in a window everything you see. More than some 20 m away you cannot put it.
+- **It stays where you put it**, also while it talks, points and changes files, and after a save. In
+  a headset it comes along again when you go more than 2.5 m from where you stood when you let go of
+  it; turning round does not count. In a window it comes only when you ask, do not see it, and your
+  camera is farther than twice its height from where it was when you let go. Another sandbox, or a
+  new start of the Dojo, begins as ever.
+- **A short press on it does nothing**, neither to it nor to what is behind it. What is nearer than
+  the character keeps the press for itself, and so does a panel over the picture. While you take
+  notes, the mouse and the trigger are theirs.
 - **After a save** it is still there and goes on with what it did. It is no part of the scene: it
-  adds no light, no pointer meets it, and you can walk through it. It casts a shadow where your
-  lights do.
+  adds no light, the beam and your question about "this" go through it to what is behind, and you can
+  walk through it. It casts a shadow where your lights do.
 
 What the character cannot know: a scene that draws many things as one, as instances for example,
 hides behind them what stands there, and none of them has a name of its own.
