@@ -2224,6 +2224,9 @@ void TestAgentMode::itFollowsTheHand()
 void TestAgentMode::startOnAFloor(const QList<Thing>& things)
 {
     startIn3D();
+    // The file that was just written may be loaded once more, and a load ends a drag
+    QTest::qWait(700);
+    QTRY_VERIFY(figure()->character());
     presence()->setMeets([things = things + QList{Thing{{-2000, -10, -2000}, {2000, 0, 2000}}}](
                              const QVector3D& from, const QVector3D& way, float length) { return meetsOneOf(things, from, way, length); });
     QCOMPARE(figure()->pose().at, QVector3D(80, 0, 180));
