@@ -84,6 +84,45 @@ bool isCovered(QQuickItem* item, const QQuickItem* root, const QQuickItem* view,
                        [&](QQuickItem* child) { return isCovered(child, root, view, at); });
 }
 
+// Whether something shows between the view and whoever presses there (#810): what is
+// drawn after it. Unlike above, however large it is, as a page over the whole window
+// has the press. Only what often is a layer to be seen through, and does not say so,
+// is one when it is that large: a shader's picture or a drawing.
+bool showsOver(const QQuickItem* item, const QQuickItem* root, const QQuickItem* view, const QPointF& at, bool& isAfterView)
+{
+    if (!item->isVisible() || item->opacity() < 0.1)
+        return false;
+    const bool isThere = item->contains(item->mapFromItem(root, at));
+    if (item->clip() && !isThere)
+        return false;
+    const auto paints = [&] {
+        if (!isThere || !item->flags().testFlag(QQuickItem::ItemHasContents))
+            return false;
+        if (item->inherits("QQuickRectangle"))
+            return item->property("color").value<QColor>().alphaF() > 0.1;
+        return item->inherits("QQuickImageBase") || item->width() * item->height() < 0.6 * root->width() * root->height();
+    };
+    // As it is drawn: those with a z below 0, then the item itself, then the others
+    auto children = item->childItems();
+    std::stable_sort(children.begin(), children.end(), [](const QQuickItem* a, const QQuickItem* b) { return a->z() < b->z(); });
+    const auto above = std::find_if(children.cbegin(), children.cend(), [](const QQuickItem* child) { return child->z() >= 0; });
+    const auto over = [&](const QQuickItem* child) { return showsOver(child, root, view, at, isAfterView); };
+    if (std::any_of(children.cbegin(), above, over))
+        return true;
+    if (item == view)
+        isAfterView = true;
+    else if (isAfterView && paints())
+        return true;
+    return std::any_of(above, children.cend(), over);
+}
+
+// Whether the view is what is seen there. One that is hidden is not.
+bool isSeenAt(const QQuickItem* view, const QQuickItem* root, const QPointF& at)
+{
+    bool isAfterView = false;
+    return !showsOver(root, root, view, at, isAfterView) && isAfterView;
+}
+
 // And in the headset: as the person's own feet and walls are found
 std::optional<QVector3D> rayOnStage(QObject* stage, const QVector3D& from, const QVector3D& way, float length)
 {
@@ -420,9 +459,10 @@ bool AgentPresence::isUnder(const QPointF& at) const
     const auto scene = here();
     if (scene.meets && scene.meets(ray->from, ray->way, float(far)))
         return false;
-    const QPointF pixel = view()->mapFromScene(at);
-    if (scene.covered && scene.covered(pixel))
+    const auto* root = m_container->rootObject();
+    if (!isSeenAt(view(), root, root->mapFromScene(at)))
         return false;
+    const QPointF pixel = view()->mapFromScene(at);
     const auto seen = scene.seen ? scene.seen(pixel) : std::nullopt;
     return !seen || (*seen - ray->from).length() > far;
 }

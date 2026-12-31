@@ -138,8 +138,8 @@ and in a sandbox without a 3D view the answer is text and voice alone.
   camera is farther than twice its height from where it was when you let go. Another sandbox, or a
   new start of the Dojo, begins as ever.
 - **A short press on it does nothing**, neither to it nor to what is behind it. What is nearer than
-  the character keeps the press for itself, and so does a panel over the picture. While you take
-  notes, the mouse and the trigger are theirs.
+  the character keeps the press for itself, and so does a panel or a page over the picture. While
+  you take notes, the mouse and the trigger are theirs.
 - **After a save** it is still there and goes on with what it did. It is no part of the scene: it
   adds no light, the beam and your question about "this" go through it to what is behind, and you can
   walk through it. It casts a shadow where your lights do.

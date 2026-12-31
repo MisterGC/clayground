@@ -2321,19 +2321,61 @@ void TestAgentMode::whatIsNearerThanItIsPressed()
     QCOMPARE(root()->property("presses").toInt(), 1);
     QVERIFY(figure()->pose().at.x() < 0);
 
-    // And a panel lies over it
+    // Something of the sandbox's window lies over it, or shows in place of the 3D view:
+    // that hears the press, however large it is
     m_window.reset();
     write(m_dir->filePath("one/Sandbox.qml"), QByteArray(kScene).replace("%1", "1")
-              .replace("    MouseArea {", "    Rectangle { x: parent.width / 2; z: 1; width: parent.width / 2; height: parent.height\n"
-                                          "        MouseArea { anchors.fill: parent; onPressed: ++root.presses } }\n    MouseArea {")
-              .replace("Item {\n    property int version", "Item {\n    id: root\n    property int version"));
+              .replace("Item {\n    property int version", R"(Item {
+    id: root
+    property string shows: ""
+    property int heard: 0
+    component Page: Rectangle {
+        color: "#304060"
+        MouseArea { anchors.fill: parent; onPressed: ++root.heard }
+    }
+    Rectangle { anchors.fill: parent; color: "#204020" }
+    Page { anchors.fill: parent; visible: root.shows === "instead" }
+    Page { anchors.fill: parent; z: 2; visible: root.shows === "page" }
+    Page { anchors.fill: parent; z: 2; visible: root.shows === "dimmed"; color: "#80000000" }
+    Page { x: parent.width / 2; width: parent.width / 2; height: parent.height; z: 2; visible: root.shows === "panel" }
+    Item {
+        anchors.fill: parent; z: 2; visible: root.shows === "drawn"
+        Canvas { x: parent.width / 2; width: parent.width / 2; height: parent.height }
+        MouseArea { anchors.fill: parent; onPressed: ++root.heard }
+    }
+    Canvas { anchors.fill: parent; z: 2; visible: root.shows === "lines" }
+    property int version)")
+              .replace("        id: view\n", "        id: view\n        visible: root.shows !== \"instead\"\n"));
     start();
     QTRY_VERIFY(figure()->character());
+    QTest::qWait(700);
+    QTRY_VERIFY(figure()->character());
+    const QPoint there = chest(), elsewhere = pixelOf({-100, 0, 60});
     const auto now = figure()->pose();
-    QTest::mousePress(m_window->windowHandle(), Qt::LeftButton, {}, chest());
-    QTest::mouseRelease(m_window->windowHandle(), Qt::LeftButton, {}, chest());
-    QCOMPARE(root()->property("presses").toInt(), 1);
-    QVERIFY(figure()->pose() == now);
+    // By the page, or by what the sandbox has over all of its window
+    const auto sandboxHeard = [&] { return root()->property("heard").toInt() + root()->property("presses").toInt(); };
+    int heard = 0;
+    for (const char* shows : {"panel", "page", "dimmed", "drawn", "instead"}) {
+        root()->setProperty("shows", shows);
+        QTest::qWait(50);
+        QTest::mouseClick(m_window->windowHandle(), Qt::LeftButton, {}, there);
+        QVERIFY2(sandboxHeard() == ++heard, shows);
+        QTest::qWait(QApplication::doubleClickInterval() + 50);
+        drag(there, elsewhere);
+        QVERIFY2(sandboxHeard() == ++heard, shows);
+        QVERIFY2(figure()->pose() == now, shows);
+        QTest::qWait(QApplication::doubleClickInterval() + 50);
+    }
+    // A layer that is seen through does not keep it from being taken, and what is
+    // behind the 3D view neither
+    for (const char* shows : {"lines", ""}) {
+        root()->setProperty("shows", shows);
+        QTest::qWait(50);
+        const QVector3D before = figure()->pose().at;
+        drag(chest(), pixelOf(*shows ? QVector3D(-100, 0, 60) : QVector3D(150, 0, 0)));
+        QVERIFY2((figure()->pose().at - before).length() > 50, shows);
+    }
+    QCOMPARE(sandboxHeard(), heard);
 }
 
 // While it talks, points and changes files, and after a save
