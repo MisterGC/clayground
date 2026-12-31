@@ -35,7 +35,8 @@ VARYING float vCapFlags;  // constant per segment: bit0 = start cap, bit1 = end 
 VARYING float vScreenScale; // screen pixels per world unit for this segment
                             // (used by screen-space pattern periods)
 VARYING vec2 vHead; // x = arrowhead length (segment-space), y = head half width;
-                    // (0, 0) when this segment has no arrowhead
+                    // (0, 0) when this segment has no arrowhead, or its tip is
+                    // cut off at the near plane
 
 void MAIN()
 {
@@ -166,6 +167,12 @@ void MAIN()
         clipPos = (t < 0.5) ? cut0 : cut1;
         if ((t < 0.5) ? cutT.x > 0.0 : cutT.y < 1.0)
             endFlagged = false;
+        // The tip of an arrow that is cut off cannot be seen, and the cut is no
+        // tip: only the shaft is drawn, as wide as the line
+        if (cutT.y < 1.0) {
+            headActive = false;
+            drawHalfW = halfW;
+        }
         dash = vec2(INSTANCE_DATA.z + cutT.x * worldSegLen, cutWorldLen);
         segLen = screenSegLen;
         vec2 dir = segLen > 1e-6 ? dScreen / segLen : vec2(1.0, 0.0);

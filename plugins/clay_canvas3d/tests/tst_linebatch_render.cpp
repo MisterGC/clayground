@@ -19,6 +19,7 @@
 #include <QSurfaceFormat>
 #include <QTemporaryDir>
 #include <QTest>
+#include <QVector3D>
 #include <QtMath>
 #include <rhi/qrhi.h>
 #include <cmath>
@@ -42,6 +43,7 @@ Item {
     property bool inScene: false    // the width in the scene's units
     property real lineWidth: 8
     property var style: ({ dash: [0, 0] })
+    property var points: []         // in place of from and to
     property bool second: false     // the line that begins in front of the camera
     View3D {
         id: view
@@ -55,7 +57,8 @@ Item {
             viewportSize: Qt.vector2d(view.width, view.height)
             styles: [root.style]
             lines: {
-                const all = [{ points: [Qt.vector3d(-300, -150, root.from), Qt.vector3d(-300, -150, root.to)],
+                const all = [{ points: root.points.length ? root.points
+                                       : [Qt.vector3d(-300, -150, root.from), Qt.vector3d(-300, -150, root.to)],
                                color: "#00ff00", width: root.lineWidth, styleId: 0 }];
                 if (root.second)
                     all.push({ points: [Qt.vector3d(300, -150, -10), Qt.vector3d(300, -150, -4000)],
@@ -86,6 +89,28 @@ bool covered(const QImage &image, double away, double beside = 0, bool right = f
         return false;
     const QRgb c = image.pixel(x, y);
     return (right ? qRed(c) : qGreen(c)) > 128;
+}
+
+// Where a point of the scene is in the picture, from its middle
+QPointF inPicture(const QVector3D &p)
+{
+    const double focal = kSize / 2.0 / std::tan(qDegreesToRadians(22.5));
+    return QPointF(p.x(), -p.y()) * focal / -p.z();
+}
+
+// How much of the green line lies across the direction there
+double widthAcross(const QImage &image, const QPointF &at, const QPointF &direction)
+{
+    constexpr double step = 0.05;
+    const double scale = double(image.width()) / kSize;
+    const QPointF across = QPointF(-direction.y(), direction.x()) / std::hypot(direction.x(), direction.y());
+    int found = 0;
+    for (double beside = -60; beside <= 60; beside += step) {
+        const QPointF p = (at + across * beside + QPointF(kSize / 2.0, kSize / 2.0)) * scale;
+        const QPoint pixel(int(std::floor(p.x())), int(std::floor(p.y())));
+        found += image.valid(pixel) && qGreen(image.pixel(pixel)) > 40;
+    }
+    return found * step;
 }
 
 double widthAt(const QImage &image, double away, bool right = false)
@@ -141,6 +166,9 @@ private slots:
     void aLineKeepsItsWidth_data();
     void aLineKeepsItsWidth();
     void aLineBehindTheCameraIsNotDrawn();
+    void anArrowWhoseTipIsCutOffHasNoHead_data();
+    void anArrowWhoseTipIsCutOffHasNoHead();
+    void anArrowWhoseStartIsCutOffKeepsItsHead();
     void screenDashesAreAsLongAsFromClipNear_data();
     void screenDashesAreAsLongAsFromClipNear();
     void sceneDashesStayWhereTheyAre_data();
@@ -194,7 +222,7 @@ void TestLineBatch::cleanupTestCase() { delete m_view; }
 QImage TestLineBatch::look(const QVariantMap &scene)
 {
     QVariantMap all{{"from", kFar}, {"to", -kFar}, {"near", 1}, {"inScene", false}, {"lineWidth", 8},
-                    {"style", QVariantMap{{"dash", QVariantList{0, 0}}}}, {"second", false}};
+                    {"style", QVariantMap{{"dash", QVariantList{0, 0}}}}, {"second", false}, {"points", QVariantList()}};
     all.insert(scene);
     for (auto it = all.cbegin(); it != all.cend(); ++it)
         m_view->rootObject()->setProperty(qPrintable(it.key()), it.value());
@@ -245,6 +273,47 @@ void TestLineBatch::aLineBehindTheCameraIsNotDrawn()
     for (int y = 0; y < image.height(); ++y)
         for (int x = 0; x < image.width(); ++x)
             QVERIFY2(qGreen(image.pixel(x, y)) < 20, qPrintable(QStringLiteral("at %1, %2").arg(x).arg(y)));
+}
+
+void TestLineBatch::anArrowWhoseTipIsCutOffHasNoHead_data()
+{
+    QTest::addColumn<QVector3D>("tip");
+    QTest::newRow("before clipNear") << QVector3D(30, 10, -60);
+    QTest::newRow("behind the camera") << QVector3D(30, 10, 50);
+}
+
+// The line meets the near plane inside the picture and ends there as a plain one
+void TestLineBatch::anArrowWhoseTipIsCutOffHasNoHead()
+{
+    QFETCH(QVector3D, tip);
+    const QVector3D start(-30, -10, -140);
+    const float near = 100;
+    const QImage image = look({{"near", near}, {"lineWidth", 16},
+                               {"points", QVariantList{start, tip}},
+                               {"style", QVariantMap{{"dash", QVariantList{0, 0}}, {"head", QVariantList{4, 4}}}}});
+    const QPointF first = inPicture(start);
+    const QPointF cut = inPicture(start + (tip - start) * ((-near - start.z()) / (tip.z() - start.z())));
+    const QPointF along = (cut - first) / std::hypot((cut - first).x(), (cut - first).y());
+    for (const double before : {4.0, 8.0, 12.0, 16.0, 20.0}) {
+        const double width = widthAcross(image, cut - along * before, along);
+        QVERIFY2(std::abs(width - 16) < 1.5, qPrintable(QStringLiteral("%1 wide, %2 before the cut").arg(width).arg(before)));
+    }
+    // At the cut itself and beyond it, where not even a faint rest may be
+    for (double beyond = -2; beyond <= 70; beyond += 0.25) {
+        const double width = widthAcross(image, cut + along * beyond, along);
+        QVERIFY2(width < (beyond < 2 ? 17.5 : 0.1), qPrintable(QStringLiteral("%1 wide, %2 beyond the cut").arg(width).arg(beyond)));
+    }
+}
+
+void TestLineBatch::anArrowWhoseStartIsCutOffKeepsItsHead()
+{
+    const QVector3D start(30, 10, -60), tip(-30, -10, -140);
+    const QImage image = look({{"near", 100}, {"lineWidth", 16},
+                               {"points", QVariantList{start, tip}},
+                               {"style", QVariantMap{{"dash", QVariantList{0, 0}}, {"head", QVariantList{4, 4}}}}});
+    const QPointF end = inPicture(tip);
+    const double width = widthAcross(image, end * (1 - 40 / std::hypot(end.x(), end.y())), end);
+    QVERIFY2(width > 24, qPrintable(QStringLiteral("%1 wide, 40 before the tip").arg(width)));
 }
 
 void TestLineBatch::screenDashesAreAsLongAsFromClipNear_data()
