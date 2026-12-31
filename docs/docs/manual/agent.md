@@ -175,7 +175,7 @@ Switch on *May change files*, then ask. With `--share` as well you do it
 - **In a window** W A S D walk, Q and E turn, dragging looks around, and Space aims a teleport.
 
 What the agent knows about building is in the room's `agent.md`: the examples in it are what it goes by,
-so add your own there. How the room looks is at the top of `Room.qml`.
+so add your own there. What else there is it [looks up](#knowing-what-clayground-offers). How the room looks is at the top of `Room.qml`.
 
 > **Status.** A real agent has built, changed, set in motion and taken away things in it, asked by
 > text and not by voice. It has given a dinosaur its roar, a steam engine its puffing and a bird its call,
@@ -293,6 +293,27 @@ only for changes the agent has made, not for a save of yours.
 > **Status.** It was run with a scripted service, at a window and with a headset's app that joined a session.
 > No model has heard of a mistake this way yet, and nobody has compared the number with what a Quest 3 shows.
 
+## Knowing what Clayground offers
+
+The agent may read nothing but the sandbox's folder, so the Dojo has a short reference for it: one page for
+each thing a sandbox can use, with a small example. The agent gets the list when the conversation
+begins and looks a page up when it needs it. That works in every sandbox and in a packaged Dojo, when the agent's
+service [asks for pages](#what-the-service-can-ask-for). There is no switch for it, as nothing of yours is in them.
+
+There are pages about a whole 3D scene, shapes, curved surfaces, limbs, lines, labels, voxels, physics, characters, sounds, music,
+flat drawings, a 2D game world, keys and gamepads, what stays after a change, a lab, and its instruments. What
+the sandbox's own [`agent.md`](#what-the-scene-says-about-itself) says comes before them.
+
+The pages are the files in `tools/agent/reference`. Add one there and build, and the agent knows it: its name is the
+file's, and the first paragraph below its heading is its line in the list. The test `loader_agent_reference` loads every
+example and looks whether what the tables name is there. It fails when a type, a property, a function or a field of a
+sound is gone. What an example calls only when somebody uses the mouse or a key has to stand in a table to be noticed,
+and a wrong word that Clayground takes without complaint, the name of a line's pattern for instance, is not noticed.
+
+> **Status.** It was run with a scripted service. A model that was handed the list and the pages by hand built a castle
+> of voxels, somebody who walks around and a flowing line, without an error in the scene. No agent's service has asked
+> for a page yet.
+
 ## What the scene says about itself
 
 A text file `agent.md` beside the sandbox's file goes to the agent with the Dojo's own
@@ -333,6 +354,7 @@ until the first sentence was there, and until the end. It does not have what was
   model, which may run on somebody else's computer. What is in them goes along: everything the sandbox
   shows, and in a session the shapes of the others and notes that show at your computer. The Dojo keeps none, writes none to
   a file, and its log has only their size.
+- **What the agent looks up about Clayground** is in the Dojo. Nothing is fetched for it.
 - **What went wrong in the scene after a change** goes to the agent's service, when it listens for that, with
   the names of files in the sandbox's folder and what the scene itself wrote about it.
 - **With `--share`** you can also ask from your headset, and
@@ -352,7 +374,7 @@ the HTTP status 401, and a second program with 409. Otherwise it speaks first, w
 seconds:
 
 ```json
-{"type":"hello","protocol":1,"agent":{"name":"my-agent","model":"some-model","canSearchWeb":true,"canTakePictures":true,"hearsOutcomes":true}}
+{"type":"hello","protocol":1,"agent":{"name":"my-agent","model":"some-model","canSearchWeb":true,"canTakePictures":true,"hearsOutcomes":true,"looksThingsUp":true}}
 ```
 
 `canSearchWeb` says whether the agent can search the web when it is allowed to, and `canTakePictures`
@@ -360,6 +382,8 @@ whether the service asks for [pictures of the scene](#what-the-service-can-ask-f
 field it does not, and the Dojo offers no switch for it, says nothing about it and is as it was before
 there was one. `hearsOutcomes` says that the service wants to hear [what came of a change](#what-came-of-a-change).
 Without it the Dojo sends no `outcome` and does not speak of any in the `instructions`.
+`looksThingsUp` says that the service asks for [pages about what Clayground offers](#what-clayground-offers). Then the
+`instructions` have the list of them, one line for each, and without it not a word about them.
 
 **From the Dojo:**
 
@@ -426,7 +450,7 @@ Then `pointsAt` is what is behind it, or it is left out.
 
 ### What the service can ask for
 
-While a question is open the service can ask the Dojo for something. `request` is a name of its own for
+While a question is open the service can ask the Dojo for something, and for a [page](#what-clayground-offers) at any time. `request` is a name of its own for
 that, a new one each time, and `what` is the thing. The Dojo answers each `request` with one `reply` that
 has the same `request`. Several can be open; the Dojo does them one after the other. After the question's
 `end` there is no `reply` any more, so take that as the end of the wait, too.
@@ -440,7 +464,7 @@ that can be given to the agent:
 | `notAllowed` | The switch under the scene is off |
 | `over` | The question was stopped, or there is no such question |
 | `notUnderstood` | A field is not what it has to be |
-| `notFound` | Nothing in the scene has this name |
+| `notFound` | Nothing in the scene has this name, or no page |
 | `noScene` | No scene is shown, or one without a 3D view when a place was given |
 | `notThere` | Whoever asked is not in the scene now, their headset has lost the connection for instance. From a place there is a picture |
 | `notDrawn` | The scene was not drawn in time, eight seconds at most |
@@ -469,6 +493,29 @@ scene to be loaded again, or for one and a half seconds when it is not, so send 
 > {"type":"reply","request":"r1","what":"picture","mime":"image/jpeg","data":"/9j/4AAQ...","width":1024,"height":768,"from":[0,120,300],"way":[0,-0.2,-0.98]}
 < {"type":"request","id":"q1","request":"r2","what":"picture","at":"pump_9"}
 > {"type":"reply","request":"r2","what":"picture","failed":"notFound","message":"Nothing in the scene is called \"pump_9\"."}
+```
+
+#### What Clayground offers
+
+**`"what": "reference"`** is a page about something a sandbox can use, for a service that says `looksThingsUp`. No question
+has to be open for it, so `id` can be left out, and there is always a `reply`: a service can fetch all pages at the start of a
+conversation and hand them out itself.
+
+| Field of the `request` | Meaning |
+|---|---|
+| `about` | The name of the page, as in the list. Left out it is the list itself |
+
+| Field of the `reply` | Meaning |
+|---|---|
+| `about`, `text` | The name as it was asked for, and the page in Markdown, 6 KB at most. Its examples are code blocks marked `qml` |
+
+When there is no such page the `message` says which pages speak of it, so the name of a type leads there as well.
+
+```
+< {"type":"request","id":"q1","request":"r3","what":"reference","about":"voxels"}
+> {"type":"reply","request":"r3","what":"reference","about":"voxels","text":"# voxels\n\nThings and landscapes built of small cubes ..."}
+< {"type":"request","id":"q1","request":"r4","what":"reference","about":"StaticVoxelMap"}
+> {"type":"reply","request":"r4","what":"reference","failed":"notFound","message":"There is no page \"StaticVoxelMap\". It is on: voxels."}
 ```
 
 ### What came of a change

@@ -879,4 +879,21 @@ if(Python3_FOUND)
         SKIP_RETURN_CODE 77
         TIMEOUT 120
     )
+
+    # What the agent can look up (#801): the loader hands each page to a service
+    # that asks for it, and then loads every example in them. The labels are
+    # what the pages describe, so that a change to one of them runs it.
+    # dojo-package.yml runs it on the packaged Dojo.
+    if(TARGET clayagent_scripted)
+        add_test(NAME loader_agent_reference
+            COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/run_agent_reference_test.py
+                    --loader $<TARGET_FILE:clayliveloader>
+        )
+        set_tests_properties(loader_agent_reference PROPERTIES
+            LABELS "integration;tools/agent;plugins/clay_behavior;plugins/clay_canvas;plugins/clay_canvas3d;plugins/clay_character3d;plugins/clay_common;plugins/clay_gamecontroller;plugins/clay_lab;plugins/clay_physics;plugins/clay_sound;plugins/clay_storage;plugins/clay_world"
+            ENVIRONMENT "QT_QPA_PLATFORM=offscreen;CLAY_SOUND_MUTE=1;QT_DISABLE_SHADER_DISK_CACHE=1"
+            PROCESSORS 2
+            TIMEOUT 180
+        )
+    endif()
 endif()

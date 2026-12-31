@@ -169,10 +169,13 @@ def wait_for_colours(dojo, corner, middle, seconds=20.0):
 
 
 class ScriptedAgent(threading.Thread):
-    """An agent's service as far as a Dojo that nobody talks to needs it."""
+    """An agent's service as far as a Dojo that nobody talks to needs it.
+    `can` goes into its greeting."""
 
-    def __init__(self):
+    def __init__(self, **can):
         super().__init__(daemon=True)
+        self.can = can
+        self.peer = None
         self.listener = socket.create_server(("127.0.0.1", 0))
         self.port = self.listener.getsockname()[1]
         self.token = None
@@ -190,6 +193,23 @@ class ScriptedAgent(threading.Thread):
             except (OSError, ValueError, struct.error):
                 pass        # it went away
 
+    def send(self, message):
+        body = json.dumps(message).encode()
+        size = bytes([len(body)]) if len(body) < 126 else b"\x7e" + struct.pack(">H", len(body))
+        self.peer.sendall(b"\x81" + size + body)
+
+    def ask(self, what, seconds=20.0, **more):
+        """Asks the Dojo for something and waits for its reply."""
+        name = f"r{sum(m.get('type') == 'reply' for m in self.heard) + 1}"
+        self.send({"type": "request", "request": name, "what": what, **more})
+        end = time.time() + seconds
+        while time.time() < end:
+            for message in list(self.heard):
+                if message.get("type") == "reply" and message.get("request") == name:
+                    return message
+            time.sleep(0.01)
+        return {}
+
     def serve(self, reader, peer):
         headers = {}
         reader.readline()
@@ -201,8 +221,8 @@ class ScriptedAgent(threading.Thread):
             headers["sec-websocket-key"] + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").encode()).digest())
         peer.sendall(b"HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
                      b"Sec-WebSocket-Accept: " + accept + b"\r\n\r\n")
-        hello = json.dumps({"type": "hello", "protocol": 1, "agent": {"name": "Stand-in", "model": "none"}}).encode()
-        peer.sendall(bytes([0x81, len(hello)]) + hello)
+        self.peer = peer
+        self.send({"type": "hello", "protocol": 1, "agent": {"name": "Stand-in", "model": "none", **self.can}})
         while True:
             first, size = struct.unpack("BB", reader.read(2))
             size &= 0x7f

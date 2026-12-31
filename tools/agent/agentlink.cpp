@@ -1,6 +1,7 @@
 // (c) Clayground Contributors - MIT License, see "LICENSE" file
 
 #include "agentlink.h"
+#include "agentreference.h"
 
 #include <QFile>
 #include <QJsonDocument>
@@ -47,6 +48,8 @@ void AgentLink::start()
         instructions += m_instructions.pictures;
     if (m_hearsOutcomes)
         instructions += m_instructions.outcomes;
+    if (m_looksUp)
+        instructions += m_instructions.reference;
     instructions += m_instructions.scene;
     if (!m_language.isEmpty())
         instructions += QStringLiteral("\nThey have chosen %1. Answer in %1, also when a question is in another language "
@@ -158,6 +161,24 @@ void AgentLink::refuse(const QString& request, const QString& failed, const QStr
     reply(request, {{"failed", failed}, {"message", why}});
 }
 
+void AgentLink::lookUp(const QString& request, const QJsonValue& about)
+{
+    QJsonObject answer{{"what", "reference"}};
+    if (about.isUndefined()) {
+        answer.insert("text", AgentReference::overview());
+    } else if (!about.isString()) {
+        answer.insert("failed", "notUnderstood");
+        answer.insert("message", "\"about\" is the name of a page.");
+    } else if (const QString page = AgentReference::page(about.toString()); !page.isEmpty()) {
+        answer.insert("about", about);
+        answer.insert("text", page);
+    } else {
+        answer.insert("failed", "notFound");
+        answer.insert("message", AgentReference::instead(about.toString()));
+    }
+    reply(request, answer);
+}
+
 void AgentLink::tellOutcome(const QString& id, const QJsonObject& outcome)
 {
     if (!m_there || !m_talks || !m_hearsOutcomes)
@@ -198,6 +219,7 @@ void AgentLink::hear(const QString& message)
         m_canPicture = agent["canTakePictures"].toBool();
         m_mayPicture = m_mayPicture && m_canPicture;
         m_hearsOutcomes = agent["hearsOutcomes"].toBool();
+        m_looksUp = agent["looksThingsUp"].toBool();
         qInfo().noquote() << "agent: connected to" << agent["name"].toString() << agent["model"].toString();
         if (m_wanted)
             start();
@@ -217,7 +239,10 @@ void AgentLink::hear(const QString& message)
         if (request.isEmpty() || m_requests.contains(request))
             return;
         m_requests.insert(request, id);
-        if (m_open.contains(id))
+        // It is not about the scene, so no question has to be open for it
+        if (said["what"].toString() == QLatin1String("reference"))
+            lookUp(request, said["about"]);
+        else if (m_open.contains(id))
             emit requested(id, request, said["what"].toString(), said);
         else
             refuse(request, QStringLiteral("over"), QStringLiteral("This question is over."));

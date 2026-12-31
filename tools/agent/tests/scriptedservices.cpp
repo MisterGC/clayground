@@ -30,6 +30,8 @@ bool ScriptedAgent::listen()
             agent["canTakePictures"] = *canTakePictures;
         if (hearsOutcomes)
             agent["hearsOutcomes"] = *hearsOutcomes;
+        if (looksThingsUp)
+            agent["looksThingsUp"] = *looksThingsUp;
         send({{"type", "hello"}, {"protocol", protocol}, {"agent", agent}});
     });
     const bool ok = m_server->listen(QHostAddress::LocalHost, m_port);

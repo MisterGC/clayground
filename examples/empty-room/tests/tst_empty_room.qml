@@ -238,6 +238,22 @@ Item {
             part.destroy();
             wait(0);
         }
+        // What the agent can look up works in this room as well (#801): the examples
+        // that are for a 3D scene, as they are. The others are whole scenes.
+        function test_what_is_looked_up_works_as_a_part_data() {
+            return ["shapes", "surfaces", "limbs", "lines", "labels", "voxels", "characters", "instruments"].map(name => ({ tag: name }));
+        }
+        function test_what_is_looked_up_works_as_a_part(data) {
+            const page = reader.read(Qt.resolvedUrl("../../../tools/agent/reference/" + data.tag + ".md"));
+            compare(reader.error, "");
+            const code = /```qml\n([\s\S]*?)```/.exec(page)[1];
+            const part = Qt.createQmlObject(code, room([]), Qt.resolvedUrl("../parts/Example.qml"));
+            verify(part instanceof Node);
+            verify(part.objectName !== "");
+            wait(300);
+            part.destroy();
+            wait(0);
+        }
         // The numbers of a question put into the example, for a floor, slopes and a wall
         function test_what_lies_on_a_surface_faces_as_it_does_data() {
             return [[0, 1, 0], [0, 0.89443, 0.44721], [-0.6, 0.8, 0], [0.57735, 0.57735, -0.57735], [1, 0, 0]].map(n => ({ tag: n.join(" "), n: n }));
