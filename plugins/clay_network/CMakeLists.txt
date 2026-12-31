@@ -144,6 +144,7 @@ else()
         signaling_local.h
         cacertificates.h
         lanaddress.h
+        trysend.h
         lanrooms.cpp
         lanrooms.h
     )

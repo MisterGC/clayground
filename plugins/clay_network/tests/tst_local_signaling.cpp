@@ -14,6 +14,7 @@
 #include <QTcpServer>
 #include <QTcpSocket>
 #include <QTest>
+#include <rtc/rtc.hpp>
 
 namespace {
 
@@ -81,6 +82,35 @@ private slots:
         QTRY_COMPARE_WITH_TIMEOUT(host.offersFrom, QStringList{late.ws.peerId()}, 5000);
         QVERIFY(asHost.offersFrom.isEmpty());
         QTRY_COMPARE_WITH_TIMEOUT(server.openSocketCount(), 3, 5000);
+    }
+
+    // What a client sends grows by its id on the way to the other one. One at
+    // the limit of what a socket takes is then too long, and is not passed on.
+    void aMessageTooLongToPassOn()
+    {
+        LocalSignalingServer server;
+        server.setSecret(kSecret);
+        QVERIFY(server.start(0));
+        Client host(server.port(), "HOST");
+        QTRY_VERIFY_WITH_TIMEOUT(host.ws.isConnected(), 5000);
+
+        rtc::WebSocket joiner;
+        std::string message = "{\"dst\":\"HOST\",\"id\":\"long\",\"secret\":\"" + kSecret.toStdString()
+                              + "\",\"type\":\"OFFER\",\"pad\":\"";
+        joiner.onOpen([&] {
+            message.append(joiner.maxMessageSize() - message.size() - 2, 'x');
+            joiner.send(message + "\"}");
+        });
+        joiner.open("ws://127.0.0.1:" + std::to_string(server.port()));
+        QTRY_VERIFY_WITH_TIMEOUT(server.clientIds().contains("long"), 5000);
+        QTest::qWait(200);
+        QVERIFY(host.offersFrom.isEmpty());
+
+        // The host still gets what can be passed on
+        Client late(server.port());
+        QTRY_VERIFY_WITH_TIMEOUT(late.ws.isConnected(), 5000);
+        late.ws.sendOffer("HOST", "v=0");
+        QTRY_COMPARE_WITH_TIMEOUT(host.offersFrom, QStringList{late.ws.peerId()}, 5000);
     }
 
     // Listening on IPv6 as well, the server could get a port another program

@@ -2,11 +2,14 @@
 
 #include "signaling_local.h"
 #include "testhooks.h"
+#include "trysend.h"
 #include <rtc/rtc.hpp>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QUuid>
 #include <QDebug>
+
+using clay::network::trySend;
 
 // ============================================================================
 // LocalSignalingServer - PeerJS-compatible signaling server for LAN
@@ -208,16 +211,20 @@ bool LocalSignalingServer::registerSocket(Socket &socket, const std::string &mes
         return false;
     }
 
-    socket.peerId = peerId;
-    clients_.insert(peerId, socket.ws.get());
-    qDebug() << "LocalSignalingServer: Client registered as" << peerId;
-
     // Send OPEN message to confirm registration
     QJsonObject openMsg;
     openMsg["type"] = "OPEN";
     openMsg["id"] = peerId;
-    socket.ws->send(QJsonDocument(openMsg).toJson(QJsonDocument::Compact).toStdString());
+    // Gone already, it takes no id
+    if (!trySend(*socket.ws, QJsonDocument(openMsg).toJson(QJsonDocument::Compact))) {
+        socket.refused = true;
+        socket.ws->close();
+        return false;
+    }
 
+    socket.peerId = peerId;
+    clients_.insert(peerId, socket.ws.get());
+    qDebug() << "LocalSignalingServer: Client registered as" << peerId;
     emit clientConnected(peerId);
     return true;
 }
@@ -228,7 +235,7 @@ void LocalSignalingServer::refuse(Socket &socket, const QString &type, const QSt
     QJsonObject err;
     err["type"] = type;
     err["payload"] = QJsonObject{{"msg", msg}};
-    socket.ws->send(QJsonDocument(err).toJson(QJsonDocument::Compact).toStdString());
+    trySend(*socket.ws, QJsonDocument(err).toJson(QJsonDocument::Compact));
     socket.ws->close();
 }
 
@@ -267,10 +274,8 @@ void LocalSignalingServer::sendToClient(const QString &peerId, const QString &me
         return;
     }
 
-    const auto &ws = it->ws;
-    if (ws->isOpen()) {
-        ws->send(message.toStdString());
-    }
+    if (it->ws->isOpen())
+        trySend(*it->ws, message.toUtf8());
 }
 
 // ============================================================================
@@ -364,7 +369,7 @@ void LocalSignalingClient::onWsOpen()
     idMsg["id"] = peerId_;
     if (!secret_.isEmpty())
         idMsg["secret"] = secret_;
-    ws_->send(QJsonDocument(idMsg).toJson(QJsonDocument::Compact).toStdString());
+    trySend(*ws_, QJsonDocument(idMsg).toJson(QJsonDocument::Compact));
 }
 
 void LocalSignalingClient::onWsMessage(const std::string &message)
@@ -451,8 +456,7 @@ void LocalSignalingClient::sendMessage(const QString &type, const QString &targe
     msg["dst"] = targetId;
     msg["payload"] = QJsonObject::fromVariantMap(payload);
 
-    std::string jsonStr = QJsonDocument(msg).toJson(QJsonDocument::Compact).toStdString();
-    ws_->send(jsonStr);
+    trySend(*ws_, QJsonDocument(msg).toJson(QJsonDocument::Compact));
 }
 
 void LocalSignalingClient::sendOffer(const QString &targetId, const QString &sdp)

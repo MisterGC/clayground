@@ -24,6 +24,7 @@
 #include <QQmlEngine>
 #include <QRandomGenerator>
 #include <QRegularExpression>
+#include <QTcpSocket>
 #include <QTemporaryDir>
 #include <QTest>
 #include <algorithm>
@@ -53,6 +54,29 @@ Network {
     function hostAt(code) { _hostAs(code); }
     function speak(node, data) { sendTo(node, data); }
 })";
+
+// Says one thing to a LAN host and is gone before the host has read it. Nothing
+// in here lets the events of this process be handled.
+bool hangUpAfter(quint16 port, const QByteArray& message)
+{
+    QTcpSocket socket;
+    socket.connectToHost(QHostAddress(QHostAddress::LocalHost), port);
+    if (!socket.waitForConnected(5000))
+        return false;
+    socket.write("GET /peerjs HTTP/1.1\r\nHost: 127.0.0.1\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
+                 "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n");
+    if (!socket.waitForReadyRead(5000) || !socket.readAll().contains(" 101 ") || message.size() > 125)
+        return false;
+    // One text frame, masked with zeros
+    socket.write(QByteArray(1, char(0x81)) + char(0x80 | message.size()) + QByteArray(4, '\0') + message);
+    if (!socket.waitForBytesWritten(5000))
+        return false;
+    // Read by the threads of the server, and then its end as well
+    QTest::qSleep(200);
+    socket.abort();
+    QTest::qSleep(300);
+    return true;
+}
 
 // Two of them who pass on what each hears
 const char* kBetween = R"(import QtQml
@@ -97,6 +121,8 @@ private slots:
     void theSessionGoesOnWithoutTheServer();
     void whatTheServerSaysLaterChangesNothing_data();
     void whatTheServerSaysLaterChangesNothing();
+    void whoHangsUpOnTheWiFiEndsNothing_data();
+    void whoHangsUpOnTheWiFiEndsNothing();
     void nobodyIsThereYet();
     void theDigitsAreTaken();
     void theWiFiAsksNobodyOutside_data();
@@ -483,6 +509,43 @@ void TestSessionInternet::whatTheServerSaysLaterChangesNothing()
     const QString before = ben->source().state().value("version").toString();
     write("import QtQuick\nItem { width: 5 }\n");
     anna->share(m_dir->filePath("room/Sandbox.qml"));
+    QTRY_VERIFY_WITH_TIMEOUT(ben->source().state().value("version").toString() != before, 15000);
+}
+
+void TestSessionInternet::whoHangsUpOnTheWiFiEndsNothing_data()
+{
+    QTest::addColumn<QString>("message");
+    QTest::newRow("without the code") << R"({"id":"x","secret":"nonsense"})";
+    QTest::newRow("no message at all") << "nonsense";
+    QTest::newRow("with the code") << R"({"id":"x","secret":"%1"})";
+    QTest::newRow("under the host's name") << R"({"id":"HOST","secret":"%1"})";
+}
+
+void TestSessionInternet::whoHangsUpOnTheWiFiEndsNothing()
+{
+    QFETCH(QString, message);
+    HostSession anna(kCode);
+    anna.setName("Anna");
+    anna.share(m_dir->filePath("room/Sandbox.qml"));
+    QVERIFY(anna.open(m_engine.get()));
+    const auto ben = guest(kCode);
+    QTRY_COMPARE_WITH_TIMEOUT(ben->phase(), GuestSession::Asking, 15000);
+    ben->agree();
+    QTRY_COMPARE_WITH_TIMEOUT(ben->phase(), GuestSession::Inside, 15000);
+
+    // Its port and its secret are in the code of the network
+    const QStringList code = anna.room()->property("net").value<QObject*>()->property("networkId").toString().split('-');
+    QCOMPARE(code.size(), 3);
+    if (message.contains("%1"))
+        message = message.arg(code[2]);
+    QVERIFY(hangUpAfter(quint16(code[1].toUInt(nullptr, 36)), message.toUtf8()));
+    QTest::qWait(500);
+
+    QCOMPARE(ben->phase(), GuestSession::Inside);
+    QVERIFY2(anna.line().contains("Here: Ben"), qPrintable(anna.line()));
+    const QString before = ben->source().state().value("version").toString();
+    write("import QtQuick\nItem { width: 5 }\n");
+    anna.share(m_dir->filePath("room/Sandbox.qml"));
     QTRY_VERIFY_WITH_TIMEOUT(ben->source().state().value("version").toString() != before, 15000);
 }
 
