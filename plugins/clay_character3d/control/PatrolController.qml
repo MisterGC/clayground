@@ -93,7 +93,7 @@ Item {
         \qmlproperty bool PatrolController::enabled
         \brief Whether the controller is active.
     */
-    property bool enabled: true
+    // Item's own: declaring it again makes Qt 6.11 warn about each controller (#801)
 
     /*!
         \qmlproperty int PatrolController::updateInterval
