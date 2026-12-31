@@ -55,6 +55,26 @@ set_tests_properties(canvas3d_poly3dgeometry PROPERTIES
     LABELS "canvas3d;unit"
     ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 
+# Limb3D's skin (#803): closed, never folded, and where its joints are. Tested
+# the same way, for the same reason.
+add_executable(tst_limb3dgeometry
+    tst_limb3dgeometry.cpp
+    ../src/limb3dgeometry.cpp
+)
+set_target_properties(tst_limb3dgeometry PROPERTIES AUTOMOC ON)
+target_include_directories(tst_limb3dgeometry PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../src)
+target_link_libraries(tst_limb3dgeometry PRIVATE
+    Qt6::Core
+    Qt6::Gui
+    Qt6::Qml
+    Qt6::Quick3D
+    Qt6::Test
+)
+add_test(NAME canvas3d_limb3dgeometry COMMAND tst_limb3dgeometry)
+set_tests_properties(canvas3d_limb3dgeometry PROPERTIES
+    LABELS "canvas3d;unit"
+    ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+
 # The one test that actually renders. It guards the attribute contract behind
 # the Poly3D wireframe - that barycentric coordinates smuggled through
 # TangentSemantic arrive in the fragment shader untouched - which no amount of
