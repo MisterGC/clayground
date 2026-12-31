@@ -134,6 +134,7 @@ private slots:
     void whatTheServerSaysLaterChangesNothing();
     void aBrokenMessageChangesNothing_data();
     void aBrokenMessageChangesNothing() { whatTheServerSaysLaterChangesNothing(); }
+    void brokenOffersTakeNoPlaces();
     void aBrokenMessageOnTheWay_data();
     void aBrokenMessageOnTheWay();
     void whoHangsUpOnTheWiFiEndsNothing_data();
@@ -558,6 +559,20 @@ void TestSessionInternet::whatTheServerSaysLaterChangesNothing()
     write("import QtQuick\nItem { width: 5 }\n");
     anna->share(m_dir->filePath("room/Sandbox.qml"));
     QTRY_VERIFY_WITH_TIMEOUT(ben->source().state().value("version").toString() != before, 15000);
+}
+
+// Whoever sends one is dropped, or a handful of them would fill the session
+void TestSessionInternet::brokenOffersTakeNoPlaces()
+{
+    const auto anna = host();
+    QTRY_VERIFY_WITH_TIMEOUT(m_server->has(name()), 10000);
+    const int places = anna->room()->property("net").value<QObject*>()->property("maxNodes").toInt();
+    QVERIFY(places > 1);
+    for (int i = 0; i < 2 * places; ++i)
+        QVERIFY(m_server->pass({{"type", "OFFER"}, {"src", QStringLiteral("stranger-%1").arg(i)}, {"dst", name()},
+                                {"payload", about("OFFER", "nonsense")}}));
+    const auto ben = guest();
+    QTRY_COMPARE_WITH_TIMEOUT(ben->phase(), GuestSession::Asking, 15000);
 }
 
 std::shared_ptr<bool> TestSessionInternet::breakOne(const QString& type, bool toTheHost)

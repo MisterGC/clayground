@@ -142,7 +142,7 @@ if(BUILD_TESTING AND NOT (ANDROID OR IOS OR EMSCRIPTEN))
         # What is no offer, no answer and no candidate, and who hangs up (#833)
         add_test(NAME session_internet_broken COMMAND tst_session_internet aBrokenMessageChangesNothing)
         add_test(NAME session_internet_broken_way COMMAND tst_session_internet
-            aBrokenMessageOnTheWay whoHangsUpOnTheWiFiEndsNothing)
+            brokenOffersTakeNoPlaces aBrokenMessageOnTheWay whoHangsUpOnTheWiFiEndsNothing)
         add_test(NAME session_internet_broken_back COMMAND tst_session_internet aBrokenMessageOnTheWayBack)
         # And through a relay server, which is on this computer as well (#797)
         add_test(NAME session_internet_relay COMMAND tst_session_internet
