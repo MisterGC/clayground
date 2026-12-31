@@ -315,7 +315,11 @@ bool AgentPlace::hasRoom(const Scene& scene) const
         for (const float up : {low, size * 0.4f, size * 0.7f, high})
             if (scene.meets(at + kUp * up, out.normalized(), wide) || scene.meets(at + kUp * up + out, on.normalized(), on.length()))
                 return false;
-        if (isUnder(out) || isUnder(side(i + 0.5f)) || isUnder(out / 2))
+        // So close together that no corner gets far in between two of them
+        for (const float part : {0.f, 0.25f, 0.5f, 0.75f})
+            if (isUnder(side(i + part)))
+                return false;
+        if (isUnder(out / 2))
             return false;
     }
     return true;

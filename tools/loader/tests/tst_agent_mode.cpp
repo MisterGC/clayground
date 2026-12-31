@@ -2114,17 +2114,29 @@ void TestAgentMode::itIsNeverPutIntoAThing()
 {
     QRandomGenerator chance(810);
     const auto any = [&](double from, double to) { return float(from + chance.generateDouble() * (to - from)); };
+    // The corner of a board at its head, between two of the rays that look for one
+    {
+        const QList<Thing> board{{{-76.9f, 105, 152}, {-23.5f, 121, 343.3f}}};
+        AgentPlace::Scene scene;
+        scene.meets = [&](const QVector3D& from, const QVector3D& way, float length) { return meetsOneOf(board, from, way, length); };
+        AgentPlace place;
+        place.at = {-9.5f, 0, 355.5f};
+        QVERIFY(!place.hasRoom(scene));
+        place.at = {0, 0, 366};
+        QVERIFY(place.hasRoom(scene));
+    }
     int stood = 0;
     for (int room = 0; room < 1500; ++room) {
         QList<Thing> things{{{-1000, -10, -1000}, {1000, 0, 1000}}};
         for (int i = 0; i < 12; ++i) {
-            const QVector3D low(any(-500, 500), chance.bounded(3) ? 0 : any(0, 150), any(-500, 500));
-            things << Thing{low, low + QVector3D(any(10, 200), any(10, 250), any(10, 200))};
+            // In braces they are made in this order, whoever compiles it
+            const QVector3D low{any(-500, 500), chance.bounded(3) ? 0 : any(0, 150), any(-500, 500)};
+            things << Thing{low, low + QVector3D{any(10, 200), any(10, 250), any(10, 200)}};
         }
         AgentPlace::Scene scene;
         scene.meets = [&](const QVector3D& from, const QVector3D& way, float length) { return meetsOneOf(things, from, way, length); };
         AgentPlace now;
-        const QVector3D hand(0, any(60, 300), any(-600, 600));
+        const QVector3D hand{0, any(60, 300), any(-600, 600)};
         // A hand in a thing sees only what is outside of it
         if (std::any_of(things.cbegin(), things.cend(), [&](const Thing& thing) {
                 return hand.x() > thing.low.x() && hand.y() > thing.low.y() && hand.z() > thing.low.z() && hand.x() < thing.high.x()
@@ -2132,7 +2144,7 @@ void TestAgentMode::itIsNeverPutIntoAThing()
             }))
             continue;
         for (int i = 0; i < 100; ++i) {
-            const auto place = now.pointedAt({hand, QVector3D(any(-600, 600), any(-50, 250), any(-600, 600)) - hand}, 2000, scene, false);
+            const auto place = now.pointedAt({hand, QVector3D{any(-600, 600), any(-50, 250), any(-600, 600)} - hand}, 2000, scene, false);
             if (!place)
                 continue;
             ++stood;
