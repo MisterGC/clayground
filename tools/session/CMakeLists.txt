@@ -139,6 +139,11 @@ if(BUILD_TESTING AND NOT (ANDROID OR IOS OR EMSCRIPTEN))
         add_test(NAME session_internet_trouble COMMAND tst_session_internet
             theServerIsGoneAndBack theSessionGoesOnWithoutTheServer nobodyIsThereYet theDigitsAreTaken)
         add_test(NAME session_internet_later COMMAND tst_session_internet whatTheServerSaysLaterChangesNothing)
+        # What is no offer, no answer and no candidate, and who hangs up (#833)
+        add_test(NAME session_internet_broken COMMAND tst_session_internet aBrokenMessageChangesNothing)
+        add_test(NAME session_internet_broken_way COMMAND tst_session_internet
+            brokenOffersTakeNoPlaces aBrokenMessageOnTheWay whoHangsUpOnTheWiFiEndsNothing)
+        add_test(NAME session_internet_broken_back COMMAND tst_session_internet aBrokenMessageOnTheWayBack)
         # And through a relay server, which is on this computer as well (#797)
         add_test(NAME session_internet_relay COMMAND tst_session_internet
             aRelayGetsThemThrough theLoginStaysWithTheHost)
@@ -147,6 +152,7 @@ if(BUILD_TESTING AND NOT (ANDROID OR IOS OR EMSCRIPTEN))
         # A connection that is gone for a while, both ways (#325)
         add_test(NAME session_internet_away COMMAND tst_session_internet whoDropsOutComesBack)
         set_tests_properties(session_internet session_internet_cheated session_internet_trouble session_internet_later
+                             session_internet_broken session_internet_broken_way session_internet_broken_back
                              session_internet_relay session_internet_relay_other
                              session_internet_away PROPERTIES
             LABELS "network;integration;tools;plugins/clay_network"

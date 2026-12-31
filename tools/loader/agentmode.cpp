@@ -203,12 +203,12 @@ void AgentMode::ask(const QByteArray& wav, const QJsonValue& pointsAt)
 {
     const QString name = m_loader->sessionName();
     m_heard = false;
-    // The place is for the character and not for the service
-    QJsonValue thing = pointsAt;
-    m_asked = ClayScene::takePlace(thing);
-    m_askedName = thing["name"].toString();
+    m_asked = ClayScene::placeOf(pointsAt);
+    m_askedName = pointsAt["name"].toString();
     m_talk.setThings(m_presence->things());
-    m_talk.ask(wav, name.isEmpty() ? Session::ownName() : name, thing);
+    const auto look = asker().look;
+    m_talk.ask(wav, name.isEmpty() ? Session::ownName() : name, pointsAt,
+               look ? ClayScene::placeList(look->eyes) : QJsonValue());
 }
 
 void AgentMode::hear(const QByteArray& wav, const QString& pointsTo)
@@ -314,7 +314,8 @@ QJsonValue AgentMode::pointsAt() const
     auto* scene = qobject_cast<QQuickWidget*>(QApplication::widgetAt(place));
     if (!scene || !scene->rootObject() || scene->rootObject() != m_container->rootObject())
         return {};
-    return ClayScene::pointedAt(scene->rootObject(), scene->mapFromGlobal(QPointF(place)));
+    return ClayScene::pointedAt(scene->rootObject(), scene->mapFromGlobal(QPointF(place)),
+                                [scene] { scene->grabFramebuffer(); });
 }
 
 bool AgentMode::answers() const

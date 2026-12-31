@@ -39,6 +39,8 @@ clay_plugin( Canvas3D
         src/perfregistry.h
         src/poly3dgeometry.cpp
         src/poly3dgeometry.h
+        src/limb3dgeometry.cpp
+        src/limb3dgeometry.h
         src/line3dinstancing.cpp
         src/line3dinstancing.h
         src/linebatchgeometry.cpp
@@ -93,6 +95,7 @@ clay_plugin( Canvas3D
         OrbitInput3D.qml
         Label3DRegistry.qml
         LabelBatch3D.qml
+        Limb3D.qml
         PathLabel3D.qml
         Line3D.qml
         LineBatch3D.qml

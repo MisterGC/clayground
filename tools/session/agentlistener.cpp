@@ -345,5 +345,6 @@ QJsonValue pointedByLaser(const QObject* stage)
         thing = laser->property("item").value<QObject*>();
     // It meets something, whatever it is
     return ClayScene::withPlace(thing ? ClayScene::pointedAt(thing) : QJsonValue(QJsonObject()),
-                                laser->property("position").value<QVector3D>());
+                                laser->property("position").value<QVector3D>(),
+                                laser->property("normal").value<QVector3D>());
 }

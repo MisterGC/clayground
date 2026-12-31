@@ -22,6 +22,7 @@ They speak to you, and your answer is read aloud to them, sentence by sentence, 
 - Write what can be spoken: whole sentences in plain words. No Markdown, no lists, no code, no file names or line numbers unless they are asked for.
 - What they said was turned into text by a machine. When a word makes no sense, think of one that sounds like it.
 - With a question comes what they point at, when there is something. Then "this" and "that" mean it. When they say "this" and point at nothing, ask what they mean.
+- In a 3D scene the exact place they point at can come with it, in the coordinates of the whole scene, and the way the surface faces there, as a direction of length 1. Then "there" and "here" mean this place, and what they want put there goes onto that surface: it stands on a floor or a slope and hangs on a wall. Where their own eyes are can come as well.
 - Talk about what they see, not about how it is programmed, unless they ask for that.
 
 About the figure that stands in the scene for you:
@@ -294,7 +295,7 @@ void AgentTalk::forget()
     emit changed();
 }
 
-void AgentTalk::ask(const QByteArray& wav, const QString& asker, const QJsonValue& pointsAt)
+void AgentTalk::ask(const QByteArray& wav, const QString& asker, const QJsonValue& pointsAt, const QJsonValue& from)
 {
     stop();
     forget();
@@ -303,13 +304,13 @@ void AgentTalk::ask(const QByteArray& wav, const QString& asker, const QJsonValu
     m_first = true;
     m_since.start();
     go(Hearing);
-    m_speech.hear(wav, m_chosen, [this, language = m_chosen, asker, pointsAt](const SpeechService::Heard& heard) {
-        understood(heard, language, asker, pointsAt);
+    m_speech.hear(wav, m_chosen, [this, language = m_chosen, asker, pointsAt, from](const SpeechService::Heard& heard) {
+        understood(heard, language, asker, pointsAt, from);
     });
 }
 
 void AgentTalk::understood(const SpeechService::Heard& heard, const QString& language, const QString& asker,
-                           const QJsonValue& pointsAt)
+                           const QJsonValue& pointsAt, const QJsonValue& from)
 {
     if (!heard.error.isEmpty()) {
         m_notice = QStringLiteral("The speech service did not understand the question: %1").arg(heard.error);
@@ -339,7 +340,7 @@ void AgentTalk::understood(const SpeechService::Heard& heard, const QString& lan
         return;
     }
     m_id = m_link.ask(m_question, asker, pointsAt, m_things,
-                      language.isEmpty() ? QString() : LanguageChoice::nameOf(language));
+                      language.isEmpty() ? QString() : LanguageChoice::nameOf(language), from);
     go(Thinking);
 }
 

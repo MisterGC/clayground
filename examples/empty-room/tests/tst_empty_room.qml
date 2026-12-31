@@ -7,7 +7,9 @@
 
 import QtQuick
 import QtQuick3D
+import QtQuick3D.Helpers
 import QtTest
+import Clayground.Canvas3D
 import Clayground.Common
 import Clayground.Sound
 import Clayground.Text
@@ -221,8 +223,10 @@ Item {
             wait(300);
             // "pickable: true on every Model", and somebody will copy it
             const look = node => {
-                if (node instanceof Model && node.source.toString().startsWith("#"))
+                if (node instanceof Model && (node.source.toString().startsWith("#") || node.geometry instanceof ProceduralMesh || node.joints))
                     verify(node.pickable, data.tag + ": " + node.source + " " + node.objectName);
+                if (node instanceof Limb3D)
+                    verify(node.triangles > 0, node.objectName);
                 if (node instanceof Sound3D) {
                     compare(node.error, "");
                     compare(node.sounding, node.on, "what goes on and on has begun by itself");
@@ -234,11 +238,75 @@ Item {
             part.destroy();
             wait(0);
         }
+        // The numbers of a question put into the example, for a floor, slopes and a wall
+        function test_what_lies_on_a_surface_faces_as_it_does_data() {
+            return [[0, 1, 0], [0, 0.89443, 0.44721], [-0.6, 0.8, 0], [0.57735, 0.57735, -0.57735], [1, 0, 0]].map(n => ({ tag: n.join(" "), n: n }));
+        }
+        function test_what_lies_on_a_surface_faces_as_it_does(data) {
+            const code = examples().find(c => c.includes("Pond")).replace("vector3d(0, 0.89443, 0.44721)", "vector3d(" + data.n.join(", ") + ")");
+            const pond = Qt.createQmlObject(code, room([]), Qt.resolvedUrl("../parts/Example.qml")), n = Qt.vector3d(...data.n);
+            compare(pond.n, n);
+            verify(pond.up.minus(n).length() < 0.001, pond.up);
+            verify(pond.position.minus(Qt.vector3d(120, 43, -40)).minus(n.times(1.5)).length() < 0.001);
+            // And the front of what hangs on a wall
+            pond.rotation = Qt.quaternion(1, 0, 0, 0);
+            pond.eulerRotation.y = Math.atan2(n.x, n.z) * 180 / Math.PI;
+            if (n.y === 0) verify(pond.forward.plus(n).length() < 0.001, pond.forward);
+            pond.destroy();
+            wait(0);
+        }
         function test_there_is_an_example_for_everything() {
             const all = examples().join("\n");
             for (const what of ["#Cube", "#Sphere", "#Cylinder", "#Cone", "Box3D", "Poly3D", "Line3D", "Sign", "NumberAnimation",
-                                "FrameAnimation", "DynamicRigidBody", "PushButton", "Toggle", "Slide", "Carry", "Sound3D", "Gauge", "Plot2D"])
+                                "FrameAnimation", "DynamicRigidBody", "PushButton", "Toggle", "Slide", "Carry", "Sound3D", "Gauge", "Plot2D",
+                                "Limb3D", "ProceduralMesh"])
                 verify(all.includes(what + (what[0] === "#" ? '"' : " ")), what);
+        }
+
+        // The example an animal is copied from (#803): its soles are level and on the
+        // floor within a centimetre, and it goes as far as its feet push
+        function test_the_dog_walks_on_the_floor() {
+            const dog = Qt.createQmlObject(examples().find(c => c.includes('"Dog"')), room([]), Qt.resolvedUrl("../parts/Dog.qml"));
+            const legs = ["Left front leg", "Right front leg", "Left hind leg", "Right hind leg"].map(name => find(dog, name));
+            const sole = leg => leg.mapPositionToScene(leg.joints[3]);
+            const head = find(dog, "Head"), nose = find(dog, "Nose");
+            for (let phase = 0; phase < 7; phase += 0.1) {
+                dog.phase = phase;
+                const before = legs.map(sole);
+                dog.phase = phase + 0.01;
+                const after = legs.map(sole), stands = legs.filter(leg => leg.knee === 0);
+                verify(stands.length >= 2, "two on the floor at " + phase);
+                legs.forEach((leg, i) => {
+                    verify(after[i].y > -1, leg.objectName + " is in the floor at " + phase + ": " + after[i].y);
+                    verify(Qt.vector3d(0, 1, 0).minus(leg.turns[3].times(Qt.vector3d(0, 1, 0))).length() < 0.001, "level");
+                    if (!stands.includes(leg)) return;
+                    verify(after[i].y < 1, leg.objectName + " is over the floor at " + phase + ": " + after[i].y);
+                });
+                fuzzyCompare(nose.position.z, head.joints[4].z + 5, 0.001);
+            }
+            // Over a whole step it goes as far as its foot goes back below it
+            dog.phase = Math.PI / 2;
+            const foot = legs[0].joints[3].z, gone = dog.gone;
+            dog.phase = Math.PI * 3 / 2;
+            fuzzyCompare(dog.gone - gone, foot - legs[0].joints[3].z, 1);
+            verify(dog.gone - gone > 30);
+            dog.destroy();
+            wait(0);
+        }
+
+        // Its front is where the light and the eye expect it, or it is not seen
+        function test_a_computed_surface_shows_its_front() {
+            const hills = Qt.createQmlObject(examples().find(c => c.includes("Hillside")), room([]), Qt.resolvedUrl("../parts/Hills.qml"));
+            const mesh = find(hills, "Hillside").geometry.mesh;
+            compare(mesh.positions.length, 41 * 41);
+            compare(mesh.indexes.length, 40 * 40 * 6);
+            for (let t = 0; t < mesh.indexes.length; t += 3) {
+                const [a, b, c] = [0, 1, 2].map(k => mesh.positions[mesh.indexes[t + k]]);
+                const front = b.minus(a).crossProduct(c.minus(a));
+                verify(front.y > 0 && front.dotProduct(mesh.normals[mesh.indexes[t]]) > 0, "triangle " + t / 3);
+            }
+            hills.destroy();
+            wait(0);
         }
 
         function test_what_falls_lands_on_the_floor() {

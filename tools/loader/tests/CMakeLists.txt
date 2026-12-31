@@ -335,8 +335,10 @@ if(TARGET clayagent_scripted)
     # Pictures for the agent (#798): what is in them, and that nobody sees them taken
     add_test(NAME loader_agent_pictures COMMAND tst_agent_mode onScreenAPictureFromAPlace onScreenTheirOwnViewStays
         onScreenWhatAHeadsetSees onScreenATextureIsRead aPictureAfterAChange)
+    # And the exact place they point at (#800), which needs what was drawn as well
+    add_test(NAME loader_agent_place COMMAND tst_agent_mode onScreenThePlaceTheyPointAt)
     add_test(NAME loader_agent_pictures_opengl COMMAND tst_agent_mode onScreenATextureIsRead)
-    set_tests_properties(loader_agent_pictures loader_agent_pictures_opengl PROPERTIES
+    set_tests_properties(loader_agent_pictures loader_agent_place loader_agent_pictures_opengl PROPERTIES
         LABELS "integration;render;tools/agent"
         ENVIRONMENT "CLAY_SOUND_MUTE=1;QT_DISABLE_SHADER_DISK_CACHE=1"
         PROCESSORS 2

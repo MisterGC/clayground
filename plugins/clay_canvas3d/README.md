@@ -3,9 +3,9 @@
 ## Overview
 
 The Canvas3D plugin provides components for creating 3D visualizations in
-Clayground applications. It offers primitives for 3D boxes, areas, lines, and
-voxel-based structures with support for custom edge rendering, toon shading,
-and efficient batch rendering.
+Clayground applications. It offers primitives for 3D boxes, areas, limbs that
+bend, lines, and voxel-based structures with support for custom edge
+rendering, toon shading, and efficient batch rendering.
 
 ## Getting Started
 
@@ -202,6 +202,55 @@ hover or selection state costs one rebuild rather than one per toggle.
 One `Poly3D` is one `Model` and one draw call — sized for tens of areas, not
 thousands. It is the rich end of the family, the way `Label3D` is next to
 `LabelBatch3D`; there is no batched sibling yet.
+
+
+### Limb3D
+
+A body along a line that gets thicker and thinner on the way and bends at its
+points: a trunk, a leg, a tail, a branch, or the back of an animal from its
+chest to its hips. It is one smooth, closed skin, so nothing gapes where it
+bends.
+
+```qml
+Limb3D {
+    // hip, knee, ankle, sole
+    points: [Qt.vector3d(0, 80, 0), Qt.vector3d(0, 42, 2),
+             Qt.vector3d(0, 8, 0), Qt.vector3d(0, 0, 0)]
+    radii: [18, 11, 8, 10]                          // one for each point
+    flatEnd: true                                   // it stands on the floor
+    bend: [Qt.vector3d(-20, 0, 0), Qt.vector3d(35, 0, 0)]
+    color: "#8d939b"
+}
+```
+
+- **`points`** is the line at rest. It goes smoothly through all of them; put
+  one wherever it is to bend.
+- **`radii`** is how thick it is at each, from the middle to the skin.
+- **`bend`** turns everything after a point around that point, in degrees, as
+  the `eulerRotation` of nested nodes would. Bind it to whatever moves the
+  limb. Its length stays as it is.
+- **Ends** are round and reach beyond the point by about its radius, or are cut
+  off at the point with `flatStart` and `flatEnd`.
+- **`joints`** and **`turns`** say where the points are now and how far the limb
+  is turned there: the `position` and `rotation` for an eye, a claw or what a
+  trunk holds, as a child of the limb.
+- **Flat things**, such as ears and fins, are a limb with a `scale`:
+  `scale.z: 0.3`.
+
+Limbs of one colour that begin inside each other look like one body. `LimbDemo`
+in the plugin's demo has a whole animal of them.
+
+On the inside of a bend the skin is pressed together, as in the hollow of a
+knee. It is not folded up to about 110 degrees at one point, when the sections
+are longer than they are thick. Limbs do not know of each other, and a limb
+that is rolled up goes through itself.
+
+What is picked is the shape you see, bent as it is, because the mesh is made
+anew on the CPU whenever something changes. A limb of five points has 992
+triangles and takes about 0.03 ms on an Apple M5 Max. `corners` (16 around)
+and `rings` (6 between two points) make it finer or cheaper, and `triangles`
+says how many it has. One limb is one draw call: it is for the animals of a
+scene and not for a forest.
 
 
 ### Lines

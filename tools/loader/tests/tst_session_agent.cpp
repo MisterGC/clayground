@@ -633,13 +633,26 @@ void TestSessionAgent::theQuestionSaysWhatTheHeadsetPointsAt()
     // One without a name
     m_headset->tell("point wall");
     askFromHeadset(2);
-    QCOMPARE(told(), QJsonValue(QJsonObject{{"kind", "Model"}, {"source", "Sandbox.qml"}}));
+    QCOMPARE(told()["kind"].toString(), "Model");
+    QCOMPARE(told()["source"].toString(), "Sandbox.qml");
+    QVERIFY(!told().toObject().contains("name"));
+    // Where on it, 200 from their hand, which way it faces, and where their eyes are (#800)
+    const auto place = [](const QJsonValue& from) { return AgentPoses::place(from.toVariant()).value_or(QVector3D()); };
+    const auto theirs = [&] { return place(m_agent->heardOf("ask").last().value("from")); };
+    const auto isExact = [&] {
+        const QVector3D way = place(told()["at"]) - theirs();
+        return told()["normal"] == QJsonValue(QJsonArray{0, 0, 1}) && qAbs(theirs().y() - 160) < 1
+            && way.length() > 150 && way.length() < 280;
+    };
+    QVERIFY2(isExact(), QJsonDocument(m_agent->heardOf("ask").last()).toJson());
     m_headset->tell("point something");
     askFromHeadset(3);
-    QCOMPARE(told(), QJsonValue(QJsonObject()));
+    QCOMPARE(told().toObject().keys(), QStringList({"at", "normal"}));
+    QVERIFY2(isExact(), QJsonDocument(m_agent->heardOf("ask").last()).toJson());
     m_headset->tell("point nowhere");
     askFromHeadset(4);
     QVERIFY(told().isUndefined());
+    QVERIFY(qAbs(theirs().y() - 160) < 1);
 
     // At the window of the host, in a session as without one
     auto* scene = m_window->findChild<HotReloadContainer*>()->findChild<QQuickWidget*>();

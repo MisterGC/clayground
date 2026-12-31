@@ -1028,7 +1028,12 @@ void ClayNetwork::onSignalingOffer(const QString &fromId, const QString &sdp, co
         // Store the connectionId for use in ANSWER
         const LinkPtr link = peers_[fromId].link;
         link->connectionId = connectionId;
-        peers_[fromId].pc->setRemoteDescription(rtc::Description(sdp.toStdString(), rtc::Description::Type::Offer));
+        try {
+            peers_[fromId].pc->setRemoteDescription(rtc::Description(sdp.toStdString(), rtc::Description::Type::Offer));
+        } catch (const std::exception &e) {
+            brokenMessage(link, "offer", e);
+            return;
+        }
         // One that never gets through does not keep its place (#796)
         QTimer::singleShot(attempt::kJoinerMs, this, [this, link]() {
             const PeerConn *peer = peerOf(link);
@@ -1042,14 +1047,41 @@ void ClayNetwork::onSignalingAnswer(const QString &fromId, const QString &sdp)
 {
     qDebug() << "ClayNetwork: Received answer from" << fromId;
 
-    if (const PeerConn *peer = peerAt(fromId))
+    const PeerConn *peer = peerAt(fromId);
+    if (!peer)
+        return;
+    try {
         peer->pc->setRemoteDescription(rtc::Description(sdp.toStdString(), rtc::Description::Type::Answer));
+    } catch (const std::exception &e) {
+        brokenMessage(peer->link, "answer", e);
+    }
 }
 
 void ClayNetwork::onSignalingCandidate(const QString &fromId, const QString &candidate, const QString &mid)
 {
-    if (const PeerConn *peer = peerAt(fromId))
+    const PeerConn *peer = peerAt(fromId);
+    if (!peer)
+        return;
+    try {
         peer->pc->addRemoteCandidate(rtc::Candidate(candidate.toStdString(), mid.toStdString()));
+    } catch (const std::exception &e) {
+        brokenMessage(peer->link, "candidate", e);
+    }
+}
+
+void ClayNetwork::brokenMessage(LinkPtr link, const char *what, const std::exception &error)
+{
+    qWarning() << "ClayNetwork: Ignoring a broken" << what << "from" << link->address << "-" << error.what();
+    // Whoever is connected needs the server no more, and need not be the one
+    // who said it there
+    const PeerConn *peer = peerOf(link);
+    if (!peer || peer->ready)
+        return;
+    // A host says nothing of it: anybody can send it one
+    if (isHost_)
+        cleanupPeer(link->peer);
+    else
+        peerGone(link->peer, hostloss::connectionLost(), QString());
 }
 
 void ClayNetwork::onSignalingError(const QString &error)
