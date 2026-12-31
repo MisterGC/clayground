@@ -3,6 +3,7 @@
 
 #include <QStringList>
 #include <QVector3D>
+#include <functional>
 #include <optional>
 
 class QObject;
@@ -46,5 +47,9 @@ QObject* cameraOf(QObject* view);
 // there, and takes what is marked first. Not seen are what `engine` did not make
 // and, as nothing can pick it, what is drawn as instances.
 std::optional<QVector3D> seenAt(QQuickItem* view, const QPointF& pixel, const QQmlEngine* engine);
+
+// The same for many pixels at once: the scene is gone through with the first one
+// alone. For as long as nothing changes in it, so not to be kept.
+std::function<std::optional<QVector3D>(const QPointF& pixel)> seenIn(QQuickItem* view, const QQmlEngine* engine);
 
 } // namespace ClayScene

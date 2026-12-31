@@ -7,6 +7,7 @@
 #include <QMatrix4x4>
 #include <QMetaProperty>
 #include <QPointF>
+#include <QPointer>
 #include <QQmlContext>
 #include <QQmlEngine>
 #include <QQmlExpression>
@@ -17,6 +18,8 @@
 #include <cstring>
 #include <functional>
 #include <limits>
+#include <memory>
+#include <utility>
 
 #ifdef CLAY_SCENE_QUICK3D
 #include <QtQuick3D/qquick3dgeometry.h>
@@ -307,51 +310,90 @@ std::optional<QVector3D> middleOf(QObject* scene, const QQmlEngine* engine, cons
     return middle;
 }
 
-std::optional<QVector3D> seenAt(QQuickItem* view, const QPointF& pixel, const QQmlEngine* engine)
+namespace {
+// What is drawn of a scene, gathered once
+class Drawn
 {
-    auto* own = view ? qmlEngine(view) : nullptr;
-    if (!own)
+public:
+    Drawn(QQuickItem* view, const QQmlEngine* engine)
+        : m_view(view)
+        , m_engine(engine)
+    {
+        // Not in the view's context: an id of the sandbox comes before a property of
+        // the view there, and somebody may call something else `scene`
+        if (auto* own = view ? qmlEngine(view) : nullptr)
+            m_context = std::make_unique<QQmlContext>(own->rootContext());
+    }
+    std::optional<QVector3D> at(const QPointF& pixel);
+
+private:
+    QVariant evaluate(const QString& script)
+    {
+        QQmlExpression expression(m_context.get(), m_view, script);
+        const QVariant out = expression.evaluate();
+        if (expression.hasError())
+            qWarning().noquote() << "agent: what is seen in the scene cannot be told -" << expression.error().toString();
+        return out;
+    }
+
+    QPointer<QQuickItem> m_view;
+    const QQmlEngine* m_engine;
+    std::unique_ptr<QQmlContext> m_context;
+    bool m_gathered = false;
+};
+
+std::optional<QVector3D> Drawn::at(const QPointF& pixel)
+{
+    if (!m_view || !m_context)
         return std::nullopt;
-    // Not in the view's context: an id of the sandbox comes before a property of
-    // the view there, and somebody may call something else `scene`
-    QQmlContext context(own->rootContext());
-    // Gathered in JS, as resolve3d() does: a list of objects from here is none of
-    // models for pickSubset. One without a material is there to be picked only.
-    QQmlExpression expression(&context, view, QStringLiteral(
-        "(function(){"
-        "var out = [];"
-        "function walk(n, opacity){"
-        "  for (var i = 0; i < n.children.length && out.length < 20000; ++i) {"
-        "    var c = n.children[i];"
-        "    var o = opacity * (c.opacity === undefined ? 1 : c.opacity);"
-        "    if (!c.visible || o < 0.1) continue;"
-        "    if (c.materials !== undefined && c.materials.length > 0 && !c.instancing) out.push(c);"
-        "    walk(c, o);"
-        "  }"
-        "}"
-        "walk(scene, 1);"
-        "return out.length ? pickSubset(%1, %2, out).map("
-        "  function(r) { return [r.objectHit, r.scenePosition, r.distance]; }) : [];})()")
-        .arg(pixel.x()).arg(pixel.y()));
+    if (!std::exchange(m_gathered, true))
+        // Gathered in JS, as resolve3d() does: a list of objects from here is none of
+        // models for pickSubset. One without a material is there to be picked only.
+        m_context->setContextProperty(QStringLiteral("_clayDrawn"), evaluate(QStringLiteral(
+            "(function(){"
+            "var out = [];"
+            "function walk(n, opacity){"
+            "  for (var i = 0; i < n.children.length && out.length < 20000; ++i) {"
+            "    var c = n.children[i];"
+            "    var o = opacity * (c.opacity === undefined ? 1 : c.opacity);"
+            "    if (!c.visible || o < 0.1) continue;"
+            "    if (c.materials !== undefined && c.materials.length > 0 && !c.instancing) out.push(c);"
+            "    walk(c, o);"
+            "  }"
+            "}"
+            "walk(scene, 1);"
+            "return out;})()")));
     const auto listOf = [](const QVariant& value) {
         return value.metaType() == QMetaType::fromType<QJSValue>() ? value.value<QJSValue>().toVariant().toList()
                                                                    : value.toList();
     };
+    const auto hits = listOf(evaluate(QStringLiteral(
+        "_clayDrawn && _clayDrawn.length ? pickSubset(%1, %2, _clayDrawn).map("
+        "  function(r) { return [r.objectHit, r.scenePosition, r.distance]; }) : []")
+        .arg(pixel.x()).arg(pixel.y())));
     std::optional<QVector3D> nearest;
     double least = 0;
-    const auto hits = listOf(expression.evaluate());
-    if (expression.hasError())
-        qWarning().noquote() << "agent: what is seen in the scene cannot be told -" << expression.error().toString();
     for (const QVariant& hit : hits) {
         const QVariantList met = listOf(hit);
         const auto* thing = met.value(0).value<QObject*>();
         const double distance = met.value(2).toDouble();
-        if (!thing || (qmlEngine(thing) && qmlEngine(thing) != engine) || (nearest && distance >= least))
+        if (!thing || (qmlEngine(thing) && qmlEngine(thing) != m_engine) || (nearest && distance >= least))
             continue;
         least = distance;
         nearest = met.value(1).value<QVector3D>();
     }
     return nearest;
+}
+} // namespace
+
+std::optional<QVector3D> seenAt(QQuickItem* view, const QPointF& pixel, const QQmlEngine* engine)
+{
+    return Drawn(view, engine).at(pixel);
+}
+
+std::function<std::optional<QVector3D>(const QPointF&)> seenIn(QQuickItem* view, const QQmlEngine* engine)
+{
+    return [drawn = std::make_shared<Drawn>(view, engine)](const QPointF& pixel) { return drawn->at(pixel); };
 }
 
 QObject* cameraOf(QObject* view)
