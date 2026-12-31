@@ -182,3 +182,21 @@ foreach(_api native opengl)
         ENVIRONMENT "QT_DISABLE_SHADER_DISK_CACHE=1")
 endforeach()
 set_property(TEST canvas3d_limb3d_render_opengl APPEND PROPERTY ENVIRONMENT "QSG_RHI_BACKEND=opengl")
+
+# Lines that pass the camera (#806): how wide they are in the picture and where
+# their dashes lie. It takes the built module as the two tests above do, and
+# OpenGL as well, whose clip space begins elsewhere.
+add_executable(tst_linebatch_render tst_linebatch_render.cpp)
+set_target_properties(tst_linebatch_render PROPERTIES AUTOMOC ON)
+target_compile_definitions(tst_linebatch_render PRIVATE
+    QML_IMPORT_DIR="${CMAKE_BINARY_DIR}/bin/qml")
+target_link_libraries(tst_linebatch_render PRIVATE
+    Qt6::Core Qt6::Gui Qt6::GuiPrivate Qt6::Qml Qt6::Quick Qt6::Test)
+add_dependencies(tst_linebatch_render clay_qml_modules)
+foreach(_api native opengl)
+    add_test(NAME canvas3d_linebatch_render_${_api} COMMAND tst_linebatch_render)
+    set_tests_properties(canvas3d_linebatch_render_${_api} PROPERTIES
+        LABELS "canvas3d;render"
+        ENVIRONMENT "QT_DISABLE_SHADER_DISK_CACHE=1")
+endforeach()
+set_property(TEST canvas3d_linebatch_render_opengl APPEND PROPERTY ENVIRONMENT "QSG_RHI_BACKEND=opengl")
