@@ -5,6 +5,7 @@
 // it, services that follow a script, a file in place of the microphone and
 // playback at volume 0. Nobody is recorded, nothing is heard, no model runs.
 
+#include "agentcarry.h"
 #include "agentglide.h"
 #include "agentmode.h"
 #include "agentpicture.h"
@@ -41,6 +42,7 @@
 #include <QQmlListReference>
 #include <QQuickItem>
 #include <QQuickWidget>
+#include <QRandomGenerator>
 #include <QRegularExpression>
 #include <QScrollArea>
 #include <QScrollBar>
@@ -200,6 +202,11 @@ private slots:
     void itGoesAroundThem_data();
     void itGoesAroundThem();
     void itTurnsBackBehindThem();
+    void whereItIsPutDown_data();
+    void whereItIsPutDown();
+    void itIsNeverPutIntoAThing();
+    void whatIsSeenIsInItsWayAsWell();
+    void itFollowsTheHand();
     void atTheEdgeOfThePicture_data();
     void atTheEdgeOfThePicture();
     void whatIsNotMarkedIsInTheWayAsWell_data();
@@ -2020,6 +2027,158 @@ void TestAgentMode::itDoesNotStandOnATableThatIsNotMarked()
         const QString at = QStringLiteral("%1 %2 %3").arg(place.at.x()).arg(place.at.y()).arg(place.at.z());
         QVERIFY2(std::abs(place.at.y()) < 1, qPrintable(at));
         QVERIFY2(place.at.x() < 10 || place.at.x() > 190 || place.at.z() < 60 || place.at.z() > 200, qPrintable(at));
+    }
+}
+
+void TestAgentMode::whereItIsPutDown_data()
+{
+    // It stands at 80, 0, -220, and somebody points from 0, 120, 0
+    QTest::addColumn<QList<Thing>>("things");
+    QTest::addColumn<QVector3D>("pointed");
+    QTest::addColumn<bool>("room");
+    QTest::addColumn<QVector3D>("at");
+    const Thing floor{{-2000, -10, -2000}, {2000, 0, 2000}};
+    const Thing table{{100, 70, -350}, {260, 75, -260}}, block{{100, 0, -350}, {260, 75, -260}};
+    const Thing wall{{-2000, 0, -520}, {2000, 300, -500}};
+    const QVector3D none;
+    QTest::newRow("the floor") << QList{floor} << QVector3D(-150, 0, -300) << true << QVector3D(-150, 0, -300);
+    QTest::newRow("a table") << QList{floor, table} << QVector3D(180, 75, -300) << true << QVector3D(180, 75, -300);
+    QTest::newRow("the side of a block") << QList{floor, block} << QVector3D(180, 30, -260) << true << QVector3D(163.6f, 0, -236.4f);
+    QTest::newRow("beside a thing on a table") << QList{floor, table, Thing{{190, 75, -350}, {260, 110, -260}}} << QVector3D(178, 75, -300) << true << QVector3D(163.6f, 75, -276);
+    QTest::newRow("a table with things all over it") << QList{floor, Thing{{100, 0, -2000}, {260, 75, 2000}}, Thing{{190, 75, -2000}, {260, 110, 2000}}, Thing{{100, 75, -2000}, {165, 110, 2000}}} << QVector3D(178, 75, -300) << true << QVector3D(71.3f, 0, -120.1f);
+    QTest::newRow("under a table") << QList{floor, table} << QVector3D(180, 0, -330) << false << none;
+    QTest::newRow("under a lamp") << QList{floor, Thing{{-200, 110, -350}, {-100, 115, -250}}} << QVector3D(-150, 0, -300) << false << none;
+    QTest::newRow("under a high lamp") << QList{floor, Thing{{-200, 126, -350}, {-100, 130, -250}}} << QVector3D(-150, 0, -300) << true << QVector3D(-150, 0, -300);
+    QTest::newRow("a wall") << QList{floor, wall} << QVector3D(0, 100, -500) << true << QVector3D(0, 0, -471.9f);
+    // 28 from it along the way is too near there
+    QTest::newRow("a wall from the side") << QList{floor, wall} << QVector3D(600, 100, -500) << true << QVector3D(556.6f, 0, -463.8f);
+    QTest::newRow("a wall that alone is marked") << QList{wall} << QVector3D(0, 100, -500) << true << QVector3D(0, 0, -471.9f);
+    QTest::newRow("a step") << QList{floor, Thing{{-500, 0, -500}, {0, 18, -200}}} << QVector3D(-150, 18, -300) << true << QVector3D(-150, 18, -300);
+    QTest::newRow("beyond the edge of the floor") << QList{Thing{{-200, -10, -400}, {200, 0, 200}}} << QVector3D(0, 0, -900) << false << none;
+    QTest::newRow("where no ground is marked") << QList<Thing>{} << QVector3D(-150, 0, -300) << true << QVector3D(-150, 0, -300);
+    QTest::newRow("the sky") << QList{floor} << QVector3D(0, 200, -300) << false << none;
+    QTest::newRow("almost level") << QList{floor} << QVector3D(0, 0, -1990) << false << none;
+}
+
+void TestAgentMode::whereItIsPutDown()
+{
+    QFETCH(QList<Thing>, things);
+    QFETCH(QVector3D, pointed);
+    QFETCH(bool, room);
+    QFETCH(QVector3D, at);
+    AgentPlace::Scene scene;
+    scene.meets = [=](const QVector3D& from, const QVector3D& way, float length) { return meetsOneOf(things, from, way, length); };
+    AgentPlace before;
+    before.at = {80, 0, -220};
+    const QVector3D hand(0, 120, 0);
+    const auto place = before.pointedAt({hand, pointed - hand}, 1900, scene, false);
+    QCOMPARE(place.has_value(), room);
+    if (!place)
+        return;
+    // A finger's width before what it is pointed at
+    QVERIFY2((place->at - at).length() < 3, qPrintable(QDebug::toString(place->at)));
+    QCOMPARE(place->size, before.size);
+    const float yaw = qDegreesToRadians(place->yaw);
+    const QVector3D to = QVector3D(hand.x() - place->at.x(), 0, hand.z() - place->at.z()).normalized();
+    QVERIFY(QVector3D::dotProduct(QVector3D(std::sin(yaw), 0, std::cos(yaw)), to) > 0.999f);
+}
+
+void TestAgentMode::itIsNeverPutIntoAThing()
+{
+    QRandomGenerator chance(810);
+    const auto any = [&](double from, double to) { return float(from + chance.generateDouble() * (to - from)); };
+    int stood = 0;
+    for (int room = 0; room < 1500; ++room) {
+        QList<Thing> things{{{-1000, -10, -1000}, {1000, 0, 1000}}};
+        for (int i = 0; i < 12; ++i) {
+            const QVector3D low(any(-500, 500), chance.bounded(3) ? 0 : any(0, 150), any(-500, 500));
+            things << Thing{low, low + QVector3D(any(10, 200), any(10, 250), any(10, 200))};
+        }
+        AgentPlace::Scene scene;
+        scene.meets = [&](const QVector3D& from, const QVector3D& way, float length) { return meetsOneOf(things, from, way, length); };
+        AgentPlace now;
+        const QVector3D hand(0, any(60, 300), any(-600, 600));
+        // A hand in a thing sees only what is outside of it
+        if (std::any_of(things.cbegin(), things.cend(), [&](const Thing& thing) {
+                return hand.x() > thing.low.x() && hand.y() > thing.low.y() && hand.z() > thing.low.z() && hand.x() < thing.high.x()
+                    && hand.y() < thing.high.y() && hand.z() < thing.high.z();
+            }))
+            continue;
+        for (int i = 0; i < 100; ++i) {
+            const auto place = now.pointedAt({hand, QVector3D(any(-600, 600), any(-50, 250), any(-600, 600)) - hand}, 2000, scene, false);
+            if (!place)
+                continue;
+            ++stood;
+            bool stands = false;
+            for (const Thing& thing : std::as_const(things)) {
+                const float dx = qMax(0.f, qMax(thing.low.x() - place->at.x(), place->at.x() - thing.high.x()));
+                const float dz = qMax(0.f, qMax(thing.low.z() - place->at.z(), place->at.z() - thing.high.z()));
+                const bool beside = std::hypot(dx, dz) > place->size * 0.15f;
+                const QString said = QStringLiteral("room %1: %2 %3 %4 in %5 %6 %7 to %8 %9 %10").arg(room).arg(place->at.x())
+                    .arg(place->at.y()).arg(place->at.z()).arg(thing.low.x()).arg(thing.low.y()).arg(thing.low.z())
+                    .arg(thing.high.x()).arg(thing.high.y()).arg(thing.high.z());
+                QVERIFY2(beside || thing.high.y() < place->at.y() + place->size * 0.11f || thing.low.y() > place->at.y() + place->size * 0.97f,
+                         qPrintable(said));
+                stands = stands || (dx == 0 && dz == 0 && std::abs(thing.high.y() - place->at.y()) < 0.1f);
+            }
+            QVERIFY(stands);
+            now = *place;
+        }
+    }
+    QVERIFY2(stood > 25000, qPrintable(QString::number(stood)));
+}
+
+// At a window also what is not marked: a floor, a table and a wall
+void TestAgentMode::whatIsSeenIsInItsWayAsWell()
+{
+    const QVector3D eye(0, 400, 400);
+    const QList<Thing> things{{{-2000, -10, -2000}, {2000, 0, 2000}}, {{10, 0, 60}, {190, 75, 200}}, {{-2000, 0, -320}, {2000, 300, -300}}};
+    for (const bool marked : {false, true}) {
+        auto scene = through(eye, 35);
+        scene.meets = [=](const QVector3D& from, const QVector3D& way, float length) {
+            return marked ? meetsOneOf(things.mid(0, 1), from, way, length) : std::nullopt;
+        };
+        scene.seen = [=, from = scene.fromPicture](const QPointF& pixel) {
+            return meetsOneOf(things, eye, (from(pixel, 1000) - eye).normalized(), 1e5f);
+        };
+        AgentPlace now;
+        now.at = {-200, 0, 0};
+        const auto put = [&](const QVector3D& there) { return now.pointedAt({eye, there - eye}, 2000, scene, true); };
+        const auto free = put({-100, 0, 100});
+        QVERIFY(free && (free->at - QVector3D(-100, 0, 100)).length() < 5);
+        const auto onTable = put({100, 75, 130});
+        QVERIFY2(onTable && (onTable->at - QVector3D(100, 75, 130)).length() < 5, qPrintable(onTable ? QDebug::toString(onTable->at) : "none"));
+        const auto beforeWall = put({-100, 60, -300});
+        QVERIFY2(beforeWall && std::abs(beforeWall->at.y()) < 5 && beforeWall->at.z() > -300 + 20 && beforeWall->at.z() < -200,
+                 qPrintable(beforeWall ? QDebug::toString(beforeWall->at) : "none"));
+    }
+}
+
+void TestAgentMode::itFollowsTheHand()
+{
+    AgentPlace place;
+    place.at = {0, 0, -230};
+    const QVector3D hand(0, 120, 0);
+    const auto along = [](float down) { return QVector3D(0, -std::sin(qDegreesToRadians(down)), -std::cos(qDegreesToRadians(down))); };
+    // By its chest, its head, over its head from close by, and its feet
+    for (const float taken : {12.f, -1.f, 27.f}) {
+        AgentCarry carry;
+        carry.begin(place, {hand, along(taken)});
+        const auto lands = [&](float down) {
+            const auto put = place.pointedAt(carry.aim({hand, along(down)}), 1e5f, {}, false);
+            return put ? -put->at.z() : 1e6f;
+        };
+        // It does not jump
+        QVERIFY2(std::abs(lands(taken) - 230) < 1 && std::abs(lands(taken + 0.5f) - 230) < 12, qPrintable(QString::number(lands(taken + 0.5f))));
+        // The hand goes down and it comes nearer, all the way
+        float last = lands(taken);
+        for (float down = taken + 1; down < 80; ++down) {
+            QVERIFY2(lands(down) < last, qPrintable(QStringLiteral("%1 taken, %2 down: %3 after %4").arg(taken).arg(down).arg(lands(down)).arg(last)));
+            last = lands(down);
+        }
+        // And stands where it is pointed at in the end
+        QVERIFY(std::abs(lands(70) - 120 / std::tan(qDegreesToRadians(70.f))) < 1);
+        QVERIFY(carry.reach() > 1900);
     }
 }
 

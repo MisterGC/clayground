@@ -50,6 +50,8 @@ add_executable(tst_annotations
     ../mainwindow.h
     ../agentmode.cpp
     ../agentmode.h
+    ../agentcarry.cpp
+    ../agentcarry.h
     ../agentglide.cpp
     ../agentglide.h
     ../agentpicture.cpp
@@ -136,6 +138,8 @@ add_executable(tst_loader_session
     ../mainwindow.h
     ../agentmode.cpp
     ../agentmode.h
+    ../agentcarry.cpp
+    ../agentcarry.h
     ../agentglide.cpp
     ../agentglide.h
     ../agentpicture.cpp
@@ -244,6 +248,8 @@ if(TARGET clayagent_scripted)
         tst_agent_mode.cpp
         ../agentmode.cpp
         ../agentmode.h
+        ../agentcarry.cpp
+        ../agentcarry.h
         ../agentglide.cpp
         ../agentglide.h
         ../agentpicture.cpp
@@ -450,6 +456,8 @@ find_package(Qt6 COMPONENTS Quick3D QUIET)
 if(TARGET Qt6::Quick3D)
     add_executable(tst_xrpicture
         tst_xrpicture.cpp
+        ../agentcarry.cpp
+        ../agentcarry.h
         ../agentglide.cpp
         ../agentglide.h
         ../agentpicture.cpp
