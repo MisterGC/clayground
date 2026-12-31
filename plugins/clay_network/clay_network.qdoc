@@ -109,6 +109,15 @@
     \c "wrong-password" and never becomes a node. The host keeps each
     joiner's token in \c clientTokens.
 
+    \section1 Coming Back After a Dropout
+
+    A joiner whose connection drops keeps its place at the host for
+    \c holdTime, 30 seconds by default, and connects again by itself. It
+    comes back as the node it was, with its objects and every reliable
+    message of the time it was away. Meanwhile it is in \c awayNodes, and
+    \c nodeAway() and \c nodeBack() tell when it goes and comes. After that
+    time it has left.
+
     \section1 Replicated Objects
 
     Objects that come and go - enemies, items, avatars - live in one table

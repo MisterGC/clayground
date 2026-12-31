@@ -18,6 +18,11 @@ sys.path.insert(0, TOOLS)
 import live_server  # noqa: E402
 import quest_run as Q  # noqa: E402
 
+# Under a rebase or a hook git names its own repository to all that runs, and the
+# "git init" of a test would write into that one (#799)
+for name in ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE"):
+    os.environ.pop(name, None)
+
 FAILED = []
 
 

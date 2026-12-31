@@ -19,6 +19,7 @@ Joining::Joining(QObject* stage, QQmlEngine* engine, LiveScene* scene, const QSt
     m_guest.setCanAsk(true);
     m_stage->setProperty("build", QStringLiteral("Clayground %1").arg(Session::build()));
     m_agent.setButton(m_stage->property("askButton").toString());
+    m_agent.setEngine(m_engine);
     m_agent.setPointsAt([this] { return pointedByLaser(m_stage); });
     connect(&m_agent, &AgentListener::changed, this, &Joining::listen);
     connect(&m_language, &SceneLanguage::said, &m_agent, &AgentListener::sceneSays);
@@ -35,6 +36,7 @@ Joining::Joining(QObject* stage, QQmlEngine* engine, LiveScene* scene, const QSt
 
     connect(&m_guest.source(), &LiveSource::ready, this, [this](const QString& folder, const QString& entry) {
         m_scene->setName(m_guest.source().scene());
+        m_version = m_guest.source().state().value("version").toString();
         m_scene->load(folder, entry);
     });
     connect(m_scene, &LiveScene::shown, this, [this](const QString& folder) {
@@ -43,11 +45,13 @@ Joining::Joining(QObject* stage, QQmlEngine* engine, LiveScene* scene, const QSt
         listen();
         m_language.of(m_scene->root());
         m_guest.shown(folder);
+        m_agent.sceneCame(m_version);
     });
     connect(m_scene, &LiveScene::failed, this, [this](const QString& why) {
         m_guest.source().keepOnly(m_shown);
         m_guest.setNotice(why + (m_scene->root() ? QStringLiteral("\n\nThis is the last scene that worked.")
                                                  : QString()));
+        m_agent.sceneCame(m_version, why);
     });
     tell();
 }

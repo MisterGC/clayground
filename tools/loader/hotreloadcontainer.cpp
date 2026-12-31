@@ -449,6 +449,7 @@ void HotReloadContainer::onQuickWidgetStatusChanged(QQuickWidget::Status status)
                 // Verdict only — the swap happens outside this emission.
                 m_candidateOk = true;
                 m_pendingErrors.clear();
+                emit candidateRead();
                 scheduleLoadCompletion();
             } else if (widget == m_currentWidget.get()) {
                 emit rootAboutToShow();
@@ -461,12 +462,14 @@ void HotReloadContainer::onQuickWidgetStatusChanged(QQuickWidget::Status status)
             QStringList errorLines;
             for (const auto& error : widget->errors()) {
                 QString line = withoutReloadMarker(error.toString());
-                qCritical() << line;
+                // Without quotes, which would become part of the file's name
+                qCritical().noquote() << line;
                 errorLines.append(line);
             }
             if (isCandidate) {
                 m_candidateOk = false;
                 m_pendingErrors = errorLines;
+                emit candidateRead();
                 scheduleLoadCompletion();
             } else if (widget == m_currentWidget.get()) {
                 emit loadFailed(errorLines);

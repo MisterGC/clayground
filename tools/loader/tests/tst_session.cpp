@@ -343,6 +343,8 @@ private slots:
     void whatAKilledGuestLeftGoes();
     void theHostEndsIt();
     void theHostComesBack();
+    void whoDropsOutStaysWhereTheyWere();
+    void whoDoesNotComeBackIsTakenOut();
     void aRelayWhereNothingElseGoesThrough();
     void aRelayIsNotAmongTheSharedFiles();
     void anotherHostWithTheCodeIsAskedAbout();
@@ -413,6 +415,13 @@ private:
     Beam seen() const { return beamsOf(*guest()).value(0); }
     QQuickWidget* scene() const { return container()->findChild<QQuickWidget*>(); }
     void stopHost();
+    // For a host that ends without a goodbye. On the Wi-Fi a guest sees that
+    // its program has ended; over the internet it could only be away (#325)
+    static void holdNoPlaceForLong()
+    {
+        if (overInternet())
+            qputenv("CLAY_SESSION_HOLD", "1");
+    }
     void join(const QString& code = typed());
     void enterAndAgree();
     // Until the scene of this version shows at the guest
@@ -452,6 +461,7 @@ void TestSession::init()
     write("Part.qml", QString::fromLatin1(kPart).arg("one"));
     write("Sandbox.qml", QString::fromLatin1(kSandbox).arg(1));
     m_hostLog.clear();
+    qunsetenv("CLAY_SESSION_HOLD");
 #ifdef CLAY_MEETING_SERVER
     m_server = std::make_unique<MeetingServer>();
     m_server->use();
@@ -1052,7 +1062,8 @@ void TestSession::theHostComesBack()
     host();
     enterAndAgree();
     QVERIFY(shows(1));
-    // As the dojo does with its loader after a rebuild
+    // As the dojo does with its loader after a rebuild. The place there is
+    // gone with it, and nobody waits for the end of its time.
     stopHost();
     QTRY_VERIFY_WITH_TIMEOUT(guest()->notice().contains("lost"), 15000);
     QCOMPARE(root()->property("version").toInt(), 1);
@@ -1060,6 +1071,140 @@ void TestSession::theHostComesBack()
     host();
     QVERIFY(shows(2, 25000));
     QCOMPARE(guest()->notice(), QString());
+}
+
+namespace {
+QObject* networkOf(const Session& session)
+{
+    return session.room()->property("net").value<QObject*>();
+}
+void setDark(const Session& session, bool dark)
+{
+    networkOf(session)->setProperty("linkConditions", QVariantMap{{"blackout", dark}});
+}
+QObject* onlyPerson(const Session& session)
+{
+    QQmlListReference all(session.room()->property("people").value<QObject*>(), "children");
+    return all.count() == 1 ? all.at(0) : nullptr;
+}
+QVector3D headOf(QObject* person)
+{
+    return QQmlListReference(person, "children").at(0)->property("position").value<QVector3D>();
+}
+} // namespace
+
+// The connection between the two is gone for a while (#325). Each sees the other
+// one where they were, paler, and what is saved meanwhile comes with it.
+void TestSession::whoDropsOutStaysWhereTheyWere()
+{
+    QQmlEngine engine;
+    engine.addImportPath(QCoreApplication::applicationDirPath() + "/qml");
+    // The host's notes are not where cleanup() looks for a guest's
+    qputenv("CLAY_STORAGE_DIR", m_dir->filePath(".store").toUtf8());
+    HostSession anna(QString::fromLatin1(kCode));
+    anna.setName("Anna");
+    prepare(anna);
+    anna.share(m_dir->filePath("Sandbox.qml"));
+    QVERIFY(anna.open(&engine));
+    // A view of the host's own, and what it looks from
+    QQmlComponent component(&engine);
+    component.setData("import QtQuick\nimport QtQuick3D\nItem { property alias view: view; property alias eye: eye\n"
+                      "View3D { id: view; camera: eye; PerspectiveCamera { id: eye; position: Qt.vector3d(7, 150, 400) } } }",
+                      QUrl());
+    std::unique_ptr<QObject> window(component.create());
+    QVERIFY2(window, qPrintable(component.errorString()));
+    anna.enterView(window->property("view").value<QObject*>());
+    const auto leaves = qScopeGuard([&] { anna.close(true); });
+
+    enterAndAgree();
+    QVERIFY(shows(1));
+    root()->property("camera").value<QObject*>()->setProperty("position", QVector3D(40, 60, 80));
+    QTRY_VERIFY_WITH_TIMEOUT(onlyPerson(anna) && onlyPerson(*guest()), 10000);
+    QObject* ben = onlyPerson(anna);
+    QObject* host = onlyPerson(*guest());
+    QTRY_COMPARE_WITH_TIMEOUT(headOf(ben), QVector3D(40, 60, 80), 5000);
+    QTRY_COMPARE_WITH_TIMEOUT(headOf(host), QVector3D(7, 150, 400), 5000);
+    QTRY_COMPARE(ben->property("opacity").toReal(), 1.0);
+    QCOMPARE(networkOf(anna)->property("holdTime").toInt(), 30000);
+    const QString node = networkOf(*guest())->property("nodeId").toString();
+    const QString before = anna.line();
+    QVERIFY2(before.contains("Here: Ben") && !before.contains("(away)"), qPrintable(before));
+
+    // Noticed sooner than usual
+    networkOf(anna)->setProperty("gracePeriod", 1000);
+    networkOf(*guest())->setProperty("gracePeriod", 1000);
+    setDark(*guest(), true);
+    QTRY_VERIFY2_WITH_TIMEOUT(anna.line().contains("Here: Ben (away)"), qPrintable(anna.line()), 5000);
+    QTRY_VERIFY2_WITH_TIMEOUT(guest()->notice().contains("The connection to Anna was lost. Trying to get it back."),
+                              qPrintable(guest()->notice()), 5000);
+    QVERIFY(part<QLabel>("sessionLine")->text().contains("Trying to get it back"));
+    // Both are still in it, and nobody has moved
+    QCOMPARE(guest()->phase(), GuestSession::Inside);
+    QVERIFY(guest()->isAway());
+    root()->property("camera").value<QObject*>()->setProperty("position", QVector3D(0, 0, 90));
+    QTRY_VERIFY(qAbs(ben->property("opacity").toReal() - 0.3) < 0.01);
+    QTRY_VERIFY(qAbs(host->property("opacity").toReal() - 0.3) < 0.01);
+    QCOMPARE(headOf(ben), QVector3D(40, 60, 80));
+    QCOMPARE(headOf(host), QVector3D(7, 150, 400));
+    write("Sandbox.qml", QString::fromLatin1(kSandbox).arg(2));
+    anna.share(m_dir->filePath("Sandbox.qml"));
+    // A note that is left meanwhile waits for the way back
+    here("add(Qt.vector3d(1, 2, 3), 'from far away', Qt.vector3d(0, 1, 0), '')");
+    QTest::qWait(200);
+    QCOMPARE(anna.notes()->property("count").toInt(), 0);
+
+    QElapsedTimer since;
+    since.start();
+    setDark(*guest(), false);
+    QTRY_VERIFY_WITH_TIMEOUT(!guest()->isAway(), 15000);
+    qInfo() << "back" << since.elapsed() << "ms after the link was";
+    QVERIFY(shows(2));
+    QCOMPARE(guest()->notice(), QString());
+    QTRY_COMPARE(said(notesOf(anna.notes())), QString("from far away/Ben/"));
+    QTRY_COMPARE(notesHere(), notesOf(anna.notes()));
+    QTRY_VERIFY2(anna.line().contains("Here: Ben") && !anna.line().contains("away"), qPrintable(anna.line()));
+    QVERIFY(!anna.line().contains("has left"));
+    QCOMPARE(networkOf(*guest())->property("nodeId").toString(), node);
+    // The same figures, in the same colour, that go on from where they stood
+    QCOMPARE(onlyPerson(anna), ben);
+    QCOMPARE(onlyPerson(*guest()), host);
+    QTRY_COMPARE_WITH_TIMEOUT(ben->property("opacity").toReal(), 1.0, 5000);
+    QTRY_COMPARE_WITH_TIMEOUT(host->property("opacity").toReal(), 1.0, 5000);
+    root()->property("camera").value<QObject*>()->setProperty("position", QVector3D(5, 5, 200));
+    QTRY_COMPARE_WITH_TIMEOUT(headOf(ben), QVector3D(5, 5, 200), 5000);
+}
+
+void TestSession::whoDoesNotComeBackIsTakenOut()
+{
+    qputenv("CLAY_SESSION_HOLD", "2");
+    QQmlEngine engine;
+    engine.addImportPath(QCoreApplication::applicationDirPath() + "/qml");
+    HostSession anna(QString::fromLatin1(kCode));
+    anna.setName("Anna");
+    prepare(anna);
+    anna.share(m_dir->filePath("Sandbox.qml"));
+    QVERIFY(anna.open(&engine));
+    enterAndAgree();
+    QVERIFY(shows(1));
+    QTRY_VERIFY(anna.line().contains("Here: Ben"));
+    networkOf(anna)->setProperty("gracePeriod", 1000);
+    networkOf(*guest())->setProperty("gracePeriod", 1000);
+    setDark(*guest(), true);
+    QTRY_VERIFY2_WITH_TIMEOUT(anna.line().contains("Here: Ben (away)"), qPrintable(anna.line()), 5000);
+    QElapsedTimer since;
+    since.start();
+    QTRY_VERIFY2_WITH_TIMEOUT(anna.line().contains("Ben has left."), qPrintable(anna.line()), 5000);
+    QVERIFY(since.elapsed() > 1500 && since.elapsed() < 3000);
+    QVERIFY(!anna.line().contains("Here:"));
+    QTRY_VERIFY2_WITH_TIMEOUT(guest()->notice().contains("It goes on when the session is back"),
+                              qPrintable(guest()->notice()), 5000);
+    QCOMPARE(guest()->phase(), GuestSession::Searching);
+    QVERIFY(root());
+    // And it does, as before: somebody new, who has agreed already
+    setDark(*guest(), false);
+    QTRY_COMPARE_WITH_TIMEOUT(guest()->phase(), GuestSession::Inside, 25000);
+    QTRY_VERIFY(anna.line().contains("Here: Ben"));
+    anna.close();
 }
 
 // The code is known to everybody in a session, so it does not say whose
@@ -1442,6 +1587,7 @@ void TestSession::aBeamFromAWindow()
 
 void TestSession::aBeamIsGoneWithTheConnection()
 {
+    holdNoPlaceForLong();
     hostInHeadset();
     enterAndAgree();
     QVERIFY(shows(1));
@@ -1666,6 +1812,7 @@ void TestSession::theLaterOfTwoChangesWins()
 
 void TestSession::whoComesLaterGetsTheNotes()
 {
+    holdNoPlaceForLong();
     writeNotesFile(NoteTalk::kMostNotes);
     hostAtWindow();
     enterAndAgree();
@@ -1718,6 +1865,7 @@ void TestSession::whoComesLaterGetsTheNotes()
 
 void TestSession::aNoteThatIsWrittenOutlivesTheConnection()
 {
+    holdNoPlaceForLong();
     writeNotesFile(1);
     hostAtWindow();
     enterAndAgree();
@@ -2049,6 +2197,10 @@ void TestSession::aNoteByMouseAndKeyboard()
 
 int main(int argc, char** argv)
 {
+    // Under a rebase or a hook git names its own repository to all that runs, and
+    // the "git init" here would write into that one (#799)
+    for (const char* name : {"GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE"})
+        qunsetenv(name);
     if (argc == 3 && qstrcmp(argv[1], "--window") == 0)
         return window(argc, argv);
     if (argc == 3 && qstrcmp(argv[1], "--headset") == 0)

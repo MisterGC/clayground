@@ -56,6 +56,8 @@ add_executable(tst_annotations
     ../agentcarry.h
     ../agentglide.cpp
     ../agentglide.h
+    ../agentoutcome.cpp
+    ../agentoutcome.h
     ../agentpicture.cpp
     ../agentpicture.h
     ../agentplace.cpp
@@ -146,6 +148,8 @@ add_executable(tst_loader_session
     ../agentcarry.h
     ../agentglide.cpp
     ../agentglide.h
+    ../agentoutcome.cpp
+    ../agentoutcome.h
     ../agentpicture.cpp
     ../agentpicture.h
     ../agentplace.cpp
@@ -217,6 +221,8 @@ if(TARGET claysession_meeting)
         aFriendSeesEverySave aSaveWithAnErrorReachesNobody nothingRunsBeforeTheAnswer aWrongCodeOpensNothing
         whoCannotProveTheCodeIsNoHost whoLeavesKeepsNothing theHostEndsIt theHostComesBack
         anotherHostWithTheCodeIsAskedAbout theDoorAloneIsNotEnough anotherVersionIsSaid)
+    add_test(NAME loader_session_internet_away COMMAND tst_loader_session
+        whoDropsOutStaysWhereTheyWere whoDoesNotComeBackIsTakenOut)
     add_test(NAME loader_session_internet_people COMMAND tst_loader_session
         eachSeesWhereTheOtherIs everybodyStaysWhereTheyStand aBeamFromAHeadset aBeamIsGoneWithTheConnection twoWhoPointAreToldApart)
     # And where nothing goes directly, through a relay server (#797)
@@ -226,7 +232,7 @@ if(TARGET claysession_meeting)
         notesGoBothWays theLaterOfTwoChangesWins whoComesLaterGetsTheNotes aNoteThatIsWrittenOutlivesTheConnection
         whoProvesNothingHasNoNotes theNotesAreThoseOfTheSharedSandbox aSceneHasNoMoreNotesThanItMay)
     set_tests_properties(loader_session_internet loader_session_internet_people loader_session_internet_notes
-                         loader_session_internet_relay PROPERTIES
+                         loader_session_internet_relay loader_session_internet_away PROPERTIES
         LABELS "network;integration;plugins/clay_network;tools/session"
         ENVIRONMENT "CLAY_SESSION_TEST_OVER=internet;QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software;CLAY_SOUND_MUTE=1;QT_DISABLE_SHADER_DISK_CACHE=1;QT_FORCE_STDERR_LOGGING=1"
         PROCESSORS 3
@@ -258,6 +264,8 @@ if(TARGET clayagent_scripted)
         ../agentcarry.h
         ../agentglide.cpp
         ../agentglide.h
+        ../agentoutcome.cpp
+        ../agentoutcome.h
         ../agentpicture.cpp
         ../agentpicture.h
         ../agentplace.cpp
@@ -343,6 +351,46 @@ if(TARGET clayagent_scripted)
     )
 endif()
 
+# --- What the agent's service is told after a change (#799), at the same window ---
+if(TARGET clayagent_scripted)
+    get_target_property(_loader_sources tst_agent_mode SOURCES)
+    list(REMOVE_ITEM _loader_sources tst_agent_mode.cpp)
+    add_executable(tst_agent_outcome tst_agent_outcome.cpp ${_loader_sources})
+    set_target_properties(tst_agent_outcome PROPERTIES AUTOMOC ON AUTORCC ON)
+    target_compile_definitions(tst_agent_outcome PRIVATE
+        ROOM_DIR="${CMAKE_SOURCE_DIR}/examples/empty-room"
+        CLAY_LOADER_VERSION="${CLAYGROUND_PROJECT_VERSION}"
+    )
+    target_include_directories(tst_agent_outcome PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/..)
+    target_link_libraries(tst_agent_outcome PRIVATE
+        claytoolscommon
+        clayscene
+        claysession
+        clayagent
+        clayagent_scripted
+        Qt6::Core
+        Qt6::Test
+        Qt6::Quick
+        Qt6::Qml
+        Qt6::QuickControls2
+        Qt6::QuickWidgets
+        Qt6::Widgets
+    )
+    add_dependencies(tst_agent_outcome clay_qml_modules)
+    # Two, so that neither is long: when it is told and what is new, and the rest
+    add_test(NAME loader_agent_outcomes COMMAND tst_agent_outcome
+        aMessageIsRead whoseMessageItIs whatIsOld loadedOrNot whatShowsWhileItRuns whatWasThereBefore
+        theSceneBeforeIsNotHeard whatShowsLater aSceneThatIsNeverQuiet aFolderWithASpace whatQtSaysWhileItReads)
+    add_test(NAME loader_agent_outcomes_more COMMAND tst_agent_outcome
+        severalChangesHaveOneOutcome aNewFileHidesNothing saidWhenItIsLoadedAlready aSaveOfTheirOwn anotherSandbox
+        aServiceThatKnowsNothingOfIt howManyPictures howManyPicturesInAHeadset onlyTheHostsHeadsetIsAsked theEmptyRoom)
+    set_tests_properties(loader_agent_outcomes loader_agent_outcomes_more PROPERTIES
+        LABELS "integration;tools/agent;examples/empty-room"
+        ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software;CLAY_SOUND_MUTE=1"
+        TIMEOUT 180
+    )
+endif()
+
 # --- An agent in a session (#762): the window with --share --agent, and two guests
 # in processes of their own, one of them Clayground Live with its real stage. As
 # the two tests above, and only with Qt's VR module ---
@@ -386,7 +434,7 @@ if(TARGET clayagent_scripted AND TARGET ClayXr)
     # the web, how long its text is there, and what a session is without one
     add_test(NAME loader_session_agent COMMAND tst_session_agent
         askedInAHeadsetAndHeardByAll theQuestionSaysWhatTheHeadsetPointsAt aPictureOfWhatTheHeadsetSees
-        aSaveCutsNothingOff onlyTheHostAsks
+        whatCameOfAChangeInTheHeadset whatTheHeadsetCouldNotShowBefore aSaveCutsNothingOff onlyTheHostAsks
         theMarkStaysWithTheHeadset theAgentGoesAndTheSessionStays)
     add_test(NAME loader_session_agent_character COMMAND tst_session_agent everybodySeesOneCharacter itComesAlongWithWhoAsks
         itComesAlongWhileTheAnswerGoesOn)
@@ -468,6 +516,8 @@ if(TARGET Qt6::Quick3D)
         ../agentcarry.h
         ../agentglide.cpp
         ../agentglide.h
+        ../agentoutcome.cpp
+        ../agentoutcome.h
         ../agentpicture.cpp
         ../agentpicture.h
         ../agentplace.cpp

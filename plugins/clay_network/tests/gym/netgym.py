@@ -27,6 +27,11 @@ and after they stopped, and measures what that costs the joiner: the
 updated() signals per second, the value objects made per frame, and the
 process's CPU time against the same joiner with none.
 
+The dropout scenario (#325) puts a joiner in the dark for five seconds, longer
+than its peers wait before they miss it: it is away meanwhile and comes back as
+the node it was, with its object and every message. Then it is dark for longer
+than its place is held, and has left.
+
 The replicated objects scenario (#306) has the host run 30 enemies at
 20 Hz - a position and a mood string each - and a joiner its avatar; a node
 that joins late sees all of them as the others do, with the session
@@ -360,16 +365,125 @@ def scenario_signaling_drop(host, joiner, code, late=None):
               f"status={inst.eval1('status')} lastError={inst.eval1('lastError')!r}")
 
 
-def scenario_host_killed(kill, host_id, joiners, how):
+def scenario_dropout(host, joiner, name, code, dark_ms=5000):
+    """A joiner's link is dark for 5 s (#325). Both sides notice after 1.5 s,
+    so that it really has to come back; with the default grace period of 5 s
+    whether anybody notices is a matter of chance."""
+    short = "netRef.gracePeriod = 1500"
+    for i in (host, joiner):
+        i.eval([short, "resetLogs()"])
+    host_id = host.eval1("netRef.nodeId")
+    node = joiner.eval1("netRef.nodeId")
+    check("dropout: a place is held for 30 s unless somebody says otherwise",
+          host.eval1("netRef.holdTime") == 30000)
+    avatar = joiner.eval1("spawnAvatar()")
+    wait_for(lambda: avatar in (host.eval1("JSON.stringify(avatars.ids())") or ""), 5)
+
+    joiner.eval([f"outage({dark_ms})", "sendProbes('darkEarly', 5)"])
+    host.eval(["sendProbes('darkHost', 5)"])
+    away = wait_for(lambda: host.eval1("JSON.stringify(netRef.awayNodes)") == json.dumps([node])
+                    and joiner.eval1("JSON.stringify(netRef.awayNodes)") == json.dumps([host_id]), 5)
+    check(f"dropout: {name} is away and not gone, and is still connected for itself",
+          away and node in (host.eval1("JSON.stringify(nodeList)") or "")
+          and joiner.eval1("connected") is True,
+          f"host: away={host.eval1('JSON.stringify(netRef.awayNodes)')} "
+          f"nodes={host.eval1('JSON.stringify(nodeList)')}; {name}: "
+          f"away={joiner.eval1('JSON.stringify(netRef.awayNodes)')} connected={joiner.eval1('connected')}")
+    joiner.eval(["sendProbes('darkLate', 5)"])
+
+    start = time.time()
+    back = wait_for(lambda: host.eval1("netRef.awayNodes.length") == 0
+                    and joiner.eval1("netRef.awayNodes.length") == 0, dark_ms / 1000 + 20)
+    logs = {who: json.loads(i.eval1("JSON.stringify({away: awayLog, left: leftLog, joined: joinedLog})"))
+            for who, i in (("host", host), (name, joiner))}
+    check(f"dropout: {name} is back as the node it was, and nobody left or joined",
+          back and joiner.eval1("netRef.nodeId") == node
+          and host.eval1("JSON.stringify(nodeList)").count(node) == 1
+          and logs["host"] == {"away": ["away " + node, "back " + node], "left": [], "joined": []}
+          and logs[name] == {"away": ["away " + host_id, "back " + host_id], "left": [], "joined": []},
+          f"after {time.time() - start:.1f} s, id {node} -> {joiner.eval1('netRef.nodeId')}, {logs}")
+    owners = {who: i.eval1(f"netRef.objectOwner('{avatar}')") for who, i in (("host", host), (name, joiner))}
+    check("dropout: its object is there and still its own",
+          bool(avatar) and set(owners.values()) == {node}, str(owners))
+    wait_for(lambda: len(probes(host, "darkLate")) >= 5 and len(probes(joiner, "darkHost")) >= 5, 10)
+    got = {p: probes(i, p) for p, i in (("darkEarly", host), ("darkLate", host), ("darkHost", joiner))}
+    check("dropout: every message of that time arrives once and in order",
+          all(in_order(m, 5) for m in got.values()),
+          str({p: [m.get("i") for m in ms] for p, ms in got.items()}))
+    check("dropout: state flows again, both ways",
+          wait_for(lambda: 0 <= joiner.eval1(f"netRef.stateAgeMs('{host_id}')") < 300
+                   and 0 <= host.eval1(f"netRef.stateAgeMs('{node}')") < 300, 5))
+
+    # Longer than the time its place is held
+    hold = 2000
+    host.eval([f"netRef.holdTime = {hold}", "resetLogs()"])
+    joiner.eval(["resetLogs()", f"outage({1500 + hold + 3000})"])
+    left = wait_for(lambda: node in (host.eval1("JSON.stringify(leftLog)") or ""), 1500 / 1000 + hold / 1000 + 4)
+    check(f"dropout: after the hold time {name} is reported as left",
+          left and host.eval1("nodeList.indexOf('" + node + "')") == -1
+          and host.eval1("netRef.awayNodes.length") == 0,
+          f"left={host.eval1('JSON.stringify(leftLog)')} away={host.eval1('JSON.stringify(awayLog)')}")
+    lost = wait_for(lambda: joiner.eval1("connected") is False, 20)
+    check(f"dropout: and {name} has lost its host",
+          lost and joiner.eval1("lostReason") in ("host-timeout", "connection-lost")
+          and host_id in (joiner.eval1("JSON.stringify(leftLog)") or ""),
+          f"connected={joiner.eval1('connected')} lostReason={joiner.eval1('lostReason')!r}")
+    for i in (host, joiner):
+        i.eval([f"netRef.gracePeriod = {GRACE_MS}"])
+    host.eval(["netRef.holdTime = 30000", "despawnAll('gymAvatar')"])
+    wait_for(lambda: joiner.eval1("Object.keys(netRef.linkConditions).length") == 0, 10)
+    joiner.eval([f"joinNet('{code}')"])
+    check(f"dropout: {name} joins again, as another node",
+          wait_for(lambda: joiner.eval1("connected") is True, 25)
+          and joiner.eval1("netRef.nodeId") != node,
+          f"status={joiner.eval1('status')} id={joiner.eval1('netRef.nodeId')}")
+
+
+def scenario_missed_too_much(host, joiner, name, code):
+    """More said in the dark than is kept for a node, 16 MB (#325): only the
+    joiner finds out that the host has missed some of it, and says goodbye, so
+    nobody waits for the end of the hold time."""
+    for i in (host, joiner):
+        i.eval(["netRef.gracePeriod = 1500", "resetLogs()"])
+    node = joiner.eval1("netRef.nodeId")
+    joiner.eval(["netRef.linkConditions = ({blackout: true})"])
+    away = wait_for(lambda: host.eval1("netRef.awayNodes.length") == 1
+                    and joiner.eval1("netRef.awayNodes.length") == 1, 8)
+    joiner.eval(["Array.from({length: 17}, () => netRef.broadcast({probe: 'large', pad: 'x'.repeat(1 << 20)})).length"])
+    start = time.time()
+    joiner.eval(["netRef.linkConditions = ({})"])
+    over = wait_for(lambda: joiner.eval1("connected") is False
+                    and host.eval1("nodeList.length") == 0, 15)
+    took = time.time() - start
+    log = host.eval1("JSON.stringify(awayLog)")
+    check(f"missed too much: {name} and the host both know at once that it has left",
+          away and over and took < 12 and json.loads(log or "[]") == ["away " + node, "back " + node]
+          and host.eval1("JSON.stringify(leftLog)") == json.dumps([node]),
+          f"after {took:.1f} s, host: {log} left={host.eval1('JSON.stringify(leftLog)')} "
+          f"nodes={host.eval1('nodeList.length')}, {name} connected={joiner.eval1('connected')}")
+    for i in (host, joiner):
+        i.eval([f"netRef.gracePeriod = {GRACE_MS}"])
+    joiner.eval([f"joinNet('{code}')"])
+    check(f"missed too much: {name} joins again",
+          wait_for(lambda: joiner.eval1("connected") is True, 25))
+
+
+# A Cloud joiner cannot tell a host that died from one that is away (#325), so
+# the killed one holds places for this long only
+KILLED_HOLD_MS = 2000
+
+
+def scenario_host_killed(kill, host_id, joiners, how, hold_ms=0):
     """The host dies without a word (#299): every joiner ends Disconnected
-    with errorOccurred within the grace period plus one ping interval of the
-    host going silent - the last thing the joiner received from it, on the
+    with errorOccurred within the grace period plus one ping interval - and
+    the hold time (#325), where a host may only be away - of the host going
+    silent - the last thing the joiner received from it, on the
     joiner's clock, with a timeout or a lost connection as the reason
     (#376). The driver's own kill time also counts how long the
     kill took, which a slow runner stretches; it is reported, not checked."""
     for _, j in joiners:
         j.eval(["resetLogs()"])
-    limit = GRACE_MS + PING_MS
+    limit = GRACE_MS + PING_MS + hold_ms
     killed_at = time.time() * 1000
     kill()
     for name, j in joiners:
@@ -379,7 +493,7 @@ def scenario_host_killed(kill, host_id, joiners, how):
         took = ended_at - silent_at
         err = j.eval1("lastError")
         check(f"host {how}: {name} is Disconnected with errorOccurred within "
-              f"grace + ping ({limit} ms) of the host going silent",
+              f"grace + ping + hold time ({limit} ms) of the host going silent",
               ended and silent_at > 0 and 0 <= took <= limit
               and j.eval1("status") == 0 and bool(err),
               f"after {fmt(took, 0)} ms of silence ({fmt(ended_at - killed_at, 0)} ms "

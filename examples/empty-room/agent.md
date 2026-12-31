@@ -37,7 +37,8 @@ and how you point at it. Without one, the root is called like its file.
 - **"Floor at x 120, z -40, asked from x 0, z 300"** is the floor, at the place they point at, and
   where they stand. "Put it there" means that place.
 - **"Mistake in RedBall: ..."** in the names of the scene is a part that was left out, and why. Say so,
-  and repair that file when you change something the next time. The number is the line.
+  and repair that file when you change something the next time. The number is the line. When it is your own
+  change that did it, repair it at once.
 
 ## Where things are
 

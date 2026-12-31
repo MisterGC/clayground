@@ -221,11 +221,44 @@ Item {
         ends as when the host leaves (see leave()). A crashed peer is
         noticed within the grace period plus about a second.
 
-        A link that drops out for less than this and comes back loses no
-        node. Default: 5000. 0 turns the check off; a node then leaves only
-        by saying so or when its connection fails.
+        A link that drops out for less than this and comes back is not
+        noticed at all. Default: 5000. 0 turns the check off; a node is then
+        only missed when its connection fails.
+
+        In a Star the node does not leave yet: it is away, and has its place
+        for \l holdTime more to come back to.
     */
     property int gracePeriod: 5000
+
+    /*!
+        \qmlproperty int Network::holdTime
+        \brief How long, in milliseconds, the host keeps the place of a node
+               whose connection dropped.
+
+        A joiner whose connection is gone without a goodbye - a Wi-Fi that
+        dropped out, a phone that changed networks - connects again by
+        itself. Within this time it comes back as the node it was: with its
+        \l nodeId, its objects and its place among \l maxNodes. Meanwhile it
+        stays in \l nodes and is in \l awayNodes, and nodeAway() and
+        nodeBack() tell when it goes and comes. After this time it has left,
+        with nodeLeft() and all that follows from it.
+
+        Nothing has to be sent again: reliable messages, object spawns and
+        despawns, and session properties from the time it was away arrive
+        in order once it is back, up to 16 MB for each node. State updates
+        are not made up for, only the newest state of each object.
+
+        On the joiner \l connected stays true meanwhile, and its host is in
+        \l awayNodes. What it sends arrives when it is back. hostLost()
+        comes when the time is over, and on a local network at once when the
+        host's program has ended.
+
+        The host's setting counts for everybody, and must be set before
+        host(). Default: 30000. 0 holds no place: a node whose connection
+        drops has left. A node that was started again is another node. Star
+        topology only.
+    */
+    property int holdTime: 30000
 
     /*!
         \qmlproperty var Network::linkConditions
@@ -302,7 +335,8 @@ Item {
 
         A random token unless set. A joiner sends it in its handshake, and
         the host keeps it in \l clientTokens next to the joiner's node ID -
-        a node ID changes with every join, the token need not. Store it and
+        a node ID changes with every join, the token need not. (It does not
+        change when a node comes back within the \l holdTime.) Store it and
         set it again on the next start so a host can recognise a joiner
         that comes back. Must be set before calling join().
     */
@@ -397,7 +431,7 @@ Item {
         \value "host-timeout" The host left its pings unanswered for
                \l gracePeriod: it crashed, froze or its link went dark.
         \value "connection-lost" The connection to the host closed or
-               failed without a goodbye.
+               failed without a goodbye, or the host ended it.
 
         Empty when this node left by itself or never lost a host. More
         codes may follow; treat an unknown one like \c "connection-lost".
@@ -417,6 +451,17 @@ Item {
         \brief List of node IDs currently in the network.
     */
     readonly property var nodes: _backend ? _backend.players : []
+
+    /*!
+        \qmlproperty list<string> Network::awayNodes
+        \brief Those of \l nodes whose connection dropped, and who may come
+               back within the \l holdTime.
+
+        On a joiner whose own connection dropped, its \l hostId is in it. In
+        a Star it reaches nobody else then either.
+        \sa nodeAway(), nodeBack()
+    */
+    readonly property var awayNodes: _backend ? _backend.awayNodes : []
 
     /*!
         \qmlproperty enumeration Network::status
@@ -553,6 +598,23 @@ Item {
         \brief Emitted when a node leaves the network.
     */
     signal nodeLeft(string nodeId)
+
+    /*!
+        \qmlsignal Network::nodeAway(string nodeId)
+        \brief Emitted when the connection of a node dropped.
+
+        It still has its place, and comes back with nodeBack() or leaves
+        with nodeLeft() once the \l holdTime is over. On a joiner whose own
+        connection dropped, \a nodeId is its \l hostId.
+        \sa awayNodes
+    */
+    signal nodeAway(string nodeId)
+
+    /*!
+        \qmlsignal Network::nodeBack(string nodeId)
+        \brief Emitted when a node that was away is back, as the same node.
+    */
+    signal nodeBack(string nodeId)
 
     /*!
         \qmlsignal Network::messageReceived(string fromId, var data, real sentAt)
@@ -1103,10 +1165,13 @@ Item {
         verbose: root.verbose
         linkConditions: root.linkConditions
         gracePeriod: root.gracePeriod
+        holdTime: root.holdTime
 
         onRoomCreated: (roomId) => root.networkCreated(roomId)
         onPlayerJoined: (playerId) => root.nodeJoined(playerId)
         onPlayerLeft: (playerId) => root.nodeLeft(playerId)
+        onPlayerAway: (playerId) => root.nodeAway(playerId)
+        onPlayerBack: (playerId) => root.nodeBack(playerId)
         onMessageReceived: (fromId, data, sentAt) => root.messageReceived(fromId, data, sentAt)
         onStateReceived: (fromId, data, sentAt, key) => root.stateReceived(fromId, data, sentAt, key)
         onErrorOccurred: (message) => root.errorOccurred(message)

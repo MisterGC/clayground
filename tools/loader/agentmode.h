@@ -2,6 +2,7 @@
 #pragma once
 
 #include "agentmouse.h"
+#include "agentoutcome.h"
 #include "agentpicture.h"
 #include "agentpresence.h"
 #include "talkkey.h"
@@ -49,6 +50,8 @@ public:
     AgentFigure* figure() { return &m_figure; }
     AgentPresence* presence() { return m_presence; }
     AgentPictures* pictures() { return m_pictures; }
+    // What goes wrong in the scene is told to it (#799)
+    AgentOutcomes* outcomes() { return m_outcomes; }
 
     // For the tests: a question as it comes from a headset
     Q_INVOKABLE void askAbout(const QByteArray& wav, const QJsonValue& pointsAt) { ask(wav, pointsAt); }
@@ -87,6 +90,7 @@ private:
     AgentPresence* m_presence;
     AgentMouse* m_mouse;            // that takes hold of the character (#810)
     AgentPictures* m_pictures;
+    AgentOutcomes* m_outcomes;
     PushToTalk m_button;
     TalkKey m_key;
     AgentBar* m_bar;

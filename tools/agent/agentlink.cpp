@@ -45,6 +45,8 @@ void AgentLink::start()
         instructions += m_instructions.web;
     if (m_canPicture)
         instructions += m_instructions.pictures;
+    if (m_hearsOutcomes)
+        instructions += m_instructions.outcomes;
     instructions += m_instructions.scene;
     if (!m_language.isEmpty())
         instructions += QStringLiteral("\nThey have chosen %1. Answer in %1, also when a question is in another language "
@@ -154,6 +156,16 @@ void AgentLink::refuse(const QString& request, const QString& failed, const QStr
     reply(request, {{"failed", failed}, {"message", why}});
 }
 
+void AgentLink::tellOutcome(const QString& id, const QJsonObject& outcome)
+{
+    if (!m_there || !m_talks || !m_hearsOutcomes)
+        return;
+    QJsonObject message = outcome;
+    message.insert("type", "outcome");
+    message.insert("id", id);
+    send(message);
+}
+
 void AgentLink::hear(const QString& message)
 {
     const QJsonObject said = QJsonDocument::fromJson(message.toUtf8()).object();
@@ -183,6 +195,7 @@ void AgentLink::hear(const QString& message)
         m_maySearch = m_maySearch && m_canSearch;
         m_canPicture = agent["canTakePictures"].toBool();
         m_mayPicture = m_mayPicture && m_canPicture;
+        m_hearsOutcomes = agent["hearsOutcomes"].toBool();
         qInfo().noquote() << "agent: connected to" << agent["name"].toString() << agent["model"].toString();
         if (m_wanted)
             start();

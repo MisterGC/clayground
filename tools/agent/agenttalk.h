@@ -81,6 +81,10 @@ public:
     // The answer to pictureWanted(): the fields of the reply, with `data` in it for
     // a picture and `failed` for none
     void givePicture(const QString& request, const QJsonObject& picture);
+    // What came of the agent's changes, for the question they were made for
+    // (#799); the fields are the manual's. Not with a service that knows nothing of it.
+    bool hearsOutcomes() const { return m_link.hearsOutcomes(); }
+    void tellOutcome(const QString& id, const QJsonObject& outcome) { m_link.tellOutcome(id, outcome); }
     // How many the agent got for the last question
     int pictures() const { return m_pictures; }
 
@@ -109,8 +113,9 @@ signals:
     // The agent wants to see the scene, and may: `wish` says from where, as the
     // manual has it. Each wants one givePicture().
     void pictureWanted(const QString& request, const QJsonObject& wish);
-    // The agent has changed a file, and the scene will show it in a moment
-    void fileChanged();
+    // The agent has changed this file for this question, and the scene will show it
+    // in a moment
+    void fileChanged(const QString& id, const QString& path);
     // The next piece of the answer, after all before it, and what the agent
     // points at from then on, by its name; empty for nothing new (#763)
     void sound(const QByteArray& wav, const QString& pointsTo);

@@ -34,6 +34,8 @@ add_library (${PROJECT_NAME} STATIC
     livesource.h
     notetalk.cpp
     notetalk.h
+    picturerate.cpp
+    picturerate.h
     pushtotalk.cpp
     pushtotalk.h
     relaysettings.cpp
@@ -142,8 +144,11 @@ if(BUILD_TESTING AND NOT (ANDROID OR IOS OR EMSCRIPTEN))
             aRelayGetsThemThrough theLoginStaysWithTheHost)
         add_test(NAME session_internet_relay_other COMMAND tst_session_internet
             aRelayThatGetsThroughFirst nobodyGoesThroughARelayWithoutNeed aRelayThatDoesNotAnswer theFileOfARelay)
+        # A connection that is gone for a while, both ways (#325)
+        add_test(NAME session_internet_away COMMAND tst_session_internet whoDropsOutComesBack)
         set_tests_properties(session_internet session_internet_cheated session_internet_trouble session_internet_later
-                             session_internet_relay session_internet_relay_other PROPERTIES
+                             session_internet_relay session_internet_relay_other
+                             session_internet_away PROPERTIES
             LABELS "network;integration;tools;plugins/clay_network"
             ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software;QT_FORCE_STDERR_LOGGING=1"
             TIMEOUT 180)

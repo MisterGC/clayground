@@ -12,6 +12,7 @@
 
 #include <QFile>
 #include <QRegularExpression>
+#include <QJsonArray>
 #include <QSignalSpy>
 #include <QTcpServer>
 #include <QTcpSocket>
@@ -79,6 +80,9 @@ private slots:
     void everyRequestHasOneReply();
     void aServiceThatTakesNoPictures_data();
     void aServiceThatTakesNoPictures();
+    void whatCameOfAChange();
+    void aServiceThatHearsNoOutcomes_data();
+    void aServiceThatHearsNoOutcomes();
     void anAgentThatCannotUseTheFolder();
     void aServiceThatIsNotThere();
     void theAgentGoesDuringAnAnswer();
@@ -772,6 +776,57 @@ void TestAgent::aServiceThatTakesNoPictures()
     // To the letter what it was told before there were pictures
     QCOMPARE(start["instructions"].toString(), AgentTalk::instructionsFor(m_dir->filePath("one/Sandbox.qml")));
     QVERIFY(!start["instructions"].toString().contains("picture"));
+}
+
+void TestAgent::whatCameOfAChange()
+{
+    m_agent->hearsOutcomes = true;
+    begin();
+    QVERIFY(m_talk->hearsOutcomes());
+    QVERIFY(m_agent->heardOf("start").first()["instructions"].toString().contains("what comes of your changes"));
+    QSignalSpy changed(m_talk.get(), &AgentTalk::fileChanged);
+    askAndWait();
+    m_agent->changed("parts/Ball.qml");
+    QTRY_COMPARE(changed.size(), 1);
+    QCOMPARE(changed[0], QVariantList({m_agent->id(), "parts/Ball.qml"}));
+    m_talk->tellOutcome(m_agent->id(), {{"result", "loaded"}, {"mistakes", QJsonArray()}});
+    QTRY_COMPARE(m_agent->heardOf("outcome"),
+                 QList<QJsonObject>({{{"type", "outcome"}, {"id", m_agent->id()}, {"result", "loaded"}, {"mistakes", QJsonArray()}}}));
+    // Also when the question is over: some of it shows later
+    const QString id = m_agent->id();
+    m_agent->end();
+    QTRY_COMPARE(m_talk->phase(), AgentTalk::Resting);
+    m_talk->tellOutcome(id, {{"later", true}});
+    QTRY_COMPARE(m_agent->heardOf("outcome").size(), 2);
+    // And to nobody when the conversation it was about is over
+    m_agent->send({{"type", "closed"}});
+    QTest::qWait(100);
+    m_talk->tellOutcome(id, {{"later", true}});
+    QTest::qWait(100);
+    QCOMPARE(m_agent->heardOf("outcome").size(), 2);
+}
+
+void TestAgent::aServiceThatHearsNoOutcomes_data()
+{
+    QTest::addColumn<bool>("said");
+    QTest::newRow("says so") << true;
+    QTest::newRow("says nothing") << false;
+}
+
+void TestAgent::aServiceThatHearsNoOutcomes()
+{
+    QFETCH(bool, said);
+    if (said)
+        m_agent->hearsOutcomes = false;
+    begin();
+    QVERIFY(!m_talk->hearsOutcomes());
+    QCOMPARE(m_agent->heardOf("start").first()["instructions"].toString(),
+             AgentTalk::instructionsFor(m_dir->filePath("one/Sandbox.qml")));
+    askAndWait();
+    const auto heard = m_agent->heard.size();
+    m_talk->tellOutcome(m_agent->id(), {{"result", "loaded"}});
+    QTest::qWait(100);
+    QCOMPARE(m_agent->heard.size(), heard);
 }
 
 void TestAgent::anAgentThatCannotUseTheFolder()

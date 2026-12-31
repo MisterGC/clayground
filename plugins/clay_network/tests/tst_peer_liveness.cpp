@@ -6,7 +6,8 @@
 // link that is out for less than the grace period loses nobody. Two
 // backends in one process over Local signaling; a timer pings every 2 s,
 // as Network.qml does. Each way of losing the host names its reason (#376)
-// before connected turns false.
+// before connected turns false. No place is held here, so whoever is noticed
+// to be gone has left; tst_comeback.cpp has the rest (#325).
 
 #include "claynetwork_native.h"
 
@@ -35,6 +36,7 @@ struct Pair
     bool connect()
     {
         host.setSignalingMode(ClayNetwork::Local);
+        host.setHoldTime(0);
         QSignalSpy created(&host, &ClayNetwork::roomCreated);
         host.createRoom();
         if (!created.wait(10000))

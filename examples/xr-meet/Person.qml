@@ -28,6 +28,8 @@ Node {
     // would look at it from the inside; 0 always shows it
     property real nearest: 0
     property vector3d eyes: Qt.vector3d(0, 0, 0)
+    // Their connection is gone and may come back: they stay where they were
+    property bool away: false
 
     // The body as it is shown; null before the first message
     readonly property var body: _body
@@ -122,7 +124,7 @@ Node {
     // ---------------------------------------------------------------- the shapes
 
     visible: _body !== null
-    opacity: _quiet ? 0.3 : 1
+    opacity: _quiet || away ? 0.3 : 1
     Behavior on opacity { NumberAnimation { duration: 200 } }
 
     component Part: Model {
