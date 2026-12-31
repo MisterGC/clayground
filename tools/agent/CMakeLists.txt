@@ -19,6 +19,8 @@ add_library (${PROJECT_NAME} STATIC
     agentlink.h
     agentmarks.cpp
     agentmarks.h
+    agentreference.cpp
+    agentreference.h
     agentsettings.cpp
     agentsettings.h
     agenttalk.cpp
@@ -27,6 +29,13 @@ add_library (${PROJECT_NAME} STATIC
     languagechoice.h
     speechservice.cpp
     speechservice.h
+)
+
+# What a scene can use of Clayground, for the agent to look up (#801)
+file(GLOB _pages RELATIVE ${CMAKE_CURRENT_SOURCE_DIR} CONFIGURE_DEPENDS reference/*.md)
+qt_add_resources(${PROJECT_NAME} clayagent_reference
+    PREFIX "/clayagent"
+    FILES ${_pages}
 )
 
 target_include_directories(${PROJECT_NAME} PUBLIC .)

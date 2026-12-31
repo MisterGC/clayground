@@ -5,6 +5,7 @@
 // no sound, no model.
 
 #include "agentmarks.h"
+#include "agentreference.h"
 #include "agentsettings.h"
 #include "agenttalk.h"
 #include "languagechoice.h"
@@ -83,6 +84,9 @@ private slots:
     void whatCameOfAChange();
     void aServiceThatHearsNoOutcomes_data();
     void aServiceThatHearsNoOutcomes();
+    void whatClaygroundOffers();
+    void aServiceThatLooksNothingUp_data();
+    void aServiceThatLooksNothingUp();
     void anAgentThatCannotUseTheFolder();
     void aServiceThatIsNotThere();
     void theAgentGoesDuringAnAnswer();
@@ -827,6 +831,78 @@ void TestAgent::aServiceThatHearsNoOutcomes()
     m_talk->tellOutcome(m_agent->id(), {{"result", "loaded"}});
     QTest::qWait(100);
     QCOMPARE(m_agent->heard.size(), heard);
+}
+
+void TestAgent::whatClaygroundOffers()
+{
+    const auto names = AgentReference::names();
+    for (const char* name : {"shapes", "lines", "labels", "voxels", "physics", "characters", "sounds", "lab"})
+        QVERIFY2(names.contains(QLatin1String(name)), name);
+    for (const QString& name : names) {
+        const QString page = AgentReference::page(name);
+        QVERIFY2(page.startsWith("# " + name + "\n\n") && page.contains("```qml\n"), qPrintable(name));
+        // Short, as it goes into the conversation
+        QVERIFY2(page.toUtf8().size() < 6000, qPrintable(name));
+    }
+    QCOMPARE(AgentReference::overview().count(u'\n'), names.size());
+    QVERIFY(AgentReference::overview().size() < 4000);
+
+    m_agent->looksThingsUp = true;
+    begin();
+    // The overview from the beginning, and none of the examples
+    const QString told = m_agent->heardOf("start").first()["instructions"].toString();
+    QVERIFY(told.contains(AgentReference::overview()));
+    QVERIFY(told.contains("\n- voxels: Things and landscapes built of small cubes"));
+    QVERIFY(!told.contains("StaticVoxelMap"));
+    // What the scene says about itself comes last
+    QVERIFY(told.indexOf(AgentReference::overview()) < told.indexOf("The scene that is shown"));
+
+    askAndWait();
+    m_agent->request("r1", "reference", {{"about", "voxels"}});
+    QTRY_COMPARE(m_agent->replyTo("r1"),
+                 QJsonObject({{"type", "reply"}, {"request", "r1"}, {"what", "reference"}, {"about", "voxels"},
+                              {"text", AgentReference::page("voxels")}}));
+    QVERIFY(m_agent->replyTo("r1")["text"].toString().contains("StaticVoxelMap {"));
+    m_agent->request("r2", "reference", {{"about", " Voxels.md"}});
+    QTRY_COMPARE(m_agent->replyTo("r2")["text"].toString(), AgentReference::page("voxels"));
+    m_agent->request("r3", "reference");
+    QTRY_COMPARE(m_agent->replyTo("r3")["text"].toString(), AgentReference::overview());
+    // By the name of a type, which has no page of its own
+    m_agent->request("r4", "reference", {{"about", "StaticVoxelMap"}});
+    QTRY_COMPARE(m_agent->replyTo("r4")["failed"], QJsonValue("notFound"));
+    QCOMPARE(m_agent->replyTo("r4")["message"].toString(), "There is no page \"StaticVoxelMap\". It is on: voxels.");
+    m_agent->request("r5", "reference", {{"about", "../agent"}});
+    QTRY_COMPARE(m_agent->replyTo("r5")["failed"], QJsonValue("notFound"));
+    QVERIFY(m_agent->replyTo("r5")["message"].toString().endsWith("There are: " + names.join(", ") + "."));
+    m_agent->request("r6", "reference", {{"about", 7}});
+    QTRY_COMPARE(m_agent->replyTo("r6")["failed"], QJsonValue("notUnderstood"));
+    // No question has to be open, and it changes nothing about one
+    QCOMPARE(m_talk->phase(), AgentTalk::Thinking);
+    m_agent->end();
+    QTRY_COMPARE(m_talk->phase(), AgentTalk::Resting);
+    m_agent->send({{"type", "request"}, {"request", "r7"}, {"what", "reference"}, {"about", "lab"}});
+    QTRY_COMPARE(m_agent->replyTo("r7")["text"].toString(), AgentReference::page("lab"));
+    QCOMPARE(m_agent->heardOf("reply").size(), 7);
+}
+
+void TestAgent::aServiceThatLooksNothingUp_data()
+{
+    QTest::addColumn<bool>("said");
+    QTest::newRow("says so") << true;
+    QTest::newRow("says nothing") << false;
+}
+
+void TestAgent::aServiceThatLooksNothingUp()
+{
+    QFETCH(bool, said);
+    if (said)
+        m_agent->looksThingsUp = false;
+    begin();
+    // To the letter what it was told before there was something to look up
+    QCOMPARE(m_agent->heardOf("start").first(),
+             QJsonObject({{"type", "start"}, {"folder", m_dir->filePath("one")}, {"mayChangeFiles", false},
+                          {"instructions", AgentTalk::instructionsFor(m_dir->filePath("one/Sandbox.qml"))}}));
+    QVERIFY(!m_agent->heardOf("start").first()["instructions"].toString().contains("About what Clayground offers"));
 }
 
 void TestAgent::anAgentThatCannotUseTheFolder()

@@ -41,6 +41,7 @@ public:
     std::optional<bool> canSearchWeb;
     std::optional<bool> canTakePictures;
     std::optional<bool> hearsOutcomes;
+    std::optional<bool> looksThingsUp;
 
     void send(const QJsonObject& message);
     // The usual beginning of an answer to the last question, and its end

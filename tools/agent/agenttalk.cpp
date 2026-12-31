@@ -2,6 +2,7 @@
 
 #include "agenttalk.h"
 #include "agentmarks.h"
+#include "agentreference.h"
 #include "languagechoice.h"
 
 #include <QDebug>
@@ -65,6 +66,19 @@ About what comes of your changes:
 - Fewer than 30 pictures a second at the window are too few. In a headset it should be 72, and below 65 it stutters. When your change did that, make it simpler: fewer models, fewer lights.
 - Some mistakes show only later, when somebody uses the thing. You are told of those as well.
 - Do not speak of any of this unless you cannot repair it or they ask.
+)";
+
+const char* const kAboutTheReference = R"(
+About what Clayground offers:
+
+- Clayground has parts of its own for a scene. There is a page about each kind, with an example that works, and you can look a page up by its name.
+- Look the page up before you use something of Clayground that the files of the scene do not show already, and write it as the example does. A name you only guess is a mistake.
+- When something you want has a page, take it instead of making it yourself.
+- What the makers of the scene say about it comes before the pages.
+- An example whose root is a Node goes into a 3D scene. Any other is a whole scene, or goes into the window beside what is there.
+
+The pages:
+
 )";
 
 double seconds(const QElapsedTimer& since)
@@ -163,7 +177,7 @@ AgentLink::Instructions AgentTalk::instructions(const QString& sandbox)
     if (const QString own = ownInstructions(sandbox); !own.isEmpty())
         scene += QStringLiteral("\nWhoever made the scene says about it:\n\n") + own;
     return {QString::fromUtf8(kInstructions), QString::fromUtf8(kAboutTheWeb), QString::fromUtf8(kAboutPictures),
-            QString::fromUtf8(kAboutOutcomes), scene};
+            QString::fromUtf8(kAboutOutcomes), QString::fromUtf8(kAboutTheReference) + AgentReference::overview(), scene};
 }
 
 QString AgentTalk::ownInstructions(const QString& sandbox)

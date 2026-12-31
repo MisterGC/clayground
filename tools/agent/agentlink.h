@@ -38,6 +38,7 @@ public:
         QString web;
         QString pictures;
         QString outcomes;
+        QString reference;
         QString scene;
     };
 
@@ -67,6 +68,8 @@ public:
     // and one of these. It can be about a question that is over.
     bool hearsOutcomes() const { return m_hearsOutcomes; }
     void tellOutcome(const QString& id, const QJsonObject& outcome);
+    // Whether it looks up what Clayground offers (#801)
+    bool looksThingsUp() const { return m_looksUp; }
 
     // The language they chose, by its English name, or empty for as spoken. The
     // instructions say it. It is no part of a question: what a service makes of
@@ -110,6 +113,8 @@ private:
     void hear(const QString& message);
     void send(const QJsonObject& message);
     void start();
+    // A page of AgentReference, or all their names
+    void lookUp(const QString& request, const QJsonValue& about);
 
     AgentSettings m_settings;
     QWebSocket* m_socket = nullptr;
@@ -125,6 +130,7 @@ private:
     bool m_canPicture = false;
     bool m_mayPicture = false;
     bool m_hearsOutcomes = false;
+    bool m_looksUp = false;
     bool m_wanted = false;      // a conversation, as soon as the service is there
     bool m_talks = false;       // there is one, or it was asked for
     int m_count = 0;
