@@ -49,6 +49,7 @@ described on their [GitHub release pages](https://github.com/MisterGC/clayground
 
 ### Fixed
 
+- **A line that runs past the camera keeps the width you gave it.** On a `LineBatch3D` with its width in pixels, a line of 8 pixels that starts behind the camera grew to about 60 at the edge of the picture. A pattern measured in pixels (`patternUnits: "screen"`) had a wrong length on it as well, also with the line's width in the scene's units. ([#806](https://github.com/MisterGC/clayground/issues/806))
 - **The empty room names the file of a broken part correctly when a folder has a space in its name.** Its red sign, and the name an agent is told, had a piece of the path in front. ([#799](https://github.com/MisterGC/clayground/issues/799))
 - **One player's relay server is enough for a network over the internet.** When only the host had a TURN server in `iceServers`, a joiner on a mobile network often did not get through to it on desktop and mobile. ([#797](https://github.com/MisterGC/clayground/issues/797))
 - **A build directory you already have takes a changed patch of a fetched library.** It stayed with the copy it had fetched first, without a word. ([#797](https://github.com/MisterGC/clayground/issues/797))
