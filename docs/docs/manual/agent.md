@@ -164,6 +164,8 @@ Switch on *May change files*, then ask. With `--share` as well you do it
   describes the sound itself, no sound file is needed. You hear it from where the thing stands, louder
   the nearer you come. While the microphone is open, the things are quiet. In a shared session everybody
   hears what sounds by itself; what a button starts is heard only where it was pressed.
+- **Living things bend**: an animal, a person or a plant is made of smooth bodies that get thicker and
+  thinner, so an elephant walks and lifts its trunk without a gap in its skin. Say what it is to do.
 - **Every change begins all parts anew**: what you had set goes back, and what fell falls again. You
   stay where you are.
 - **In a window** W A S D walk, Q and E turn, dragging looks around, and Space aims a teleport.
