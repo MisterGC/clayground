@@ -21,6 +21,7 @@ set(COMMON_SOURCES
     plainvalue.h
     statebatch.h
     replica.h
+    resume.h
     sessionclock.h
     testhooks.h
 )
@@ -41,19 +42,24 @@ if(EMSCRIPTEN)
         claynetwork_wasm.h
     )
 
-    # The browser's link conditioner is plain JS, so node can test it
-    # (link_conditioner.test.js); the backend embeds it as a string and
-    # evaluates it in the page. COPYONLY rewrites the header only when the
-    # script changed, so an unrelated reconfigure rebuilds nothing.
-    file(READ ${CMAKE_CURRENT_SOURCE_DIR}/link_conditioner.js CLAY_LINK_CONDITIONER_JS)
-    file(WRITE ${CMAKE_CURRENT_BINARY_DIR}/link_conditioner_js.h.tmp
-        "// Generated from link_conditioner.js - do not edit\n"
-        "#pragma once\n"
-        "static const char kLinkConditionerJs[] = R\"CLAYJS(${CLAY_LINK_CONDITIONER_JS})CLAYJS\";\n")
-    configure_file(${CMAKE_CURRENT_BINARY_DIR}/link_conditioner_js.h.tmp
-                   ${CMAKE_CURRENT_BINARY_DIR}/link_conditioner_js.h COPYONLY)
-    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
-                 ${CMAKE_CURRENT_SOURCE_DIR}/link_conditioner.js)
+    # The browser's link conditioner and its count of messages (#325) are
+    # plain JS, so node can test them (tests/*.test.js); the backend embeds
+    # each as a string and evaluates it in the page. COPYONLY rewrites the
+    # header only when the script changed, so an unrelated reconfigure
+    # rebuilds nothing.
+    function(_clay_network_embed_js name constant)
+        file(READ ${CMAKE_CURRENT_SOURCE_DIR}/${name}.js _js)
+        file(WRITE ${CMAKE_CURRENT_BINARY_DIR}/${name}_js.h.tmp
+            "// Generated from ${name}.js - do not edit\n"
+            "#pragma once\n"
+            "static const char ${constant}[] = R\"CLAYJS(${_js})CLAYJS\";\n")
+        configure_file(${CMAKE_CURRENT_BINARY_DIR}/${name}_js.h.tmp
+                       ${CMAKE_CURRENT_BINARY_DIR}/${name}_js.h COPYONLY)
+        set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+                     ${CMAKE_CURRENT_SOURCE_DIR}/${name}.js)
+    endfunction()
+    _clay_network_embed_js(link_conditioner kLinkConditionerJs)
+    _clay_network_embed_js(delivery kDeliveryJs)
 else()
     # Native: WebRTC via libdatachannel
     # Disable unneeded features

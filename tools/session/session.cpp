@@ -37,6 +37,11 @@ constexpr int kMaxRetryMs = 30000;
 // (#796); the tests have theirs on this computer
 constexpr const char* kMeetingVar = "CLAY_SESSION_MEETING";
 constexpr const char* kStunVar = "CLAY_SESSION_STUN";
+// How many seconds somebody whose connection dropped keeps their place (#325).
+// The host's counts.
+constexpr const char* kHoldVar = "CLAY_SESSION_HOLD";
+constexpr int kHoldSeconds = 30;
+constexpr int kMostHoldSeconds = 3600;
 
 const QString kTurnedAway = QStringLiteral("Somebody who does not prove the code was turned away.");
 const QString kNoWay = QStringLiteral("no direct connection comes about: one of the two networks does not let it "
@@ -47,9 +52,23 @@ const QString kNoWayAtAll = QStringLiteral("no connection comes about, and none 
                                            "network may let nothing of this kind through. Another one can help, such "
                                            "as a phone's hotspot for them.");
 
-// What is wrong with the two, or empty
-QString settingsError()
+// The seconds that are set; -1 for something that is none
+int holdSeconds()
 {
+    if (qEnvironmentVariableIsEmpty(kHoldVar))
+        return kHoldSeconds;
+    bool ok = false;
+    const int seconds = qEnvironmentVariable(kHoldVar).toInt(&ok);
+    return ok && seconds >= 0 && seconds <= kMostHoldSeconds ? seconds : -1;
+}
+
+// What is wrong with the settings, or empty
+QString settingsError(bool overInternet)
+{
+    if (holdSeconds() < 0)
+        return QStringLiteral("%1 is no number of seconds from 0 to %2.").arg(QLatin1String(kHoldVar)).arg(kMostHoldSeconds);
+    if (!overInternet)
+        return {};
     const QUrl server(qEnvironmentVariable(kMeetingVar), QUrl::StrictMode);
     if (!qEnvironmentVariableIsEmpty(kMeetingVar)
         && (!server.isValid() || server.host().isEmpty()
@@ -131,7 +150,7 @@ bool Session::open(QQmlEngine* engine)
 {
     if (m_room)
         return true;
-    if (const QString wrong = overInternet() ? settingsError() : QString(); !wrong.isEmpty()) {
+    if (const QString wrong = settingsError(overInternet()); !wrong.isEmpty()) {
         qWarning().noquote() << "Session:" << wrong;
         failed(QStringLiteral("settings"), wrong);
         return false;
@@ -150,6 +169,11 @@ bool Session::open(QQmlEngine* engine)
     QQmlEngine::setObjectOwnership(m_room.get(), QQmlEngine::CppOwnership);
     opened();
     return true;
+}
+
+int Session::holdMs()
+{
+    return qMax(0, holdSeconds()) * 1000;
 }
 
 QString Session::meetingServer() const
@@ -534,7 +558,8 @@ QString HostSession::line() const
     QStringList here;
     for (const Guest& guest : m_guests)
         if (guest.in)
-            here << guest.name + (guest.route.isEmpty()                  ? QString()
+            here << guest.name + (guest.away                             ? QStringLiteral(" (away)")
+                                  : guest.route.isEmpty()                ? QString()
                                   : guest.route == QLatin1String("relay") ? QStringLiteral(" (through the relay)")
                                                                           : QStringLiteral(" (direct)"));
     here.sort();
@@ -603,6 +628,27 @@ void HostSession::nodeWent(const QString& node)
     if (guest.in)
         m_news = QStringLiteral("%1 has left.").arg(guest.name);
     qInfo().noquote() << "Session:" << (guest.name.isEmpty() ? node : guest.name) << "has left";
+    emit changed();
+}
+
+void HostSession::nodeAway(const QString& node)
+{
+    const auto guest = m_guests.find(node);
+    if (guest == m_guests.end())
+        return;
+    guest->away = true;
+    qInfo().noquote() << "Session: the connection to" << (guest->name.isEmpty() ? node : guest->name)
+                      << "is gone, their place is held for" << holdMs() / 1000 << "s";
+    emit changed();
+}
+
+void HostSession::nodeBack(const QString& node)
+{
+    const auto guest = m_guests.find(node);
+    if (guest == m_guests.end())
+        return;
+    guest->away = false;
+    qInfo().noquote() << "Session:" << (guest->name.isEmpty() ? node : guest->name) << "is back";
     emit changed();
 }
 
@@ -1243,7 +1289,8 @@ void GuestSession::agree()
 void GuestSession::shown(const QString& versionFolder)
 {
     m_source.keepOnly(versionFolder);
-    m_notice.clear();
+    if (!m_away)
+        m_notice.clear();
     if (m_source.connected())
         go(Inside);
 }
@@ -1262,6 +1309,7 @@ void GuestSession::leave()
     m_door.clear();
     m_key.clear();
     m_knocking.clear();
+    m_away = false;
     m_hostNode.clear();
     m_route.clear();
     m_host.clear();
@@ -1283,6 +1331,7 @@ void GuestSession::giveUpRoom(const QString& notice)
     m_source.stop();
     m_agreement.reset();
     m_tried.insert(m_knocking);
+    m_away = false;
     m_knocking.clear();
     m_hostNode.clear();
     m_route.clear();
@@ -1304,6 +1353,28 @@ void GuestSession::routed(const QString& node, const QString& route)
 void GuestSession::nodeWent(const QString&)
 {
     // A guest hears of its host by failed()
+}
+
+// Nothing ends by it: what is said meanwhile arrives when the connection is back
+void GuestSession::nodeAway(const QString& node)
+{
+    if (node != m_hostNode)
+        return;
+    m_away = true;
+    setNotice(QStringLiteral("The connection to %1 was lost. Trying to get it back.")
+                  .arg(m_host.isEmpty() ? QStringLiteral("the host") : m_host));
+    emit changed();
+}
+
+void GuestSession::nodeBack(const QString& node)
+{
+    if (node != m_hostNode)
+        return;
+    m_away = false;
+    qInfo().noquote() << "Session: the connection to" << (m_host.isEmpty() ? QStringLiteral("the host") : m_host)
+                      << "is back";
+    m_notice.clear();
+    emit changed();
 }
 
 void GuestSession::heard(const QString& node, const QVariantMap& message)
@@ -1345,6 +1416,7 @@ void GuestSession::failed(const QString& reason, const QString& message)
         return;
     const QString room = std::exchange(m_knocking, {});
     const bool was = !m_hostNode.isEmpty();
+    m_away = false;
     m_hostNode.clear();
     m_route.clear();
     m_source.stop();

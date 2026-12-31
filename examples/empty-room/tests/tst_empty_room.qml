@@ -143,6 +143,16 @@ Item {
             verify(told[0].length <= 100 && !/[\[\]\n]/.test(told[0]) && told[0] === told[0].trim(), told[0]);
         }
 
+        function test_a_mistake_is_told_without_its_folder_data() {
+            return [
+                { tag: "a space", said: "file:///Users/ada/my room/parts/Ball.qml:7:5: Expected token", is: "Ball.qml:7:5: Expected token" },
+                { tag: "Windows", said: "file:///C:/my room/parts/Ball.qml:7 Expected token", is: "Ball.qml:7 Expected token" },
+                { tag: "two files", said: "file:///a b/A.qml:3 Type B unavailable\nfile:///a b/B.qml:9 Expected a/b", is: "A.qml:3 Type B unavailable\nB.qml:9 Expected a/b" },
+                { tag: "loaded again", said: "file:///a/Ball.qml?clayreload=2:7 Expected token", is: "Ball.qml:7 Expected token" },
+            ];
+        }
+        function test_a_mistake_is_told_without_its_folder(data) { compare(room([])._readable(data.said), data.is); }
+
         function test_the_floor_says_where_it_is_pointed_at() {
             const r = room([]);
             r.pointAtFloor(Qt.vector3d(119.6, 0, -40.2), Qt.vector3d(0, 165, 300));

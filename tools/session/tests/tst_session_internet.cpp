@@ -76,6 +76,13 @@ class TestSessionInternet : public QObject
     Q_OBJECT
 
 private slots:
+    // Under a rebase or a hook git names its own repository to all that runs, and
+    // the "git init" here would write into that one (#799)
+    void initTestCase()
+    {
+        for (const char* name : {"GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE"})
+            qunsetenv(name);
+    }
     void init();
     void cleanup();
 
@@ -106,6 +113,9 @@ private slots:
     void aRelayThatDoesNotAnswer();
     void theFileOfARelay_data();
     void theFileOfARelay();
+
+    void whoDropsOutComesBack_data();
+    void whoDropsOutComesBack();
 
 private:
     std::unique_ptr<HostSession> host(const QString& code = kCode, const RelaySettings& relay = {});
@@ -538,10 +548,15 @@ void TestSessionInternet::settingsThatAreNone_data()
 {
     QTest::addColumn<QByteArray>("meeting");
     QTest::addColumn<QByteArray>("stun");
+    QTest::addColumn<QByteArray>("hold");
     QTest::addColumn<QString>("said");
-    QTest::newRow("no address") << QByteArray("my server") << QByteArray("none") << "CLAY_SESSION_MEETING";
-    QTest::newRow("a web page") << QByteArray("https://example.org") << QByteArray("none") << "CLAY_SESSION_MEETING";
-    QTest::newRow("no STUN server") << QByteArray("ws://127.0.0.1:1/p") << QByteArray("example") << "CLAY_SESSION_STUN";
+    QTest::newRow("no address") << QByteArray("my server") << QByteArray("none") << QByteArray() << "CLAY_SESSION_MEETING";
+    QTest::newRow("a web page") << QByteArray("https://example.org") << QByteArray("none") << QByteArray() << "CLAY_SESSION_MEETING";
+    QTest::newRow("no STUN server") << QByteArray("ws://127.0.0.1:1/p") << QByteArray("example") << QByteArray()
+                                   << "CLAY_SESSION_STUN";
+    for (const char* hold : {"soon", "-1", "3601"})
+        QTest::newRow(hold) << QByteArray("ws://127.0.0.1:1/p") << QByteArray("none") << QByteArray(hold)
+                            << "CLAY_SESSION_HOLD";
 }
 
 // Said, and the usual servers are not asked instead
@@ -549,9 +564,12 @@ void TestSessionInternet::settingsThatAreNone()
 {
     QFETCH(QByteArray, meeting);
     QFETCH(QByteArray, stun);
+    QFETCH(QByteArray, hold);
     QFETCH(QString, said);
     qputenv("CLAY_SESSION_MEETING", meeting);
     qputenv("CLAY_SESSION_STUN", stun);
+    qputenv("CLAY_SESSION_HOLD", hold);
+    const auto restore = qScopeGuard([] { qunsetenv("CLAY_SESSION_HOLD"); });
     const auto anna = host();
     QVERIFY(!anna->isOpen());
     QVERIFY2(anna->line().contains(said), qPrintable(anna->line()));
@@ -559,6 +577,78 @@ void TestSessionInternet::settingsThatAreNone()
     QVERIFY(!ben->isOpen());
     QCOMPARE(ben->phase(), GuestSession::Entering);
     QVERIFY2(ben->notice().contains(said), qPrintable(ben->notice()));
+}
+
+// ------------------------------------------------------ a dropout (#325)
+
+void TestSessionInternet::whoDropsOutComesBack_data()
+{
+    QTest::addColumn<bool>("throughARelay");
+    QTest::addColumn<bool>("serverToo");
+    QTest::newRow("directly") << false << false;
+    QTest::newRow("through a relay") << true << false;
+    // As with a Wi-Fi that is gone: nothing at all is reached
+    QTest::newRow("the server is gone as well") << false << true;
+}
+
+// Without the meeting server's help it could not: the two have to find each
+// other anew. What it learns is no more than the first time.
+void TestSessionInternet::whoDropsOutComesBack()
+{
+    QFETCH(bool, throughARelay);
+    QFETCH(bool, serverToo);
+    std::unique_ptr<RelayServer> relay;
+    if (throughARelay)
+        relay = blocked();
+    const auto anna = relay ? host(kCode, loginAt(*relay)) : host();
+    QTRY_VERIFY_WITH_TIMEOUT(m_server->has(name()), 10000);
+    const auto ben = guest();
+    QTRY_COMPARE_WITH_TIMEOUT(ben->phase(), GuestSession::Asking, 15000);
+    ben->agree();
+    QTRY_COMPARE_WITH_TIMEOUT(ben->phase(), GuestSession::Inside, 15000);
+    const QString way = QLatin1String(throughARelay ? "Here: Ben (through the relay)" : "Here: Ben (direct)");
+    QTRY_VERIFY2(anna->line().contains(way), qPrintable(anna->line()));
+    const auto net = [](const Session& session) { return session.room()->property("net").value<QObject*>(); };
+    const auto connection = [&] {
+        QVariant ends;
+        QMetaObject::invokeMethod(net(*ben), "connectionFingerprints", Q_RETURN_ARG(QVariant, ends),
+                                  Q_ARG(QVariant, net(*ben)->property("hostId")));
+        return ends.toString();
+    };
+    const QString node = net(*ben)->property("nodeId").toString();
+    const QString first = connection();
+    QVERIFY(!first.isEmpty());
+
+    for (const auto& one : {net(*anna), net(*ben)})
+        one->setProperty("gracePeriod", 1000);
+    if (serverToo)
+        m_server->stop();
+    net(*ben)->setProperty("linkConditions", QVariantMap{{"blackout", true}});
+    QTRY_VERIFY2_WITH_TIMEOUT(anna->line().contains("Here: Ben (away)"), qPrintable(anna->line()), 5000);
+    QTRY_VERIFY_WITH_TIMEOUT(ben->isAway(), 5000);
+    // Saved while nothing gets through
+    const QString before = ben->source().state().value("version").toString();
+    write("import QtQuick\nItem { width: 7 }\n");
+    anna->share(m_dir->filePath("room/Sandbox.qml"));
+    QTest::qWait(1000);
+    QCOMPARE(ben->phase(), GuestSession::Inside);
+
+    // Tries that failed are nobody new who found no way
+    QVERIFY2(!anna->line().contains("Somebody has found"), qPrintable(anna->line()));
+
+    if (serverToo)
+        QVERIFY(m_server->start());
+    net(*ben)->setProperty("linkConditions", QVariantMap());
+    QTRY_VERIFY_WITH_TIMEOUT(!ben->isAway(), 20000);
+    QCOMPARE(ben->phase(), GuestSession::Inside);
+    QCOMPARE(net(*ben)->property("nodeId").toString(), node);
+    QVERIFY(!connection().isEmpty() && connection() != first);
+    QTRY_VERIFY2_WITH_TIMEOUT(anna->line().contains(way), qPrintable(anna->line()), 10000);
+    QTRY_COMPARE_WITH_TIMEOUT(ben->route(), QLatin1String(throughARelay ? "relay" : "local"), 10000);
+    QTRY_VERIFY_WITH_TIMEOUT(ben->source().state().value("version").toString() != before, 15000);
+    QCOMPARE(ben->notice(), QString());
+    for (const char* theirs : {"Ben", "Anna", "Sandbox"})
+        QVERIFY(!m_server->heard().contains(theirs));
 }
 
 // ------------------------------------------------ through a relay server (#797)

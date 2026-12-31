@@ -28,6 +28,8 @@ bool ScriptedAgent::listen()
             agent["canSearchWeb"] = *canSearchWeb;
         if (canTakePictures)
             agent["canTakePictures"] = *canTakePictures;
+        if (hearsOutcomes)
+            agent["hearsOutcomes"] = *hearsOutcomes;
         send({{"type", "hello"}, {"protocol", protocol}, {"agent", agent}});
     });
     const bool ok = m_server->listen(QHostAddress::LocalHost, m_port);
@@ -86,6 +88,11 @@ QJsonObject ScriptedAgent::replyTo(const QString& name) const
         if (reply["request"].toString() == name)
             return reply;
     return {};
+}
+
+void ScriptedAgent::changed(const QString& path)
+{
+    send({{"type", "changed"}, {"id", id()}, {"path", path}});
 }
 
 void ScriptedAgent::end(const QString& result, const QString& message)

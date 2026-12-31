@@ -71,6 +71,11 @@ signals:
     void loadingFinished();
     void loadSucceeded();
     void loadFailed(const QStringList& errorLines);
+    // The candidate of a reload is made, or is not: from its engineAboutToLoad()
+    // to here nothing of the current scene ran, and what was logged is the
+    // candidate's (#799). What Qt's loading thread logged meanwhile may not have
+    // arrived yet.
+    void candidateRead();
 
 protected:
     void resizeEvent(QResizeEvent *event) override;

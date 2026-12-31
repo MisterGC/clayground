@@ -69,7 +69,7 @@ controller brings the board back, to leave.
 
 It has to be the same version of Clayground as the other one's Dojo, so install it
 again after an update. That includes the changes that brought the pointers, the notes, the
-agent and its character: an app or a Dojo from before says when joining that the two do not fit together.
+agent and its character, and what the agent hears of its changes: an app or a Dojo from before says when joining that the two do not fit together.
 
 ### An app for somebody else's Dojo
 
@@ -339,6 +339,27 @@ When it says that no direct connection comes about, note which networks they wer
 - After a save everybody stands where they stood. At a window that is the camera,
   unless the save itself gave it another start.
 
+### When a connection drops
+
+A Wi-Fi that is gone for some seconds ends nothing. Whoever dropped out stays where they
+were and is drawn paler, and your line says *Ben (away)*. Their line says that the
+connection was lost and that it is being brought back, and to them everybody else is
+paler. The devices find each other again by themselves, also through a relay server. What
+was saved, said by the agent or done to the notes meanwhile arrives then, and nobody is asked
+again whether to join.
+
+A place is kept for 30 seconds. After that the figure goes, and your line says that they
+have left. They keep the last scene, and come in again by themselves once the session can be
+reached. To keep places for another time, set the seconds before you start your Dojo; it is
+the one of whoever shares that counts, and `0` keeps none:
+
+```bash
+export CLAY_SESSION_HOLD=60
+```
+
+> **Status.** Run on one Mac, directly and through a relay server on the same Mac, with
+> connections that were cut on purpose. Nobody has tried it with a real Wi-Fi yet.
+
 ## Showing what you mean
 
 Switch your pointer on, and everybody in the session sees a beam from you to a dot
@@ -362,8 +383,8 @@ somebody else's, so say "the box on the left" and not "where the blue one points
 - **When there is no dot**, you point at nothing that can be met: a model has to be
   `pickable: true`, as for the laser pointer in a headset. The beam then ends after
   10 m.
-- **Your pointer is off** when you have just joined, and after the connection was lost.
-  When somebody else's connection is lost, their beam goes after a second.
+- **Your pointer is off** when you have just joined, and when you had left. When somebody
+  else's connection is lost, their beam goes after a second.
 - **While you take notes** in a headset, the beam you do it with is only yours. If you
   pointed before, the others see your beam again when you are done.
 
@@ -390,8 +411,9 @@ What two of you do at once comes out the same for both:
 - When you change the same note, the later change stays. If somebody changes or deletes a
   note while you have it open, the page says so, and what you typed is still there.
 - A save leaves the notes where they are, and the page you are writing in stays open.
-- When the connection is lost, you still see the notes. A page that is open keeps your text,
-  and you leave it when the session is back.
+- When the connection is lost, you still see the notes. What you leave
+  [while it is being brought back](#when-a-connection-drops) goes to the others then. Later a
+  page that is open keeps your text, and you leave it when the session is back.
 
 A note has up to 200 letters on one line, and a scene up to 500 notes in a session. Text
 from somebody else is always shown as plain text.
@@ -504,7 +526,8 @@ not load at your friend's. The line names such an import.
 
 With an agent, the text of the question and of the answer and the sound of the answer go to
 everybody. What you say goes from your headset to your Dojo and to nobody else, and a picture the
-agent takes goes from your Dojo to the agent's service.
+agent takes goes from your Dojo to the agent's service. After a change of the agent your own headset tells your
+Dojo how many pictures a second it draws, or why the scene did not load in it.
 
 ## What is not shared
 

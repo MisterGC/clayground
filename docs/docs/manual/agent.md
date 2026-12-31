@@ -156,7 +156,8 @@ Switch on *May change files*, then ask. With `--share` as well you do it
 - **Everything is a part of its own**, a file in the folder `parts`, and `parts.js` lists those that
   stand in the room. What was taken away keeps its file, so the agent can bring it back.
 - **A part with a mistake is left out**, and the others stay. A red sign to the left of the start says
-  what is wrong, and with your next question the agent is told it, too: ask it to repair that.
+  what is wrong. The agent is told it [right after its change](#hearing-whether-a-change-worked) when its
+  service listens for that, and with your next question in any case: ask it to repair that.
 - **What is made to be used** you press, pull or carry: with the mouse in a window, and with the
   trigger in a headset, where the grip shows you the beam you aim with. It works in a headset that
   joined your session or shows the room through the Dojo.
@@ -269,6 +270,26 @@ A picture is taken by the Dojo's window, so the window must not be minimised.
 > **Status.** It was run with a scripted service, at a window, with a headset's app that joined a session,
 > and with `--xr` in Meta's simulator. No model has looked at a picture yet.
 
+## Hearing whether a change worked
+
+After each change of the agent the Dojo tells it what came of that, so that it can repair a mistake before
+it says that it is done. There is no switch for it. It happens when the agent's service listens for it, and
+only for changes the agent has made, not for a save of yours.
+
+- **Whether the scene loaded**, and each mistake with its file and line, also one that shows only while a
+  part runs, and what the scene writes with `console.warn` or `console.error`.
+- **What is new.** What went wrong before the change already is marked as old.
+- **How many pictures a second** the scene is drawn with: at the window, and in the headset you have marked as
+  yours, or in the one of `--xr`. A window draws a scene that stands still only once, so for the second of
+  counting it draws all the time.
+- **When.** Once the scene is loaded again and nothing new has gone wrong for half a second, which takes some
+  two seconds from the change. A scene that always finds something new to complain about is waited for five
+  seconds, and a headset eight.
+- **What goes wrong later**, when you press a button for instance, is told as well, also after the answer.
+
+> **Status.** It was run with a scripted service, at a window and with a headset's app that joined a session.
+> No model has heard of a mistake this way yet, and nobody has compared the number with what a Quest 3 shows.
+
 ## What the scene says about itself
 
 A text file `agent.md` beside the sandbox's file goes to the agent with the Dojo's own
@@ -309,6 +330,8 @@ until the first sentence was there, and until the end. It does not have what was
   model, which may run on somebody else's computer. What is in them goes along: everything the sandbox
   shows, and in a session the shapes of the others and notes that show at your computer. The Dojo keeps none, writes none to
   a file, and its log has only their size.
+- **What went wrong in the scene after a change** goes to the agent's service, when it listens for that, with
+  the names of files in the sandbox's folder and what the scene itself wrote about it.
 - **With `--share`** you can also ask from your headset, and
   [everybody hears the answer](../session/#asking-an-agent-together). Their devices talk to your
   Dojo only, never to the two services. With `--join` you have no agent of your own: the sandbox
@@ -326,13 +349,14 @@ the HTTP status 401, and a second program with 409. Otherwise it speaks first, w
 seconds:
 
 ```json
-{"type":"hello","protocol":1,"agent":{"name":"my-agent","model":"some-model","canSearchWeb":true,"canTakePictures":true}}
+{"type":"hello","protocol":1,"agent":{"name":"my-agent","model":"some-model","canSearchWeb":true,"canTakePictures":true,"hearsOutcomes":true}}
 ```
 
 `canSearchWeb` says whether the agent can search the web when it is allowed to, and `canTakePictures`
 whether the service asks for [pictures of the scene](#what-the-service-can-ask-for). Without the
 field it does not, and the Dojo offers no switch for it, says nothing about it and is as it was before
-there was one.
+there was one. `hearsOutcomes` says that the service wants to hear [what came of a change](#what-came-of-a-change).
+Without it the Dojo sends no `outcome` and does not speak of any in the `instructions`.
 
 **From the Dojo:**
 
@@ -343,6 +367,7 @@ there was one.
 | `stop` | `id` | The answer to this question is not wanted any more. The conversation goes on |
 | `permit` | `mayChangeFiles`, `maySearchWeb` or `mayTakePictures` | From the next question on; the conversation goes on. What is left out stays as it is. For pictures it holds at once, and the Dojo itself keeps to it |
 | `reply` | `request`, and what was asked for, or `failed` and `message` | The answer to a [`request`](#what-the-service-can-ask-for) |
+| `outcome` | `id`, `result`, `files`, `mistakes`, `more`, `rate`, `later` | [What came of a change](#what-came-of-a-change) of the agent, some two seconds after it |
 
 **From the service:**
 
@@ -354,7 +379,7 @@ there was one.
 | `state` | `id`, `state` | What the agent does: `thinking`, `writing`, `changing` a file, or `searching` the web |
 | `text` | `id`, `text` | A piece of the answer, which can end within a word. All of them in their order are the answer |
 | `sentence` | `id`, `text` | A whole sentence of what came as `text`, to be spoken at once. A name in double square brackets, in `text` and here, is what the character points at with this sentence; the instructions tell the agent so |
-| `changed` | `id`, `path` | A file was changed |
+| `changed` | `id`, `path` | A file was changed. `path` is absolute or starts at the `folder` |
 | `request` | `id`, `request`, `what`, and more for each `what` | The service wants [something of the Dojo](#what-the-service-can-ask-for) while it works on this question |
 | `end` | `id`, `result`, `message` | The question is over: `answered`, `stopped`, or `failed`, and `message` says why |
 | `error` | `message` | A message could not be used |
@@ -420,6 +445,49 @@ scene to be loaded again, or for one and a half seconds when it is not, so send 
 > {"type":"reply","request":"r1","what":"picture","mime":"image/jpeg","data":"/9j/4AAQ...","width":1024,"height":768,"from":[0,120,300],"way":[0,-0.2,-0.98]}
 < {"type":"request","id":"q1","request":"r2","what":"picture","at":"pump_9"}
 > {"type":"reply","request":"r2","what":"picture","failed":"notFound","message":"Nothing in the scene is called \"pump_9\"."}
+```
+
+### What came of a change
+
+A service that says `hearsOutcomes` gets an `outcome` after each `changed`. Several changes shortly after one
+another have one together, with all of their `files`.
+
+| Field | Meaning |
+|---|---|
+| `id` | The question the change was made for. It may be over by now |
+| `result` | One of the words below |
+| `files` | The `path` of each `changed` that this is the outcome of |
+| `mistakes` | A list, empty when there are none. What is new comes first, and there are 20 at most |
+| `more` | How many mistakes are not in the list; left out for none |
+| `rate` | Pictures a second: `window`, and `headset` for that of whoever shares the scene. What could not be counted is left out, a minimised window or a headset that did not answer in time for instance, and with it `rate` when nothing was counted |
+| `later` | `true` for what went wrong after the outcome. `files` and `rate` are left out then |
+
+| `result` | |
+|---|---|
+| `loaded` | The scene was loaded again and is shown |
+| `failed` | It did not load. The scene from before is still shown |
+| `unchanged` | It was not loaded again within one and a half seconds, because nothing uses these files: a new part that is in no list yet, for instance. Should it be loaded after all within ten seconds, another `outcome` follows |
+| `unfinished` | Loading it did not come to an end within 15 seconds |
+
+| Field of a mistake | Meaning |
+|---|---|
+| `text` | What Qt or the scene says, up to 500 letters |
+| `file`, `line` | Where, as far as it is known. `file` starts at the sandbox's folder. A type of Clayground's own begins with `Clayground/` |
+| `old` | `true` when it was there before the change. An edit moves the lines below it, so the line can be another one |
+| `where` | `headset` when the scene loaded here and not in the headset |
+
+The same mistake is told once, however often it happens. With `later` there can be up to ten more messages until
+the scene is loaded again. They can come after the question's `end`: keep them for the next one. When somebody
+opens another sandbox, no `outcome` comes for a change in the one before, so do not wait for one after a
+`start`, and never longer than half a minute.
+
+```
+< {"type":"changed","id":"q3","path":"parts/Ball.qml"}
+< {"type":"changed","id":"q3","path":"parts.js"}
+> {"type":"outcome","id":"q3","result":"loaded","files":["parts/Ball.qml","parts.js"],"mistakes":[{"text":"ReferenceError: ball is not defined","file":"parts/Ball.qml","line":5}],"rate":{"window":60,"headset":72}}
+< {"type":"changed","id":"q3","path":"parts.js"}
+> {"type":"outcome","id":"q3","result":"failed","files":["parts.js"],"mistakes":[{"text":"Expected token `]'","file":"parts.js","line":10}]}
+> {"type":"outcome","id":"q3","result":"loaded","later":true,"mistakes":[{"text":"TypeError: Cannot read property 'x' of null","file":"parts/Ball.qml","line":12}]}
 ```
 
 ## What the speech service has to understand

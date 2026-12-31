@@ -5,6 +5,7 @@
 #include "handshake.h"
 #include "hostloss.h"
 #include "plainvalue.h"
+#include "resume.h"
 #include <QDebug>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -14,12 +15,14 @@
 
 namespace hs = clay::network::handshake;
 namespace hostloss = clay::network::hostloss;
+namespace rs = clay::network::resume;
 
 #ifdef __EMSCRIPTEN__
 #include <emscripten.h>
 #include <emscripten/val.h>
 #include <map>
 #include "link_conditioner_js.h"  // generated from link_conditioner.js
+#include "delivery_js.h"          // generated from delivery.js
 
 // Global registry for callback routing
 static std::map<int, ClayNetwork*> g_networkRegistry;
@@ -76,6 +79,14 @@ EM_JS(void, js_install_conditioner, (const char* source), {
     Module.clayLinkConditioner = module.exports;
 });
 
+// JavaScript: The same with the count of reliable messages (delivery.js, #325)
+EM_JS(void, js_install_delivery, (const char* source), {
+    if (Module.clayDelivery) return;
+    const module = { exports: {} };
+    (new Function('module', UTF8ToString(source)))(module);
+    Module.clayDelivery = module.exports;
+});
+
 // JavaScript: Initialize network instance
 EM_JS(void, js_init_network, (int instanceId), {
     if (!Module.clayNetwork) {
@@ -85,6 +96,9 @@ EM_JS(void, js_init_network, (int instanceId), {
     Module.clayNetwork[instanceId] = {
         peer: null,
         connections: new Map(),
+        // Per node that has a place (#325), the count of the reliable
+        // messages with it; it outlives the connection
+        places: new Map(),
         // Per peer, the lossy state channel: a second RTCDataChannel
         // (label 'state', unordered, no retransmits) on that peer's
         // connection, like the native backend's - not a PeerJS connection
@@ -179,12 +193,8 @@ EM_JS(void, js_ping, (int instanceId), {
     const state = Module.clayNetwork[instanceId];
     if (!state) return;
 
-    // Only this node reads ts back, from the pong: its monotonic clock
-    const msg = JSON.stringify({t: 'p', ts: performance.now()});
-    state.connections.forEach((conn, peerId) => {
-        if (Module.clayIsNode(conn)) {
-            conn.send(JSON.parse(msg));
-        }
+    state.connections.forEach((conn) => {
+        if (Module.clayIsNode(conn)) Module.clayPing(state, conn);
     });
 });
 
@@ -193,9 +203,7 @@ EM_JS(void, js_ping_peer, (int instanceId, const char* peerId), {
     const state = Module.clayNetwork[instanceId];
     if (!state) return;
     const conn = state.connections.get(UTF8ToString(peerId));
-    if (conn && Module.clayIsNode(conn)) {
-        conn.send({t: 'p', ts: performance.now()});
-    }
+    if (conn && Module.clayIsNode(conn)) Module.clayPing(state, conn);
 });
 
 // JavaScript: Initialize helper functions on Module (called once)
@@ -209,6 +217,58 @@ EM_JS(void, js_init_helpers, (), {
         return conn.open && !conn.__clayPending;
     };
 
+    // A connection is kept under the id of its node, conn.__clayNode. That is
+    // the PeerJS id of the other end, but for a node that came back (#325): it
+    // keeps its id and has a new connection from another PeerJS id.
+    Module.clayIsCurrent = function(state, conn) {
+        return state.connections.get(conn.__clayNode) === conn;
+    };
+    // What a joiner's try to come back is kept under, beside its host
+    Module.clayTry = '#try';
+
+    // A reliable message to one node. One that both sides count (resume.h)
+    // waits for a node that is away.
+    Module.clayTell = function(state, nodeId, obj, size) {
+        const place = state.places.get(nodeId);
+        if (place && Module.clayDelivery.counts(obj))
+            place.sent(obj, size === undefined ? JSON.stringify(obj).length : size);
+        const conn = state.connections.get(nodeId);
+        if (conn && Module.clayIsNode(conn)) conn.send(obj);
+    };
+    // Every node, those included that are away
+    Module.clayNodeIds = function(state) {
+        const ids = new Set(state.places.keys());
+        state.connections.forEach(function(c, id) { if (Module.clayIsNode(c)) ids.add(id); });
+        return ids;
+    };
+    Module.clayTellAll = function(state, obj, exceptNode) {
+        const size = JSON.stringify(obj).length;
+        Module.clayNodeIds(state).forEach(function(id) {
+            if (id !== exceptNode) Module.clayTell(state, id, obj, size);
+        });
+    };
+
+    // How many of its messages have come goes with each ping and pong
+    Module.clayWithCount = function(state, conn, msg) {
+        const place = state.places.get(conn.__clayNode);
+        if (place) msg.n = place.tell();
+        return msg;
+    };
+    // Only this node reads ts back, from the pong: its monotonic clock
+    Module.clayPing = function(state, conn) {
+        conn.send(Module.clayWithCount(state, conn, { t: 'p', ts: performance.now() }));
+    };
+    // A message over a node's reliable connection: it is counted, or tells
+    // how far the other one is
+    Module.clayTook = function(state, conn, parsed, size) {
+        const place = state.places.get(conn.__clayNode);
+        if (!place) return;
+        if ((parsed.t === 'p' || parsed.t === 'P') && parsed.n !== undefined)
+            place.confirm(parsed.n);
+        else if (Module.clayDelivery.counts(parsed) && place.took(size))
+            Module.clayPing(state, conn);
+    };
+
     // Ping and pong (not relayed). The pong echoes the ping's time and,
     // from the host, adds its session time; the arrival is read here, not
     // after a queued call into C++, so a joiner's session clock sync
@@ -216,7 +276,7 @@ EM_JS(void, js_init_helpers, (), {
     Module.clayAnswerPing = function(state, conn, parsed) {
         const pong = { t: 'P', ts: parsed.ts };
         if (state.sessionOrigin >= 0) pong.st = performance.now() - state.sessionOrigin;
-        conn.send(pong);
+        conn.send(Module.clayWithCount(state, conn, pong));
     };
     Module.clayOnPong = function(instanceId, peerId, parsed) {
         Module._clay_net_pong(instanceId, stringToNewUTF8(peerId), Number(parsed.ts),
@@ -298,7 +358,7 @@ EM_JS(void, js_init_helpers, (), {
     // a second peer connection, which a native node takes as a replacement
     // of the first. One more channel on the same peer connection needs no
     // new negotiation: it is announced in-band, like the native backend's.
-    Module.clayOpenStateChannel = function(instanceId, peerId, conn) {
+    Module.clayOpenStateChannel = function(instanceId, conn) {
         const pc = conn.peerConnection;
         if (!pc) return;
         let dc;
@@ -308,54 +368,54 @@ EM_JS(void, js_init_helpers, (), {
             Module.clayDiag(instanceId, 'datachannel', 'No state channel: ' + e);
             return;
         }
-        Module.claySetupStateChannel(instanceId, peerId, conn, dc);
+        Module.claySetupStateChannel(instanceId, conn, dc);
     };
 
     // The answering side takes the state channel the other side opened. PeerJS
     // would take any channel that arrives as the connection's own, so the
     // state channel is caught before it gets there.
-    Module.clayCatchStateChannel = function(instanceId, peerId, conn) {
+    Module.clayCatchStateChannel = function(instanceId, conn) {
         const pc = conn.peerConnection;
         if (!pc || pc.__clayCatching) return;
         pc.__clayCatching = true;
         const peerJs = pc.ondatachannel;
         pc.ondatachannel = function(ev) {
             if (ev.channel.label === 'state') {
-                Module.claySetupStateChannel(instanceId, peerId, conn, ev.channel);
+                Module.claySetupStateChannel(instanceId, conn, ev.channel);
                 return;
             }
             if (peerJs) peerJs.call(pc, ev);
         };
     };
 
-    // A state channel with peerId, on its connection conn
-    Module.claySetupStateChannel = function(instanceId, peerId, conn, dc) {
+    // The state channel of the connection conn
+    Module.claySetupStateChannel = function(instanceId, conn, dc) {
         var state = Module.clayNetwork[instanceId];
-        if (!state) return;
+        if (!state || !Module.clayIsCurrent(state, conn)) return;
         dc.binaryType = 'arraybuffer';
-        const prev = state.stateConns.get(peerId);
+        const prev = state.stateConns.get(conn.__clayNode);
         if (prev && prev !== dc) { try { prev.close(); } catch (e) {} }
-        state.stateConns.set(peerId, dc);
+        state.stateConns.set(conn.__clayNode, dc);
         dc.__clayConn = conn;
         dc.onmessage = function(ev) {
             const text = typeof ev.data === 'string' ? ev.data
                                                      : Module.clayTextDecoder.decode(ev.data);
             state.conditioner.offer('in', true, text.length, function() {
                 // A state that overtook the connection's handover counts for nothing
-                if (state.connections.get(peerId) !== conn) return;
+                if (!Module.clayIsCurrent(state, conn)) return;
                 const s = Module.clayStats(conn);
                 s.msgRecv++;
                 s.bytesRecv += text.length;
-                Module.clayOnStateData(instanceId, peerId, text);
+                Module.clayOnStateData(instanceId, conn.__clayNode, text);
             });
         };
         // What the browser made of the channel, either side's
         dc.onopen = function() {
-            console.log('[ClayNetwork] State channel open with ' + peerId + ' - ordered: '
+            console.log('[ClayNetwork] State channel open with ' + conn.__clayNode + ' - ordered: '
                         + dc.ordered + ', maxRetransmits: ' + dc.maxRetransmits);
         };
         dc.onclose = function() {
-            if (state.stateConns.get(peerId) === dc) state.stateConns.delete(peerId);
+            if (state.stateConns.get(conn.__clayNode) === dc) state.stateConns.delete(conn.__clayNode);
         };
         dc.onerror = function() {};
     };
@@ -446,22 +506,43 @@ EM_JS(void, js_init_helpers, (), {
         return false;
     };
 
-    // The host drops a joiner that said goodbye or went silent (#299): its
-    // connection closes, C++ and the other joiners hear it left
-    Module.clayDropPeer = function(instanceId, peerId) {
-        var state = Module.clayNetwork[instanceId];
-        if (!state) return;
-        var conn = state.connections.get(peerId);
-        if (!conn) return;
-        state.connections.delete(peerId);
-        var sc = state.stateConns.get(peerId);
-        state.stateConns.delete(peerId);
+    // Ends the connection of a node without a report of it: it is not the
+    // node's any more when it closes
+    Module.clayCloseConnection = function(state, nodeId) {
+        const conn = state.connections.get(nodeId);
+        const sc = state.stateConns.get(nodeId);
+        state.connections.delete(nodeId);
+        state.stateConns.delete(nodeId);
         if (sc) { try { sc.close(); } catch (e) {} }
-        try { conn.close(); } catch (e) {}
-        Module._clay_net_node_left(instanceId, stringToNewUTF8(peerId));
-        state.connections.forEach(function(c) {
-            if (Module.clayIsNode(c)) c.send({ t: 'y', sys: 'node_left', nodeId: peerId });
-        });
+        if (conn) { try { conn.close(); } catch (e) {} }
+    };
+    // conn is from now on the connection of nodeId (#325)
+    Module.clayMoveConnection = function(state, conn, nodeId) {
+        Module.clayCloseConnection(state, nodeId);
+        const sc = state.stateConns.get(conn.__clayNode);
+        state.connections.delete(conn.__clayNode);
+        state.stateConns.delete(conn.__clayNode);
+        conn.__clayNode = nodeId;
+        conn.__clayPending = false;
+        state.connections.set(nodeId, conn);
+        if (sc) state.stateConns.set(nodeId, sc);
+    };
+
+    // The host takes a joiner back as nodeId (#325): the welcome, then all it
+    // has missed. 0 when the joiner left meanwhile, -1 when it has missed
+    // more than there still is.
+    Module.clayTakeBack = function(instanceId, peerId, nodeId, welcome, got) {
+        var state = Module.clayNetwork[instanceId];
+        if (!state) return 0;
+        const conn = state.connections.get(peerId);
+        if (!conn || !conn.__clayPending || !conn.open) return 0;
+        const place = state.places.get(nodeId);
+        if (!place || !place.confirm(got)) return -1;
+        Module.clayMoveConnection(state, conn, nodeId);
+        welcome.re.got = place.tell();
+        conn.send(welcome);
+        place.kept().forEach(function(m) { conn.send(m); });
+        return 1;
     };
 
     // The host takes a joiner that passed the handshake: the welcome first,
@@ -473,16 +554,17 @@ EM_JS(void, js_init_helpers, (), {
         var conn = state.connections.get(peerId);
         if (!conn || !conn.__clayPending || !conn.open) return false;
         conn.__clayPending = false;
+        if (welcome.key) state.places.set(peerId, Module.clayDelivery.create());
         conn.send(welcome);
         var others = [];
-        state.connections.forEach(function(c, id) {
-            if (id !== peerId && Module.clayIsNode(c)) others.push(id);
+        var away = [];
+        Module.clayNodeIds(state).forEach(function(id) {
+            if (id === peerId) return;
+            others.push(id);
+            if (!state.connections.has(id)) away.push(id);
         });
-        conn.send({ t: 'y', sys: 'roster', nodes: others });
-        state.connections.forEach(function(c, id) {
-            if (id !== peerId && Module.clayIsNode(c))
-                c.send({ t: 'y', sys: 'node_joined', nodeId: peerId });
-        });
+        Module.clayTell(state, peerId, { t: 'y', sys: 'roster', nodes: others, away: away });
+        Module.clayTellAll(state, { t: 'y', sys: 'node_joined', nodeId: peerId }, peerId);
         return true;
     };
 
@@ -620,7 +702,23 @@ EM_JS(void, js_create_network, (int instanceId, const char* networkCode, int top
                 return;
             }
 
-            if (state.connections.size >= state.maxNodes - 1) {
+            // Every join has an id of its own, and so has every try to come
+            // back (#325); another connection in the name of a node that is in
+            // or away would take its place
+            const nodeIds = Module.clayNodeIds(state);
+            if (nodeIds.has(conn.peer) || conn.peer === Module.clayTry) {
+                console.log('[ClayNetwork] Closed a second connection of', conn.peer);
+                try { conn.close(); } catch (e) {}
+                return;
+            }
+
+            // For each node that is away one more is heard: it may be that
+            // one, and says so in its hello
+            let pending = 0;
+            let away = 0;
+            state.connections.forEach((c) => { if (c.__clayPending) pending++; });
+            nodeIds.forEach((id) => { if (!state.connections.has(id)) away++; });
+            if (nodeIds.size + pending - away >= state.maxNodes - 1) {
                 console.log('[ClayNetwork] Network full, rejecting:', conn.peer);
                 Module.clayDiag(instanceId, 'signaling', 'Rejected ' + conn.peer.substring(0, 8) + ' (network full)');
                 // Send rejection before closing
@@ -632,9 +730,10 @@ EM_JS(void, js_create_network, (int instanceId, const char* networkCode, int top
             }
 
             console.log('[ClayNetwork] Node connecting:', conn.peer);
+            conn.__clayNode = conn.peer;
             state.connections.set(conn.peer, conn);
             Module.clayConditionSend(state, conn);
-            Module.clayCatchStateChannel(instanceId, conn.peer, conn);
+            Module.clayCatchStateChannel(instanceId, conn);
             Module.clayTrackIce(instanceId, conn, conn.peer);
 
             // No node until it passed the handshake (#323): its first
@@ -649,17 +748,21 @@ EM_JS(void, js_create_network, (int instanceId, const char* networkCode, int top
             conn.on('open', () => {
                 console.log('[ClayNetwork] Node connected, awaiting its hello:', conn.peer);
                 setTimeout(() => {
-                    if (conn.__clayPending && state.connections.get(conn.peer) === conn) judge('{}');
+                    if (conn.__clayPending && Module.clayIsCurrent(state, conn)) judge('{}');
                 }, handshakeTimeoutMs);
             });
 
             conn.on('data', Module.clayConditionData(state, false, conn, (data) => {
+                // Not after the node was dropped, or has another connection
+                if (!Module.clayIsCurrent(state, conn)) return;
                 const msg = typeof data === 'string' ? data : JSON.stringify(data);
                 if (conn.__clayPending) {
                     judge(msg);
                     return;
                 }
                 const parsed = JSON.parse(msg);
+                const node = conn.__clayNode;
+                Module.clayTook(state, conn, parsed, msg.length);
 
                 // Handle ping/pong (not relayed)
                 if (parsed.t === 'p') {
@@ -667,12 +770,12 @@ EM_JS(void, js_create_network, (int instanceId, const char* networkCode, int top
                     return;
                 }
                 if (parsed.t === 'P') {
-                    Module.clayOnPong(instanceId, conn.peer, parsed);
+                    Module.clayOnPong(instanceId, node, parsed);
                     return;
                 }
                 if (parsed.t === 'y') {
                     // A joiner that leaves says so (#299)
-                    if (parsed.sys === 'bye') Module.clayDropPeer(instanceId, conn.peer);
+                    if (parsed.sys === 'bye') Module._clay_net_bye(instanceId, stringToNewUTF8(node));
                     return;
                 }
 
@@ -680,45 +783,35 @@ EM_JS(void, js_create_network, (int instanceId, const char* networkCode, int top
                 // on. Object operations are the host's to send on (#306).
                 let outMsg = msg;
                 if (state.isHost && !state.autoRelay && state.topology === 0 && parsed.t === 'b')
-                    Module.clayRelayObjects(state, parsed, conn.peer);
+                    Module.clayRelayObjects(state, parsed, node);
                 if (state.isHost && state.autoRelay && state.topology === 0 && parsed.t !== 'o') {
                     // Add "from" field for receivers to know original sender
-                    parsed.from = conn.peer;
+                    parsed.from = node;
                     outMsg = JSON.stringify(parsed);
-                    if (parsed.t === 's' || parsed.t === 'b') {
-                        Module.clayRelayState(state, parsed, conn.peer);
-                    } else {
-                        state.connections.forEach((c, peerId) => {
-                            if (peerId !== conn.peer && Module.clayIsNode(c)) {
-                                c.send(parsed);
-                            }
-                        });
-                    }
+                    if (parsed.t === 's' || parsed.t === 'b')
+                        Module.clayRelayState(state, parsed, node);
+                    else
+                        Module.clayTellAll(state, parsed, node);
                 }
 
                 const isState = (parsed.t === 's' || parsed.t === 'b');
                 Module._clay_net_message(instanceId,
-                    stringToNewUTF8(conn.peer),
+                    stringToNewUTF8(node),
                     stringToNewUTF8(outMsg),
                     isState ? 1 : 0);
             }));
 
             conn.on('close', () => {
                 // Not ours any more: dropped already, or the network was left
-                if (state.connections.get(conn.peer) !== conn) return;
-                console.log('[ClayNetwork] Node left:', conn.peer);
-                state.connections.delete(conn.peer);
-                const sc = state.stateConns.get(conn.peer);
-                if (sc) { try { sc.close(); } catch (e) {} }
-                state.stateConns.delete(conn.peer);
+                if (!Module.clayIsCurrent(state, conn)) return;
+                const node = conn.__clayNode;
+                console.log('[ClayNetwork] Connection closed:', node);
+                Module.clayCloseConnection(state, node);
                 // Gone in the handshake: it never was a node
                 if (conn.__clayPending) return;
-                Module._clay_net_node_left(instanceId, stringToNewUTF8(conn.peer));
-
-                // Notify other nodes
-                state.connections.forEach((c) => {
-                    if (Module.clayIsNode(c)) c.send({ t: 'y', sys: 'node_left', nodeId: conn.peer });
-                });
+                // Whether it has left or is away is C++'s to say, also to the
+                // others
+                Module._clay_net_link_lost(instanceId, stringToNewUTF8(node));
             });
 
             conn.on('error', (err) => {
@@ -742,18 +835,19 @@ EM_JS(void, js_create_network, (int instanceId, const char* networkCode, int top
     });
 });
 
-// JavaScript: Join an existing network
-EM_JS(void, js_join_network, (int instanceId, const char* networkCode, int topology,
-                              const char* helloJson), {
-    const networkId = UTF8ToString(networkCode);
-    const hello = JSON.parse(UTF8ToString(helloJson));
-    const state = Module.clayNetwork[instanceId];
-    state.topology = topology;
-    state._startTime = Date.now();
+// JavaScript: The joiner's side of a connection to its host, called once
+EM_JS(void, js_init_joining, (), {
+    if (Module.clayJoinHost) return;
 
-    Module.clayDiag(instanceId, 'signaling', 'Connecting to signaling...');
-
-    Module.clayPeerJSReady.then(() => {
+    // Connects to the host of networkId, through a PeerJS peer of its own. With
+    // a hello this node joins. Without one it comes back after a dropout
+    // (#325): the connection is a try, kept beside the host's place until the
+    // host has said that it still is the node it was.
+    Module.clayJoinHost = function(instanceId, networkId, hello) {
+        const state = Module.clayNetwork[instanceId];
+        if (!state) return;
+        const back = !hello;
+        let trying = back;
         const cfg = Module.clayBuildPeerConfig(state);
         // Generate random peer ID client-side (avoids HTTP /id request
         // which fails with custom signaling servers)
@@ -761,24 +855,38 @@ EM_JS(void, js_join_network, (int instanceId, const char* networkCode, int topol
         const peer = new Peer(clientId, cfg);
         state.peer = peer;
 
+        const failed = (why, giveUp) => {
+            if (!trying || state.peer !== peer) return;
+            trying = false;
+            Module._clay_net_try_failed(instanceId, giveUp ? 1 : 0, stringToNewUTF8(String(why)));
+        };
+
         peer.on('open', (id) => {
-            if (Module.clayOnSignalingOpen(instanceId, peer)) return;
+            if (!back && Module.clayOnSignalingOpen(instanceId, peer)) return;
+            if (back && !trying) {
+                Module.clayOnSignalingOpen(instanceId, peer);
+                return;
+            }
             if (state.peer !== peer) return;
             state.sessionUp = true;
             console.log('[ClayNetwork] Client node ready:', id);
-            state.nodeId = id;
-            state.networkId = networkId;
-            state.isHost = false;
+            if (!back) {
+                state.nodeId = id;
+                state.networkId = networkId;
+                state.isHost = false;
 
-            const sigMs = Date.now() - state._startTime;
-            state._iceStart = Date.now();
-            Module.clayDiag(instanceId, 'signaling', 'Signaling ready (' + sigMs + 'ms)');
-            Module._clay_net_phase(instanceId, stringToNewUTF8('ice'), sigMs);
+                const sigMs = Date.now() - state._startTime;
+                state._iceStart = Date.now();
+                Module.clayDiag(instanceId, 'signaling', 'Signaling ready (' + sigMs + 'ms)');
+                Module._clay_net_phase(instanceId, stringToNewUTF8('ice'), sigMs);
+            }
             Module.clayDiag(instanceId, 'ice', 'Connecting to host...');
 
             // Connect to host - use 'json' serialization for string transfer
             const conn = state.peer.connect(networkId, { reliable: true, serialization: 'json' });
-            state.connections.set(networkId, conn);
+            conn.__clayNode = back ? Module.clayTry : networkId;
+            conn.__clayPending = back;
+            state.connections.set(conn.__clayNode, conn);
             Module.clayConditionSend(state, conn);
             Module.clayTrackIce(instanceId, conn, networkId);
 
@@ -787,26 +895,71 @@ EM_JS(void, js_join_network, (int instanceId, const char* networkCode, int topol
             // takes no state before its welcome.
             let welcomed = false;
             conn.on('open', () => {
-                const totalMs = Date.now() - state._startTime;
-                Module.clayDiag(instanceId, 'datachannel', 'Data channel open (' + totalMs + 'ms), saying hello');
-                Module._clay_net_phase(instanceId, stringToNewUTF8('handshake'),
-                                       Date.now() - state._iceStart);
-                conn.send(hello);
-                Module.clayOpenStateChannel(instanceId, networkId, conn);
+                if (!Module.clayIsCurrent(state, conn)) return;
+                if (back) {
+                    // Its hello proves something about this very connection
+                    conn.send(JSON.parse(UTF8ToString(Module._clay_net_hello_again(instanceId))));
+                } else {
+                    const totalMs = Date.now() - state._startTime;
+                    Module.clayDiag(instanceId, 'datachannel', 'Data channel open (' + totalMs + 'ms), saying hello');
+                    Module._clay_net_phase(instanceId, stringToNewUTF8('handshake'),
+                                           Date.now() - state._iceStart);
+                    conn.send(hello);
+                }
+                Module.clayOpenStateChannel(instanceId, conn);
             });
 
             conn.on('data', Module.clayConditionData(state, false, conn, (data) => {
+                if (!Module.clayIsCurrent(state, conn)) return;
                 const msg = typeof data === 'string' ? data : JSON.stringify(data);
                 const parsed = JSON.parse(msg);
 
+                if (!welcomed && back) {
+                    // Judged at once and not after a queued call: what comes
+                    // next is what this node has missed
+                    const good = Module._clay_net_judge_back(instanceId, stringToNewUTF8(msg));
+                    const place = state.places.get(networkId);
+                    if (good > 0 && !(place && place.confirm(parsed.re.got))) {
+                        // The host has missed too much and cannot know it. It
+                        // has taken this node back already, so without a
+                        // goodbye it would be away once more. The connection
+                        // is not the state's from here on: leaving closes
+                        // that at once, and the goodbye has to be out first.
+                        failed('the host has missed too much', true);
+                        state.peer = null;
+                        state.connections.delete(conn.__clayNode);
+                        const sc = state.stateConns.get(conn.__clayNode);
+                        state.stateConns.delete(conn.__clayNode);
+                        try { conn.__clayRawSend({ t: 'y', sys: 'bye' }); } catch (e) {}
+                        setTimeout(() => {
+                            if (sc) { try { sc.close(); } catch (e) {} }
+                            try { conn.close(); } catch (e) {}
+                            try { peer.destroy(); } catch (e) {}
+                        }, 200);
+                        return;
+                    }
+                    if (good <= 0) {
+                        failed(parsed.r || 'the host did not take it back', good < 0);
+                        return;
+                    }
+                    welcomed = true;
+                    trying = false;
+                    console.log('[ClayNetwork] Back in network:', networkId);
+                    Module.clayMoveConnection(state, conn, networkId);
+                    place.kept().forEach((m) => conn.send(m));
+                    Module._clay_net_back(instanceId, parsed.hold | 0);
+                    return;
+                }
                 if (!welcomed) {
                     if (parsed.t === 'H') {
                         welcomed = true;
+                        if (parsed.key) state.places.set(networkId, Module.clayDelivery.create());
                         console.log('[ClayNetwork] Connected to network:', networkId);
                     }
                     Module._clay_net_handshake_reply(instanceId, stringToNewUTF8(id), stringToNewUTF8(msg));
                     return;
                 }
+                Module.clayTook(state, conn, parsed, msg.length);
 
                 // Handle rejection
                 if (parsed.t === 'R') {
@@ -820,8 +973,7 @@ EM_JS(void, js_join_network, (int instanceId, const char* networkCode, int topol
                         parsed.nodes.forEach((nodeId) => {
                             if (!state.connections.has(nodeId)) {
                                 const nodeConn = state.peer.connect(nodeId, { reliable: true, serialization: 'json' });
-                                state.connections.set(nodeId, nodeConn);
-                                setupNodeConnection(instanceId, nodeId, nodeConn, true);
+                                Module.claySetupNodeConnection(instanceId, nodeId, nodeConn, true);
                             }
                         });
                         return;
@@ -829,8 +981,7 @@ EM_JS(void, js_join_network, (int instanceId, const char* networkCode, int topol
                     if (parsed.sys === 'node_joined' && state.topology === 1
                         && !state.connections.has(parsed.nodeId)) {
                         const nodeConn = state.peer.connect(parsed.nodeId, { reliable: true, serialization: 'json' });
-                        state.connections.set(parsed.nodeId, nodeConn);
-                        setupNodeConnection(instanceId, parsed.nodeId, nodeConn, true);
+                        Module.claySetupNodeConnection(instanceId, parsed.nodeId, nodeConn, true);
                     }
                     if (parsed.sys === 'node_left') {
                         state.connections.delete(parsed.nodeId);
@@ -858,14 +1009,24 @@ EM_JS(void, js_join_network, (int instanceId, const char* networkCode, int topol
             }));
 
             conn.on('close', () => {
-                if (state.connections.get(networkId) !== conn) return;
+                if (!Module.clayIsCurrent(state, conn)) return;
+                Module.clayCloseConnection(state, conn.__clayNode);
+                if (back && !welcomed) {
+                    failed('the connection closed', false);
+                    return;
+                }
                 console.log('[ClayNetwork] Disconnected from network');
-                state.connections.delete(networkId);
-                Module._clay_net_disconnected(instanceId);
+                Module._clay_net_link_lost(instanceId, stringToNewUTF8(networkId));
             });
 
             conn.on('error', (err) => {
                 console.error('[ClayNetwork] Connection error:', err);
+                if (back) {
+                    failed(err.message || err.type, false);
+                    return;
+                }
+                // One that was welcomed closes next, and may come back
+                if (welcomed) return;
                 Module._clay_net_error(instanceId, stringToNewUTF8(err.message || 'Connection failed'));
             });
         });
@@ -892,34 +1053,43 @@ EM_JS(void, js_join_network, (int instanceId, const char* networkCode, int topol
             }
             // Accept incoming connections (mesh topology)
             console.log('[ClayNetwork] Incoming mesh connection:', conn.peer);
-            state.connections.set(conn.peer, conn);
-            setupNodeConnection(instanceId, conn.peer, conn, false);
+            Module.claySetupNodeConnection(instanceId, conn.peer, conn, false);
         });
 
         peer.on('error', (err) => {
+            if (trying) {
+                failed(err.message || err.type, false);
+                return;
+            }
             if (Module.clayOnPeerError(instanceId, peer, err)) return;
             console.error('[ClayNetwork] Peer error:', err);
+            if (back) return;
             Module._clay_net_error(instanceId, stringToNewUTF8(err.message || err.type));
         });
 
         peer.on('disconnected', () => {
             console.log('[ClayNetwork] Disconnected from signaling');
+            if (trying) {
+                failed('disconnected from signaling', false);
+                return;
+            }
             Module.clayOnSignalingDown(instanceId, peer);
         });
-    }).catch((err) => {
-        Module._clay_net_error(instanceId, stringToNewUTF8('Failed to load PeerJS'));
-    });
+    };
 
     // Helper to setup node connection handlers
     // offering: this node connected, so it opens the state channel
-    function setupNodeConnection(instanceId, nodeId, conn, offering) {
+    Module.claySetupNodeConnection = function(instanceId, nodeId, conn, offering) {
+        const state = Module.clayNetwork[instanceId];
+        conn.__clayNode = nodeId;
+        state.connections.set(nodeId, conn);
         Module.clayConditionSend(state, conn);
-        if (!offering) Module.clayCatchStateChannel(instanceId, nodeId, conn);
+        if (!offering) Module.clayCatchStateChannel(instanceId, conn);
         Module.clayTrackIce(instanceId, conn, nodeId);
 
         conn.on('open', () => {
             console.log('[ClayNetwork] Mesh connected to:', nodeId);
-            if (offering) Module.clayOpenStateChannel(instanceId, nodeId, conn);
+            if (offering) Module.clayOpenStateChannel(instanceId, conn);
         });
 
         conn.on('data', Module.clayConditionData(state, false, conn, (data) => {
@@ -950,22 +1120,87 @@ EM_JS(void, js_join_network, (int instanceId, const char* networkCode, int topol
             state.connections.delete(nodeId);
             Module._clay_net_node_left(instanceId, stringToNewUTF8(nodeId));
         });
-    }
+    };
+});
+
+// JavaScript: Join an existing network
+EM_JS(void, js_join_network, (int instanceId, const char* networkCode, int topology,
+                              const char* helloJson), {
+    const networkId = UTF8ToString(networkCode);
+    const hello = JSON.parse(UTF8ToString(helloJson));
+    const state = Module.clayNetwork[instanceId];
+    state.topology = topology;
+    state._startTime = Date.now();
+
+    Module.clayDiag(instanceId, 'signaling', 'Connecting to signaling...');
+
+    Module.clayPeerJSReady.then(() => {
+        Module.clayJoinHost(instanceId, networkId, hello);
+    }).catch((err) => {
+        Module._clay_net_error(instanceId, stringToNewUTF8('Failed to load PeerJS'));
+    });
+});
+
+// JavaScript: What is left of a try to come back goes, and with start the next
+// one begins (#325)
+EM_JS(void, js_come_back, (int instanceId, const char* networkCode, int start), {
+    const state = Module.clayNetwork[instanceId];
+    if (!state) return;
+    if (state.retryTimer) { clearTimeout(state.retryTimer); state.retryTimer = null; }
+    state.signalingDown = false;
+    state.retryDelay = 0;
+    Module.clayCloseConnection(state, Module.clayTry);
+    // Its handlers see that it is not the node's any more
+    const before = state.peer;
+    state.peer = null;
+    if (before) { try { before.destroy(); } catch (e) {} }
+    if (start) Module.clayJoinHost(instanceId, UTF8ToString(networkCode), null);
+});
+
+// JavaScript: The certificate fingerprints of both ends of a connection, the
+// same text on either side and as the native backend has it (#325); empty when
+// there is none
+EM_JS(char*, js_fingerprints, (int instanceId, const char* nodeId), {
+    const state = Module.clayNetwork[instanceId];
+    const conn = state && state.connections.get(UTF8ToString(nodeId));
+    const pc = conn && conn.peerConnection;
+    const ends = [];
+    if (pc) [pc.localDescription, pc.remoteDescription].forEach((d) => {
+        const found = d && /a=fingerprint:[^ ]+ ([0-9a-f:]+)/i.exec(d.sdp);
+        if (found) ends.push(found[1].toUpperCase());
+    });
+    return stringToNewUTF8(ends.length === 2 ? ends.sort().join(' ') : String());
+});
+
+// JavaScript: How many reliable messages of this node have come (#325)
+EM_JS(double, js_taken, (int instanceId, const char* nodeId), {
+    const state = Module.clayNetwork[instanceId];
+    const place = state && state.places.get(UTF8ToString(nodeId));
+    return place ? place.tell() : 0;
+});
+
+// JavaScript: The connection of a node ends; with forget its place, too (#325)
+EM_JS(void, js_close_connection, (int instanceId, const char* nodeId, int forget), {
+    const state = Module.clayNetwork[instanceId];
+    if (!state) return;
+    Module.clayCloseConnection(state, UTF8ToString(nodeId));
+    if (forget) state.places.delete(UTF8ToString(nodeId));
+});
+
+EM_JS(int, js_take_back, (int instanceId, const char* peerId, const char* nodeId,
+                          const char* welcomeJson, double got), {
+    return Module.clayTakeBack(instanceId, UTF8ToString(peerId), UTF8ToString(nodeId),
+                               JSON.parse(UTF8ToString(welcomeJson)), got);
 });
 
 // JavaScript: Broadcast message to all connected nodes
-EM_JS(void, js_broadcast, (int instanceId, const char* data), {
+EM_JS(void, js_broadcast, (int instanceId, const char* data, const char* exceptNode), {
     const state = Module.clayNetwork[instanceId];
     if (!state) return;
 
     const msg = UTF8ToString(data);
     // Parse JSON so PeerJS doesn't double-encode when using JSON serialization
-    const obj = JSON.parse(msg);
-    state.connections.forEach((conn) => {
-        if (Module.clayIsNode(conn)) {
-            conn.send(obj);
-        }
-    });
+    Module.clayTellAll(state, JSON.parse(msg), UTF8ToString(exceptNode));
 });
 
 // JavaScript: Broadcast a state update - lossy channel where available
@@ -990,12 +1225,7 @@ EM_JS(void, js_send_to, (int instanceId, const char* nodeId, const char* data), 
     const targetId = UTF8ToString(nodeId);
     const msg = UTF8ToString(data);
     // Parse JSON so PeerJS doesn't double-encode when using JSON serialization
-    const obj = JSON.parse(msg);
-
-    const conn = state.connections.get(targetId);
-    if (conn && Module.clayIsNode(conn)) {
-        conn.send(obj);
-    }
+    Module.clayTell(state, targetId, JSON.parse(msg));
 });
 
 // JavaScript: Leave network and cleanup. The state is reset at once; with
@@ -1019,6 +1249,7 @@ EM_JS(void, js_leave, (int instanceId, int goodbye), {
     state.peer = null;
     state.connections.clear();
     state.stateConns.clear();
+    state.places.clear();
     state.networkId = null;
     state.nodeId = null;
     state.isHost = false;
@@ -1027,7 +1258,7 @@ EM_JS(void, js_leave, (int instanceId, int goodbye), {
     let said = false;
     if (goodbye) {
         conns.forEach((conn) => {
-            if (!conn.open) return;
+            if (!conn.open || conn.__clayNode === Module.clayTry) return;
             try {
                 (conn.__clayRawSend || conn.send.bind(conn))({ t: 'y', sys: 'bye' });
                 said = true;
@@ -1042,11 +1273,6 @@ EM_JS(void, js_leave, (int instanceId, int goodbye), {
     // Closing tears the peer connection down, the goodbye has to be out first
     if (said) setTimeout(closeAll, 200);
     else closeAll();
-});
-
-// JavaScript: Drop one peer (host side, #299)
-EM_JS(void, js_drop_peer, (int instanceId, const char* peerId), {
-    Module.clayDropPeer(instanceId, UTF8ToString(peerId));
 });
 
 // JavaScript: Take or refuse a joiner after its handshake (host side, #323)
@@ -1064,7 +1290,7 @@ EM_JS(char*, js_get_nodes, (int instanceId), {
     const state = Module.clayNetwork[instanceId];
     if (!state) return stringToNewUTF8('[]');
 
-    const nodes = Array.from(state.connections.keys());
+    const nodes = Array.from(Module.clayNodeIds(state));
     if (state.isHost) {
         nodes.unshift(state.nodeId); // Add self for host
     }
@@ -1078,6 +1304,7 @@ EM_JS(char*, js_peer_stats, (int instanceId), {
     const out = {};
     if (state) {
         state.connections.forEach((conn, peerId) => {
+            if (peerId === Module.clayTry) return;
             const s = Object.assign({}, Module.clayStats(conn));
             const dc = Module.clayStateChannel(state, peerId);
             s.stateChannel = dc ? 'unreliable' : 'fallback';
@@ -1179,12 +1406,68 @@ void clay_net_error(int instanceId, const char* message)
 }
 
 extern "C" EMSCRIPTEN_KEEPALIVE
-void clay_net_disconnected(int instanceId)
+void clay_net_link_lost(int instanceId, const char* nodeId)
 {
     auto it = g_networkRegistry.find(instanceId);
     if (it != g_networkRegistry.end()) {
-        QMetaObject::invokeMethod(it->second, [net = it->second]() {
-            net->onDisconnected();
+        QMetaObject::invokeMethod(it->second, [net = it->second, nodeId]() {
+            net->onLinkLost(nodeId);
+            free((void*)nodeId);
+        }, Qt::QueuedConnection);
+    }
+}
+
+extern "C" EMSCRIPTEN_KEEPALIVE
+void clay_net_bye(int instanceId, const char* nodeId)
+{
+    auto it = g_networkRegistry.find(instanceId);
+    if (it != g_networkRegistry.end()) {
+        QMetaObject::invokeMethod(it->second, [net = it->second, nodeId]() {
+            net->onBye(nodeId);
+            free((void*)nodeId);
+        }, Qt::QueuedConnection);
+    }
+}
+
+// The next two are answered at once: they change nothing (#325)
+extern "C" EMSCRIPTEN_KEEPALIVE
+const char* clay_net_hello_again(int instanceId)
+{
+    // Read before the next call, as this is the browser's one thread
+    static QByteArray hello;
+    auto it = g_networkRegistry.find(instanceId);
+    hello = it == g_networkRegistry.end() ? QByteArray("{}") : it->second->helloAgain();
+    return hello.constData();
+}
+
+extern "C" EMSCRIPTEN_KEEPALIVE
+int clay_net_judge_back(int instanceId, const char* json)
+{
+    auto it = g_networkRegistry.find(instanceId);
+    const int worth = it == g_networkRegistry.end() ? -1 : it->second->judgeBack(json);
+    free((void*)json);
+    return worth;
+}
+
+extern "C" EMSCRIPTEN_KEEPALIVE
+void clay_net_back(int instanceId, int holdMs)
+{
+    auto it = g_networkRegistry.find(instanceId);
+    if (it != g_networkRegistry.end()) {
+        QMetaObject::invokeMethod(it->second, [net = it->second, holdMs]() {
+            net->onBack(holdMs);
+        }, Qt::QueuedConnection);
+    }
+}
+
+extern "C" EMSCRIPTEN_KEEPALIVE
+void clay_net_try_failed(int instanceId, int giveUp, const char* why)
+{
+    auto it = g_networkRegistry.find(instanceId);
+    if (it != g_networkRegistry.end()) {
+        QMetaObject::invokeMethod(it->second, [net = it->second, giveUp, why]() {
+            net->onTryFailed(giveUp != 0, why);
+            free((void*)why);
         }, Qt::QueuedConnection);
     }
 }
@@ -1291,6 +1574,14 @@ ClayNetwork::ClayNetwork(QObject *parent)
     quietProbe_.setInterval(250);
     quietProbe_.setTimerType(Qt::PreciseTimer);
     QObject::connect(&quietProbe_, &QTimer::timeout, this, &ClayNetwork::probeQuietPeers);
+    placeCheck_.setSingleShot(true);
+    placeCheck_.setTimerType(Qt::PreciseTimer);
+    QObject::connect(&placeCheck_, &QTimer::timeout, this, &ClayNetwork::checkPlaces);
+    tryEnds_.setSingleShot(true);
+    QObject::connect(&tryEnds_, &QTimer::timeout, this,
+                     [this]() { onTryFailed(false, "no answer in time"); });
+    tryAgain_.setSingleShot(true);
+    QObject::connect(&tryAgain_, &QTimer::timeout, this, &ClayNetwork::comeBack);
     // Keyed states queued in one pass of the event loop - one frame's
     // updates - leave together, as batches (#302)
     keyedFlush_.setSingleShot(true);
@@ -1305,7 +1596,9 @@ ClayNetwork::ClayNetwork(QObject *parent)
     g_networkRegistry[instanceId_] = this;
     js_load_peerjs();
     js_init_helpers();
+    js_init_joining();
     js_install_conditioner(kLinkConditionerJs);
+    js_install_delivery(kDeliveryJs);
     js_init_network(instanceId_);
 #endif
 }
@@ -1572,6 +1865,14 @@ void ClayNetwork::setGracePeriod(int ms) {
     }
 }
 
+void ClayNetwork::setHoldTime(int ms) {
+    if (holdTime_ != ms) {
+        holdTime_ = ms;
+        emit holdTimeChanged();
+        checkPlaces();
+    }
+}
+
 bool ClayNetwork::acceptingJoins() const { return acceptingJoins_; }
 void ClayNetwork::setAcceptingJoins(bool accepting) {
     if (acceptingJoins_ != accepting) {
@@ -1744,6 +2045,7 @@ void ClayNetwork::joinRoom(const QString &networkId)
     emit statusChanged();
 
     QByteArray codeBytes = networkId_.toUtf8();
+    saidToken_ = clientToken_;
     const QByteArray hello = QJsonDocument(
         hs::hello(wireVersion_, appId_, password_, clientToken_)).toJson(QJsonDocument::Compact);
     js_join_network(instanceId_, codeBytes.constData(), static_cast<int>(topology_),
@@ -1768,6 +2070,16 @@ void ClayNetwork::tearDown(bool goodbye)
     livenessCheck_.stop();
     quietProbe_.stop();
     signalingDown_ = false;
+    placeCheck_.stop();
+    tryEnds_.stop();
+    tryAgain_.stop();
+    places_.clear();
+    const bool hadAway = !awayNodes_.isEmpty();
+    awayNodes_.clear();
+    holdMs_ = 0;
+    tries_ = 0;
+    cutReason_.clear();
+    cutMessage_.clear();
     setAcceptingJoins(false);
 
     networkId_.clear();
@@ -1806,6 +2118,8 @@ void ClayNetwork::tearDown(bool goodbye)
     emit connectedChanged();
     emit nodesChanged();
     emit nodeCountChanged();
+    if (hadAway)
+        emit awayNodesChanged();
     emit statusChanged();
     emit connectionPhaseChanged();
     emit phaseTimingChanged();
@@ -1822,7 +2136,7 @@ void ClayNetwork::tearDown(bool goodbye)
 #endif
 }
 
-void ClayNetwork::loseHost(const QString &reason, const QString &message)
+void ClayNetwork::loseHost(QString reason, QString message)
 {
     // Every other node was reached through the host: the network is gone.
     // The reason is set first, so a handler on connected can read it (#376).
@@ -1849,6 +2163,9 @@ void ClayNetwork::removeNode(const QString &nodeId)
     unansweredSinceMs_.remove(nodeId);
     lastHeardMs_.remove(nodeId);
     peerStateRecv_.remove(nodeId);
+    places_.remove(nodeId);
+    if (awayNodes_.removeAll(nodeId) > 0)
+        emit awayNodesChanged();
     forgetSender(nodeId);
     if (clientTokens_.remove(nodeId) > 0)
         emit clientTokensChanged();
@@ -1869,7 +2186,7 @@ void ClayNetwork::broadcast(const QVariant &data)
         msg["ts"] = sessionTime();
     msg["d"] = QJsonObject::fromVariantMap(data.toMap());
     QByteArray json = QJsonDocument(msg).toJson(QJsonDocument::Compact);
-    js_broadcast(instanceId_, json.constData());
+    js_broadcast(instanceId_, json.constData(), "");
 #else
     Q_UNUSED(data)
 #endif
@@ -2108,7 +2425,7 @@ void ClayNetwork::onConnectedToNetwork(const char* nodeId)
 void ClayNetwork::syncBurst()
 {
 #ifdef __EMSCRIPTEN__
-    if (--syncBurstLeft_ < 0 || !connected_ || isHost_) {
+    if (--syncBurstLeft_ < 0 || !connected_ || isHost_ || cutOff()) {
         syncBurst_.stop();
         return;
     }
@@ -2151,6 +2468,10 @@ void ClayNetwork::onSystem(const char* json)
 
     if (sys == "bye") {
         loseHost(hostloss::hostLeft(), QStringLiteral("The host left the network"));
+    } else if (sys == "out") {
+        loseHost(hostloss::connectionLost(), QStringLiteral("Lost the connection to the host"));
+    } else if (sys == "node_away" || sys == "node_back") {
+        setAway(obj["nodeId"].toString(), sys == "node_away");
     } else if (sys == "roster") {
         QStringList added;
         for (const auto &v : obj["nodes"].toArray()) {
@@ -2166,6 +2487,8 @@ void ClayNetwork::onSystem(const char* json)
             for (const QString &id : added)
                 emit playerJoined(id);
         }
+        for (const auto &v : obj["away"].toArray())
+            setAway(v.toString(), true);
     } else if (sys == "node_joined") {
         QString id = obj["nodeId"].toString();
         if (!id.isEmpty() && id != nodeId_ && !nodes_.contains(id)) {
@@ -2277,22 +2600,35 @@ void ClayNetwork::onHello(const char* peerId, const char* json)
     const QString peer = QString::fromUtf8(peerId);
     const QByteArray peerBytes = peer.toUtf8();
     const QJsonObject obj = QJsonDocument::fromJson(QByteArray(json)).object();
-    const auto v = hs::judgeHello(obj, wireVersion_, appId_, password_);
-    if (!v.ok()) {
-        qWarning() << "[ClayNetwork] Refused" << peer << "-" << v.message;
-        emitDiag("datachannel", QString("Refused %1: %2").arg(peer.left(8), v.message));
-        const QByteArray refusal = QJsonDocument(hs::refusal(v)).toJson(QJsonDocument::Compact);
-        js_refuse(instanceId_, peerBytes.constData(), refusal.constData());
+    if (obj.contains("re")) {
+        takeBack(peer, obj);
         return;
     }
-    const QByteArray welcome = QJsonDocument(hs::welcome(nodeId_, wireVersion_, sessionTime()))
-                                   .toJson(QJsonDocument::Compact);
+    auto v = hs::judgeHello(obj, wireVersion_, appId_, password_);
+    // It was heard because it might have been one of those who are away
+    if (v.ok() && nodes_.size() + 1 >= maxNodes_)
+        v = {hs::refused(), hs::networkFull()};
+    if (!v.ok()) {
+        refuse(peer, v.reason, v.message);
+        return;
+    }
+    QJsonObject about = hs::welcome(nodeId_, wireVersion_, sessionTime());
+    QString key;
+    if (holdTime_ > 0 && topology_ == Star) {
+        // For when it has to come back (#325)
+        key = rs::makeKey();
+        about["key"] = key;
+        about["hold"] = holdTime_;
+    }
+    const QByteArray welcome = QJsonDocument(about).toJson(QJsonDocument::Compact);
     // The hello was judged a queued call after it arrived: a joiner that
     // closed in between is gone, and no close will ever report it as left
     if (!js_admit(instanceId_, peerBytes.constData(), welcome.constData())) {
         emitDiag("datachannel", QString("%1 left during the handshake").arg(peer.left(8)));
         return;
     }
+    if (!key.isEmpty())
+        places_[peer].key = key;
     clientTokens_[peer] = obj["tok"].toString();
     emit clientTokensChanged();
     emitDiag("datachannel", QString("Admitted %1").arg(peer.left(8)));
@@ -2333,6 +2669,10 @@ void ClayNetwork::onHandshakeReply(const char* nodeId, const char* json)
     if (v.ok()) {
         if (obj.contains("st"))
             session_.seed(obj["st"].toDouble(), localMs());
+        if (obj.contains("key")) {
+            places_[hostId_].key = obj["key"].toString();
+            holdMs_ = obj["hold"].toInt();
+        }
         onConnectedToNetwork(nodeId);
         return;
     }
@@ -2351,13 +2691,303 @@ void ClayNetwork::onError(const char* message)
     emit errorOccurred(QString::fromUtf8(message));
 }
 
-void ClayNetwork::onDisconnected()
+void ClayNetwork::onLinkLost(const char* nodeId)
 {
-    // A joiner's link to the host closed, and with it every node it knew.
-    // A host's signaling drop does not come here (onSignalingLost, #299).
+    // The host's connection to a joiner closed, or a joiner's to its host, and
+    // with it to every node it knew. A signaling drop does not come here
+    // (onSignalingLost, #299).
     if (status_ == Disconnected)
         return;
-    loseHost(hostloss::connectionLost(), QStringLiteral("Lost the connection to the host"));
+    linkGone(QString::fromUtf8(nodeId), hostloss::connectionLost(),
+             QStringLiteral("Lost the connection to the host"));
+}
+
+void ClayNetwork::onBye(const char* nodeId)
+{
+    dropNode(QString::fromUtf8(nodeId));
+}
+
+// ============================================================================
+// Coming back after a dropout (#325), see resume.h. JS has the connections and
+// counts the messages; who is away, and who may come back, is said here.
+// ============================================================================
+
+void ClayNetwork::tell(const QJsonObject &msg, const QString &exceptNode)
+{
+#ifdef __EMSCRIPTEN__
+    const QByteArray json = QJsonDocument(msg).toJson(QJsonDocument::Compact);
+    js_broadcast(instanceId_, json.constData(), exceptNode.toUtf8().constData());
+#else
+    Q_UNUSED(msg)
+    Q_UNUSED(exceptNode)
+#endif
+}
+
+QStringList ClayNetwork::links() const
+{
+    QStringList all = isHost_ ? nodes_ : QStringList{hostId_};
+    for (const QString &id : awayNodes_)
+        all.removeAll(id);
+    return all;
+}
+
+QString ClayNetwork::fingerprints(const QString &nodeId) const
+{
+    QString text;
+#ifdef __EMSCRIPTEN__
+    char *raw = js_fingerprints(instanceId_, nodeId.toUtf8().constData());
+    text = QString::fromUtf8(raw);
+    free(raw);
+#else
+    Q_UNUSED(nodeId)
+#endif
+    return text;
+}
+
+void ClayNetwork::refuse(const QString &peer, const QString &reason, const QString &message)
+{
+#ifdef __EMSCRIPTEN__
+    qWarning() << "[ClayNetwork] Refused" << peer << "-" << message;
+    emitDiag("datachannel", QString("Refused %1: %2").arg(peer.left(8), message));
+    const QByteArray refusal = QJsonDocument(hs::refusal({reason, message})).toJson(QJsonDocument::Compact);
+    js_refuse(instanceId_, peer.toUtf8().constData(), refusal.constData());
+#else
+    Q_UNUSED(peer)
+    Q_UNUSED(reason)
+    Q_UNUSED(message)
+#endif
+}
+
+// The connection of a node is gone without a goodbye
+void ClayNetwork::linkGone(const QString &nodeId, const QString &reason, const QString &message)
+{
+    if (places_.value(nodeId).awaySinceMs >= 0)
+        return;
+    if (places_.contains(nodeId) && (isHost_ ? holdTime_ : holdMs_) > 0) {
+        cutReason_ = reason;
+        cutMessage_ = message;
+        letGo(nodeId);
+    } else if (isHost_) {
+        dropNode(nodeId);
+    } else {
+        loseHost(reason, message);
+    }
+}
+
+// Host: a node has left
+void ClayNetwork::dropNode(const QString &nodeId)
+{
+#ifdef __EMSCRIPTEN__
+    if (!nodes_.contains(nodeId))
+        return;
+    js_close_connection(instanceId_, nodeId.toUtf8().constData(), 1);
+    removeNode(nodeId);
+    tell(QJsonObject{{"t", "y"}, {"sys", "node_left"}, {"nodeId", nodeId}});
+#else
+    Q_UNUSED(nodeId)
+#endif
+}
+
+void ClayNetwork::letGo(const QString &nodeId)
+{
+#ifdef __EMSCRIPTEN__
+    js_close_connection(instanceId_, nodeId.toUtf8().constData(), 0);
+    places_[nodeId].awaySinceMs = clock_.elapsed();
+    unansweredSinceMs_.remove(nodeId);
+    lastHeardMs_.remove(nodeId);
+    peerLatencies_.remove(nodeId);
+    emitDiag("datachannel", QString("The connection to %1 is gone, its place is held")
+             .arg(nodeId.left(8)));
+    checkPlaces();
+    if (isHost_) {
+        tell(QJsonObject{{"t", "y"}, {"sys", "node_away"}, {"nodeId", nodeId}}, nodeId);
+    } else {
+        syncBurst_.stop();
+        tries_ = 0;
+        tryAgain_.start(0);
+    }
+    setAway(nodeId, true);
+#else
+    Q_UNUSED(nodeId)
+#endif
+}
+
+void ClayNetwork::setAway(const QString &nodeId, bool away)
+{
+    if (!nodes_.contains(nodeId) || awayNodes_.contains(nodeId) == away)
+        return;
+    if (away)
+        awayNodes_.append(nodeId);
+    else
+        awayNodes_.removeAll(nodeId);
+    emit awayNodesChanged();
+    if (away)
+        emit playerAway(nodeId);
+    else
+        emit playerBack(nodeId);
+}
+
+void ClayNetwork::checkPlaces()
+{
+    placeCheck_.stop();
+    const qint64 now = clock_.elapsed();
+    const int hold = isHost_ ? holdTime_ : holdMs_;
+    qint64 next = -1;
+    QStringList over;
+    for (auto it = places_.constBegin(); it != places_.constEnd(); ++it) {
+        if (it->awaySinceMs < 0)
+            continue;
+        const qint64 left = it->awaySinceMs + hold - now;
+        if (left <= 0)
+            over.append(it.key());
+        else if (next < 0 || left < next)
+            next = left;
+    }
+    if (next >= 0)
+        placeCheck_.start(int(next));
+    for (const QString &id : over) {
+        if (places_.value(id).awaySinceMs < 0)
+            continue;
+        emitDiag("datachannel", QString("%1 did not come back in time").arg(id.left(8)));
+        if (!isHost_) {
+            loseHost(cutReason_, cutMessage_);
+            return;
+        }
+        dropNode(id);
+    }
+}
+
+void ClayNetwork::takeBack(const QString &peer, const QJsonObject &hello)
+{
+#ifdef __EMSCRIPTEN__
+    // The password was asked for when it came the first time
+    const auto v = hs::judgeHello(hello, wireVersion_, appId_, QString());
+    if (!v.ok()) {
+        refuse(peer, v.reason, v.message);
+        return;
+    }
+    const QJsonObject re = hello["re"].toObject();
+    const QString node = re["node"].toString();
+    const QString ends = fingerprints(peer);
+    const QString token = clientTokens_.value(node).toString();
+    const QString key = places_.value(node).key;
+    const QString theirs = rs::proof(key, rs::Side::Joiner, node, token, ends);
+    const QString goneMessage = QStringLiteral("The place is not held any more");
+    if (theirs.isEmpty() || !hs::samePassword(re["proof"].toString(), theirs)) {
+        refuse(peer, hs::placeGone(), goneMessage);
+        return;
+    }
+    // It noticed first. For everybody else it was away as well: what it sent
+    // on the old connection may be missing.
+    if (places_[node].awaySinceMs < 0)
+        letGo(node);
+    // A handler of that may have changed who is there
+    if (!places_.contains(node))
+        return;
+    QJsonObject about = hs::welcome(nodeId_, wireVersion_, sessionTime());
+    about["hold"] = holdTime_;
+    about["re"] = rs::about(0, rs::proof(key, rs::Side::Host, node, token, ends));
+    const QByteArray welcome = QJsonDocument(about).toJson(QJsonDocument::Compact);
+    const int taken = js_take_back(instanceId_, peer.toUtf8().constData(), node.toUtf8().constData(),
+                                   welcome.constData(), re["got"].toDouble(-1));
+    if (taken == 0)
+        return;
+    if (taken < 0) {
+        // It has missed too much, and has left
+        dropNode(node);
+        refuse(peer, hs::placeGone(), goneMessage);
+        return;
+    }
+    places_[node].awaySinceMs = -1;
+    checkPlaces();
+    heard(node);
+    replicas_.sendStatesTo(node);
+    emitDiag("datachannel", QString("%1 is back").arg(node.left(8)));
+    tell(QJsonObject{{"t", "y"}, {"sys", "node_back"}, {"nodeId", node}}, node);
+    setAway(node, false);
+    emit peerStatsChanged();
+#else
+    Q_UNUSED(peer)
+    Q_UNUSED(hello)
+#endif
+}
+
+bool ClayNetwork::cutOff() const
+{
+    return !isHost_ && places_.value(hostId_).awaySinceMs >= 0;
+}
+
+void ClayNetwork::comeBack()
+{
+#ifdef __EMSCRIPTEN__
+    if (!cutOff())
+        return;
+    tryEnds_.start(rs::tryMs(tries_++));
+    signalingDown_ = false;
+    emitDiag("signaling", QString("Coming back as %1, try %2").arg(nodeId_.left(8)).arg(tries_));
+    const bool reachable = !conditions_.dropSignaling();
+    js_come_back(instanceId_, networkId_.toUtf8().constData(), reachable ? 1 : 0);
+    if (!reachable)
+        onTryFailed(false, "signaling server unreachable (link conditioner)");
+#endif
+}
+
+QByteArray ClayNetwork::helloAgain() const
+{
+    qint64 got = 0;
+#ifdef __EMSCRIPTEN__
+    got = qint64(js_taken(instanceId_, hostId_.toUtf8().constData()));
+#endif
+    QJsonObject hello = hs::hello(wireVersion_, appId_, QString(), QString());
+    hello["re"] = rs::about(got, rs::proof(places_.value(hostId_).key, rs::Side::Joiner, nodeId_,
+                                           saidToken_, fingerprints(QStringLiteral("#try"))), nodeId_);
+    return QJsonDocument(hello).toJson(QJsonDocument::Compact);
+}
+
+int ClayNetwork::judgeBack(const char* json) const
+{
+    if (!cutOff())
+        return 0;
+    const QJsonObject obj = QJsonDocument::fromJson(QByteArray(json)).object();
+    const auto v = hs::judgeReply(obj, hostId_, wireVersion_);
+    if (v.reason == hs::placeGone() || v.reason == hs::incompatibleVersion()
+        || v.reason == hs::incompatibleApp())
+        return -1;
+    const QString theirs = rs::proof(places_.value(hostId_).key, rs::Side::Host, nodeId_, saidToken_,
+                                     fingerprints(QStringLiteral("#try")));
+    return v.ok() && !theirs.isEmpty()
+        && hs::samePassword(obj["re"].toObject()["proof"].toString(), theirs) ? 1 : 0;
+}
+
+void ClayNetwork::onBack(int holdMs)
+{
+    if (!cutOff())
+        return;
+    tryEnds_.stop();
+    tryAgain_.stop();
+    holdMs_ = holdMs;
+    places_[hostId_].awaySinceMs = -1;
+    checkPlaces();
+    heard(hostId_);
+    replicas_.sendStatesTo(hostId_);
+    if (!session_.synced()) {
+        syncBurstLeft_ = clay::network::sessionclock::kBurstPings;
+        syncBurst_.start();
+    }
+    emitDiag("datachannel", QString("Back as %1").arg(nodeId_.left(8)));
+    setAway(hostId_, false);
+}
+
+void ClayNetwork::onTryFailed(bool giveUp, const char* why)
+{
+    if (!cutOff() || tryAgain_.isActive())
+        return;
+    emitDiag("signaling", QString("Did not come back: %1").arg(QString::fromUtf8(why)));
+    tryEnds_.stop();
+    if (giveUp)
+        loseHost(cutReason_, cutMessage_);
+    else
+        tryAgain_.start(rs::kPauseMs);
 }
 
 void ClayNetwork::onSignalingLost()
@@ -2431,21 +3061,16 @@ void ClayNetwork::checkLiveness()
     if (gracePeriod_ <= 0 || !connected_)
         return;
     const qint64 now = clock_.elapsed();
-    const QStringList links = isHost_ ? nodes_ : QStringList{hostId_};
-    for (const QString &id : links) {
+    for (const QString &id : links()) {
         const qint64 since = unansweredSinceMs_.value(id, -1);
         if (since < 0 || now - since < gracePeriod_)
             continue;
         emitDiag("datachannel", QString("No answer from %1 for %2 ms, dropping it")
                  .arg(id.left(8)).arg(now - since));
-        if (!isHost_) {
-            loseHost(hostloss::hostTimeout(),
-                     QString("The host did not answer for %1 ms").arg(gracePeriod_));
+        linkGone(id, hostloss::hostTimeout(),
+                 QString("The host did not answer for %1 ms").arg(gracePeriod_));
+        if (!connected_)
             return;
-        }
-        QByteArray idBytes = id.toUtf8();
-        js_drop_peer(instanceId_, idBytes.constData());
-        removeNode(id);
     }
     armLivenessCheck();
 #endif
@@ -2473,8 +3098,7 @@ void ClayNetwork::ping()
         return;
 
     const qint64 sentAt = clock_.elapsed();
-    const QStringList links = isHost_ ? nodes_ : QStringList{hostId_};
-    for (const QString &id : links)
+    for (const QString &id : links())
         if (!unansweredSinceMs_.contains(id))
             unansweredSinceMs_.insert(id, sentAt);
     armLivenessCheck();
@@ -2493,9 +3117,8 @@ void ClayNetwork::probeQuietPeers()
         return;
     }
     const qint64 now = clock_.elapsed();
-    const QStringList links = isHost_ ? nodes_ : QStringList{hostId_};
     bool probed = false;
-    for (const QString &id : links) {
+    for (const QString &id : links()) {
         if (unansweredSinceMs_.contains(id) || now - lastHeardMs_.value(id, now) < 500)
             continue;
         unansweredSinceMs_.insert(id, now);

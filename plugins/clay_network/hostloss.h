@@ -12,7 +12,8 @@ inline QString hostLeft() { return QStringLiteral("host-left"); }
 // The host left its pings unanswered for the grace period: it crashed,
 // froze or its link went dark
 inline QString hostTimeout() { return QStringLiteral("host-timeout"); }
-// The connection to the host closed or failed without a goodbye
+// The connection to the host closed or failed without a goodbye, or the host
+// ended it
 inline QString connectionLost() { return QStringLiteral("connection-lost"); }
 
 } // namespace clay::network::hostloss
