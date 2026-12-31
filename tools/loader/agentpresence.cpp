@@ -30,6 +30,13 @@ constexpr int kMostWaits = 30;
 // While it goes somewhere, and while it looks whether it has to
 constexpr int kStepMs = 40;
 constexpr int kLookMs = 100;
+// While somebody carries it: each look asks the scene many things, which takes no
+// more than a part of the time in a large one either
+constexpr int kLongestStepMs = 400;
+constexpr int kPartOfTime = 4;
+// In parts of its height: so far the camera of a window goes before it comes again
+// from where somebody has put it (#810)
+constexpr float kCameraStays = 2;
 // Who has turned so far, in radians, looks at something else now
 constexpr float kTurned = 0.7f;
 // So often it goes once more for that. That it has an end is worth more than the
@@ -153,6 +160,7 @@ void AgentPresence::enter()
     if (m_of != m_container->source()) {
         m_of = m_container->source();
         m_place.reset();
+        m_put.reset();
         m_glide.stop();
         m_start.reset();
     }
@@ -176,6 +184,9 @@ void AgentPresence::enter()
         m_glide.stop();
         m_start.reset();
     }
+    // It was not to be seen for a while, and where it was put it stays
+    if (m_put && !m_place)
+        take(m_put->place);
     if (m_finds && !m_place)
         begin();
     // Also that there is none any more
@@ -184,6 +195,9 @@ void AgentPresence::enter()
 
 void AgentPresence::leave()
 {
+    // What it would stand on is about to go. Who holds on takes it again.
+    m_ray.reset();
+    putDown();
     // The stage stays, and the character on it
     if (!m_xr || !m_xr->inHeadset())
         m_figure.leaveScene();
@@ -201,6 +215,7 @@ void AgentPresence::findPlaces(const AgentPlace::Wishes& wishes)
 
 void AgentPresence::begin()
 {
+    putDown();
     m_looks = 0;
     m_lastEye.reset();
     m_again.start();
@@ -210,8 +225,15 @@ void AgentPresence::beSeen()
 {
     auto* shown = view();
     const auto who = m_figure.lookNow();
-    if ((m_xr && m_xr->inHeadset()) || !m_place || m_again.isActive() || !shown || !who)
+    if ((m_xr && m_xr->inHeadset()) || !m_place || m_again.isActive() || !shown || !who || m_holder != Nobody)
         return;
+    if (m_put) {
+        // It was put there from a headset
+        if (!m_put->eye)
+            m_put->eye = who->eyes;
+        if ((who->eyes - *m_put->eye).length() <= m_place->size * kCameraStays)
+            return;
+    }
     const auto scene = askable(shown);
     // Not drawn, there is nothing to go by
     if (!scene.toPicture || m_place->isInView(scene))
@@ -255,6 +277,10 @@ void AgentPresence::follow()
         m_follows.stop();
         return;
     }
+    if (m_holder != Nobody) {
+        goAlong();
+        return;
+    }
     const Asker asker = m_asker ? m_asker() : Asker();
     if (!asker.look)
         return;
@@ -294,6 +320,9 @@ void AgentPresence::follow()
     if (!m_since.isValid())
         m_since.start();
     const QVector3D eyes = asker.look->eyes;
+    // Whoever it is now, they have found it there
+    if (m_put && !m_stay.isSettled())
+        m_stay.settle(eyes);
     if (!m_stay.comes(eyes, m_since.elapsed(), AgentPlace::anotherPlace(m_wishes), m_place->isLeftBy(*asker.look, m_wishes),
                       [&] { return m_place->isBefore(*asker.look, here(), m_wishes); })
         || asker.shows)
@@ -316,13 +345,103 @@ std::optional<AgentPlace> AgentPresence::placeBeside(const AgentLook& who)
 
 void AgentPresence::go(const AgentPlace& place, const AgentLook& who)
 {
+    m_put.reset();
     m_glide.go(place, who);
     m_lastStep.start();
     m_follows.start(kStepMs);
 }
 
+void AgentPresence::carry(Holder holder, const AgentRay& ray)
+{
+    // Not while it is looked for anew, and not in a scene that was not drawn yet
+    if (holder == Nobody || !m_place || m_again.isActive() || (m_holder != Nobody && m_holder != holder)
+        || !here().meets)
+        return;
+    if (m_holder == Nobody) {
+        m_holder = holder;
+        m_glide.stop();
+        m_aims = 0;
+        m_carry.begin(*m_place, ray);
+        m_follows.start(kStepMs);
+    }
+    m_ray = ray;
+}
+
+void AgentPresence::goAlong()
+{
+    const auto ray = std::exchange(m_ray, std::nullopt);
+    if (!ray)
+        return;
+    QElapsedTimer took;
+    took.start();
+    // Where there is no room it stays at the last place that had some
+    const auto place = m_place->pointedAt(m_carry.aim(*ray), m_carry.reach(), here(), m_holder == Mouse);
+    m_follows.setInterval(qBound(kStepMs, int(took.elapsed()) * kPartOfTime, kLongestStepMs));
+    if (!place)
+        return;
+    m_place = place;
+    emit moved();
+}
+
+void AgentPresence::putDown(Holder holder)
+{
+    if (holder == Nobody || m_holder != holder)
+        return;
+    goAlong();
+    m_holder = Nobody;
+    m_follows.start(kLookMs);
+    const auto look = m_figure.lookNow();
+    m_put = Put{*m_place, look && !m_figure.inHeadset() ? std::optional(look->eyes) : std::nullopt};
+    // They are at home here now, however far it is from them
+    m_stay.forget();
+    emit moved();
+}
+
+std::optional<AgentRay> AgentPresence::rayAt(const QPointF& at) const
+{
+    auto* shown = m_xr && m_xr->inHeadset() ? nullptr : view();
+    if (!shown)
+        return std::nullopt;
+    const QPointF pixel = shown->mapFromScene(at);
+    const auto scene = askable(shown);
+    if (!scene.fromPicture || !shown->contains(pixel))
+        return std::nullopt;
+    const QVector3D from = scene.fromPicture(pixel, 0);
+    return AgentRay{from, (scene.fromPicture(pixel, 1000) - from).normalized()};
+}
+
+bool AgentPresence::isUnder(const QPointF& at) const
+{
+    const auto ray = rayAt(at);
+    const qreal far = ray ? m_figure.meets(ray->from, ray->way) : -1;
+    // Not for a camera that is in it, whose every click would be on it
+    if (far <= 0)
+        return false;
+    const auto scene = here();
+    if (scene.meets && scene.meets(ray->from, ray->way, float(far)))
+        return false;
+    const QPointF pixel = view()->mapFromScene(at);
+    if (scene.covered && scene.covered(pixel))
+        return false;
+    const auto seen = scene.seen ? scene.seen(pixel) : std::nullopt;
+    return !seen || (*seen - ray->from).length() > far;
+}
+
 void AgentPresence::look()
 {
+    // Somebody came with a headset, and it is a person now. Where it was put it
+    // stays, when that has room for one (#810).
+    const auto stays = [this](const AgentPlace::Scene& scene) {
+        if (!m_put || !m_person)
+            return false;
+        AgentPlace grown = m_put->place;
+        grown.size = m_wishes.size > 0 ? float(m_wishes.size) : AgentPlace::kPerson;
+        if (!grown.hasRoom(scene))
+            return false;
+        m_put->place = grown;
+        take(grown);
+        return true;
+    };
     if (m_xr && m_xr->inHeadset()) {
         AgentPlace::Scene scene;
         auto* stage = m_xr->stage();
@@ -332,6 +451,9 @@ void AgentPresence::look()
             return;
         }
         scene = onStage();
+        if (stays(scene))
+            return;
+        m_put.reset();
         take(AgentPlace::besideTheStart({stage->property("startPosition").value<QVector3D>(),
                                          stage->property("startYaw").toFloat()}, scene, m_wishes));
         return;
@@ -348,6 +470,9 @@ void AgentPresence::look()
         m_again.start();
         return;
     }
+    if (stays(scene))
+        return;
+    m_put.reset();
     // Under the camera, on the ground there or at 0, as in a headset
     const auto under = scene.meets ? scene.meets(m_start->eye, {0, -1, 0}, 1e5f) : std::nullopt;
     const AgentPlace::Start start{under.value_or(QVector3D(m_start->eye.x(), 0, m_start->eye.z())), m_start->yaw};
@@ -404,9 +529,7 @@ AgentPlace::Scene AgentPresence::askable(QQuickItem* shown) const
             return out;
         };
         // Neither the character itself nor somebody of a session, who walks on
-        scene.seen = [shown, engine = m_container->engine()](const QPointF& pixel) {
-            return ClayScene::seenAt(shown, pixel, engine);
-        };
+        scene.seen = ClayScene::seenIn(shown, m_container->engine());
         scene.covered = [shown, root = m_container->rootObject()](const QPointF& pixel) {
             return isCovered(root, root, shown, root->mapFromItem(shown, pixel));
         };

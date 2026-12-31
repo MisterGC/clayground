@@ -101,6 +101,10 @@ public:
     qreal mouthWide() const { return m_mouth.wide; }
     qreal mouthRound() const { return m_mouth.round; }
 
+    // How far along this way, which is 1 long, it is met; -1 where it is not, and 0
+    // for a hand that is in it (#810). As it stands, whatever its arms do.
+    Q_INVOKABLE qreal meets(const QVector3D& from, const QVector3D& way) const;
+
     // From AgentCharacter.qml, once a picture
     Q_INVOKABLE void look();
     // And when this person has read enough (#811)

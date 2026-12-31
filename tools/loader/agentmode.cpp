@@ -38,6 +38,12 @@ AgentMode::AgentMode(const AgentSettings& settings, ClayLiveLoader* loader, HotR
     connect(m_presence, &AgentPresence::placed, this, &AgentMode::tell);
     connect(m_presence, &AgentPresence::moved, this, &AgentMode::tellFigure);
     m_presence->setAsker([this] { return asker(); });
+    m_mouse = new AgentMouse(m_presence, container, this);
+    if (m_host) {
+        // A click is for a note while some are taken, and others see where it points
+        m_mouse->setBusy([this] { return m_host->noting(); });
+        connect(m_mouse, &AgentMouse::at, m_host, &Session::mouseAt);
+    }
     connect(&m_figure, &AgentFigure::heardFrom, &m_sound, &AgentSound::setPlace);
     connect(&m_figure, &AgentFigure::showsWordsChanged, this, [this] {
         if (m_host)
@@ -270,6 +276,8 @@ void AgentMode::tellFigure()
     m_figure.show(pose);
     if (m_host)
         m_host->agent().showFigure(pose);
+    if (!pose.shown)
+        m_presence->putDown();
 }
 
 // They hear it where they are: in their headset once one is marked

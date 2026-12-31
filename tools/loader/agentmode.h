@@ -1,6 +1,7 @@
 // (c) Clayground Contributors - MIT License, see "LICENSE" file
 #pragma once
 
+#include "agentmouse.h"
 #include "agentpicture.h"
 #include "agentpresence.h"
 #include "talkkey.h"
@@ -84,6 +85,7 @@ private:
     AgentSound m_sound;
     AgentFigure m_figure;
     AgentPresence* m_presence;
+    AgentMouse* m_mouse;            // that takes hold of the character (#810)
     AgentPictures* m_pictures;
     PushToTalk m_button;
     TalkKey m_key;
