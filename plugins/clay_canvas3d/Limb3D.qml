@@ -123,8 +123,8 @@ Model {
         \qmlproperty color Limb3D::color
         \brief The colour of its skin.
 
-        Used by the material it has from the start. \c materials takes another
-        one, which must not cull front faces.
+        For another material put a Limb3DGeometry into a Model of your own: one
+        given to \c materials here comes after the limb's and is not used.
     */
     property color color: "#8d939b"
 

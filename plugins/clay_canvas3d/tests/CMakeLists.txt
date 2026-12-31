@@ -164,3 +164,21 @@ foreach(_api native opengl)
         ENVIRONMENT "QT_DISABLE_SHADER_DISK_CACHE=1")
 endforeach()
 set_property(TEST canvas3d_labelbatch_render_opengl APPEND PROPERTY ENVIRONMENT "QSG_RHI_BACKEND=opengl")
+
+# What of a Limb3D reaches the picture (#803): the bent skin is drawn and picked
+# where it is, and no longer where it was. It takes the built module as the test
+# above does, and what a Quest uses, OpenGL, as well.
+add_executable(tst_limb3d_render tst_limb3d_render.cpp)
+set_target_properties(tst_limb3d_render PROPERTIES AUTOMOC ON)
+target_compile_definitions(tst_limb3d_render PRIVATE
+    QML_IMPORT_DIR="${CMAKE_BINARY_DIR}/bin/qml")
+target_link_libraries(tst_limb3d_render PRIVATE
+    Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick Qt6::Test)
+add_dependencies(tst_limb3d_render clay_qml_modules)
+foreach(_api native opengl)
+    add_test(NAME canvas3d_limb3d_render_${_api} COMMAND tst_limb3d_render)
+    set_tests_properties(canvas3d_limb3d_render_${_api} PROPERTIES
+        LABELS "canvas3d;render"
+        ENVIRONMENT "QT_DISABLE_SHADER_DISK_CACHE=1")
+endforeach()
+set_property(TEST canvas3d_limb3d_render_opengl APPEND PROPERTY ENVIRONMENT "QSG_RHI_BACKEND=opengl")
