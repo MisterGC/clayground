@@ -90,6 +90,11 @@ private:
 //     scene {l, s}                 the language the scene there has, and whether
 //                                  it was switched to it just now; from the
 //                                  headset of the host alone (#768)
+//     drawn {id, rate, why}        the answer to "count": pictures a second, or
+//                                  why the scene did not load there
+//     shows {why}                  whenever another version came to the headset
+//                                  of the host, and when it becomes theirs: why
+//                                  it did not load there, empty when it did
 //   host to guest
 //     is {on, mine, why}           whether it can be asked, whether this is the
 //                                  headset of the host, and why it cannot
@@ -99,6 +104,9 @@ private:
 //     figure {...}                 the character, as AgentPose has it (#763)
 //     hush                         what was not played yet is not wanted
 //     no                           only the host can ask
+//     count {id, v}                to the headset of the host alone: how many
+//                                  pictures a second it draws of this version
+//                                  of the scene, once it shows it (#799)
 //
 // Until there was an agent once, no guest is told anything.
 class AgentShare : public QObject
@@ -132,6 +140,12 @@ public:
     void showFigure(const AgentPose& pose);
     void play(const QByteArray& sound, const std::optional<QVector3D>& pointsTo = {});
     void hush();
+    // Asks the host's headset how it draws this version of the scene (#799).
+    // drawn() has the answer, and there may never be one.
+    void count(const QString& version);
+    // Why the version that came last does not show in the host's headset; empty
+    // when it does, or when there is none
+    QString whyNotShown() const { return m_whyNotShown; }
 
     // Those who can ask when they are marked, in the order they came
     QList<Headset> headsets() const;
@@ -161,6 +175,9 @@ signals:
     void tapped();
     // The language of the scene in it, whenever that headset says it
     void sceneSaid(const QString& language, bool switched);
+    // To the last count(), once: pictures a second, 0 for none, or `why` the
+    // scene did not load in the headset
+    void drawn(int rate, const QString& why);
 
 private:
     struct Guest
@@ -188,6 +205,9 @@ private:
     Asks m_asks = Nothing;
     QTimer m_soon;
     int m_sounds = 0;
+    int m_counts = 0;
+    bool m_isCounting = false;
+    QString m_whyNotShown;
     AgentPieces::Joiner m_voice{AgentPieces::kMostVoice};
     QJsonValue m_pointsAt;
 };

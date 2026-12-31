@@ -691,8 +691,7 @@ void ClayInspector::stopWatching()
         m_watcher.removePaths(paths);
 }
 
-bool ClayInspector::deferToOwnThread(void (ClayInspector::*add)(const QString&, const QString&),
-                                     const QString& msg, const QString& category)
+bool ClayInspector::deferToOwnThread(const std::function<void()>& add)
 {
     // The loader's message handler calls the add* functions on whichever
     // thread logged - the QML type loader's thread logs while the main thread
@@ -703,15 +702,34 @@ bool ClayInspector::deferToOwnThread(void (ClayInspector::*add)(const QString&, 
     // buffers, the log file and the auto-flag are only ever touched there.
     if (QThread::currentThread() == thread())
         return false;
-    QMetaObject::invokeMethod(this, [this, add, msg, category]() {
-        (this->*add)(msg, category);
-    }, Qt::QueuedConnection);
+    QMetaObject::invokeMethod(this, add, Qt::QueuedConnection);
     return true;
+}
+
+void ClayInspector::take(QtMsgType type, const QMessageLogContext& context, const QString& msg)
+{
+    auto* inspector = current();
+    if (!inspector)
+        return;
+    if (type == QtDebugMsg || type == QtInfoMsg) {
+        inspector->addLogMessage(msg, context.category);
+        return;
+    }
+    // Of a console.warn(): where it stands. A C++ file is of no use to whoever
+    // writes a sandbox.
+    QString place = HotReloadContainer::withoutReloadMarker(QString::fromUtf8(context.file));
+    if (!place.endsWith(".qml") && !place.endsWith(".js") && !place.endsWith(".mjs"))
+        place.clear();
+    const int line = place.isEmpty() ? 0 : context.line;
+    if (type == QtWarningMsg)
+        inspector->addWarning(msg, context.category, place, line);
+    else if (type == QtCriticalMsg)
+        inspector->addError(msg, context.category, place, line);
 }
 
 void ClayInspector::addLogMessage(const QString& msg, const QString& category)
 {
-    if (deferToOwnThread(&ClayInspector::addLogMessage, msg, category))
+    if (deferToOwnThread([this, msg, category] { addLogMessage(msg, category); }))
         return;
     m_logBuffer.append(msg);
     while (m_logBuffer.size() > MAX_LOG_ENTRIES)
@@ -719,21 +737,30 @@ void ClayInspector::addLogMessage(const QString& msg, const QString& category)
     appendLogLine("log", msg, category);
 }
 
-ClayInspector::Diagnostic ClayInspector::makeDiagnostic(const QString& msg) const
+ClayInspector::Diagnostic ClayInspector::makeDiagnostic(const QString& msg, const QString& category,
+                                                       const QString& file, int line, qint64 loggedAt) const
 {
     Diagnostic d;
     d.generation = currentLoadGeneration();
     d.ts = QDateTime::currentDateTime();
     d.text = msg;
+    d.category = category;
+    d.loggedAt = loggedAt;
     parseDiagnosticLocation(msg, d.file, d.line);
+    if (d.file.isEmpty()) {
+        d.file = file;
+        d.line = line;
+    }
     return d;
 }
 
-void ClayInspector::addWarning(const QString& msg, const QString& category)
+void ClayInspector::addWarning(const QString& msg, const QString& category, const QString& file, int line,
+                               qint64 loggedAt)
 {
-    if (deferToOwnThread(&ClayInspector::addWarning, msg, category))
+    if (deferToOwnThread([=] { addWarning(msg, category, file, line, loggedAt); }))
         return;
-    m_warningBuffer.append(makeDiagnostic(msg));
+    const Diagnostic said = makeDiagnostic(msg, category, file, line, loggedAt);
+    m_warningBuffer.append(said);
     while (m_warningBuffer.size() > MAX_LOG_ENTRIES)
         m_warningBuffer.removeFirst();
     appendLogLine("warning", msg, category);
@@ -741,18 +768,22 @@ void ClayInspector::addWarning(const QString& msg, const QString& category)
     // as warnings, not criticals — they are runtime errors for our purposes.
     if (!m_autoFlagged && msg.contains("Error"))
         scheduleAutoFlag(msg);
+    emit diagnosed(said);
 }
 
-void ClayInspector::addError(const QString& msg, const QString& category)
+void ClayInspector::addError(const QString& msg, const QString& category, const QString& file, int line,
+                               qint64 loggedAt)
 {
-    if (deferToOwnThread(&ClayInspector::addError, msg, category))
+    if (deferToOwnThread([=] { addError(msg, category, file, line, loggedAt); }))
         return;
-    m_errorBuffer.append(makeDiagnostic(msg));
+    const Diagnostic said = makeDiagnostic(msg, category, file, line, loggedAt);
+    m_errorBuffer.append(said);
     while (m_errorBuffer.size() > MAX_LOG_ENTRIES)
         m_errorBuffer.removeFirst();
     appendLogLine("error", msg, category);
     if (!m_autoFlagged)
         scheduleAutoFlag(msg);
+    emit diagnosed(said);
 }
 
 void ClayInspector::clearLogs()

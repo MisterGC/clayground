@@ -18,6 +18,7 @@
 #include <memory>
 
 #include "clayanchorresolver.h"
+#include "loggedat.h"
 #include "loaderscenehost.h"
 
 class QSaveFile;
@@ -42,6 +43,8 @@ public:
     // warnings and errors without having to be wired up after construction.
     // Returns nullptr before an inspector exists.
     static ClayInspector* current();
+    // What the Qt message handler does with each message; nothing without one
+    static void take(QtMsgType type, const QMessageLogContext& context, const QString& msg);
 
     // Replaces \a path with \a data atomically, retrying a failed commit
     // (Windows refuses the rename while a reader holds the file). Warns only
@@ -68,6 +71,9 @@ public:
         QString text;
         QString file;   // empty when the message carries no location
         int line = 0;
+        QString category;
+        // When it was logged, by loggedNow(): one from another thread arrives later
+        qint64 loggedAt = 0;
     };
 
     void setSandboxDir(const QString& dir);
@@ -88,8 +94,12 @@ public:
     // Safe to call from any thread: a call from another thread is carried out
     // on the inspector's own thread, later.
     void addLogMessage(const QString& msg, const QString& category = QString());
-    void addWarning(const QString& msg, const QString& category = QString());
-    void addError(const QString& msg, const QString& category = QString());
+    // `file` and `line` are where QML or JS called console.warn(), for a message
+    // that names no place itself (#799).
+    void addWarning(const QString& msg, const QString& category = QString(),
+                    const QString& file = QString(), int line = 0, qint64 loggedAt = loggedNow());
+    void addError(const QString& msg, const QString& category = QString(),
+                  const QString& file = QString(), int line = 0, qint64 loggedAt = loggedNow());
     void clearLogs();
 
     // Phase transitions. Each call rewrites .clay/inspect/state.json atomically.
@@ -131,6 +141,8 @@ public:
     bool isTracing() const;
 
 signals:
+    // A warning or an error, once it is in the buffers
+    void diagnosed(const ClayInspector::Diagnostic& what);
     void flagReady(const QString& screenshotPath);
     void flagSaved(const QString& flagPath);
     void traceStarted();
@@ -201,7 +213,8 @@ private:
     // is in flight that is the load being attempted, not the last one that
     // succeeded.
     int currentLoadGeneration() const;
-    Diagnostic makeDiagnostic(const QString& msg) const;
+    Diagnostic makeDiagnostic(const QString& msg, const QString& category,
+                              const QString& file, int line, qint64 loggedAt) const;
     void writeState();
     static QString phaseName(Phase p);
     void appendEvent(const QString& type, const QJsonObject& payload = {});
@@ -210,8 +223,7 @@ private:
                        const QString& category);
     void resetEventLog();
     // True when the call came from another thread and was queued to ours.
-    bool deferToOwnThread(void (ClayInspector::*add)(const QString&, const QString&),
-                          const QString& msg, const QString& category);
+    bool deferToOwnThread(const std::function<void()>& add);
     void scheduleAutoFlag(const QString& errorMsg);
     void writeAutoFlag(const QString& errorMsg);
     void cleanupOldAutoFlags();

@@ -13,6 +13,8 @@ add_executable(${PROJECT_NAME}
     agentmode.h
     agentglide.cpp
     agentglide.h
+    agentoutcome.cpp
+    agentoutcome.h
     agentpicture.cpp
     agentpicture.h
     agentplace.cpp
@@ -36,6 +38,7 @@ add_executable(${PROJECT_NAME}
     hotreloadcontainer.cpp
     hotreloadcontainer.h
     loaderscenehost.h
+    loggedat.h
     mainwindow.cpp
     mainwindow.h
     retroeffect.cpp

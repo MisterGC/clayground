@@ -18,6 +18,7 @@ HotReloadContainer::~HotReloadContainer() {}
 QQuickItem* HotReloadContainer::rootObject() const { return nullptr; }
 QQmlEngine* HotReloadContainer::engine() const { return nullptr; }
 QQmlContext* HotReloadContainer::rootContext() const { return nullptr; }
+QString HotReloadContainer::withoutReloadMarker(QString text) { return text; }
 void HotReloadContainer::setSource(const QUrl&) {}
 void HotReloadContainer::hotReload() {}
 void HotReloadContainer::resizeEvent(QResizeEvent*) {}

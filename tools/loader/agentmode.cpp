@@ -49,6 +49,13 @@ AgentMode::AgentMode(const AgentSettings& settings, ClayLiveLoader* loader, HotR
     connect(&m_talk, &AgentTalk::pictureWanted, this, [this](const QString& request, const QJsonObject& wish) {
         m_pictures->take(wish, m_asked, [this, request](const QJsonObject& reply) { m_talk.givePicture(request, reply); });
     });
+    m_outcomes = new AgentOutcomes(container, xr, host, this);
+    connect(&m_talk, &AgentTalk::fileChanged, this, [this](const QString& id, const QString& path) {
+        // Else the window would be drawn for nobody
+        if (m_talk.hearsOutcomes())
+            m_outcomes->changed(id, path);
+    });
+    connect(m_outcomes, &AgentOutcomes::told, &m_talk, &AgentTalk::tellOutcome);
     m_taken.setSingleShot(true);
     m_taken.setInterval(3000);
     connect(&m_taken, &QTimer::timeout, this, &AgentMode::tell);
