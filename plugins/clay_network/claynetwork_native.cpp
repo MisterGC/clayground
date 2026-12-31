@@ -11,6 +11,8 @@
 #include "plainvalue.h"
 #include "testhooks.h"
 #include <rtc/rtc.hpp>
+#include <QNetworkProxy>
+#include <QTcpSocket>
 #include <QThread>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -36,6 +38,9 @@ constexpr int kSignalingRetryMaxMs = 4000;
 namespace hs = clay::network::handshake;
 namespace hostloss = clay::network::hostloss;
 namespace attempt = clay::network::attempt;
+namespace rs = clay::network::resume;
+// What a joiner's try to come back is called in peers_, beside its host (#325)
+const QString kTry = QStringLiteral("#try");
 }
 
 ClayNetwork::ClayNetwork(QObject *parent)
@@ -78,6 +83,14 @@ ClayNetwork::ClayNetwork(QObject *parent)
     keyedFlush_.setSingleShot(true);
     keyedFlush_.setInterval(0);
     QObject::connect(&keyedFlush_, &QTimer::timeout, this, &ClayNetwork::flushState);
+    placeCheck_.setSingleShot(true);
+    placeCheck_.setTimerType(Qt::PreciseTimer);
+    QObject::connect(&placeCheck_, &QTimer::timeout, this, &ClayNetwork::checkPlaces);
+    tryEnds_.setSingleShot(true);
+    QObject::connect(&tryEnds_, &QTimer::timeout, this,
+                     [this]() { tryFailed(QStringLiteral("no answer in time")); });
+    tryAgain_.setSingleShot(true);
+    QObject::connect(&tryAgain_, &QTimer::timeout, this, &ClayNetwork::comeBack);
     syncBurst_.setInterval(clay::network::sessionclock::kBurstIntervalMs);
     syncBurst_.setTimerType(Qt::PreciseTimer);
     QObject::connect(&syncBurst_, &QTimer::timeout, this, &ClayNetwork::syncBurst);
@@ -209,6 +222,8 @@ int ClayNetwork::latency() const { return latency_; }
 QVariantMap ClayNetwork::peerStats() const {
     QVariantMap stats;
     for (auto it = peers_.constBegin(); it != peers_.constEnd(); ++it) {
+        if (it.key() == kTry)
+            continue;
         QVariantMap ps;
         ps["latency"] = it->latency;
         ps["msgSent"] = it->msgSent;
@@ -266,6 +281,14 @@ void ClayNetwork::setGracePeriod(int ms) {
         gracePeriod_ = ms;
         armLivenessCheck();
         emit gracePeriodChanged();
+    }
+}
+
+void ClayNetwork::setHoldTime(int ms) {
+    if (holdTime_ != ms) {
+        holdTime_ = ms;
+        emit holdTimeChanged();
+        checkPlaces();
     }
 }
 
@@ -513,8 +536,8 @@ void ClayNetwork::sendGoodbye()
     bye["sys"] = "bye";
     const QByteArray utf8 = QJsonDocument(bye).toJson(QJsonDocument::Compact);
     for (auto it = peers_.constBegin(); it != peers_.constEnd(); ++it)
-        if (it->admitted)
-            writeToPeer(it.key(), utf8, false);
+        if (it->there())
+            writeToLink(it->link, utf8, false);
 }
 
 void ClayNetwork::tearDown()
@@ -524,6 +547,15 @@ void ClayNetwork::tearDown()
     signalingRetry_.stop();
     livenessCheck_.stop();
     quietProbe_.stop();
+    placeCheck_.stop();
+    tryEnds_.stop();
+    tryAgain_.stop();
+    knock_.reset();
+    holdMs_ = 0;
+    tries_ = 0;
+    cutReason_.clear();
+    cutMessage_.clear();
+    signalId_.clear();
     signalingDown_ = false;
     signalingRetryMs_ = 0;
 
@@ -533,6 +565,8 @@ void ClayNetwork::tearDown()
     }
     peers_.clear();
     nodes_.clear();
+    const bool hadAway = !awayNodes_.isEmpty();
+    awayNodes_.clear();
 
     // Clean up signaling
     if (localClient_) {
@@ -579,6 +613,8 @@ void ClayNetwork::tearDown()
     emit statusChanged();
     emit nodeCountChanged();
     emit nodesChanged();
+    if (hadAway)
+        emit awayNodesChanged();
     emit connectionPhaseChanged();
     emit phaseTimingChanged();
     emit latencyChanged();
@@ -780,7 +816,11 @@ void ClayNetwork::relayTold(const std::weak_ptr<rtc::PeerConnection> &asked, boo
 
 void ClayNetwork::sendRaw(const QString &nodeId, const QString &json)
 {
-    sendToPeer(nodeId, json);
+    // As it is, and counted as the other end counts it (#325)
+    if (rs::counts(QJsonDocument::fromJson(json.toUtf8()).object()))
+        sendToPeer(nodeId, json);
+    else if (peers_.contains(nodeId))
+        offerToLink(peers_[nodeId].link, json.toUtf8());
 }
 
 void ClayNetwork::holdNode(const QString &nodeId)
@@ -800,8 +840,12 @@ void ClayNetwork::releaseNode(const QString &nodeId)
 
 void ClayNetwork::removeNode(const QString &nodeId)
 {
-    if (isHost_ && peers_.contains(nodeId) && peers_[nodeId].admitted)
-        dropPeer(nodeId);
+    if (!isHost_ || !peers_.contains(nodeId) || !peers_[nodeId].admitted)
+        return;
+    // Past the link conditioner, like a goodbye: it has no place to come back
+    // to, and is not to try (#325)
+    writeToLink(peers_[nodeId].link, "{\"t\":\"y\",\"sys\":\"out\"}", false);
+    dropPeer(nodeId);
 }
 
 QString ClayNetwork::spawnObject(const QString &type, const QVariantMap &props,
@@ -887,6 +931,13 @@ int ClayNetwork::objectSequenceEntries() const
 void ClayNetwork::onSignalingConnected(const QString &peerId)
 {
     qDebug() << "ClayNetwork: Signaling connected, peerId:" << peerId << "isHost:" << isHost_;
+    signalId_ = peerId;
+
+    if (cutOff()) {
+        // A node that comes back keeps its own id (#325)
+        setupPeerConnection(kTry, hostId_, true);
+        return;
+    }
 
     if (signalingDown_) {
         // Back under the id the network knows us by: nothing to set up again
@@ -931,7 +982,7 @@ void ClayNetwork::onSignalingConnected(const QString &peerId)
         hostId_ = localClient_ ? QStringLiteral("HOST") : networkId_;
         emit hostIdChanged();
         qDebug() << "ClayNetwork: Client connected to signaling, now connecting to host:" << hostId_;
-        setupPeerConnection(hostId_, true);
+        setupPeerConnection(hostId_, hostId_, true);
     }
 }
 
@@ -944,15 +995,21 @@ void ClayNetwork::onSignalingOffer(const QString &fromId, const QString &sdp, co
         return;
     }
 
-    // Every join has an id of its own. Another offer in the name of a node that
-    // is in would take its place.
-    if (peers_.contains(fromId) && peers_[fromId].admitted) {
-        qWarning() << "ClayNetwork: Offer from a node that is connected, ignoring" << fromId;
+    // Every join has an id of its own, and so has every try to come back
+    // (#325). Another offer in the name of a node that is in, or away, or from
+    // where one has come back would take its place. Nor is a joiner called what
+    // this file calls a try.
+    const PeerConn *known = peerAt(fromId);
+    if (fromId == kTry || (known && known->admitted) || (peers_.contains(fromId) && peers_[fromId].admitted)) {
+        qWarning() << "ClayNetwork: Offer under an id that is taken, ignoring" << fromId;
         return;
     }
 
-    // Joiners still in the handshake hold a place too
-    if (peers_.size() + 1 >= maxNodes_ && !peers_.contains(fromId)) {
+    // Joiners still in the handshake hold a place too. For each node that is
+    // away one more is heard: it may be that one, and says so in its hello.
+    const auto away = std::count_if(peers_.cbegin(), peers_.cend(),
+                                    [](const PeerConn &p) { return p.awaySinceMs >= 0; });
+    if (peers_.size() - away + 1 >= maxNodes_ && !peers_.contains(fromId)) {
         qWarning() << "ClayNetwork: Max nodes reached, rejecting" << fromId;
         emitDiag("signaling", QString("Rejected %1 (network full)").arg(fromId.left(8)));
         // Send rejection
@@ -965,18 +1022,23 @@ void ClayNetwork::onSignalingOffer(const QString &fromId, const QString &sdp, co
     }
 
     emitDiag("ice", QString("Offer from %1, negotiating...").arg(fromId.left(8)));
-    setupPeerConnection(fromId, false);
+    setupPeerConnection(fromId, fromId, false);
 
     if (peers_.contains(fromId) && peers_[fromId].pc) {
         // Store the connectionId for use in ANSWER
-        peers_[fromId].connectionId = connectionId;
-        peers_[fromId].pc->setRemoteDescription(rtc::Description(sdp.toStdString(), rtc::Description::Type::Offer));
+        const LinkPtr link = peers_[fromId].link;
+        link->connectionId = connectionId;
+        try {
+            peers_[fromId].pc->setRemoteDescription(rtc::Description(sdp.toStdString(), rtc::Description::Type::Offer));
+        } catch (const std::exception &e) {
+            brokenMessage(link, "offer", e);
+            return;
+        }
         // One that never gets through does not keep its place (#796)
-        const std::weak_ptr<rtc::PeerConnection> tried = peers_[fromId].pc;
-        QTimer::singleShot(attempt::kJoinerMs, this, [this, fromId, tried]() {
-            const auto peer = peers_.constFind(fromId);
-            if (peer != peers_.constEnd() && !peer->ready && peer->pc == tried.lock())
-                neverConnected(fromId, attempt::noConnection(), QString());
+        QTimer::singleShot(attempt::kJoinerMs, this, [this, link]() {
+            const PeerConn *peer = peerOf(link);
+            if (peer && !peer->ready)
+                neverConnected(link->peer, attempt::noConnection(), QString());
         });
     }
 }
@@ -985,20 +1047,50 @@ void ClayNetwork::onSignalingAnswer(const QString &fromId, const QString &sdp)
 {
     qDebug() << "ClayNetwork: Received answer from" << fromId;
 
-    if (peers_.contains(fromId) && peers_[fromId].pc) {
-        peers_[fromId].pc->setRemoteDescription(rtc::Description(sdp.toStdString(), rtc::Description::Type::Answer));
+    const PeerConn *peer = peerAt(fromId);
+    if (!peer)
+        return;
+    try {
+        peer->pc->setRemoteDescription(rtc::Description(sdp.toStdString(), rtc::Description::Type::Answer));
+    } catch (const std::exception &e) {
+        brokenMessage(peer->link, "answer", e);
     }
 }
 
 void ClayNetwork::onSignalingCandidate(const QString &fromId, const QString &candidate, const QString &mid)
 {
-    if (peers_.contains(fromId) && peers_[fromId].pc) {
-        peers_[fromId].pc->addRemoteCandidate(rtc::Candidate(candidate.toStdString(), mid.toStdString()));
+    const PeerConn *peer = peerAt(fromId);
+    if (!peer)
+        return;
+    try {
+        peer->pc->addRemoteCandidate(rtc::Candidate(candidate.toStdString(), mid.toStdString()));
+    } catch (const std::exception &e) {
+        brokenMessage(peer->link, "candidate", e);
     }
+}
+
+void ClayNetwork::brokenMessage(LinkPtr link, const char *what, const std::exception &error)
+{
+    qWarning() << "ClayNetwork: Ignoring a broken" << what << "from" << link->address << "-" << error.what();
+    // Whoever is connected needs the server no more, and need not be the one
+    // who said it there
+    const PeerConn *peer = peerOf(link);
+    if (!peer || peer->ready)
+        return;
+    // A host says nothing of it: anybody can send it one
+    if (isHost_)
+        cleanupPeer(link->peer);
+    else
+        peerGone(link->peer, hostloss::connectionLost(), QString());
 }
 
 void ClayNetwork::onSignalingError(const QString &error)
 {
+    if (cutOff()) {
+        idTaken_ = false;
+        tryFailed(error);
+        return;
+    }
     if (signalingDown_) {
         // A reconnect that did not get through - the server may still hold
         // our old id for a while (ID-TAKEN) or be unreachable: try again
@@ -1022,6 +1114,12 @@ void ClayNetwork::onSignalingError(const QString &error)
 
 void ClayNetwork::onSignalingPeerMissing(const QString &peerId)
 {
+    if (cutOff()) {
+        // Its own signaling may be down as well, so it can be back in a moment
+        if (peerId == hostId_ && peers_.contains(kTry) && !peers_[kTry].ready)
+            tryFailed(QStringLiteral("the host is not at the signaling server"));
+        return;
+    }
     // Once connected nobody needs the server to reach the other
     if (peers_.contains(peerId) && !peers_[peerId].ready)
         neverConnected(peerId, attempt::nobodyThere(), QStringLiteral("Nobody hosts a network with this code"));
@@ -1031,6 +1129,8 @@ void ClayNetwork::onSignalingRejected(const QString &reason)
 {
     // A full native host refuses at signaling, a full browser host on the
     // data channel: either way the joiner hears joinRefused("refused")
+    if (cutOff())
+        tryFailed(reason);
     if (isHost_ || status_ != Connecting)
         return;
     refusedByHost(hs::refused(), reason);
@@ -1040,6 +1140,11 @@ void ClayNetwork::onSignalingDisconnected()
 {
     qWarning() << "ClayNetwork: Signaling connection lost";
     emitDiag("signaling", "Signaling connection lost");
+    if (cutOff()) {
+        // Each try has a connection of its own to the server
+        tryFailed(QStringLiteral("the signaling connection was lost"));
+        return;
+    }
     if (signalingDown_) {
         // A reconnect got as far as OPEN and dropped again
         scheduleSignalingRetry();
@@ -1074,11 +1179,27 @@ void ClayNetwork::retrySignaling()
         scheduleSignalingRetry();
         return;
     }
-    emitDiag("signaling", QString("Reconnecting to signaling as %1").arg(nodeId_));
-    signaling_->connect(nodeId_);
+    emitDiag("signaling", QString("Reconnecting to signaling as %1").arg(signalId_));
+    signaling_->connect(signalId_);
 }
 
-void ClayNetwork::setupPeerConnection(const QString &peerId, bool isOfferer)
+ClayNetwork::PeerConn *ClayNetwork::peerOf(const LinkPtr &link)
+{
+    if (!link)
+        return nullptr;
+    const auto peer = peers_.find(link->peer);
+    return peer != peers_.end() && peer->link == link ? &*peer : nullptr;
+}
+
+ClayNetwork::PeerConn *ClayNetwork::peerAt(const QString &address)
+{
+    for (PeerConn &peer : peers_)
+        if (peer.link && peer.pc && peer.link->address == address)
+            return &peer;
+    return nullptr;
+}
+
+void ClayNetwork::setupPeerConnection(const QString &peerId, const QString &address, bool isOfferer)
 {
     qDebug() << "ClayNetwork: Setting up peer connection to" << peerId << (isOfferer ? "(offerer)" : "(answerer)");
 
@@ -1118,15 +1239,18 @@ void ClayNetwork::setupPeerConnection(const QString &peerId, bool isOfferer)
     auto pc = std::make_shared<rtc::PeerConnection>(config);
     qDebug() << "ClayNetwork: PeerConnection created";
 
+    const auto link = std::make_shared<Link>(Link{peerId, address, {}});
     PeerConn &peer = peers_[peerId];
+    peer.link = link;
     peer.pc = pc;
     peer.ready = false;
     peer.admitted = false;
     peer.held = false;
     peer.refused = false;
 
-    pc->onStateChange([this, guard = guard_, peerId,
-                       own = std::weak_ptr<rtc::PeerConnection>(pc)](rtc::PeerConnection::State state) {
+    // The name of the peer is read on the Qt thread, as it can become another
+    // one there (#325)
+    pc->onStateChange([this, guard = guard_, peerId, link](rtc::PeerConnection::State state) {
         qDebug() << "ClayNetwork: Peer" << peerId << "state:" << static_cast<int>(state);
 
         static const char* stateNames[] = {
@@ -1137,8 +1261,8 @@ void ClayNetwork::setupPeerConnection(const QString &peerId, bool isOfferer)
 
         if (state == rtc::PeerConnection::State::Closed)
             CLAY_NETWORK_CLOSE_HOOK(this);
-        post(guard, [this, peerId, state, name, own]() {
-            emitDiag("ice", QString("Peer %1: %2").arg(peerId.left(8), name));
+        post(guard, [this, link, state, name]() {
+            emitDiag("ice", QString("Peer %1: %2").arg(link->peer.left(8), name));
 
             // Disconnected can recover, so it is not a leave: a peer that
             // stays unreachable leaves its pings unanswered and is dropped
@@ -1146,10 +1270,9 @@ void ClayNetwork::setupPeerConnection(const QString &peerId, bool isOfferer)
             if (state == rtc::PeerConnection::State::Failed ||
                 state == rtc::PeerConnection::State::Closed) {
                 // Not that of an earlier try under the same id
-                if (peers_.contains(peerId) && peers_[peerId].pc != own.lock())
-                    return;
-                peerGone(peerId, hostloss::connectionLost(),
-                         QStringLiteral("The connection to the host failed"));
+                if (peerOf(link))
+                    peerGone(link->peer, hostloss::connectionLost(),
+                             QStringLiteral("The connection to the host failed"));
             }
         });
     });
@@ -1164,30 +1287,34 @@ void ClayNetwork::setupPeerConnection(const QString &peerId, bool isOfferer)
 
     // Signaling and peers_ belong to the Qt thread: the description and the
     // candidates hop over to it, in the order they came
-    pc->onLocalDescription([this, guard = guard_, peerId, isOfferer](rtc::Description desc) {
+    pc->onLocalDescription([this, guard = guard_, peerId, link, isOfferer](rtc::Description desc) {
         QString sdp = QString::fromStdString(std::string(desc));
         qDebug() << "ClayNetwork: Local description generated, type:" << (isOfferer ? "offer" : "answer") << "for peer:" << peerId;
-        post(guard, [this, peerId, isOfferer, sdp]() {
+        post(guard, [this, link, isOfferer, sdp]() {
+            // A try that is over has nothing to say at the server
+            if (!peerOf(link))
+                return;
+            const QString address = link->address;
             if (isOfferer) {
-                qDebug() << "ClayNetwork: Sending offer to" << peerId;
+                qDebug() << "ClayNetwork: Sending offer to" << address;
                 if (signalingMode_ == Local && localClient_) {
-                    localClient_->sendOffer(peerId, sdp);
+                    localClient_->sendOffer(address, sdp);
                 } else {
-                    signaling_->sendOffer(peerId, sdp);
+                    signaling_->sendOffer(address, sdp);
                 }
             } else {
-                QString connectionId = peers_.contains(peerId) ? peers_[peerId].connectionId : QString();
-                qDebug() << "ClayNetwork: Sending answer to" << peerId << "with connectionId:" << connectionId;
+                const QString connectionId = link->connectionId;
+                qDebug() << "ClayNetwork: Sending answer to" << address << "with connectionId:" << connectionId;
                 if (signalingMode_ == Local && localClient_) {
-                    localClient_->sendAnswer(peerId, sdp, connectionId);
+                    localClient_->sendAnswer(address, sdp, connectionId);
                 } else {
-                    signaling_->sendAnswer(peerId, sdp, connectionId);
+                    signaling_->sendAnswer(address, sdp, connectionId);
                 }
             }
         });
     });
 
-    pc->onLocalCandidate([this, guard = guard_, peerId](rtc::Candidate candidate) {
+    pc->onLocalCandidate([this, guard = guard_, link](rtc::Candidate candidate) {
         QString candidateStr = QString::fromStdString(candidate.candidate());
         // Parse candidate type for diagnostics
         QString candidateType = "unknown";
@@ -1197,16 +1324,18 @@ void ClayNetwork::setupPeerConnection(const QString &peerId, bool isOfferer)
         else if (candidateStr.contains("typ prflx")) candidateType = "prflx";
 
         const QString mid = QString::fromStdString(candidate.mid());
-        post(guard, [this, peerId, candidateType, candidateStr, mid]() {
-            emitDiag("ice", QString("Candidate: %1 (%2)").arg(candidateType, peerId.left(8)));
+        post(guard, [this, link, candidateType, candidateStr, mid]() {
+            if (!peerOf(link))
+                return;
+            emitDiag("ice", QString("Candidate: %1 (%2)").arg(candidateType, link->peer.left(8)));
             if (signalingMode_ == Local && localClient_)
-                localClient_->sendCandidate(peerId, candidateStr, mid);
+                localClient_->sendCandidate(link->address, candidateStr, mid);
             else
-                signaling_->sendCandidate(peerId, candidateStr, mid);
+                signaling_->sendCandidate(link->address, candidateStr, mid);
         });
     });
 
-    pc->onDataChannel([this, guard = guard_, peerId](std::shared_ptr<rtc::DataChannel> dc) {
+    pc->onDataChannel([this, guard = guard_, peerId, link](std::shared_ptr<rtc::DataChannel> dc) {
         qDebug() << "ClayNetwork: Data channel received from" << peerId
                  << QString::fromStdString(dc->label());
         // The channel's callbacks are set up right here, on this thread -
@@ -1215,22 +1344,22 @@ void ClayNetwork::setupPeerConnection(const QString &peerId, bool isOfferer)
         if (!guard->owner)
             return;
         if (dc->label() == "state")
-            setupStateChannel(peerId, dc);
+            setupStateChannel(link, dc);
         else
-            setupDataChannel(peerId, dc);
+            setupDataChannel(link, dc);
     });
 
     if (isOfferer) {
         qDebug() << "ClayNetwork: Creating data channels as offerer";
         auto dc = pc->createDataChannel("data");
-        setupDataChannel(peerId, dc);
+        setupDataChannel(link, dc);
         // State channel: unordered, no retransmits - stale positions are
         // dropped by the network instead of delaying fresh ones.
         rtc::DataChannelInit stateInit;
         stateInit.reliability.unordered = true;
         stateInit.reliability.maxRetransmits = 0;
         auto dcState = pc->createDataChannel("state", stateInit);
-        setupStateChannel(peerId, dcState);
+        setupStateChannel(link, dcState);
     }
 
     qDebug() << "ClayNetwork: Peer connection setup complete for" << peerId;
@@ -1241,13 +1370,16 @@ void ClayNetwork::setupPeerConnection(const QString &peerId, bool isOfferer)
 // callbacks have to be registered right there (libdatachannel fires onOpen
 // synchronously after onDataChannel returns), but peers_ belongs to the Qt
 // thread, so the bookkeeping hops over like every other callback (#292).
-void ClayNetwork::assignChannel(const QString &peerId, std::shared_ptr<rtc::DataChannel> dc, bool isState)
+void ClayNetwork::assignChannel(const LinkPtr &link, std::shared_ptr<rtc::DataChannel> dc, bool isState)
 {
-    auto assign = [this, peerId, dc, isState]() {
+    auto assign = [this, link, dc, isState]() {
+        PeerConn *peer = peerOf(link);
+        if (!peer)
+            return;
         if (isState)
-            peers_[peerId].dcState = dc;
+            peer->dcState = dc;
         else
-            peers_[peerId].dc = dc;
+            peer->dc = dc;
     };
     if (QThread::currentThread() == thread())
         assign();
@@ -1255,30 +1387,32 @@ void ClayNetwork::assignChannel(const QString &peerId, std::shared_ptr<rtc::Data
         post(guard_, assign);
 }
 
-void ClayNetwork::setupDataChannel(const QString &peerId, std::shared_ptr<rtc::DataChannel> dc)
+void ClayNetwork::setupDataChannel(const LinkPtr &link, std::shared_ptr<rtc::DataChannel> dc)
 {
-    assignChannel(peerId, dc, false);
+    assignChannel(link, dc, false);
 
-    dc->onOpen([this, guard = guard_, peerId]() {
-        post(guard, [this, peerId]() {
+    dc->onOpen([this, guard = guard_, link]() {
+        post(guard, [this, link]() {
+            const QString peerId = link->peer;
             qDebug() << "ClayNetwork: Data channel open with" << peerId;
-            if (!peers_.contains(peerId))
+            if (!peerOf(link))
                 return;
-            PeerConn &peer = peers_[peerId];
+            PeerConn &peer = *peerOf(link);
             peer.ready = true;
             peer.lastHeardMs = clock_.elapsed();
 
             // The peer is no node yet: the joiner says hello, the host
             // waits for it (#323) - and refuses a joiner that never does
             if (isHost_) {
-                auto pc = peer.pc;
-                QTimer::singleShot(hs::kTimeoutMs, this, [this, peerId, pc]() {
-                    if (!peers_.contains(peerId) || peers_[peerId].pc != pc
-                        || peers_[peerId].admitted || peers_[peerId].refused)
+                QTimer::singleShot(hs::kTimeoutMs, this, [this, link]() {
+                    const PeerConn *silent = peerOf(link);
+                    if (!silent || silent->admitted || silent->refused)
                         return;
                     const auto v = hs::judgeHello(QJsonObject(), wireVersion_, appId_, password_);
-                    refuseJoiner(peerId, v.reason, v.message);
+                    refuseJoiner(link->peer, v.reason, v.message);
                 });
+            } else if (peerId == kTry) {
+                sendHelloAgain();
             } else if (!connected_) {
                 phaseTiming_["ice"] = phaseTimer_.elapsed() - iceStartMs_;
                 phaseTiming_["datachannel"] = 0;
@@ -1287,74 +1421,86 @@ void ClayNetwork::setupDataChannel(const QString &peerId, std::shared_ptr<rtc::D
                          .arg(phaseTimer_.elapsed()));
                 setConnectionPhase("handshake");
                 handshakeStartMs_ = phaseTimer_.elapsed();
+                saidToken_ = clientToken_;
                 sendJson(peerId, hs::hello(wireVersion_, appId_, password_, clientToken_));
             }
         });
     });
 
-    dc->onMessage([this, guard = guard_, peerId](auto message) {
+    dc->onMessage([this, guard = guard_, link](auto message) {
         if (std::holds_alternative<std::string>(message)) {
-            post(guard, [this, peerId, text = std::get<std::string>(message)]() {
-                handleDataChannelMessage(peerId, text, false);
+            post(guard, [this, link, text = std::get<std::string>(message)]() {
+                handleDataChannelMessage(link, text, false);
             });
         } else if (std::holds_alternative<rtc::binary>(message)) {
             // Handle binary messages (from PeerJS JSON mode)
             const auto& bytes = std::get<rtc::binary>(message);
             std::string str(reinterpret_cast<const char*>(bytes.data()), bytes.size());
-            post(guard, [this, peerId, str]() { handleDataChannelMessage(peerId, str, false); });
+            post(guard, [this, link, str]() { handleDataChannelMessage(link, str, false); });
         }
     });
 
-    dc->onClosed([this, guard = guard_, peerId]() {
-        post(guard, [this, peerId]() {
-            qDebug() << "ClayNetwork: Data channel closed with" << peerId;
+    dc->onClosed([this, guard = guard_, link]() {
+        post(guard, [link]() {
+            qDebug() << "ClayNetwork: Data channel closed with" << link->peer;
         });
     });
 }
 
-void ClayNetwork::setupStateChannel(const QString &peerId, std::shared_ptr<rtc::DataChannel> dc)
+void ClayNetwork::setupStateChannel(const LinkPtr &link, std::shared_ptr<rtc::DataChannel> dc)
 {
-    assignChannel(peerId, dc, true);
+    assignChannel(link, dc, true);
 
-    dc->onOpen([this, guard = guard_, peerId]() {
-        post(guard, [this, peerId]() {
-            if (peers_.contains(peerId)) {
-                peers_[peerId].stateReady = true;
-                emitDiag("datachannel", QString("State channel open (%1)").arg(peerId.left(8)));
+    dc->onOpen([this, guard = guard_, link]() {
+        post(guard, [this, link]() {
+            if (PeerConn *peer = peerOf(link)) {
+                peer->stateReady = true;
+                emitDiag("datachannel", QString("State channel open (%1)").arg(link->peer.left(8)));
             }
         });
     });
 
-    dc->onMessage([this, guard = guard_, peerId](auto message) {
+    dc->onMessage([this, guard = guard_, link](auto message) {
         if (std::holds_alternative<std::string>(message)) {
-            post(guard, [this, peerId, text = std::get<std::string>(message)]() {
-                handleDataChannelMessage(peerId, text, true);
+            post(guard, [this, link, text = std::get<std::string>(message)]() {
+                handleDataChannelMessage(link, text, true);
             });
         } else if (std::holds_alternative<rtc::binary>(message)) {
             const auto& bytes = std::get<rtc::binary>(message);
             std::string str(reinterpret_cast<const char*>(bytes.data()), bytes.size());
-            post(guard, [this, peerId, str]() { handleDataChannelMessage(peerId, str, true); });
+            post(guard, [this, link, str]() { handleDataChannelMessage(link, str, true); });
         }
     });
 
-    dc->onClosed([this, guard = guard_, peerId]() {
-        post(guard, [this, peerId]() {
-            if (peers_.contains(peerId))
-                peers_[peerId].stateReady = false;
+    dc->onClosed([this, guard = guard_, link]() {
+        post(guard, [this, link]() {
+            if (PeerConn *peer = peerOf(link))
+                peer->stateReady = false;
         });
     });
 }
 
 void ClayNetwork::sendToPeer(const QString &peerId, const QString &message)
 {
+    const auto peer = peers_.find(peerId);
+    if (peer == peers_.end())
+        return;
     const QByteArray utf8 = message.toUtf8();
-    conditioner_.offer(clay::network::LinkConditioner::Outgoing, false, utf8.size(),
-                       [this, peerId, utf8]() { writeToPeer(peerId, utf8, false); });
+    if (!peer->key.isEmpty())
+        peer->delivery.sent(utf8);
+    offerToLink(peer->link, utf8);
+}
+
+void ClayNetwork::offerToLink(const LinkPtr &link, const QByteArray &utf8)
+{
+    if (link)
+        conditioner_.offer(clay::network::LinkConditioner::Outgoing, false, utf8.size(),
+                           [this, link, utf8]() { writeToLink(link, utf8, false); });
 }
 
 void ClayNetwork::sendStateToPeer(const QString &peerId, const QString &message)
 {
-    if (!peers_.contains(peerId))
+    if (!peers_.contains(peerId) || !peers_[peerId].link)
         return;
     const PeerConn &peer = peers_[peerId];
     // Prefer the lossy state channel; fall back to the reliable one while the
@@ -1362,14 +1508,16 @@ void ClayNetwork::sendStateToPeer(const QString &peerId, const QString &message)
     const bool lossy = peer.stateReady && peer.dcState && peer.dcState->isOpen();
     const QByteArray utf8 = message.toUtf8();
     conditioner_.offer(clay::network::LinkConditioner::Outgoing, lossy, utf8.size(),
-                       [this, peerId, utf8, lossy]() { writeToPeer(peerId, utf8, lossy); });
+                       [this, link = peer.link, utf8, lossy]() { writeToLink(link, utf8, lossy); });
 }
 
-void ClayNetwork::writeToPeer(const QString &peerId, const QByteArray &utf8, bool stateChannel)
+void ClayNetwork::writeToLink(const LinkPtr &link, const QByteArray &utf8, bool stateChannel)
 {
-    if (!peers_.contains(peerId))
+    // What was held up on a connection that is gone does not go over the next
+    // one (#325)
+    if (!peerOf(link))
         return;
-    PeerConn &peer = peers_[peerId];
+    PeerConn &peer = *peerOf(link);
     const auto &dc = stateChannel ? peer.dcState : peer.dc;
     if (!dc || !dc->isOpen())
         return;
@@ -1383,7 +1531,7 @@ void ClayNetwork::writeToPeer(const QString &peerId, const QByteArray &utf8, boo
     try {
         dc->send(bytes);
     } catch (const std::exception &e) {
-        qWarning() << "ClayNetwork: Sending to" << peerId << "failed:" << e.what();
+        qWarning() << "ClayNetwork: Sending to" << link->peer << "failed:" << e.what();
         return;
     }
     if (stateChannel)
@@ -1393,13 +1541,14 @@ void ClayNetwork::writeToPeer(const QString &peerId, const QByteArray &utf8, boo
     peer.bytesSent += utf8.size();
 }
 
-void ClayNetwork::handleDataChannelMessage(const QString &fromId, const std::string &message,
+void ClayNetwork::handleDataChannelMessage(const LinkPtr &link, const std::string &message,
                                            bool stateChannel)
 {
     conditioner_.offer(clay::network::LinkConditioner::Incoming, stateChannel,
                        qsizetype(message.size()),
-                       [this, fromId, message, stateChannel]() {
-                           processMessage(fromId, message, stateChannel);
+                       [this, link, message, stateChannel]() {
+                           if (peerOf(link))
+                               processMessage(link->peer, message, stateChannel);
                        });
 }
 
@@ -1430,6 +1579,15 @@ void ClayNetwork::processMessage(const QString &fromId, const std::string &messa
         return;
     }
 
+    // Which of the reliable messages have got through, both ways (#325)
+    if (peers_.contains(fromId) && !peers_[fromId].key.isEmpty()) {
+        PeerConn &peer = peers_[fromId];
+        if (obj.contains("n") && (type == "p" || type == "P"))
+            peer.delivery.confirm(qint64(obj["n"].toDouble(-1)));
+        else if (!stateChannel && rs::counts(obj) && peer.delivery.took(qint64(message.size())))
+            sendPing(fromId);
+    }
+
     // Handle ping/pong (not relayed)
     if (type == "p") {
         // Respond with pong, echo timestamp and add our session time - the
@@ -1439,8 +1597,7 @@ void ClayNetwork::processMessage(const QString &fromId, const std::string &messa
         pong["ts"] = obj["ts"];
         if (session_.valid())
             pong["st"] = sessionTime();
-        QString json = QString::fromUtf8(QJsonDocument(pong).toJson(QJsonDocument::Compact));
-        sendToPeer(fromId, json);
+        sendJson(fromId, withCount(fromId, pong));
         return;
     }
     if (type == "P") {
@@ -1487,6 +1644,16 @@ void ClayNetwork::processMessage(const QString &fromId, const std::string &messa
     // A peer that leaves says so (#299)
     if (type == "y" && obj["sys"].toString() == "bye") {
         peerGone(fromId, hostloss::hostLeft(), QStringLiteral("The host left the network"));
+        return;
+    }
+
+    // The host has ended this connection, and there is no coming back (#325)
+    if (type == "y" && obj["sys"].toString() == "out") {
+        if (!isHost_ && fromId == hostId_) {
+            peers_[hostId_].key.clear();
+            peerGone(hostId_, hostloss::connectionLost(),
+                     QStringLiteral("The connection to the host failed"));
+        }
         return;
     }
 
@@ -1617,7 +1784,11 @@ void ClayNetwork::processMessage(const QString &fromId, const std::string &messa
 
 void ClayNetwork::sendJson(const QString &peerId, const QJsonObject &msg)
 {
-    sendToPeer(peerId, QString::fromUtf8(QJsonDocument(msg).toJson(QJsonDocument::Compact)));
+    const QByteArray utf8 = QJsonDocument(msg).toJson(QJsonDocument::Compact);
+    if (rs::counts(msg))
+        sendToPeer(peerId, QString::fromUtf8(utf8));
+    else if (peers_.contains(peerId))
+        offerToLink(peers_[peerId].link, utf8);
 }
 
 void ClayNetwork::handshakeMessage(const QString &fromId, const QJsonObject &obj)
@@ -1625,11 +1796,22 @@ void ClayNetwork::handshakeMessage(const QString &fromId, const QJsonObject &obj
     if (isHost_) {
         if (peers_[fromId].refused)
             return;
-        const auto v = hs::judgeHello(obj, wireVersion_, appId_, password_);
+        if (obj.contains("re")) {
+            takeBack(fromId, obj);
+            return;
+        }
+        auto v = hs::judgeHello(obj, wireVersion_, appId_, password_);
+        // It was heard because it might have been one of those who are away
+        if (v.ok() && nodes_.size() + 1 >= maxNodes_)
+            v = {hs::refused(), hs::networkFull()};
         if (v.ok())
             admitJoiner(fromId, obj["tok"].toString());
         else
             refuseJoiner(fromId, v.reason, v.message);
+        return;
+    }
+    if (fromId == kTry) {
+        welcomedBack(obj);
         return;
     }
     // A joiner has one link, the one to the host
@@ -1639,6 +1821,8 @@ void ClayNetwork::handshakeMessage(const QString &fromId, const QJsonObject &obj
     if (v.ok()) {
         if (obj.contains("st"))
             session_.seed(obj["st"].toDouble(), localMs());
+        peers_[hostId_].key = obj["key"].toString();
+        holdMs_ = obj["hold"].toInt();
         joinedHost();
     } else
         refusedByHost(v.reason, v.message);
@@ -1653,7 +1837,14 @@ void ClayNetwork::admitJoiner(const QString &peerId, const QString &clientToken)
     emit clientTokensChanged();
     emitDiag("datachannel", QString("Admitted %1").arg(peerId.left(8)));
     // The welcome goes first: the joiner takes nothing else before it
-    sendJson(peerId, hs::welcome(nodeId_, wireVersion_, sessionTime()));
+    QJsonObject welcome = hs::welcome(nodeId_, wireVersion_, sessionTime());
+    if (holdTime_ > 0 && topology_ == Star) {
+        // For when it has to come back (#325)
+        peer.key = rs::makeKey();
+        welcome["key"] = peer.key;
+        welcome["hold"] = holdTime_;
+    }
+    sendJson(peerId, welcome);
     if (gracePeriod_ > 0 && !quietProbe_.isActive())
         quietProbe_.start();
 
@@ -1693,10 +1884,9 @@ void ClayNetwork::refuseJoiner(const QString &peerId, const QString &reason,
     sendJson(peerId, refusal);
     // Closed once the refusal is out; a new connection under the same id
     // is not this one
-    auto pc = peer.pc;
-    QTimer::singleShot(hs::kCloseDelayMs, this, [this, peerId, pc]() {
-        if (peers_.contains(peerId) && peers_[peerId].pc == pc)
-            cleanupPeer(peerId);
+    QTimer::singleShot(hs::kCloseDelayMs, this, [this, link = peer.link]() {
+        if (peerOf(link))
+            cleanupPeer(link->peer);
     });
 }
 
@@ -1768,6 +1958,8 @@ void ClayNetwork::handleSystemMessage(const QJsonObject &obj)
             for (const QString &id : added)
                 emit playerJoined(id);
         }
+        for (const auto &v : obj["away"].toArray())
+            setAway(v.toString(), true);
     } else if (sys == "node_joined") {
         QString id = obj["nodeId"].toString();
         if (!id.isEmpty() && id != nodeId_ && !nodes_.contains(id)) {
@@ -1776,9 +1968,13 @@ void ClayNetwork::handleSystemMessage(const QJsonObject &obj)
             emit nodesChanged();
             emit playerJoined(id);
         }
+    } else if (sys == "node_away" || sys == "node_back") {
+        setAway(obj["nodeId"].toString(), sys == "node_away");
     } else if (sys == "node_left") {
         QString id = obj["nodeId"].toString();
         if (nodes_.removeAll(id) > 0) {
+            if (awayNodes_.removeAll(id) > 0)
+                emit awayNodesChanged();
             forgetSender(id);
             emit nodeCountChanged();
             emit nodesChanged();
@@ -1792,11 +1988,17 @@ void ClayNetwork::sendRosterTo(const QString &peerId)
     QJsonObject msg;
     msg["t"] = "y";
     msg["sys"] = "roster";
-    QJsonArray arr;
-    for (const QString &id : nodes_)
-        if (id != peerId && !peers_.value(id).held)
-            arr.append(id);
+    QJsonArray arr, away;
+    for (const QString &id : nodes_) {
+        if (id == peerId || peers_.value(id).held)
+            continue;
+        arr.append(id);
+        if (awayNodes_.contains(id))
+            away.append(id);
+    }
     msg["nodes"] = arr;
+    if (!away.isEmpty())
+        msg["away"] = away;
     sendToPeer(peerId, QString::fromUtf8(QJsonDocument(msg).toJson(QJsonDocument::Compact)));
 }
 
@@ -1824,6 +2026,10 @@ void ClayNetwork::peerGone(const QString &peerId, const QString &reason, const Q
 {
     if (!peers_.contains(peerId))
         return;
+    if (peerId == kTry) {
+        tryFailed(QStringLiteral("no connection to the host came about"));
+        return;
+    }
     if (!peers_[peerId].ready) {
         neverConnected(peerId, attempt::noConnection(), QStringLiteral("No connection to the host came about"));
         return;
@@ -1835,6 +2041,15 @@ void ClayNetwork::peerGone(const QString &peerId, const QString &reason, const Q
             loseHost(reason, message);
         else
             cleanupPeer(peerId);
+        return;
+    }
+    // Without a goodbye it may come back (#325). Somebody the host still held
+    // apart from the others has no place yet.
+    if (reason != hostloss::hostLeft() && !peers_[peerId].key.isEmpty() && !peers_[peerId].held
+        && (isHost_ ? holdTime_ : holdMs_) > 0) {
+        cutReason_ = reason;
+        cutMessage_ = message;
+        letGo(peerId);
         return;
     }
     if (!isHost_ && topology_ == Star && peerId == hostId_)
@@ -1851,7 +2066,10 @@ void ClayNetwork::neverConnected(const QString &peerId, const QString &reason, c
         // It may be gone by now
         if (!relayAsked_)
             askRelay();
-        emit joinerFailed(peerId);
+        // While somebody is away it is most likely one of their tries (#325),
+        // and they make the next one
+        if (awayNodes_.isEmpty())
+            emit joinerFailed(peerId);
         return;
     }
     if (peerId != hostId_)
@@ -1868,6 +2086,8 @@ void ClayNetwork::dropPeer(const QString &peerId)
 {
     cleanupPeer(peerId);
     nodes_.removeAll(peerId);
+    if (awayNodes_.removeAll(peerId) > 0)
+        emit awayNodesChanged();
     forgetSender(peerId);
     if (clientTokens_.remove(peerId) > 0)
         emit clientTokensChanged();
@@ -1884,7 +2104,7 @@ void ClayNetwork::dropPeer(const QString &peerId)
     }
 }
 
-void ClayNetwork::loseHost(const QString &reason, const QString &message)
+void ClayNetwork::loseHost(QString reason, QString message)
 {
     // Every other node was reached through the host: the network is gone.
     // The reason is set first, so a handler on connected can read it (#376).
@@ -1920,7 +2140,7 @@ void ClayNetwork::checkLiveness()
     const qint64 now = clock_.elapsed();
     QStringList silent;
     for (auto it = peers_.constBegin(); it != peers_.constEnd(); ++it)
-        if (it->admitted && it->unansweredSinceMs >= 0
+        if (it->there() && it->unansweredSinceMs >= 0
             && now - it->unansweredSinceMs >= gracePeriod_)
             silent.append(it.key());
     for (const QString &peerId : silent) {
@@ -1939,7 +2159,7 @@ void ClayNetwork::armLivenessCheck()
     qint64 next = -1;
     if (gracePeriod_ > 0) {
         for (auto it = peers_.constBegin(); it != peers_.constEnd(); ++it)
-            if (it->admitted && it->unansweredSinceMs >= 0
+            if (it->there() && it->unansweredSinceMs >= 0
                 && (next < 0 || it->unansweredSinceMs + gracePeriod_ < next))
                 next = it->unansweredSinceMs + gracePeriod_;
     }
@@ -1950,19 +2170,26 @@ void ClayNetwork::armLivenessCheck()
     livenessCheck_.start(int(qMax<qint64>(0, next - clock_.elapsed())));
 }
 
-QString ClayNetwork::pingJson() const
+QJsonObject ClayNetwork::withCount(const QString &peerId, QJsonObject msg)
+{
+    if (peers_.contains(peerId) && !peers_[peerId].key.isEmpty())
+        msg["n"] = peers_[peerId].delivery.tell();
+    return msg;
+}
+
+void ClayNetwork::sendPing(const QString &peerId)
 {
     QJsonObject msg;
     msg["t"] = "p";
     // Only this node reads it back, from the pong: its own monotonic clock
     msg["ts"] = localMs();
-    return QString::fromUtf8(QJsonDocument(msg).toJson(QJsonDocument::Compact));
+    sendJson(peerId, withCount(peerId, msg));
 }
 
 void ClayNetwork::syncBurst()
 {
     if (--syncBurstLeft_ < 0 || !connected_ || !peers_.contains(hostId_)
-        || !peers_[hostId_].admitted) {
+        || !peers_[hostId_].there()) {
         syncBurst_.stop();
         return;
     }
@@ -1972,7 +2199,7 @@ void ClayNetwork::syncBurst()
         host.unansweredSinceMs = clock_.elapsed();
         armLivenessCheck();
     }
-    sendToPeer(hostId_, pingJson());
+    sendPing(hostId_);
 }
 
 void ClayNetwork::ping()
@@ -1981,16 +2208,15 @@ void ClayNetwork::ping()
 
     const qint64 sentAt = clock_.elapsed();
     for (PeerConn &peer : peers_)
-        if (peer.admitted && peer.unansweredSinceMs < 0)
+        if (peer.there() && peer.unansweredSinceMs < 0)
             peer.unansweredSinceMs = sentAt;
     armLivenessCheck();
     if (gracePeriod_ > 0 && !quietProbe_.isActive())
         quietProbe_.start();
 
-    const QString json = pingJson();
-    for (auto it = peers_.constBegin(); it != peers_.constEnd(); ++it)
-        if (it->admitted)
-            sendToPeer(it.key(), json);
+    for (const QString &peerId : peers_.keys())
+        if (peers_[peerId].there())
+            sendPing(peerId);
 }
 
 // Without it a crash right after a ping waits up to the next one, 2 s, for
@@ -2005,7 +2231,7 @@ void ClayNetwork::probeQuietPeers()
     const qint64 now = clock_.elapsed();
     QStringList quiet;
     for (auto it = peers_.begin(); it != peers_.end(); ++it) {
-        if (it->admitted && it->unansweredSinceMs < 0 && now - it->lastHeardMs >= kQuietProbeMs) {
+        if (it->there() && it->unansweredSinceMs < 0 && now - it->lastHeardMs >= kQuietProbeMs) {
             it->unansweredSinceMs = now;
             quiet.append(it.key());
         }
@@ -2013,24 +2239,305 @@ void ClayNetwork::probeQuietPeers()
     if (quiet.isEmpty())
         return;
     armLivenessCheck();
-    const QString json = pingJson();
     for (const QString &peerId : quiet)
-        sendToPeer(peerId, json);
+        sendPing(peerId);
+}
+
+void ClayNetwork::closeConnection(PeerConn &peer)
+{
+    // Its callbacks know nobody from here on
+    peer.link.reset();
+    if (peer.dcState)
+        peer.dcState->close();
+    if (peer.dc)
+        peer.dc->close();
+    if (peer.pc)
+        peer.pc->close();
+    peer.dcState.reset();
+    peer.dc.reset();
+    peer.pc.reset();
+    peer.ready = false;
+    peer.stateReady = false;
 }
 
 void ClayNetwork::cleanupPeer(const QString &peerId)
 {
     if (peers_.contains(peerId)) {
-        if (peers_[peerId].dcState) {
-            peers_[peerId].dcState->close();
-        }
-        if (peers_[peerId].dc) {
-            peers_[peerId].dc->close();
-        }
-        if (peers_[peerId].pc) {
-            peers_[peerId].pc->close();
-        }
+        closeConnection(peers_[peerId]);
         peers_.remove(peerId);
+    }
+}
+
+// ============================================================================
+// Coming back after a dropout (#325), see resume.h
+// ============================================================================
+
+void ClayNetwork::letGo(const QString &peerId)
+{
+    PeerConn &peer = peers_[peerId];
+    closeConnection(peer);
+    peer.awaySinceMs = clock_.elapsed();
+    peer.unansweredSinceMs = -1;
+    peer.latency = -1;
+    emitDiag("datachannel", QString("The connection to %1 is gone, its place is held")
+             .arg(peerId.left(8)));
+    checkPlaces();
+    if (isHost_) {
+        QJsonObject away;
+        away["t"] = "y";
+        away["sys"] = "node_away";
+        away["nodeId"] = peerId;
+        hostBroadcastSystem(away, peerId);
+    } else {
+        syncBurst_.stop();
+        tries_ = 0;
+        // Not from within a callback of what is replaced
+        tryAgain_.start(0);
+    }
+    setAway(peerId, true);
+}
+
+void ClayNetwork::setAway(const QString &nodeId, bool away)
+{
+    if (!nodes_.contains(nodeId) || awayNodes_.contains(nodeId) == away)
+        return;
+    if (away)
+        awayNodes_.append(nodeId);
+    else
+        awayNodes_.removeAll(nodeId);
+    emit awayNodesChanged();
+    if (away)
+        emit playerAway(nodeId);
+    else
+        emit playerBack(nodeId);
+}
+
+void ClayNetwork::checkPlaces()
+{
+    placeCheck_.stop();
+    const qint64 now = clock_.elapsed();
+    const int hold = isHost_ ? holdTime_ : holdMs_;
+    qint64 next = -1;
+    QStringList over;
+    for (auto it = peers_.constBegin(); it != peers_.constEnd(); ++it) {
+        if (it->awaySinceMs < 0)
+            continue;
+        const qint64 left = it->awaySinceMs + hold - now;
+        if (left <= 0)
+            over.append(it.key());
+        else if (next < 0 || left < next)
+            next = left;
+    }
+    if (next >= 0)
+        placeCheck_.start(int(next));
+    for (const QString &peerId : over) {
+        if (!peers_.contains(peerId) || peers_[peerId].awaySinceMs < 0)
+            continue;
+        emitDiag("datachannel", QString("%1 did not come back in time").arg(peerId.left(8)));
+        if (!isHost_) {
+            loseHost(cutReason_, cutMessage_);
+            return;
+        }
+        dropPeer(peerId);
+    }
+}
+
+void ClayNetwork::moveConnection(const QString &from, const QString &node)
+{
+    const PeerConn made = peers_.take(from);
+    PeerConn &peer = peers_[node];
+    peer.link = made.link;
+    peer.link->peer = node;
+    peer.pc = made.pc;
+    peer.dc = made.dc;
+    peer.dcState = made.dcState;
+    peer.ready = made.ready;
+    peer.stateReady = made.stateReady;
+    peer.awaySinceMs = -1;
+    peer.unansweredSinceMs = -1;
+    peer.lastHeardMs = clock_.elapsed();
+    checkPlaces();
+}
+
+// Both ends know by now how far the other one is
+void ClayNetwork::sendMissed(const QString &nodeId)
+{
+    const auto missed = peers_[nodeId].delivery.kept();
+    if (!missed.isEmpty())
+        emitDiag("datachannel", QString("%1 has missed %2 messages, sent again")
+                 .arg(nodeId.left(8)).arg(missed.size()));
+    for (const QByteArray &message : missed)
+        offerToLink(peers_[nodeId].link, message);
+}
+
+void ClayNetwork::takeBack(const QString &peerId, const QJsonObject &hello)
+{
+    // The password was asked for when it came the first time
+    const auto v = hs::judgeHello(hello, wireVersion_, appId_, QString());
+    if (!v.ok()) {
+        refuseJoiner(peerId, v.reason, v.message);
+        return;
+    }
+    const QJsonObject re = hello["re"].toObject();
+    const QString node = re["node"].toString();
+    const QString ends = connectionFingerprints(peerId);
+    const auto place = peers_.constFind(node);
+    const bool known = place != peers_.constEnd() && place->admitted && !place->held;
+    const QString token = clientTokens_.value(node).toString();
+    const QString theirs = known ? rs::proof(place->key, rs::Side::Joiner, node, token, ends) : QString();
+    const bool same = !theirs.isEmpty() && hs::samePassword(re["proof"].toString(), theirs);
+    const qint64 got = qint64(re["got"].toDouble(-1));
+    if (!same || !place->delivery.reaches(got)) {
+        // Whoever has proven to be it and has missed too much has left
+        if (same)
+            dropPeer(node);
+        if (peers_.contains(peerId))
+            refuseJoiner(peerId, hs::placeGone(), QStringLiteral("The place is not held any more"));
+        return;
+    }
+    // It noticed first. For everybody else it was away as well: what it sent
+    // on the old connection may be missing.
+    if (place->awaySinceMs < 0)
+        letGo(node);
+    // A handler of that may have changed who is there
+    if (!peers_.contains(peerId) || !peers_.contains(node))
+        return;
+
+    moveConnection(peerId, node);
+    PeerConn &peer = peers_[node];
+    peer.delivery.confirm(got);
+    QJsonObject welcome = hs::welcome(nodeId_, wireVersion_, sessionTime());
+    welcome["hold"] = holdTime_;
+    welcome["re"] = rs::about(peer.delivery.tell(),
+                              rs::proof(peer.key, rs::Side::Host, node, token, ends));
+    sendJson(node, welcome);
+    sendMissed(node);
+    replicas_.sendStatesTo(node);
+    emitDiag("datachannel", QString("%1 is back").arg(node.left(8)));
+    QJsonObject back;
+    back["t"] = "y";
+    back["sys"] = "node_back";
+    back["nodeId"] = node;
+    hostBroadcastSystem(back, node);
+    setAway(node, false);
+    emit peerStatsChanged();
+}
+
+bool ClayNetwork::cutOff() const
+{
+    return !isHost_ && peers_.contains(hostId_) && peers_[hostId_].awaySinceMs >= 0;
+}
+
+void ClayNetwork::comeBack()
+{
+    if (!cutOff())
+        return;
+    endTry();
+    tryEnds_.start(rs::tryMs(tries_++));
+    emitDiag("signaling", QString("Coming back as %1, try %2").arg(nodeId_.left(8)).arg(tries_));
+    if (conditioner_.dropSignaling()) {
+        tryFailed(QStringLiteral("signaling server unreachable (link conditioner)"));
+        return;
+    }
+    signalingDown_ = false;
+    signalingRetry_.stop();
+    if (!localClient_) {
+        // Under a new id: the server may hold on to the old one for a while
+        signaling_->connect();
+        return;
+    }
+    // A LAN host is its own signaling server. Where its computer refuses the
+    // connection, its program has ended, and nobody holds a place there.
+    QString host, secret;
+    uint16_t port = 0;
+    if (!decodeLanCode(networkId_, host, port, secret))
+        return;
+    knock_ = std::make_unique<QTcpSocket>();
+    knock_->setProxy(QNetworkProxy::NoProxy);
+    QObject::connect(knock_.get(), &QTcpSocket::connected, this, [this]() {
+        knock_->disconnect(this);
+        knock_->abort();
+        connectLocalSignaling();
+    });
+    QObject::connect(knock_.get(), &QTcpSocket::errorOccurred, this,
+                     [this](QAbstractSocket::SocketError error) {
+        knock_->disconnect(this);
+        if (error == QAbstractSocket::ConnectionRefusedError)
+            // Later: this is a signal of what loseHost() destroys
+            QMetaObject::invokeMethod(this, [this]() {
+                if (cutOff())
+                    loseHost(cutReason_, cutMessage_);
+            }, Qt::QueuedConnection);
+        else
+            tryFailed(knock_->errorString());
+    });
+    knock_->connectToHost(host, port);
+}
+
+void ClayNetwork::sendHelloAgain()
+{
+    QJsonObject hello = hs::hello(wireVersion_, appId_, QString(), QString());
+    hello["re"] = rs::about(peers_[hostId_].delivery.tell(),
+                            rs::proof(peers_[hostId_].key, rs::Side::Joiner, nodeId_, saidToken_,
+                                      connectionFingerprints(kTry)), nodeId_);
+    sendJson(kTry, hello);
+}
+
+void ClayNetwork::welcomedBack(const QJsonObject &welcome)
+{
+    if (!cutOff())
+        return;
+    const auto v = hs::judgeReply(welcome, hostId_, wireVersion_);
+    if (v.reason == hs::placeGone() || v.reason == hs::incompatibleVersion()
+        || v.reason == hs::incompatibleApp()) {
+        emitDiag("datachannel", v.message);
+        loseHost(cutReason_, cutMessage_);
+        return;
+    }
+    const QJsonObject re = welcome["re"].toObject();
+    const QString theirs = rs::proof(peers_[hostId_].key, rs::Side::Host, nodeId_, saidToken_,
+                                     connectionFingerprints(kTry));
+    if (!v.ok() || theirs.isEmpty() || !hs::samePassword(re["proof"].toString(), theirs)) {
+        tryFailed(v.ok() ? QStringLiteral("this is not the host it was with") : v.message);
+        return;
+    }
+    if (!peers_[hostId_].delivery.confirm(qint64(re["got"].toDouble(-1)))) {
+        // The host has missed too much and cannot know it. It has taken this
+        // node back already, so without a goodbye it would be away once more.
+        writeToLink(peers_[kTry].link, "{\"t\":\"y\",\"sys\":\"bye\"}", false);
+        loseHost(cutReason_, cutMessage_);
+        return;
+    }
+    tryEnds_.stop();
+    knock_.reset();
+    holdMs_ = welcome["hold"].toInt();
+    moveConnection(kTry, hostId_);
+    sendMissed(hostId_);
+    replicas_.sendStatesTo(hostId_);
+    if (!session_.synced()) {
+        syncBurstLeft_ = clay::network::sessionclock::kBurstPings;
+        syncBurst_.start();
+    }
+    emitDiag("datachannel", QString("Back as %1").arg(nodeId_.left(8)));
+    setAway(hostId_, false);
+}
+
+void ClayNetwork::tryFailed(const QString &why)
+{
+    if (!cutOff() || tryAgain_.isActive())
+        return;
+    emitDiag("signaling", QString("Did not come back: %1").arg(why));
+    tryEnds_.stop();
+    // Not from here: what is ended may be what called this
+    tryAgain_.start(rs::kPauseMs);
+}
+
+void ClayNetwork::endTry()
+{
+    cleanupPeer(kTry);
+    if (knock_) {
+        knock_->disconnect(this);
+        knock_.reset();
     }
 }
 

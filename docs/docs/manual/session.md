@@ -199,7 +199,9 @@ What goes between you is encrypted. Both of you make the key for it from the twe
 this one connection, so somebody in between ends up with another key, the meeting server included.
 It cannot find the digits out from what it has seen either. It can only guess: one code for each
 connection, and after ten wrong ones your Dojo answers one a second. For all codes that takes some
-30,000 years. What it can do is keep you from finding each other.
+30,000 years. What it can do is keep you from finding each other, also again after a dropout. Those who
+are connected stay so whatever it says. A broken message, from the server or from somebody who
+guesses the six digits, is ignored, and a try to join that it belongs to starts again.
 
 ### A meeting server of your own
 
@@ -339,6 +341,27 @@ When it says that no direct connection comes about, note which networks they wer
 - After a save everybody stands where they stood. At a window that is the camera,
   unless the save itself gave it another start.
 
+### When a connection drops
+
+A Wi-Fi that is gone for some seconds ends nothing. Whoever dropped out stays where they
+were and is drawn paler, and your line says *Ben (away)*. Their line says that the
+connection was lost and that it is being brought back, and to them everybody else is
+paler. The devices find each other again by themselves, also through a relay server. What
+was saved, said by the agent or done to the notes meanwhile arrives then, and nobody is asked
+again whether to join.
+
+A place is kept for 30 seconds. After that the figure goes, and your line says that they
+have left. They keep the last scene, and come in again by themselves once the session can be
+reached. To keep places for another time, set the seconds before you start your Dojo; it is
+the one of whoever shares that counts, and `0` keeps none:
+
+```bash
+export CLAY_SESSION_HOLD=60
+```
+
+> **Status.** Run on one Mac, directly and through a relay server on the same Mac, with
+> connections that were cut on purpose. Nobody has tried it with a real Wi-Fi yet.
+
 ## Showing what you mean
 
 Switch your pointer on, and everybody in the session sees a beam from you to a dot
@@ -362,8 +385,8 @@ somebody else's, so say "the box on the left" and not "where the blue one points
 - **When there is no dot**, you point at nothing that can be met: a model has to be
   `pickable: true`, as for the laser pointer in a headset. The beam then ends after
   10 m.
-- **Your pointer is off** when you have just joined, and after the connection was lost.
-  When somebody else's connection is lost, their beam goes after a second.
+- **Your pointer is off** when you have just joined, and when you had left. When somebody
+  else's connection is lost, their beam goes after a second.
 - **While you take notes** in a headset, the beam you do it with is only yours. If you
   pointed before, the others see your beam again when you are done.
 
@@ -390,8 +413,9 @@ What two of you do at once comes out the same for both:
 - When you change the same note, the later change stays. If somebody changes or deletes a
   note while you have it open, the page says so, and what you typed is still there.
 - A save leaves the notes where they are, and the page you are writing in stays open.
-- When the connection is lost, you still see the notes. A page that is open keeps your text,
-  and you leave it when the session is back.
+- When the connection is lost, you still see the notes. What you leave
+  [while it is being brought back](#when-a-connection-drops) goes to the others then. Later a
+  page that is open keeps your text, and you leave it when the session is back.
 
 A note has up to 200 letters on one line, and a scene up to 500 notes in a session. Text
 from somebody else is always shown as plain text.

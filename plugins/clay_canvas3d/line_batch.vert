@@ -26,6 +26,7 @@
 //                         shadow-pass pipeline has no style table bound.
 
 VARYING vec4 vColor;
+// In Pixel mode the segment of these is its part in front of the near plane.
 VARYING vec2 vUV;   // x = coordinate along segment axis, y = coordinate across
 VARYING vec2 vCap;  // x = segment length, y = half width (segment-space units)
 VARYING vec2 vDash; // x = path distance at segment start, y = world segment length
@@ -34,7 +35,8 @@ VARYING float vCapFlags;  // constant per segment: bit0 = start cap, bit1 = end 
 VARYING float vScreenScale; // screen pixels per world unit for this segment
                             // (used by screen-space pattern periods)
 VARYING vec2 vHead; // x = arrowhead length (segment-space), y = head half width;
-                    // (0, 0) when this segment has no arrowhead
+                    // (0, 0) when this segment has no arrowhead, or its tip is
+                    // cut off at the near plane
 
 void MAIN()
 {
@@ -129,16 +131,50 @@ void MAIN()
     vec4 clip0 = INSTANCE_MODELVIEWPROJECTION_MATRIX * base0;
     vec4 clip1 = INSTANCE_MODELVIEWPROJECTION_MATRIX * base1;
 
-    vec4 clipPos = mix(clip0, clip1, t);
+    // The part of the segment in front of the near plane, from cutT.x to cutT.y,
+    // and its ends. A point behind the camera has a negative w, and dividing by
+    // that puts it on the wrong side of the screen: a line that passes the camera
+    // got a wrong direction there, and with it a wrong width and dash scale (#806).
+    // Depth in clip space starts at NEAR_CLIP_VALUE * w: -w on OpenGL, 0 elsewhere.
+    float near0 = clip0.z - NEAR_CLIP_VALUE * clip0.w;
+    float near1 = clip1.z - NEAR_CLIP_VALUE * clip1.w;
+    vec2 cutT = vec2(0.0, 1.0);
+    if (near0 < 0.0 && near1 > 0.0)
+        cutT.x = near0 / (near0 - near1);
+    else if (near1 < 0.0 && near0 > 0.0)
+        cutT.y = near0 / (near0 - near1);
+    vec4 cut0 = mix(clip0, clip1, cutT.x);
+    vec4 cut1 = mix(clip0, clip1, cutT.y);
+    vec2 dScreen = (cut1.xy / cut1.w - cut0.xy / cut0.w) * 0.5 * viewportSize;
+    float screenSegLen = length(dScreen);
+    float cutWorldLen = worldSegLen * (cutT.y - cutT.x);
+
+    vec4 clipPos;
+    // Path distance at u == 0 and world length up to u == segLen
+    vec2 dash = vec2(INSTANCE_DATA.z, worldSegLen);
     float segLen;
     float capExt;   // longitudinal cap extension for THIS end (segment-space)
 
     if (widthMode < 0.5) {
-        // Pixel mode: constant on-screen width regardless of distance.
-        vec2 ndc0 = clip0.xy / clip0.w;
-        vec2 ndc1 = clip1.xy / clip1.w;
-        vec2 dScreen = (ndc1 - ndc0) * 0.5 * viewportSize;
-        segLen = length(dScreen);
+        // Pixel mode: constant on-screen width regardless of distance. Only the
+        // part in front of the near plane is drawn; its cut end is flush, and
+        // the dashes go on counting from the segment's own start.
+        if (near0 <= 0.0 && near1 <= 0.0) {
+            // Nothing of it is in front: a point behind the far plane, clipped
+            POSITION = vec4(0.0, 0.0, 2.0, 1.0);
+            return;
+        }
+        clipPos = (t < 0.5) ? cut0 : cut1;
+        if ((t < 0.5) ? cutT.x > 0.0 : cutT.y < 1.0)
+            endFlagged = false;
+        // The tip of an arrow that is cut off cannot be seen, and the cut is no
+        // tip: only the shaft is drawn, as wide as the line
+        if (cutT.y < 1.0) {
+            headActive = false;
+            drawHalfW = halfW;
+        }
+        dash = vec2(INSTANCE_DATA.z + cutT.x * worldSegLen, cutWorldLen);
+        segLen = screenSegLen;
         vec2 dir = segLen > 1e-6 ? dScreen / segLen : vec2(1.0, 0.0);
         vec2 perp = vec2(-dir.y, dir.x);
         // Grow only flagged ends (halfW for the round cap + ~1px AA headroom);
@@ -184,7 +220,7 @@ void MAIN()
     // just discard headroom on flagged ends and zero on flush joint ends.
     vUV = vec2(t * segLen + capDir * capExt, side * drawHalfW);
     vCap = vec2(segLen, halfW);
-    vDash = vec2(INSTANCE_DATA.z, worldSegLen);
+    vDash = dash;
     vStyleId = INSTANCE_DATA.y;
     vCapFlags = INSTANCE_DATA.w;
     // Head length is min(proportion-capped request, segment length); on segments
@@ -201,12 +237,9 @@ void MAIN()
     }
     vHead = headActive ? vec2(headLen, headHalfW) : vec2(0.0, 0.0);
 
-    // Screen-space length of this segment (pixels), so the fragment shader can
-    // express a pattern period in screen pixels as well as world units.
-    vec2 sNdc0 = clip0.xy / clip0.w;
-    vec2 sNdc1 = clip1.xy / clip1.w;
-    float screenSegLen = length((sNdc1 - sNdc0) * 0.5 * viewportSize);
-    vScreenScale = worldSegLen > 1e-6 ? screenSegLen / worldSegLen : 1.0;
+    // Screen pixels per world unit, so the fragment shader can express a pattern
+    // period in screen pixels as well as world units.
+    vScreenScale = cutWorldLen > 1e-6 ? screenSegLen / cutWorldLen : 1.0;
 
     // Depth bias: shift toward the camera so overlay lines win the depth
     // fight without a separate render pass. depthBias > 0 pulls closer.

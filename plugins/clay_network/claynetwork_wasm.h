@@ -12,6 +12,7 @@
 #include "link_conditioner.h"
 #include "statebatch.h"
 #include "replica.h"
+#include "resume.h"
 #include "sessionclock.h"
 
 /*!
@@ -57,6 +58,10 @@ class ClayNetwork : public QObject
     Q_PROPERTY(QVariantMap syncStats READ syncStats NOTIFY syncStatsChanged)
     Q_PROPERTY(QVariantMap linkConditions READ linkConditions WRITE setLinkConditions NOTIFY linkConditionsChanged)
     Q_PROPERTY(int gracePeriod READ gracePeriod WRITE setGracePeriod NOTIFY gracePeriodChanged)
+    // How long the host keeps the place of a joiner whose connection dropped,
+    // in ms (#325), and the nodes whose connection is gone right now
+    Q_PROPERTY(int holdTime READ holdTime WRITE setHoldTime NOTIFY holdTimeChanged)
+    Q_PROPERTY(QStringList awayNodes READ awayNodes NOTIFY awayNodesChanged)
     Q_PROPERTY(bool acceptingJoins READ acceptingJoins NOTIFY acceptingJoinsChanged)
     Q_PROPERTY(QString password READ password WRITE setPassword NOTIFY passwordChanged)
     Q_PROPERTY(QString appId READ appId WRITE setAppId NOTIFY appIdChanged)
@@ -129,6 +134,9 @@ public:
     void setLinkConditions(const QVariantMap &conditions);
     int gracePeriod() const;
     void setGracePeriod(int ms);
+    int holdTime() const { return holdTime_; }
+    void setHoldTime(int ms);
+    QStringList awayNodes() const { return awayNodes_; }
     bool acceptingJoins() const;
     QString password() const;
     void setPassword(const QString &password);
@@ -183,6 +191,11 @@ signals:
     void roomCreated(const QString &networkId);
     void playerJoined(const QString &nodeId);
     void playerLeft(const QString &nodeId);
+    // The connection of a node is gone, and it still has its place; and it is
+    // back as the same node (#325). On a joiner whose own connection is gone
+    // that node is the host.
+    void playerAway(const QString &nodeId);
+    void playerBack(const QString &nodeId);
     // sentAt: the session time (#304) when the sender sent it, or -1 when
     // the sender did not include one
     void messageReceived(const QString &fromId, const QVariant &data, double sentAt);
@@ -236,6 +249,8 @@ signals:
     void syncStatsChanged();
     void linkConditionsChanged();
     void gracePeriodChanged();
+    void holdTimeChanged();
+    void awayNodesChanged();
     void acceptingJoinsChanged();
     void passwordChanged();
     void appIdChanged();
@@ -253,7 +268,16 @@ public:
     void onMessage(const char* linkPeerId, const char* data, bool isState);
     void onSystem(const char* json);
     void onError(const char* errorMsg);
-    void onDisconnected();
+    // A node's connection closed without a goodbye, and with one
+    void onLinkLost(const char* nodeId);
+    void onBye(const char* nodeId);
+    // Coming back (#325): what a joiner says on its new connection, what the
+    // host's answer to that is worth - 1 for back, 0 for another try, -1 for
+    // no more of them - and how it went
+    QByteArray helloAgain() const;
+    int judgeBack(const char* json) const;
+    void onBack(int holdMs);
+    void onTryFailed(bool giveUp, const char* why);
     void onSignalingLost();
     void onSignalingRestored();
     void onDiagnostic(const char* phase, const char* detail);
@@ -284,7 +308,28 @@ private:
     void probeQuietPeers();
     // A joiner's host left, went silent or its link closed: the network
     // is over, every node it knew is reported gone
-    void loseHost(const QString &reason, const QString &message);
+    // By value: tearDown() clears where they come from (#325)
+    void loseHost(QString reason, QString message);
+    // ---- Coming back (#325) ----
+    struct Place {
+        QString key;
+        // clock_ time since when its node is away, -1 while it is not
+        qint64 awaySinceMs = -1;
+    };
+    // To every node but one, those included that are away
+    void tell(const QJsonObject &msg, const QString &exceptNode = QString());
+    // The nodes this one has a connection to
+    QStringList links() const;
+    QString fingerprints(const QString &nodeId) const;
+    void refuse(const QString &peer, const QString &reason, const QString &message);
+    void linkGone(const QString &nodeId, const QString &reason, const QString &message);
+    void dropNode(const QString &nodeId);
+    void letGo(const QString &nodeId);
+    void setAway(const QString &nodeId, bool away);
+    void checkPlaces();
+    void takeBack(const QString &peer, const QJsonObject &hello);
+    bool cutOff() const;
+    void comeBack();
     // Empty while the host is not lost, cleared by createRoom()/joinRoom()
     void setHostLostReason(const QString &reason);
     void removeNode(const QString &nodeId);
@@ -368,6 +413,20 @@ private:
     QTimer livenessCheck_;
     QTimer quietProbe_;
     bool acceptingJoins_ = false;
+
+    // Coming back after a dropout (#325): on the host the place of each
+    // joiner, on a joiner its own under the host's id
+    int holdTime_ = clay::network::resume::kHoldMs;
+    QHash<QString, Place> places_;
+    QStringList awayNodes_;
+    QTimer placeCheck_;
+    int holdMs_ = 0;        // what the host said
+    QString saidToken_;     // the client token it joined with
+    QString cutReason_;
+    QString cutMessage_;
+    int tries_ = 0;
+    QTimer tryEnds_;
+    QTimer tryAgain_;
     bool signalingDown_ = false;
 
     // The join handshake (#323)

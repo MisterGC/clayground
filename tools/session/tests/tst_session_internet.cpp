@@ -24,6 +24,7 @@
 #include <QQmlEngine>
 #include <QRandomGenerator>
 #include <QRegularExpression>
+#include <QTcpSocket>
 #include <QTemporaryDir>
 #include <QTest>
 #include <algorithm>
@@ -53,6 +54,40 @@ Network {
     function hostAt(code) { _hostAs(code); }
     function speak(node, data) { sendTo(node, data); }
 })";
+
+// Stands for the name the guest has at the meeting server
+const QString kGuest = QStringLiteral("the guest");
+
+// What an offer, an answer and a candidate carry, with this as their text
+QJsonObject about(const QString& type, const QString& text)
+{
+    if (type == QLatin1String("CANDIDATE"))
+        return {{"candidate", QJsonObject{{"candidate", text}, {"sdpMid", "0"}}}};
+    return {{"connectionId", "one"}, {"sdp", QJsonObject{{"type", type.toLower()}, {"sdp", text}}}};
+}
+
+// Says one thing to a LAN host and is gone before the host has read it. Nothing
+// in here lets the events of this process be handled.
+bool hangUpAfter(quint16 port, const QByteArray& message)
+{
+    QTcpSocket socket;
+    socket.connectToHost(QHostAddress(QHostAddress::LocalHost), port);
+    if (!socket.waitForConnected(5000))
+        return false;
+    socket.write("GET /peerjs HTTP/1.1\r\nHost: 127.0.0.1\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
+                 "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n");
+    if (!socket.waitForReadyRead(5000) || !socket.readAll().contains(" 101 ") || message.size() > 125)
+        return false;
+    // One text frame, masked with zeros
+    socket.write(QByteArray(1, char(0x81)) + char(0x80 | message.size()) + QByteArray(4, '\0') + message);
+    if (!socket.waitForBytesWritten(5000))
+        return false;
+    // Read by the threads of the server, and then its end as well
+    QTest::qSleep(200);
+    socket.abort();
+    QTest::qSleep(300);
+    return true;
+}
 
 // Two of them who pass on what each hears
 const char* kBetween = R"(import QtQml
@@ -97,6 +132,13 @@ private slots:
     void theSessionGoesOnWithoutTheServer();
     void whatTheServerSaysLaterChangesNothing_data();
     void whatTheServerSaysLaterChangesNothing();
+    void aBrokenMessageChangesNothing_data();
+    void aBrokenMessageChangesNothing() { whatTheServerSaysLaterChangesNothing(); }
+    void brokenOffersTakeNoPlaces();
+    void aBrokenMessageOnTheWay_data();
+    void aBrokenMessageOnTheWay();
+    void whoHangsUpOnTheWiFiEndsNothing_data();
+    void whoHangsUpOnTheWiFiEndsNothing();
     void nobodyIsThereYet();
     void theDigitsAreTaken();
     void theWiFiAsksNobodyOutside_data();
@@ -113,6 +155,11 @@ private slots:
     void aRelayThatDoesNotAnswer();
     void theFileOfARelay_data();
     void theFileOfARelay();
+
+    void whoDropsOutComesBack_data();
+    void whoDropsOutComesBack();
+    void aBrokenMessageOnTheWayBack_data() { aBrokenMessageOnTheWay_data(); }
+    void aBrokenMessageOnTheWayBack();
 
 private:
     std::unique_ptr<HostSession> host(const QString& code = kCode, const RelaySettings& relay = {});
@@ -132,6 +179,8 @@ private:
                                   Q_ARG(QVariant, message));
     }
     static QString name() { return SessionCode::meetingName(kFind); }
+    // The next message of this kind arrives broken; true once it has
+    std::shared_ptr<bool> breakOne(const QString& type, bool toTheHost);
     void write(const QByteArray& content)
     {
         QFile file(m_dir->filePath("room/Sandbox.qml"));
@@ -442,9 +491,35 @@ void TestSessionInternet::whatTheServerSaysLaterChangesNothing_data()
     QTest::newRow("REJECT") << QJsonObject{{"type", "REJECT"}, {"payload", QJsonObject{{"reason", "no"}}}};
 }
 
+// Nor has whoever else reaches the server, with something that is no offer, no
+// answer and no candidate, or one that nobody waits for (#833)
+void TestSessionInternet::aBrokenMessageChangesNothing_data()
+{
+    QTest::addColumn<QJsonObject>("message");
+    const auto row = [](const char* tag, const QString& type, const QString& from, const QString& text) {
+        QTest::newRow(tag) << QJsonObject{{"type", type}, {"src", from}, {"payload", about(type, text)}};
+    };
+    const QString half = QStringLiteral("v=0\r\na=ice-ufrag:abcd\r\na=ice-pwd:abcdefghijklmnopqrstuv\r\n");
+    row("OFFER of a stranger", "OFFER", "nobody", "nonsense");
+    row("OFFER of a stranger, a half one", "OFFER", "nobody", half);
+    QTest::newRow("OFFER with nothing in it") << QJsonObject{{"type", "OFFER"}};
+    row("OFFER as the guest", "OFFER", kGuest, "nonsense");
+    row("ANSWER as the host", "ANSWER", name(), "nonsense");
+    row("ANSWER as the host, a half one", "ANSWER", name(), half);
+    row("ANSWER as the guest", "ANSWER", kGuest, "nonsense");
+    row("CANDIDATE as the host", "CANDIDATE", name(), "nonsense");
+    row("CANDIDATE as the guest", "CANDIDATE", kGuest, "nonsense");
+}
+
 void TestSessionInternet::whatTheServerSaysLaterChangesNothing()
 {
     QFETCH(QJsonObject, message);
+    QString guestsName;
+    m_server->cheat = [&guestsName](QJsonObject& passing) {
+        if (passing["type"].toString() == QLatin1String("OFFER"))
+            guestsName = passing["src"].toString();
+        return true;
+    };
     const auto anna = host();
     QTRY_VERIFY_WITH_TIMEOUT(m_server->has(name()), 10000);
     const auto ben = guest();
@@ -468,6 +543,9 @@ void TestSessionInternet::whatTheServerSaysLaterChangesNothing()
     const QString first = connection();
     QVERIFY(!first.isEmpty());
 
+    QVERIFY(!guestsName.isEmpty());
+    if (message["src"].toString() == kGuest)
+        message["src"] = guestsName;
     m_server->sayToAll(message);
     // Longer than a host waits before it asks the server again
     QTest::qWait(HostSession::kAgainMs + 1500);
@@ -480,6 +558,93 @@ void TestSessionInternet::whatTheServerSaysLaterChangesNothing()
     const QString before = ben->source().state().value("version").toString();
     write("import QtQuick\nItem { width: 5 }\n");
     anna->share(m_dir->filePath("room/Sandbox.qml"));
+    QTRY_VERIFY_WITH_TIMEOUT(ben->source().state().value("version").toString() != before, 15000);
+}
+
+// Whoever sends one is dropped, or a handful of them would fill the session
+void TestSessionInternet::brokenOffersTakeNoPlaces()
+{
+    const auto anna = host();
+    QTRY_VERIFY_WITH_TIMEOUT(m_server->has(name()), 10000);
+    const int places = anna->room()->property("net").value<QObject*>()->property("maxNodes").toInt();
+    QVERIFY(places > 1);
+    for (int i = 0; i < 2 * places; ++i)
+        QVERIFY(m_server->pass({{"type", "OFFER"}, {"src", QStringLiteral("stranger-%1").arg(i)}, {"dst", name()},
+                                {"payload", about("OFFER", "nonsense")}}));
+    const auto ben = guest();
+    QTRY_COMPARE_WITH_TIMEOUT(ben->phase(), GuestSession::Asking, 15000);
+}
+
+std::shared_ptr<bool> TestSessionInternet::breakOne(const QString& type, bool toTheHost)
+{
+    const auto broken = std::make_shared<bool>(false);
+    m_server->cheat = [=](QJsonObject& message) {
+        if (!*broken && message["type"].toString() == type && (message["dst"].toString() == name()) == toTheHost) {
+            message["payload"] = about(type, QStringLiteral("nonsense"));
+            *broken = true;
+        }
+        return true;
+    };
+    return broken;
+}
+
+void TestSessionInternet::aBrokenMessageOnTheWay_data()
+{
+    QTest::addColumn<QString>("type");
+    QTest::addColumn<bool>("toTheHost");
+    QTest::newRow("OFFER") << "OFFER" << true;
+    QTest::newRow("ANSWER") << "ANSWER" << false;
+    QTest::newRow("CANDIDATE to the host") << "CANDIDATE" << true;
+    QTest::newRow("CANDIDATE to the guest") << "CANDIDATE" << false;
+}
+
+// This try is over, or gets through without it, and the guest is in all the same
+void TestSessionInternet::aBrokenMessageOnTheWay()
+{
+    QFETCH(QString, type);
+    QFETCH(bool, toTheHost);
+    const auto broken = breakOne(type, toTheHost);
+    const auto anna = host();
+    QTRY_VERIFY_WITH_TIMEOUT(m_server->has(name()), 10000);
+    const auto ben = guest();
+    QTRY_COMPARE_WITH_TIMEOUT(ben->phase(), GuestSession::Asking, 40000);
+    QVERIFY(*broken);
+}
+
+void TestSessionInternet::whoHangsUpOnTheWiFiEndsNothing_data()
+{
+    QTest::addColumn<QString>("message");
+    QTest::newRow("without the code") << R"({"id":"x","secret":"nonsense"})";
+    QTest::newRow("no message at all") << "nonsense";
+    QTest::newRow("with the code") << R"({"id":"x","secret":"%1"})";
+    QTest::newRow("under the host's name") << R"({"id":"HOST","secret":"%1"})";
+}
+
+void TestSessionInternet::whoHangsUpOnTheWiFiEndsNothing()
+{
+    QFETCH(QString, message);
+    HostSession anna(kCode);
+    anna.setName("Anna");
+    anna.share(m_dir->filePath("room/Sandbox.qml"));
+    QVERIFY(anna.open(m_engine.get()));
+    const auto ben = guest(kCode);
+    QTRY_COMPARE_WITH_TIMEOUT(ben->phase(), GuestSession::Asking, 15000);
+    ben->agree();
+    QTRY_COMPARE_WITH_TIMEOUT(ben->phase(), GuestSession::Inside, 15000);
+
+    // Its port and its secret are in the code of the network
+    const QStringList code = anna.room()->property("net").value<QObject*>()->property("networkId").toString().split('-');
+    QCOMPARE(code.size(), 3);
+    if (message.contains("%1"))
+        message = message.arg(code[2]);
+    QVERIFY(hangUpAfter(quint16(code[1].toUInt(nullptr, 36)), message.toUtf8()));
+    QTest::qWait(500);
+
+    QCOMPARE(ben->phase(), GuestSession::Inside);
+    QVERIFY2(anna.line().contains("Here: Ben"), qPrintable(anna.line()));
+    const QString before = ben->source().state().value("version").toString();
+    write("import QtQuick\nItem { width: 5 }\n");
+    anna.share(m_dir->filePath("room/Sandbox.qml"));
     QTRY_VERIFY_WITH_TIMEOUT(ben->source().state().value("version").toString() != before, 15000);
 }
 
@@ -545,10 +710,15 @@ void TestSessionInternet::settingsThatAreNone_data()
 {
     QTest::addColumn<QByteArray>("meeting");
     QTest::addColumn<QByteArray>("stun");
+    QTest::addColumn<QByteArray>("hold");
     QTest::addColumn<QString>("said");
-    QTest::newRow("no address") << QByteArray("my server") << QByteArray("none") << "CLAY_SESSION_MEETING";
-    QTest::newRow("a web page") << QByteArray("https://example.org") << QByteArray("none") << "CLAY_SESSION_MEETING";
-    QTest::newRow("no STUN server") << QByteArray("ws://127.0.0.1:1/p") << QByteArray("example") << "CLAY_SESSION_STUN";
+    QTest::newRow("no address") << QByteArray("my server") << QByteArray("none") << QByteArray() << "CLAY_SESSION_MEETING";
+    QTest::newRow("a web page") << QByteArray("https://example.org") << QByteArray("none") << QByteArray() << "CLAY_SESSION_MEETING";
+    QTest::newRow("no STUN server") << QByteArray("ws://127.0.0.1:1/p") << QByteArray("example") << QByteArray()
+                                   << "CLAY_SESSION_STUN";
+    for (const char* hold : {"soon", "-1", "3601"})
+        QTest::newRow(hold) << QByteArray("ws://127.0.0.1:1/p") << QByteArray("none") << QByteArray(hold)
+                            << "CLAY_SESSION_HOLD";
 }
 
 // Said, and the usual servers are not asked instead
@@ -556,9 +726,12 @@ void TestSessionInternet::settingsThatAreNone()
 {
     QFETCH(QByteArray, meeting);
     QFETCH(QByteArray, stun);
+    QFETCH(QByteArray, hold);
     QFETCH(QString, said);
     qputenv("CLAY_SESSION_MEETING", meeting);
     qputenv("CLAY_SESSION_STUN", stun);
+    qputenv("CLAY_SESSION_HOLD", hold);
+    const auto restore = qScopeGuard([] { qunsetenv("CLAY_SESSION_HOLD"); });
     const auto anna = host();
     QVERIFY(!anna->isOpen());
     QVERIFY2(anna->line().contains(said), qPrintable(anna->line()));
@@ -566,6 +739,105 @@ void TestSessionInternet::settingsThatAreNone()
     QVERIFY(!ben->isOpen());
     QCOMPARE(ben->phase(), GuestSession::Entering);
     QVERIFY2(ben->notice().contains(said), qPrintable(ben->notice()));
+}
+
+// ------------------------------------------------------ a dropout (#325)
+
+void TestSessionInternet::whoDropsOutComesBack_data()
+{
+    QTest::addColumn<bool>("throughARelay");
+    QTest::addColumn<bool>("serverToo");
+    QTest::newRow("directly") << false << false;
+    QTest::newRow("through a relay") << true << false;
+    // As with a Wi-Fi that is gone: nothing at all is reached
+    QTest::newRow("the server is gone as well") << false << true;
+}
+
+// Without the meeting server's help it could not: the two have to find each
+// other anew. What it learns is no more than the first time.
+void TestSessionInternet::whoDropsOutComesBack()
+{
+    QFETCH(bool, throughARelay);
+    QFETCH(bool, serverToo);
+    std::unique_ptr<RelayServer> relay;
+    if (throughARelay)
+        relay = blocked();
+    const auto anna = relay ? host(kCode, loginAt(*relay)) : host();
+    QTRY_VERIFY_WITH_TIMEOUT(m_server->has(name()), 10000);
+    const auto ben = guest();
+    QTRY_COMPARE_WITH_TIMEOUT(ben->phase(), GuestSession::Asking, 15000);
+    ben->agree();
+    QTRY_COMPARE_WITH_TIMEOUT(ben->phase(), GuestSession::Inside, 15000);
+    const QString way = QLatin1String(throughARelay ? "Here: Ben (through the relay)" : "Here: Ben (direct)");
+    QTRY_VERIFY2(anna->line().contains(way), qPrintable(anna->line()));
+    const auto net = [](const Session& session) { return session.room()->property("net").value<QObject*>(); };
+    const auto connection = [&] {
+        QVariant ends;
+        QMetaObject::invokeMethod(net(*ben), "connectionFingerprints", Q_RETURN_ARG(QVariant, ends),
+                                  Q_ARG(QVariant, net(*ben)->property("hostId")));
+        return ends.toString();
+    };
+    const QString node = net(*ben)->property("nodeId").toString();
+    const QString first = connection();
+    QVERIFY(!first.isEmpty());
+
+    for (const auto& one : {net(*anna), net(*ben)})
+        one->setProperty("gracePeriod", 1000);
+    if (serverToo)
+        m_server->stop();
+    net(*ben)->setProperty("linkConditions", QVariantMap{{"blackout", true}});
+    QTRY_VERIFY2_WITH_TIMEOUT(anna->line().contains("Here: Ben (away)"), qPrintable(anna->line()), 5000);
+    QTRY_VERIFY_WITH_TIMEOUT(ben->isAway(), 5000);
+    // Saved while nothing gets through
+    const QString before = ben->source().state().value("version").toString();
+    write("import QtQuick\nItem { width: 7 }\n");
+    anna->share(m_dir->filePath("room/Sandbox.qml"));
+    QTest::qWait(1000);
+    QCOMPARE(ben->phase(), GuestSession::Inside);
+
+    // Tries that failed are nobody new who found no way
+    QVERIFY2(!anna->line().contains("Somebody has found"), qPrintable(anna->line()));
+
+    if (serverToo)
+        QVERIFY(m_server->start());
+    net(*ben)->setProperty("linkConditions", QVariantMap());
+    QTRY_VERIFY_WITH_TIMEOUT(!ben->isAway(), 20000);
+    QCOMPARE(ben->phase(), GuestSession::Inside);
+    QCOMPARE(net(*ben)->property("nodeId").toString(), node);
+    QVERIFY(!connection().isEmpty() && connection() != first);
+    QTRY_VERIFY2_WITH_TIMEOUT(anna->line().contains(way), qPrintable(anna->line()), 10000);
+    QTRY_COMPARE_WITH_TIMEOUT(ben->route(), QLatin1String(throughARelay ? "relay" : "local"), 10000);
+    QTRY_VERIFY_WITH_TIMEOUT(ben->source().state().value("version").toString() != before, 15000);
+    QCOMPARE(ben->notice(), QString());
+    for (const char* theirs : {"Ben", "Anna", "Sandbox"})
+        QVERIFY(!m_server->heard().contains(theirs));
+}
+
+// Each of its tries sends an offer anew, and a broken message ends one try
+void TestSessionInternet::aBrokenMessageOnTheWayBack()
+{
+    QFETCH(QString, type);
+    QFETCH(bool, toTheHost);
+    const auto anna = host();
+    QTRY_VERIFY_WITH_TIMEOUT(m_server->has(name()), 10000);
+    const auto ben = guest();
+    QTRY_COMPARE_WITH_TIMEOUT(ben->phase(), GuestSession::Asking, 15000);
+    ben->agree();
+    QTRY_COMPARE_WITH_TIMEOUT(ben->phase(), GuestSession::Inside, 15000);
+    const auto net = [](const Session& session) { return session.room()->property("net").value<QObject*>(); };
+    const QString node = net(*ben)->property("nodeId").toString();
+    for (const auto& one : {net(*anna), net(*ben)})
+        one->setProperty("gracePeriod", 1000);
+    const auto broken = breakOne(type, toTheHost);
+    net(*ben)->setProperty("linkConditions", QVariantMap{{"blackout", true}});
+    QTRY_VERIFY_WITH_TIMEOUT(ben->isAway(), 5000);
+    // The server is not in the blackout
+    QTRY_VERIFY_WITH_TIMEOUT(*broken, 5000);
+    net(*ben)->setProperty("linkConditions", QVariantMap());
+    QTRY_VERIFY_WITH_TIMEOUT(!ben->isAway(), 25000);
+    QCOMPARE(ben->phase(), GuestSession::Inside);
+    QCOMPARE(net(*ben)->property("nodeId").toString(), node);
+    QTRY_VERIFY2_WITH_TIMEOUT(anna->line().contains("Here: Ben (direct)"), qPrintable(anna->line()), 10000);
 }
 
 // ------------------------------------------------ through a relay server (#797)
