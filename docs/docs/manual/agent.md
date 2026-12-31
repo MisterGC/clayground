@@ -306,7 +306,9 @@ the sandbox's own [`agent.md`](#what-the-scene-says-about-itself) says comes bef
 
 The pages are the files in `tools/agent/reference`. Add one there and build, and the agent knows it: its name is the
 file's, and the first paragraph below its heading is its line in the list. The test `loader_agent_reference` loads every
-example and looks whether what the tables name is there, so a page cannot promise what Clayground no longer has.
+example and looks whether what the tables name is there. It fails when a type, a property, a function or a field of a
+sound is gone. What an example calls only when somebody uses the mouse or a key has to stand in a table to be noticed,
+and a wrong word that Clayground takes without complaint, the name of a line's pattern for instance, is not noticed.
 
 > **Status.** It was run with a scripted service. A model that was handed the list and the pages by hand built a castle
 > of voxels, somebody who walks around and a flowing line, without an error in the scene. No agent's service has asked

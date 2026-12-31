@@ -10,7 +10,8 @@ A stand-in for the agent's service says that it looks things up. In here:
      folder has nothing but the scene, and dojo-package.yml runs this on the
      packaged Dojo, so the pages come from the program;
   2. every example of every page is loaded by that same loader, shown for a
-     moment and taken away again, without an error or a warning;
+     moment and taken away again, without an error or a warning, and without one
+     that a thing in it keeps to itself, as an SfxPlayer does in its `error`;
   3. what the tables of a page name - "| `Limb3D` |" above, "| `points` |"
      below - is there;
   4. a few of them do what they say, as a wrong value can go without a word:
@@ -41,7 +42,7 @@ NEEDED = {"shapes", "lines", "labels", "voxels", "physics", "characters", "sound
 # What is said about the scene: with a file of it or of Clayground, about an
 # object, or by one of Clayground's types. The rest is Qt's word about the
 # computer: no graphics card, no sound library, a missing font.
-ABOUT_THE_SCENE = re.compile(r"file:///|qrc:/|\.qml|of the object|of base|is overridden|"
+ABOUT_THE_SCENE = re.compile(r"file:///|qrc:/|of the example|\.qml|of the object|of base|is overridden|"
                              r"\b(Box3D|Poly3D|Line|Label|Limb|Voxel|Sfx|Synth|Mood|Sound|Lab|Character|Clay[A-Z])")
 
 # A page's example, the change that makes it wrong, and what it stands for
@@ -51,6 +52,15 @@ WRONG = [
     ("voxels", "fill([", "fillAll([", "a function"),
     ("labels", "LabelBatch3D.World", "LabelBatch3D.Global", "a value"),
     ("shapes", "import Clayground.Canvas3D", "import Clayground.Canvas4D", "a module"),
+    ("sounds", "fm: {", "fmm: {", "a field of a sound"),
+    ("sounds", 'type: "bandpass"', 'type: "bandpas"', "a value of a sound"),
+]
+
+# What a table names and is not there: called only by the mouse, so no example
+# that is just shown tells of it
+WRONG_TABLES = [
+    ("shapes", "Box3D", {"width": "breadth"}),
+    ("scene", "OrbitInput3D", {"begin": "beginn", "move": "moove", "end": "endd", "wheel": "weel"}),
 ]
 
 # An example is shown until it gives true for this, for ten seconds at most
@@ -91,6 +101,16 @@ Item {
     }
     readonly property var does: DOES
 
+    // What the things in an example say in a property of theirs and nowhere else
+    function tellErrors(thing, seen) {
+        if (!thing || seen.includes(thing)) return;
+        seen.push(thing);
+        if (typeof thing.error === "string" && thing.error !== "")
+            console.warn("a thing of the example has the error: " + thing.error);
+        for (const list of [thing.data, thing.children, thing.resources])
+            for (let i = 0; list && i < list.length; ++i) tellErrors(list[i], seen);
+    }
+
     // A type as a page's table names it, and which of these it does not have
     function missing(table) {
         let more = "";
@@ -120,6 +140,7 @@ Item {
                 console.log("DOES " + Todo.examples[root.at].name + ": " + done);
             }
             root.waits = 0;
+            tellErrors(root.shown, []);
             if (root.shown) root.shown.destroy();
             root.shown = null;
             if (root.at >= 0 && root.at < Todo.examples.length) console.log("<<< " + Todo.examples[root.at].name);
@@ -258,8 +279,10 @@ def run(args, work, started):
         code = next((c for c in examples_of(pages[name]) if right in c), "")
         if check(f"the page {name} has {right}", bool(code)):
             add(f"without-{what[2:]}", code.replace(right, wrong))
-    tables.append({"page": "wrong", "type": "Box3D", "imports": "import QtQuick\nimport Clayground.Canvas3D",
-                   "names": ["width", "breadth"]})
+    for page, kind, changes in WRONG_TABLES:
+        table = next((t for t in tables if t["page"] == page and t["type"] == kind), {"names": []})
+        if check(f"the page {page} has {', '.join(changes)} of {kind}", set(changes) <= set(table["names"])):
+            tables.append({**table, "page": "wrong", "names": [changes.get(name, name) for name in table["names"]]})
 
     sandbox = os.path.join(folder, "Sandbox.qml")
     with open(sandbox, "w", encoding="utf-8") as f:
@@ -283,7 +306,8 @@ def run(args, work, started):
         check(f"{what} that is gone is noticed", bool(found) and found != ["it was not shown"], f"{right} -> {wrong}")
     for page, kind, missing in re.findall(r'^TABLE (\w+) ([\w.]+): (\[.*?\]) \(', log, re.M):
         if page == "wrong":
-            check("a property in a table that is gone is noticed", json.loads(missing) == ["breadth"], missing)
+            changes = next(changes for _, of, changes in WRONG_TABLES if of == kind)
+            check(f"what is gone of {kind} in a table is noticed", json.loads(missing) == list(changes.values()), missing)
         else:
             check(f"{kind} has what the page {page} says", json.loads(missing) == [], missing)
     check("every table was looked at", log.count("\nTABLE ") == len(tables), f"{log.count(chr(10) + 'TABLE ')} of {len(tables)}")

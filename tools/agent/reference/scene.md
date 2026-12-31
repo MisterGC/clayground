@@ -13,6 +13,11 @@ left button stays free for the scene. All other pages with a `Node` as root go i
 | `minDistance`, `maxDistance` | how near and how far the wheel goes |
 | `focusOn(node)`, `orbitBy(yaw, pitch)` | glides to a thing, turns by so many degrees |
 
+| `OrbitInput3D` | |
+|---|---|
+| `rig`, `view` | the `OrbitCamera3D` and the `View3D` |
+| `begin(x, y, button, modifiers)`, `move(x, y)`, `end()`, `wheel(delta, x, y)` | what a `MouseArea` over the scene hands on to it, as below |
+
 `pickable: true` on a `Model` lets people point at it, and `objectName` is the name it is called by.
 
 ```qml
