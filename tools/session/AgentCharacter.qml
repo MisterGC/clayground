@@ -445,7 +445,12 @@ Node {
         scale: Qt.vector3d(_far, _far, _far)
         Loader3D {
             active: parent.visible
-            sourceComponent: AgentBoard { above: true; words: root.figure.words }
+            sourceComponent: AgentBoard {
+                above: true
+                words: root.figure.words
+                stage: root.figure.stage
+                onClosed: root.figure.closeWords()
+            }
         }
     }
 }

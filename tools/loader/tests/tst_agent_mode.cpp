@@ -42,6 +42,8 @@
 #include <QQuickItem>
 #include <QQuickWidget>
 #include <QRegularExpression>
+#include <QScrollArea>
+#include <QScrollBar>
 #include <QSignalSpy>
 #include <QSurfaceFormat>
 #include <QTemporaryDir>
@@ -148,6 +150,10 @@ private slots:
     void aKeyWhoseReleaseNeverComesIsNotHeldForEver();
     void anotherProgramInFrontIsNoQuestion();
     void aTapEndsTheAnswerAndThenItsText();
+    void aClickClosesTheText();
+    void whatIsNoClickOnTheTextIsTheScenes();
+    void aLongTextIsScrolledAndClosed();
+    void theSameTroubleShowsTheTextAgain();
     void aTapEndsTheAnswerWhenTheAgentHasGone();
     void aTapLeavesWhatIsSaidAboutTheMicrophone();
     void aNewQuestionEndsTheOldAnswer();
@@ -589,6 +595,128 @@ void TestAgentMode::aTapEndsTheAnswerAndThenItsText()
     button("agentStop")->click();
     QVERIFY(!m_window->findChild<QWidget*>("agentCard")->isVisible());
     QVERIFY(!button("agentStop")->isVisible());
+}
+
+// The rest of the answer stays closed and is heard, and what is new shows (#811)
+void TestAgentMode::aClickClosesTheText()
+{
+    start();
+    QTRY_VERIFY(line().startsWith("Hold "));
+    m_speech->toneMs = 1500;
+    auto* card = m_window->findChild<AgentCard*>("agentCard");
+    const auto middle = [&] { return card->mapTo(m_window.get(), card->rect().center()); };
+    holdAndLetGo();
+    QTRY_COMPARE(shown("agentQuestion"), "What is this?");
+    QTRY_COMPARE(m_agent->heardOf("ask").size(), 1);
+
+    // While it thinks: closed until there is an answer
+    QTest::mouseClick(m_window->windowHandle(), Qt::LeftButton, {}, middle());
+    QVERIFY(!card->isVisible());
+    m_agent->state("searching");
+    QTRY_VERIFY(line().contains("searches"));
+    QVERIFY(!card->isVisible());
+    m_agent->state("writing");
+    m_agent->sentence("That is a pump.");
+    QTRY_COMPARE(shown("agentAnswer"), "That is a pump.");
+    QTRY_VERIFY(sound()->playing());
+
+    // While it speaks, and with two clicks as with one
+    QTest::mouseDClick(m_window->windowHandle(), Qt::LeftButton, {}, middle());
+    QVERIFY(!card->isVisible());
+    QVERIFY(sound()->playing());
+    QCOMPARE(button("agentStop")->text(), "Stop");
+    m_agent->sentence("It is off.");
+    m_agent->end();
+    QTRY_COMPARE(m_window->agent()->talk()->answer().trimmed(), "That is a pump. It is off.");
+    QVERIFY(!card->isVisible());
+    QTRY_VERIFY(line().startsWith("Hold "));
+    QCOMPARE(m_speech->sentences(), QStringList({"That is a pump.", "It is off."}));
+    QVERIFY(m_agent->heardOf("stop").isEmpty());
+    QVERIFY(!card->isVisible());
+    // There is none to be hidden
+    QVERIFY(!button("agentStop")->isVisible());
+    QCOMPARE(root()->property("clicks").toInt(), 0);
+
+    // The same question once more
+    holdAndLetGo();
+    QTRY_COMPARE(m_agent->heardOf("ask").size(), 2);
+    QCOMPARE(shown("agentQuestion"), "What is this?");
+    // And a click where the text was is the scene's again
+    const QPoint place = middle();
+    QTest::mouseClick(m_window->windowHandle(), Qt::LeftButton, {}, place);
+    QCOMPARE(root()->property("clicks").toInt(), 0);
+    QTest::qWait(QApplication::doubleClickInterval() + 50);
+    QTest::mouseClick(m_window->windowHandle(), Qt::LeftButton, {}, place);
+    QCOMPARE(root()->property("clicks").toInt(), 1);
+
+    // An answer that is closed and then breaks off says so
+    m_agent->sentence("That is");
+    QTRY_COMPARE(shown("agentAnswer"), "That is");
+    QTest::mouseClick(m_window->windowHandle(), Qt::LeftButton, {}, middle());
+    QVERIFY(!card->isVisible());
+    m_agent->end("failed", "The limit is reached.");
+    QTRY_VERIFY(shown("agentNotice").contains("The limit is reached."));
+    QCOMPARE(shown("agentAnswer"), "That is");
+}
+
+void TestAgentMode::whatIsNoClickOnTheTextIsTheScenes()
+{
+    start();
+    QTRY_VERIFY(line().startsWith("Hold "));
+    holdAndLetGo();
+    QTRY_COMPARE(shown("agentQuestion"), "What is this?");
+    auto* card = m_window->findChild<AgentCard*>("agentCard");
+    const QPoint middle = card->mapTo(m_window.get(), card->rect().center());
+    auto* window = m_window->windowHandle();
+    const auto clicks = [&] { return root()->property("clicks").toInt(); };
+    // A drag has its press before it moves on
+    QTest::mousePress(window, Qt::LeftButton, {}, middle);
+    QCOMPARE(clicks(), 0);
+    QTest::mouseMove(window, middle + QPoint(2, 0));
+    QCOMPARE(clicks(), 0);
+    QTest::mouseMove(window, middle + QPoint(40, -20));
+    QCOMPARE(clicks(), 1);
+    QTest::mouseRelease(window, Qt::LeftButton, {}, middle + QPoint(40, -20));
+    QVERIFY(card->isVisible());
+    // Beside it
+    QTest::mouseClick(window, Qt::LeftButton, {}, QPoint(20, 20));
+    QCOMPARE(clicks(), 2);
+    QVERIFY(card->isVisible());
+}
+
+void TestAgentMode::aLongTextIsScrolledAndClosed()
+{
+    start();
+    QTRY_VERIFY(line().startsWith("Hold "));
+    holdAndLetGo();
+    QTRY_COMPARE(m_agent->heardOf("ask").size(), 1);
+    m_agent->state("writing");
+    m_agent->send({{"type", "text"}, {"id", m_agent->id()}, {"text", QString("many words ").repeated(300)}});
+    auto* card = m_window->findChild<AgentCard*>("agentCard");
+    auto* bar = card->findChild<QScrollArea*>()->verticalScrollBar();
+    QTRY_VERIFY(bar->isVisible() && bar->maximum() > 0);
+    const auto in = [&](const QWidget* widget) { return widget->mapTo(m_window.get(), widget->rect().center()); };
+    const int end = bar->value();
+    QTest::mouseClick(m_window->windowHandle(), Qt::LeftButton, {}, bar->mapTo(m_window.get(), QPoint(bar->width() / 2, 12)));
+    QVERIFY(card->isVisible());
+    QVERIFY(bar->value() < end);
+    QTest::mouseClick(m_window->windowHandle(), Qt::LeftButton, {}, in(card));
+    QVERIFY(!card->isVisible());
+    QCOMPARE(root()->property("clicks").toInt(), 0);
+}
+
+void TestAgentMode::theSameTroubleShowsTheTextAgain()
+{
+    start();
+    QTRY_VERIFY(line().startsWith("Hold "));
+    auto* card = m_window->findChild<AgentCard*>("agentCard");
+    for (int i = 0; i < 2; ++i) {
+        emit sound()->failed("the microphone is not there");
+        QCOMPARE(shown("agentNotice"), "The microphone is not there");
+        QTest::mouseClick(m_window->windowHandle(), Qt::LeftButton, {},
+                          card->mapTo(m_window.get(), card->rect().center()));
+        QVERIFY(!card->isVisible());
+    }
 }
 
 void TestAgentMode::aTapEndsTheAnswerWhenTheAgentHasGone()

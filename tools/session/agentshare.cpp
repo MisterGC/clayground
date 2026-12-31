@@ -56,6 +56,17 @@ AgentWords AgentWords::fromMap(const QVariantMap& map)
             text("notice", kMostLine), map.value("over").toBool()};
 }
 
+void ClosedWords::hear(const AgentWords& now)
+{
+    const bool asked = (!m_last.question.isEmpty() && now.question != m_last.question)
+        || (m_last.over && !now.over && now.answer.isEmpty());
+    const bool answered = m_last.answer.isEmpty() && !now.answer.isEmpty();
+    const bool told = !now.notice.isEmpty() && now.notice != m_last.notice;
+    if (asked || answered || told)
+        m_closed = false;
+    m_last = now;
+}
+
 // ---------------------------------------------------------------------------
 
 QList<QVariantMap> AgentPieces::cut(const QString& what, int id, const QByteArray& body)
@@ -100,11 +111,15 @@ AgentShare::AgentShare(QObject* parent)
 {
     m_soon.setSingleShot(true);
     m_soon.setInterval(kSoonMs);
-    connect(&m_soon, &QTimer::timeout, this, [this] {
-        QVariantMap message = m_card.toMap();
-        message.insert("agent", "card");
-        toAll(message);
-    });
+    connect(&m_soon, &QTimer::timeout, this, &AgentShare::sendCard);
+}
+
+void AgentShare::sendCard()
+{
+    m_soon.stop();
+    QVariantMap message = m_card.toMap();
+    message.insert("agent", "card");
+    toAll(message);
 }
 
 void AgentShare::setAgent(bool on, const QString& why)
@@ -122,8 +137,13 @@ void AgentShare::show(const AgentWords& card)
 {
     if (m_card == card)
         return;
+    // An answer grows and can wait. That a question or a notice went and the same
+    // came again has to be heard: it opens a text that was closed (#811).
+    const bool other = m_card.question != card.question || m_card.notice != card.notice;
     m_card = card;
-    if (!m_soon.isActive())
+    if (other)
+        sendCard();
+    else if (!m_soon.isActive())
         m_soon.start();
 }
 

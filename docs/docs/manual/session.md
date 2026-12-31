@@ -444,6 +444,9 @@ answer, each from their own device, and reads the question and the answer.
 - **The text** stands over the character's head. From more than some 6 m away it stands below your
   line of sight instead and comes along when you walk on, and so does what is said about your headset
   alone. It goes 15 seconds after the answer has ended.
+- **Close the text** when you have read it: point a controller at it and pull the trigger, or click
+  it at a window. It closes for you alone, and the voice goes on. It is
+  [back with something new](../agent/#asking).
 - **At your computer** you can still ask with the key. The answer is heard there only while no
   headset is marked, so you do not hear it twice; *Sound here* switches it on again.
 - **Whether it may change files, search the web or take pictures** is switched under the scene, as

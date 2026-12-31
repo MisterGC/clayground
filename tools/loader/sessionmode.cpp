@@ -189,6 +189,7 @@ void SessionMode::listenToAgent()
 {
     m_agent = std::make_unique<AgentListener>(m_guest.get());
     m_words = new AgentCard(m_container);
+    connect(m_words, &AgentCard::closed, m_agent.get(), &AgentListener::closeWords);
     m_presence = new AgentPresence(m_agent->figure(), m_container, m_xr, m_words, this);
     connect(m_guest.get(), &Session::agentWordsChanged, this, [this] {
         const auto words = AgentWords::fromMap(m_guest->agentWords());

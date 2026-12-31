@@ -32,6 +32,8 @@ AgentListener::AgentListener(GuestSession* guest, QObject* parent)
     connect(&m_figure, &AgentFigure::showsWordsChanged, this, [this] {
         m_guest->setWordsAtFigure(m_figure.showsWords());
     });
+    connect(&m_figure, &AgentFigure::wordsClosed, this, &AgentListener::closeWords, Qt::QueuedConnection);
+    connect(m_guest, &Session::wordsClosed, this, &AgentListener::closeWords, Qt::QueuedConnection);
     connect(m_guest, &GuestSession::agentSaid, this, &AgentListener::hear);
     connect(m_guest, &Session::changed, this, [this] {
         if (m_guest->phase() == GuestSession::Inside)
@@ -126,6 +128,7 @@ void AgentListener::hear(const QVariantMap& message)
         return;
     if (what == QLatin1String("card")) {
         m_card = AgentWords::fromMap(message);
+        m_closed.hear(m_card);
         m_away = false;
         m_stays.stop();
         show();
@@ -223,9 +226,16 @@ void AgentListener::tellHere(const QString& notice)
     show();
 }
 
+void AgentListener::closeWords()
+{
+    m_closed.close();
+    // What was said here goes with it
+    tellHere({});
+}
+
 void AgentListener::show()
 {
-    AgentWords card = m_away ? AgentWords() : m_card;
+    AgentWords card = m_away || m_closed.isClosed() ? AgentWords() : m_card;
     if (!m_notice.isEmpty())
         card.notice = m_notice;
     m_figure.setWords(card);
@@ -240,6 +250,7 @@ void AgentListener::show()
 void AgentListener::forget()
 {
     m_card = {};
+    m_closed = {};
     m_notice.clear();
     m_noticeStays.stop();
     m_piece.clear();
