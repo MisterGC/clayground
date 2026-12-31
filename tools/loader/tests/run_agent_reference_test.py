@@ -32,14 +32,17 @@ sys.path.insert(0, os.path.join(HERE, "reload"))
 sys.path.insert(0, os.path.join(HERE, "..", "..", "dojo", "tests"))
 from run_dojo_scene_test import ScriptedAgent  # noqa: E402
 from run_umlaut_path_test import read_log, wait_for_log  # noqa: E402
-from run_view_reload_test import CHECKS, Loader, check  # noqa: E402
+from run_view_reload_test import CHECKS, Loader  # noqa: E402
+from run_view_reload_test import check as say  # noqa: E402
 
 # What the issue asks for at least
 NEEDED = {"shapes", "lines", "labels", "voxels", "physics", "characters", "sounds", "lab"}
 
-# Said by Qt about the computer and not about the example
-NO_FAULT = re.compile(r"isApiRhiBased|the current graphics API|No RHI|does not support|QSGRenderNode|QRhi|"
-                      r"TextToSpeech|text-to-speech|QtMultimedia|audio device", re.I)
+# What is said about the scene: with a file of it or of Clayground, about an
+# object, or by one of Clayground's types. The rest is Qt's word about the
+# computer: no graphics card, no sound library, a missing font.
+ABOUT_THE_SCENE = re.compile(r"file:///|qrc:/|\.qml|of the object|of base|is overridden|"
+                             r"\b(Box3D|Poly3D|Line|Label|Limb|Voxel|Sfx|Synth|Mood|Sound|Lab|Character|Clay[A-Z])")
 
 # A page's example, the change that makes it wrong, and what it stands for
 WRONG = [
@@ -139,6 +142,14 @@ Item {
 """
 
 
+WHY = {}
+
+
+def check(name, ok, detail=""):
+    WHY[name] = detail
+    return say(name, ok, detail)
+
+
 def examples_of(page):
     return re.findall(r"```qml\n(.*?)```", page, re.S)
 
@@ -163,7 +174,7 @@ def faults(log, name):
     if not part:
         return ["it was not shown"]
     out = [line for line in part[1].splitlines()
-           if re.match(r"(WARNING|ERROR|FATAL)\b", line) and not NO_FAULT.search(line)]
+           if re.match(r"(WARNING|ERROR|FATAL)\b", line) and ABOUT_THE_SCENE.search(line)]
     if f"... {name} is there" not in part[1] and not out:
         out.append("nothing came of it")
     return out
@@ -189,6 +200,8 @@ def main():
                 print(f"--- {os.path.basename(ld.log_path)} ---\n" + read_log(ld.log_path)[-8000:])
         shutil.rmtree(work, ignore_errors=True)
     failed = [n for n, ok in CHECKS if not ok]
+    # Again, as they are far above by now, and run_on_package.py shows the end
+    print("".join(f"\nFAILED  {name}  ({WHY[name]})" for name in failed))
     print(f"\n{len(CHECKS) - len(failed)}/{len(CHECKS)} checks passed")
     return 1 if failed else 0
 
