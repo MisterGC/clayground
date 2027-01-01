@@ -1,0 +1,107 @@
+libdatachannel v0.21.2: with Mbed TLS a silent WebSocket server ended reception (#869)
+
+After 10 s without a byte TCP hands up an empty message, and the WebSocket
+answers it with a ping. Mbed TLS gets its input from ReadCallback(), which
+passed the empty message on from there, while doRecv() holds mSslMutex. The
+ping takes the same lock on the same thread: nothing was received any more,
+and the next send() waited forever. The empty message also stayed the current
+one, so that the callback returned 0, which Mbed TLS takes for the end of the
+connection.
+
+ReadCallback() now only collects empty messages, and doRecv() passes them on
+once the lock is free. Fixed upstream in 0.24.3 (b8e8fef) and 0.25.0 (924a58b,
+80c2546), taken over from there. The part for GnuTLS, which Clayground does
+not build with, comes along.
+
+diff --git a/src/impl/tlstransport.cpp b/src/impl/tlstransport.cpp
+index 8f66d20..c7e5d5b 100644
+--- a/src/impl/tlstransport.cpp
++++ b/src/impl/tlstransport.cpp
+@@ -258,8 +258,9 @@ ssize_t TlsTransport::ReadCallback(gnutls_transport_ptr_t ptr, void *data, size_
+ 				message = *next;
+ 				if (message->size() > 0)
+ 					break;
+-				else
+-					t->recv(message); // Pass zero-sized messages through
++
++				t->recv(message); // Pass zero-sized messages through
++				message.reset();
+ 			}
+ 		}
+ 
+@@ -446,11 +447,15 @@ void TlsTransport::doRecv() {
+ 		if (state() == State::Connecting) {
+ 			while (true) {
+ 				int ret;
++				message_vector passthrough;
+ 				{
+ 					std::lock_guard lock(mSslMutex);
+ 					ret = mbedtls_ssl_handshake(&mSsl);
++					passthrough.swap(mPassthroughMessages);
+ 				}
+ 
++				recvPassthroughMessages(std::move(passthrough));
++
+ 				if (ret == MBEDTLS_ERR_SSL_WANT_READ) {
+ 					return;
+ 				}
+@@ -467,12 +472,16 @@ void TlsTransport::doRecv() {
+ 		if (state() == State::Connected) {
+ 			while (true) {
+ 				int ret;
++				message_vector passthrough;
+ 				{
+ 					std::lock_guard lock(mSslMutex);
+ 					ret = mbedtls_ssl_read(&mSsl, reinterpret_cast<unsigned char *>(buffer),
+ 					                       bufferSize);
++					passthrough.swap(mPassthroughMessages);
+ 				}
+ 
++				recvPassthroughMessages(std::move(passthrough));
++
+ 				if (ret == MBEDTLS_ERR_SSL_WANT_READ) {
+ 					return;
+ 				}
+@@ -506,6 +515,12 @@ void TlsTransport::doRecv() {
+ 	}
+ }
+ 
++void TlsTransport::recvPassthroughMessages(message_vector messages) {
++	// Must be called with mSslMutex unlocked as recv() calls upper layers
++	for (auto &message : messages)
++		recv(std::move(message));
++}
++
+ int TlsTransport::WriteCallback(void *ctx, const unsigned char *buf, size_t len) {
+ 	auto *t = static_cast<TlsTransport *>(ctx);
+ 	auto *b = reinterpret_cast<const byte *>(buf);
+@@ -529,8 +544,11 @@ int TlsTransport::ReadCallback(void *ctx, unsigned char *buf, size_t len) {
+ 				message = *next;
+ 				if (message->size() > 0)
+ 					break;
+-				else
+-					t->recv(message); // Pass zero-sized messages through
++
++				// Pass zero-sized messages through once mSslMutex is unlocked, as calling recv()
++				// with the lock held may deadlock with the upper layer
++				t->mPassthroughMessages.push_back(std::move(message));
++				message.reset();
+ 			}
+ 		}
+ 
+diff --git a/src/impl/tlstransport.hpp b/src/impl/tlstransport.hpp
+index a8fb81d..8b46098 100644
+--- a/src/impl/tlstransport.hpp
++++ b/src/impl/tlstransport.hpp
+@@ -81,6 +81,11 @@ protected:
+ 	message_ptr mIncomingMessage;
+ 	size_t mIncomingMessagePosition = 0;
+ 
++	// Zero-sized messages popped by ReadCallback while mSslMutex is locked, to be passed through
++	// once it is unlocked, as calling recv() with the lock held may deadlock
++	message_vector mPassthroughMessages;
++	void recvPassthroughMessages(message_vector messages);
++
+ 	static int WriteCallback(void *ctx, const unsigned char *buf, size_t len);
+ 	static int ReadCallback(void *ctx, unsigned char *buf, size_t len);
+ 
