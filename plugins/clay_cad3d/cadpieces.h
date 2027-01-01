@@ -14,6 +14,7 @@
 #include <QVector3D>
 #include <qqmlregistration.h>
 
+#include <functional>
 #include <memory>
 #include <vector>
 
@@ -94,6 +95,10 @@ public:
     // place on the box around it that is nearest to `to`, and its middle
     Q_INVOKABLE QVariantMap named(const QString &name, const QVector3D &to) const;
 
+    // What puts the surfaces together, in place of buildCadPieces(); for the tests
+    using Builder = std::function<CadBuild(const Clayground::Cad::Drawing &, const CadBuildOptions &)>;
+    void setBuilder(const Builder &builder) { builder_ = builder; }
+
     // Leaves out what somebody with their eyes at `eye` cannot see, who looks
     // along `ahead`: `across` and `up` are the tangents of half of what they
     // see. All three ways are of length 1.
@@ -120,6 +125,9 @@ private:
 
     void leaveJob();
     void take(Built &&built);
+    static Built put(const Builder &builder,
+                     const std::shared_ptr<const Clayground::Cad::Drawing> &drawing,
+                     const CadBuildOptions &options);
 
     std::shared_ptr<const Clayground::Cad::Drawing> drawing_;
     std::unique_ptr<Clayground::Cad::RayIndex> rays_;
@@ -127,6 +135,7 @@ private:
     QList<CadPiece *> pieces_;
     std::vector<bool> hidden_;
     std::shared_ptr<Job> job_;
+    Builder builder_ = buildCadPieces;
     int cellTriangles_ = CadBuildOptions().cellTriangles;
     int mostCells_ = CadBuildOptions().mostCells;
     int copiesFrom_ = CadBuildOptions().copiesFrom;

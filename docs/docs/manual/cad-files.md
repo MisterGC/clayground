@@ -512,10 +512,10 @@ widened when the file would not fit between them. `ready()` is the signal to
 frame on: it comes when the view has been built from a file that was read,
 the first time and after every new read.
 
-With more than 20,000 triangles the surfaces are put together in the background,
-and `ready()` waits for them. The lines are there as soon as the file is read, so for
-a moment you see them alone. Whoever takes a picture of the scene waits for
-`onReady`: the next picture drawn after it has everything.
+With more than 20,000 triangles the surfaces are put together in the background.
+Until they are there nothing of the file shows; then surfaces and lines appear together
+and `ready()` comes. Whoever takes a picture of the scene waits for `onReady`: the next
+picture drawn after it has everything.
 
 ### Pointing at a part
 

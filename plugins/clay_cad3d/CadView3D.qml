@@ -495,8 +495,11 @@ Node {
     }
 
     onLineWidthChanged: _fillLines()
+    // With the surfaces and not before them: while those are put together there is
+    // nothing of the file to see
     function _fillLines() {
-        const l = _pieces.lines()
+        const l = _pieces.building ? { positions: new ArrayBuffer(0), starts: new ArrayBuffer(4),
+                                       colors: new ArrayBuffer(0), count: 0 } : _pieces.lines()
         if (l.count > 0 || _lines.count > 0)
             _lines.setBulk(l.positions, l.starts, l.colors, new Float32Array(l.count).fill(lineWidth).buffer)
     }
@@ -512,7 +515,11 @@ Node {
         _announced = false
         Qt.callLater(_announce)
     }
-    onCreaseAngleChanged: if (_made) _pieces.build(file && file.status === CadFile.Ready ? file : null, creaseAngle)
+    onCreaseAngleChanged: {
+        if (!_made) return
+        _pieces.build(file && file.status === CadFile.Ready ? file : null, creaseAngle)
+        _show()
+    }
     property bool _made: false
 
     Connections {
@@ -529,7 +536,11 @@ Node {
     CadPieces {
         id: _pieces
         onPiecesChanged: hide(root._hidden())
-        onBuildingChanged: if (!building) Qt.callLater(root._announce)
+        onBuildingChanged: {
+            if (building) return
+            root._fillLines()
+            Qt.callLater(root._announce)
+        }
     }
 
     // Through a headset Qt draws also what is behind the person (#856)

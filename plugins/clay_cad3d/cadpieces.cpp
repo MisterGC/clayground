@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <exception>
 #include <limits>
 
 using namespace Clayground::Cad;
@@ -202,11 +203,8 @@ void CadPieces::build(QObject *file, double creaseAngle)
             job->receiver = this;
             job_ = job;
             options.cancelled = &job->cancelled;
-            QThreadPool::globalInstance()->start([job, drawing = drawing_, options] {
-                auto built = std::make_shared<Built>();
-                built->build = buildCadPieces(*drawing, options);
-                if (!job->cancelled)
-                    built->rays = std::make_unique<RayIndex>(drawing);
+            QThreadPool::globalInstance()->start([job, drawing = drawing_, options, builder = builder_] {
+                auto built = std::make_shared<Built>(put(builder, drawing, options));
                 QMutexLocker lock(&job->mutex);
                 CadPieces *pieces = job->receiver;
                 if (!pieces)
@@ -224,13 +222,27 @@ void CadPieces::build(QObject *file, double creaseAngle)
             return;
         }
 #endif
-        Built built;
-        built.build = buildCadPieces(*drawing_, options);
-        built.rays = std::make_unique<RayIndex>(drawing_);
-        take(std::move(built));
+        take(put(builder_, drawing_, options));
     }
     if (before)
         emit buildingChanged();
+}
+
+// A model can need more memory than there is. Then it has no surfaces, and the
+// view goes on with the lines.
+CadPieces::Built CadPieces::put(const Builder &builder, const std::shared_ptr<const Drawing> &drawing,
+                                const CadBuildOptions &options)
+{
+    Built built;
+    try {
+        built.build = builder(*drawing, options);
+        if (!options.cancelled || !*options.cancelled)
+            built.rays = std::make_unique<RayIndex>(drawing);
+    } catch (const std::exception &e) {
+        qWarning("CadView3D: the surfaces could not be put together, only the lines show - %s", e.what());
+        return {};
+    }
+    return built;
 }
 
 void CadPieces::take(Built &&built)

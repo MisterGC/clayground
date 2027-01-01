@@ -360,7 +360,27 @@ Item {
             plantView.file = plant
             verify(plantView._drawn.building, "it is built in the background")
             compare(plantSpy.count, 0)
+            // The lines come with the surfaces. Looked at with each change of either,
+            // so none of them goes by between two looks.
+            verify(plant.polylineCount > 0)
+            compare(plantView._lineBatch.count, 0)
+            const seen = []
+            const look = () => seen.push([plantView._lineBatch.count, plantView._drawn.pieces.length, plantSpy.count])
+            plantView._lineBatch.countChanged.connect(look)
+            plantView._drawn.piecesChanged.connect(look)
+            // What is asked of the view meanwhile brings them no earlier
+            plantView.lineWidth = 3
+            plantView.setLayerVisible("Ground", true)
+            compare(plantView._lineBatch.count, 0)
             tryCompare(plantSpy, "count", 1, 20000)
+            plantView._lineBatch.countChanged.disconnect(look)
+            plantView._drawn.piecesChanged.disconnect(look)
+            plantView.lineWidth = 1.5
+            verify(seen.length > 0)
+            for (const [lines, pieces, readies] of seen) {
+                verify(lines === 0 || pieces > 0, "lines before the surfaces: " + JSON.stringify(seen))
+                compare(readies, 0, "ready() comes after both")
+            }
             // Everything is there when ready() comes
             verify(!plantView._drawn.building)
             compare(drawn(plantView), plant.triangleCount)
@@ -371,8 +391,19 @@ Item {
             // Two bays of 9 by 7 m; what sticks out of them stays within a metre
             verify(plantView.worldSize.x > 17 && plantView.worldSize.x < 19,
                    String(plantView.worldSize))
+            // A file that comes before the surfaces of the last one are there shows
+            // its own lines
+            plantView.file = missing
+            plantView.file = plant
+            verify(plantView._drawn.building)
+            plantView.file = scene
+            tryCompare(plantView._lineBatch, "count", 2)
+            tryVerify(() => plantView._drawn.pieces.length === 1)
+            plantView.file = plant
+            tryCompare(plantView._lineBatch, "count", plant.polylineCount, 20000)
             // An empty view while another file is being read
             plantView.file = missing
+            compare(plantView._lineBatch.count, 0)
             compare(plantView.layers, [])
         }
 

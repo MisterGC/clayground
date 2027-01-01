@@ -8,10 +8,16 @@
 #include "dxfreader.h"
 
 #include <QQuaternion>
+#include <QRegularExpression>
+#include <QSignalSpy>
 #include <QTest>
+#include <QThread>
+#include <QThreadPool>
 #include <QtMath>
 
+#include <atomic>
 #include <cstring>
+#include <new>
 
 using namespace Clayground::Cad;
 
@@ -60,9 +66,66 @@ class TstCadPieces : public QObject
     Q_OBJECT
 
 private slots:
+    void surfaces_that_fail_end_the_wait();
+    void a_new_file_breaks_the_old_one_off();
     void nothing_pops_in_when_the_head_turns_data();
     void nothing_pops_in_when_the_head_turns();
 };
+
+// Whoever waits for the surfaces, as the lines do, must not wait for ever
+void TstCadPieces::surfaces_that_fail_end_the_wait()
+{
+    File file;
+    QVERIFY(file.drawing().triangleCount() > 20000);
+    CadPieces pieces;
+    pieces.setBuilder([](const Drawing &, const CadBuildOptions &) -> CadBuild { throw std::bad_alloc(); });
+    QSignalSpy building(&pieces, &CadPieces::buildingChanged);
+    QTest::ignoreMessage(QtWarningMsg, QRegularExpression(QStringLiteral("only the lines show")));
+    pieces.build(&file, 30);
+    QVERIFY(pieces.building());
+    QTRY_VERIFY_WITH_TIMEOUT(!pieces.building(), 20000);
+    QCOMPARE(building.size(), 2);
+    QCOMPARE(pieces.pieces().size(), 0);
+    QCOMPARE(pieces.lines().value(QStringLiteral("count")).toInt(), file.drawing().polylineCount());
+    QVERIFY(pieces.cast({0, 0, 1e5}, {0, 0, -1}, 1e6).isEmpty());
+    // And the next one is as if nothing had been
+    pieces.setBuilder(buildCadPieces);
+    pieces.build(&file, 30);
+    QTRY_VERIFY_WITH_TIMEOUT(!pieces.building(), 20000);
+    QVERIFY(!pieces.pieces().isEmpty());
+}
+
+void TstCadPieces::a_new_file_breaks_the_old_one_off()
+{
+    File file;
+    CadPieces pieces;
+    std::atomic<int> begun = 0;
+    // The first one goes on until somebody breaks it off
+    pieces.setBuilder([&begun](const Drawing &d, const CadBuildOptions &options) {
+        if (++begun == 1)
+            while (!*options.cancelled)
+                QThread::msleep(1);
+        return buildCadPieces(d, options);
+    });
+    pieces.build(&file, 30);
+    QTRY_COMPARE(begun.load(), 1);
+    QSignalSpy building(&pieces, &CadPieces::buildingChanged);
+    pieces.build(&file, 30);
+    QVERIFY(pieces.building());
+    QTRY_VERIFY_WITH_TIMEOUT(!pieces.building(), 20000);
+    QCOMPARE(building.size(), 1);
+    QVERIFY(!pieces.pieces().isEmpty());
+    QCOMPARE(pieces.shownTriangles(), file.drawing().triangleCount());
+
+    // By no file at all: nobody waits any more either
+    begun = 0;
+    pieces.build(&file, 30);
+    QTRY_COMPARE(begun.load(), 1);
+    pieces.build(nullptr, 30);
+    QVERIFY(!pieces.building());
+    QCOMPARE(pieces.lines().value(QStringLiteral("count")).toInt(), 0);
+    QThreadPool::globalInstance()->waitForDone();
+}
 
 void TstCadPieces::nothing_pops_in_when_the_head_turns_data()
 {
