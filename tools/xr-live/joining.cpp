@@ -62,6 +62,7 @@ Joining::Joining(QObject* stage, QQmlEngine* engine, LiveScene* scene, const QSt
 
 Joining::~Joining()
 {
+    QCoreApplication::instance()->setProperty("clayCadWriteRefused", QVariant());
     disconnect(&m_guest, nullptr, this, nullptr);
     m_guest.leave();
 }
