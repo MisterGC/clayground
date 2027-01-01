@@ -397,6 +397,7 @@ private:
     int external_ = 0;
     int recursive_ = 0;
     int textBodies_ = 0;
+    int coarserBodies_ = 0;
     int flatInserts_ = 0;
     QMap<QString, int> bodyMissing_;
     int paperSpace_ = 0;
@@ -1380,6 +1381,7 @@ void Reader::readSolid(size_t b, size_t e, const Shape &s, const Common &c)
             bodyMissing_[it.key()] += it.value();
             into_->missing[it.key()] += it.value();
         }
+        coarserBodies_ += body.coarser;
         if (body.faces == 0)
             into_->unread[s.entityType] += 1;
         mesh.positions = std::move(body.positions);
@@ -1461,6 +1463,17 @@ Block *Reader::blockOf(const Insert &insert)
 
 // The blocks that are placed, however deep, each once. The others - arrow
 // heads, the pictures of dimensions - are never looked at.
+// What a part lacks of it. A point has no shape: it is counted among the
+// unknown entities, and nobody misses it in a part.
+QMap<QString, int> missedOf(const Content &content)
+{
+    QMap<QString, int> out = content.unread;
+    out.remove(QStringLiteral("POINT"));
+    for (auto it = content.missing.cbegin(); it != content.missing.cend(); ++it)
+        out[it.key()] += it.value();
+    return out;
+}
+
 void Reader::readUsedBlocks()
 {
     std::vector<Block *> todo;
@@ -1666,9 +1679,7 @@ void Reader::placeInsert(const Insert &insert, const Place &at, int depth)
             fail(QStringLiteral("blocks lie more than %1 deep in each other").arg(opt_.maxDepth));
             return;
         }
-        part.missing = block->content.unread;
-        for (auto it = block->content.missing.cbegin(); it != block->content.missing.cend(); ++it)
-            part.missing[it.key()] += it.value();
+        part.missing = missedOf(block->content);
     }
     const bool empty = !block || external || recursive || flat;
     const bool mirrored = size < 0;
@@ -1803,6 +1814,7 @@ void Reader::finish()
     note(flatInserts_, "blocks placed with a size of 0 in one direction, not read");
     note(d_.bodiesWithoutShape, "solid bodies the file holds without their shape");
     note(textBodies_, "solid bodies stored as text, not read; save as DXF 2013 or later");
+    note(coarserBodies_, "solid bodies too large for the tolerance, read with 1 % of each radius");
     for (auto it = bodyMissing_.cbegin(); it != bodyMissing_.cend(); ++it)
         d_.warnings << QStringLiteral("%1, not read: %2").arg(it.key()).arg(it.value());
     note(fannedFaces_, "faces with more than 64 corners, cut as a fan from their first corner");

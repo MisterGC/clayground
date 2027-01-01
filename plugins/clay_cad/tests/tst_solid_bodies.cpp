@@ -143,6 +143,7 @@ private slots:
     void every_body_of_the_file_is_tested();
     void a_part_of_its_own();
     void round_faces_follow_the_tolerance();
+    void a_body_too_large_for_the_tolerance_is_read_coarser();
     void an_outline_on_a_closed_surface_is_cut_all_the_way_round();
 
 private:
@@ -194,6 +195,8 @@ void TstSolidBodies::closed_and_of_the_calculated_size_data()
     QTest::newRow("cone") << pi << pi + pi * s10;
     QTest::newRow("cone without a tip outline") << pi << pi + pi * s10;
     QTest::newRow("half cone") << pi / 2 << pi / 2 + pi * s10 / 2 + 3;
+    QTest::newRow("half cone with a tip edge") << pi / 2 << pi / 2 + pi * s10 / 2 + 3;
+    QTest::newRow("slit cone") << 7 * pi << 5 * pi + 3 * pi * s10;
     QTest::newRow("pipe") << 6 * pi * 0.36 << 2 * pi * 1.8 * 6 + 2 * pi * 0.36;
     const double thin = 1 - 0.995 * 0.995;
     QTest::newRow("thin pipe") << 6 * pi * thin << 2 * pi * 1.995 * 6 + 2 * pi * thin;
@@ -282,6 +285,25 @@ void TstSolidBodies::round_faces_follow_the_tolerance()
     QCOMPARE(meshOn(coarse_, QStringLiteral("rod"))->triangleCount(), 2 * 21 + 2 * 23);
     const int sides = curveSegments(1.0, 2 * kPi, 0.001);
     QCOMPARE(meshOn(fine_, QStringLiteral("rod"))->triangleCount(), 2 * (sides - 2) + 2 * sides);
+}
+
+void TstSolidBodies::a_body_too_large_for_the_tolerance_is_read_coarser()
+{
+    ReadOptions options;
+    options.tolerance = 1e-5;
+    options.maxBodyTriangles = 100000;
+    const ReadResult r = readDxfFile(data("solids.dxf"), options);
+    QVERIFY(r.ok);
+    const Mesh *ring = meshOn(r.drawing, QStringLiteral("ring"));
+    QVERIFY(ring);
+    QCOMPARE(ring->triangleCount(), meshOn(coarse_, QStringLiteral("ring"))->triangleCount());
+    QCOMPARE(measure(*ring).open, 0);
+    // A box is as fine as can be; a rod still fits
+    QCOMPARE(meshOn(r.drawing, QStringLiteral("box"))->triangleCount(), 12);
+    QVERIFY(meshOn(r.drawing, QStringLiteral("rod"))->triangleCount() > 1000);
+    QVERIFY(r.drawing.unknownEntities.isEmpty());
+    QVERIFY(r.drawing.warnings.join(QLatin1Char(' ')).contains(
+        QLatin1String("too large for the tolerance")));
 }
 
 void TstSolidBodies::an_outline_on_a_closed_surface_is_cut_all_the_way_round()

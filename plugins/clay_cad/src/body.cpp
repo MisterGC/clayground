@@ -6,11 +6,17 @@
 #include "vec3.h"
 
 #include <QHash>
+#include <QLoggingCategory>
 
 #include <algorithm>
 #include <array>
 #include <cmath>
 #include <limits>
+
+// One line for every face that is not read: what kind it is and which check
+// failed, with nothing of the file's names or places. Switched on with
+//   QT_LOGGING_RULES="clay.cad.faces.debug=true"
+Q_LOGGING_CATEGORY(lcFaces, "clay.cad.faces", QtInfoMsg)
 
 namespace Clayground::Cad {
 
@@ -41,6 +47,7 @@ constexpr double kTurn = 2.0 * kPi;
 constexpr qint64 kSpan = Triangulation::kSpan;
 
 const QString kFreeform = QStringLiteral("freeform faces");
+const QString kSurface = QStringLiteral("faces on a surface that could not be read");
 const QString kOutline = QStringLiteral("faces with an outline that could not be read");
 const QString kUnfit = QStringLiteral("faces that do not fit their outline");
 const QString kUncut = QStringLiteral("faces that could not be cut into triangles");
@@ -51,6 +58,7 @@ struct Failure
 {
     QString what;
     bool finer = false;     // smaller pieces may help
+    QString why;            // the check that failed, for the debug log
 };
 
 // ---------------------------------------------------------------- curves
@@ -237,12 +245,14 @@ public:
 
     BodyMesh run();
     bool wantsFiner() const { return wantsFiner_; }
+    const QStringList &notes() const { return notes_; }
 
 private:
     struct Edge
     {
         bool done = false;
         std::vector<int> points;        // empty when it could not be read
+        QString why;
     };
     using Loop = std::vector<int>;
 
@@ -265,7 +275,8 @@ private:
     }
     int vertex(int record);
     const std::vector<int> &edge(int record);
-    void readEdge(int record, std::vector<int> *points);
+    QString readEdge(int record, std::vector<int> *points);
+    QString curveKind(int record) const;
     bool readCurve(int record, const Vec3 &from, const Vec3 &to, Curve *curve);
     bool readNurbs(const SabToken *from, const SabToken *to, Curve *curve) const;
     bool curveFits(const Curve &c, const Vec3 &p, double *t) const;
@@ -276,6 +287,7 @@ private:
     Failure cutRound(Surface s, std::vector<Loop> loops, bool reversed);
     void chooseAxis(Surface *s, const std::vector<Loop> &loops) const;
     int bodyOf(const SabRecord &face) const;
+    QString describe(const SabRecord &face, const Failure &f) const;
     void place(int body, size_t firstPoint, size_t firstIndex);
     void addTriangle(int a, int b, int c, bool turned);
 
@@ -305,6 +317,7 @@ private:
     bool stopped_ = false;
     quint32 asked_ = 0;
     BodyMesh out_;
+    QStringList notes_;
     QHash<int, int> vertices_;
     QHash<int, Edge> edges_;
     std::vector<const SabToken *> partsOpened_;     // "ref" counts these
@@ -386,7 +399,7 @@ const std::vector<int> &BodyReader::edge(int record)
     Edge &e = edges_[record];
     if (!e.done) {
         e.done = true;
-        readEdge(record, &e.points);
+        e.why = readEdge(record, &e.points);
     }
     return e.points;
 }
@@ -584,27 +597,55 @@ bool BodyReader::readCurve(int record, const Vec3 &from, const Vec3 &to, Curve *
     return false;
 }
 
-void BodyReader::readEdge(int record, std::vector<int> *points)
+// What a curve is called in the file, and what came of reading it. The names
+// are those of the format, never of the drawing.
+QString BodyReader::curveKind(int record) const
+{
+    const SabRecord &r = f_.records[size_t(record)];
+    QString out = QString::fromLatin1(r.type);
+    const SabToken *t = f_.begin(r), *end = f_.end(r);
+    while (t != end && t->kind != SabToken::Open)
+        ++t;
+    if (t != end && ++t != end && t->kind == SabToken::Text)
+        out += QLatin1Char(' ') + QString::fromLatin1(t->text.left(40));
+    Curve c;
+    if (r.type == "intcurve-curve") {
+        bool found = false;
+        for (const SabToken *p = t; p != end; ++p)
+            found = found || (p->kind == SabToken::Text
+                              && (p->text == "nubs" || p->text == "nurbs"));
+        out += !found ? QStringLiteral(", without points")
+               : readNurbs(t, end, &c) ? QStringLiteral(", beside the ends of the edge")
+                                       : QStringLiteral(", points in an unknown order");
+    }
+    return out;
+}
+
+// The points of an edge from end to end, or why there are none
+QString BodyReader::readEdge(int record, std::vector<int> *points)
 {
     const SabRecord &r = f_.records[size_t(record)];
     const int start = vertex(ref(r, "vertex")), end = vertex(ref(r, "vertex", 1));
     if (start < 0 || end < 0)
-        return;
+        return QStringLiteral("an edge without its corners");
     const int curveAt = find(r, "curve");
     if (curveAt < 0) {
         // The tip of a cone is an edge that goes nowhere
-        if (start == end)
-            points->push_back(start);
-        return;
+        if (start != end)
+            return QStringLiteral("an edge without a curve");
+        points->push_back(start);
+        return {};
     }
     const Vec3 from = pointAt(start), to = pointAt(end);
     Curve c;
-    if (!readCurve(int(f_.begin(r)[curveAt].i), from, to, &c))
-        return;
+    const int curve = int(f_.begin(r)[curveAt].i);
+    if (!readCurve(curve, from, to, &c))
+        return QStringLiteral("an edge on a curve that is not read: ") + curveKind(curve);
     if (c.kind == Curve::Line) {
-        if (start != end)
-            *points = {start, end};
-        return;
+        if (start == end)
+            return QStringLiteral("a straight edge without a length");
+        *points = {start, end};
+        return {};
     }
 
     // From a to b in the curve's own parameter: the way the edge runs on a
@@ -627,7 +668,7 @@ void BodyReader::readEdge(int record, std::vector<int> *points)
             sweep = -sweep;
     }
     if (std::abs(sweep) <= 1e-12 * whole || (start == end && !closed))
-        return;
+        return QStringLiteral("a curved edge without a length");
 
     auto place = [&](double k) {
         double t = a + sweep * k;
@@ -677,6 +718,7 @@ void BodyReader::readEdge(int record, std::vector<int> *points)
         }
     }
     points->push_back(end);
+    return {};
 }
 
 bool BodyReader::readSurface(int record, Surface *s) const
@@ -749,11 +791,11 @@ Failure BodyReader::readLoops(const SabRecord &face, std::vector<Loop> *loops)
     int loop = ref(face, "loop");
     for (qint64 n = 0; loop >= 0; ++n) {
         if (n > most)
-            return {kOutline};
+            return {kOutline, false, QStringLiteral("the list of outlines does not end")};
         const SabRecord &l = f_.records[size_t(loop)];
         const int first = ref(l, "coedge");
         if (first < 0)
-            return {kOutline};
+            return {kOutline, false, QStringLiteral("an outline without edges")};
         Loop points;
         int end = -1, begin = -1;
         int coedge = first;
@@ -764,26 +806,30 @@ Failure BodyReader::readLoops(const SabRecord &face, std::vector<Loop> *loops)
             // The one after, the one before and the one on the other face
             // stand before the edge
             if (edgeAt < 3 || ++m > most)
-                return {kOutline};
+                return {kOutline, false, QStringLiteral("an outline without an end")};
             const SabToken *t = f_.begin(c);
             std::vector<int> piece = edge(int(t[edgeAt].i));
             if (piece.empty())
-                return {kOutline};
+                return {kOutline, false, edges_.value(int(t[edgeAt].i)).why};
             if (flagAfter(c, edgeAt))
                 std::reverse(piece.begin(), piece.end());
             if (end >= 0 && piece.front() != end)
-                return {kOutline};
+                return {kOutline, false, QStringLiteral("two edges in a row do not meet")};
             if (begin < 0)
                 begin = piece.front();
             end = piece.back();
-            points.insert(points.end(), piece.begin(), piece.end() - (piece.size() > 1 ? 1 : 0));
+            // The last point is the first of the next edge. An edge of one
+            // point, at the tip of a cone, adds none to the others.
+            points.insert(points.end(), piece.begin(), piece.end() - 1);
             const SabRecord *next = target(t[edgeAt - 3]);
             if (!next || next->base != "coedge")
-                return {kOutline};
+                return {kOutline, false, QStringLiteral("an outline that breaks off")};
             coedge = int(t[edgeAt - 3].i);
         } while (coedge != first);
         if (begin != end)
-            return {kOutline};
+            return {kOutline, false, QStringLiteral("an outline that does not close")};
+        if (points.empty())
+            points.push_back(end);
         loops->push_back(std::move(points));
         loop = ref(l, "loop");
     }
@@ -794,11 +840,13 @@ Failure BodyReader::readFace(const SabRecord &face)
 {
     const int surfaceAt = find(face, "surface");
     if (surfaceAt < 0)
-        return {kOutline};
+        return {kOutline, false, QStringLiteral("no surface")};
     const int record = int(f_.begin(face)[surfaceAt].i);
     Surface s;
-    if (f_.records[size_t(record)].type == "spline-surface" || !readSurface(record, &s))
+    if (f_.records[size_t(record)].type == "spline-surface")
         return {kFreeform};
+    if (!readSurface(record, &s))
+        return {kSurface};
     std::vector<Loop> loops;
     if (const Failure f = readLoops(face, &loops); !f.what.isEmpty())
         return f;
@@ -808,21 +856,26 @@ Failure BodyReader::readFace(const SabRecord &face)
     for (const Loop &l : loops)
         for (int id : l)
             size = std::max(size, distance(pointAt(id), pointAt(loops[0][0])));
-    const double away = s.kind == Surface::Plane ? 1e-3 * size
-                                                 : 0.02 * std::max(s.radius, s.ringRadius);
-    auto fits = [&] {
-        for (const Loop &l : loops)
-            for (int id : l) {
-                const Vec3 p = pointAt(id);
-                double u = 0, v = 0;
-                s.parameters(p, &u, &v);
-                if (!(distance(s.at(u, v), p) <= away + 1e-9))
-                    return false;
-            }
-        return true;
+    // A cone may be stored by a small circle far from the face
+    auto away = [&](double v) {
+        return s.kind == Surface::Plane
+                   ? 1e-3 * size
+                   : 0.02 * std::max({s.radius, s.ringRadius,
+                                      s.kind == Surface::Cone ? std::abs(s.radiusAt(v)) : 0.0});
     };
-    if (!fits())
-        return {kUnfit};
+    double beside = 0;
+    bool fits = true;
+    for (const Loop &l : loops)
+        for (int id : l) {
+            const Vec3 p = pointAt(id);
+            double u = 0, v = 0;
+            s.parameters(p, &u, &v);
+            const double d = distance(s.at(u, v), p);
+            fits = fits && d <= away(v) + 1e-9;
+            beside = std::max(beside, d / std::max({size, s.radius, 1e-300}));
+        }
+    if (!fits)
+        return {kUnfit, false, QStringLiteral("%1 of its size beside the surface").arg(beside, 0, 'g', 2)};
     if (s.kind == Surface::Plane)
         return loops.empty() ? Failure{kOutline} : cutPlane(s, loops);
     return cutRound(s, std::move(loops), flagAfter(face, surfaceAt));
@@ -857,7 +910,7 @@ Failure BodyReader::cutPlane(const Surface &s, const std::vector<Loop> &loops)
     }
     const double size = std::max(highU - lowU, highV - lowV);
     if (!(size > 0) || !std::isfinite(size))
-        return {kUncut};
+        return {kUncut, false, QStringLiteral("an outline without a size")};
     const double scale = double(kSpan / 2) / size;
     Triangulation cut(0, 0, 1.0, 1.0);
     std::vector<int> ids(size_t(cut.box(kSpan / 8, kSpan / 8, kSpan / 8 * 7, kSpan / 8 * 7)), -1);
@@ -875,9 +928,9 @@ Failure BodyReader::cutPlane(const Surface &s, const std::vector<Loop> &loops)
     for (const auto &o : outlines)
         for (size_t k = 0; k < o.size(); ++k)
             if (!cut.constrain(o[k], o[(k + 1) % o.size()]))
-                return {kUncut, true};
+                return {kUncut, true, QStringLiteral("outlines that cross")};
     if (!cut.classify(Triangulation::Rule::FromBorder))
-        return {kUncut};
+        return {kUncut, false, QStringLiteral("nothing within the outlines")};
     for (int t = 0; t < cut.triangleCount(); ++t)
         if (cut.wanted(t))
             addTriangle(ids[size_t(cut.corner(t, 0).point)], ids[size_t(cut.corner(t, 1).point)],
@@ -935,14 +988,19 @@ Failure BodyReader::cutRound(Surface s, std::vector<Loop> loops, bool reversed)
     for (size_t l = loops.size(); l-- > 0;) {
         if (loops[l].size() > 2)
             continue;
+        // There and back along one line: nothing is cut out
+        if (loops[l].size() == 2) {
+            loops.erase(loops.begin() + std::ptrdiff_t(l));
+            continue;
+        }
         // The tip of a cone may be an outline of its own, of one point
         if (!cone || loops[l].size() != 1 || tip >= 0)
-            return {kOutline};
+            return {kOutline, false, QStringLiteral("an outline of one point")};
         tip = loops[l][0];
         loops.erase(loops.begin() + std::ptrdiff_t(l));
     }
     if (cone && loops.empty())
-        return {kOutline};
+        return {kOutline, false, QStringLiteral("a round face without an outline")};
     if (sphere)
         chooseAxis(&s, loops);
 
@@ -978,7 +1036,7 @@ Failure BodyReader::cutRound(Surface s, std::vector<Loop> loops, bool reversed)
             }
         }
         if (tips > 1 || (tips == 1 && !cone))
-            return {kUncut};
+            return {kUncut, false, QStringLiteral("more than one way through the tip")};
         Path p;
         const size_t n = loop.size();
         qint64 x = 0, y = 0;
@@ -1005,7 +1063,7 @@ Failure BodyReader::cutRound(Surface s, std::vector<Loop> loops, bool reversed)
             p.turnsY = ring ? (nearest(y, p.at.front().y) - p.at.front().y) / kSpan : 0;
         }
         if (std::abs(p.turnsX) + std::abs(p.turnsY) > 1)
-            return {kUncut};
+            return {kUncut, false, QStringLiteral("an outline more than once around")};
         around += p.turnsX != 0;
         paths.push_back(std::move(p));
     }
@@ -1022,10 +1080,10 @@ Failure BodyReader::cutRound(Surface s, std::vector<Loop> loops, bool reversed)
         if (around % 2) {
             // One outline around the axis: the face runs up to the tip
             if (s.widening == 0)
-                return {kUnfit};
+                return {kUnfit, false, QStringLiteral("one outline around a cylinder")};
             const double v = -s.radius / s.widening;
             if (v > lowV && v < highV)
-                return {kUnfit};
+                return {kUnfit, false, QStringLiteral("the tip lies between the outlines")};
             lowV = std::min(lowV, v);
             highV = std::max(highV, v);
             if (tip < 0)
@@ -1045,7 +1103,7 @@ Failure BodyReader::cutRound(Surface s, std::vector<Loop> loops, bool reversed)
             paths.push_back(std::move(p));
         }
         if (!(highV > lowV) || !std::isfinite(highV - lowV))
-            return {kUncut};
+            return {kUncut, false, QStringLiteral("an outline without a height")};
     }
     if (!ring)
         for (Path &p : paths)
@@ -1160,7 +1218,7 @@ Failure BodyReader::cutRound(Surface s, std::vector<Loop> loops, bool reversed)
                 ids.push_back(p.ids[k]);
         }
         if (o.front().point < 0)
-            return {kUncut};
+            return {kUncut, false, QStringLiteral("an outline outside the surface")};
         Triangulation::Corner last = o.front();
         last.sx += int(p.turnsX);
         last.sy += int(p.turnsY);
@@ -1171,11 +1229,17 @@ Failure BodyReader::cutRound(Surface s, std::vector<Loop> loops, bool reversed)
     for (const auto &o : outlines)
         for (size_t k = 0; k + 1 < o.size(); ++k)
             if (!cut.constrain(o[k], o[k + 1]))
-                return {kUncut, true};
+                return {kUncut, true, QStringLiteral("outlines that cross")};
     if (!cut.classify(cone ? Triangulation::Rule::FromBorder
                            : Triangulation::Rule::LeftOfOutlines))
-        return {kUncut};
+        return {kUncut, false, QStringLiteral("nothing within the outlines")};
 
+    const int most = opt_.maxTriangles;
+    // Two triangles to a point of the lines laid over the surface
+    if (sphere && 2.0 * double(rows.size()) * double(kSpan) / stepX > most)
+        return {kTooFine};
+    if (ring && 2.0 * double(rows.size()) * double(columns.size()) > most)
+        return {kTooFine};
     for (qint64 y : rows) {
         if (sphere) {
             const double v = surfaceAt({0, y})[1];
@@ -1210,7 +1274,6 @@ Failure BodyReader::cutRound(Surface s, std::vector<Loop> loops, bool reversed)
     std::vector<int> todo;
     for (int t = 0; t < cut.triangleCount(); ++t)
         todo.push_back(t);
-    const int most = opt_.maxTriangles;
     while (!todo.empty()) {
         const int t = todo.back();
         todo.pop_back();
@@ -1267,9 +1330,10 @@ Failure BodyReader::cutRound(Surface s, std::vector<Loop> loops, bool reversed)
             // An outline runs through a point that belongs to this face
             // alone, which the face beside it knows nothing of
             if (id < 0 && (cut.isOutline(t, (i + 1) % 3) || cut.isOutline(t, (i + 2) % 3)))
-                return {kUncut, true};
+                return {kUncut, true, QStringLiteral("an outline through a point of the face")};
             switch (id) {
-            case Outside: return {kUncut};
+            case Outside:
+                return {kUncut, false, QStringLiteral("a face that reaches outside")};
             case South:
                 if (south < 0)
                     south = addPoint(s.at(0, -kPi / 2));
@@ -1293,6 +1357,35 @@ Failure BodyReader::cutRound(Surface s, std::vector<Loop> loops, bool reversed)
     for (const auto &c : triangles)
         addTriangle(c[0], c[1], c[2], turned);
     return {};
+}
+
+// A face that was not read, for the debug log
+QString BodyReader::describe(const SabRecord &face, const Failure &f) const
+{
+    const int surface = ref(face, "surface");
+    int outlines = 0, edges = 0;
+    const int most = int(f_.records.size());
+    for (int l = ref(face, "loop"); l >= 0 && outlines < most;
+         l = ref(f_.records[size_t(l)], "loop")) {
+        ++outlines;
+        const int first = ref(f_.records[size_t(l)], "coedge");
+        int c = first;
+        while (c >= 0 && edges < most) {
+            ++edges;
+            const SabRecord &r = f_.records[size_t(c)];
+            const int at = find(r, "edge");
+            const SabRecord *next = at < 3 ? nullptr : target(f_.begin(r)[at - 3]);
+            c = next && next->base == "coedge" ? int(f_.begin(r)[at - 3].i) : -1;
+            if (c == first)
+                break;
+        }
+    }
+    return QStringLiteral("%1: %2, %3 outlines, %4 edges - %5")
+        .arg(f.what,
+             surface < 0 ? QStringLiteral("no surface")
+                         : QString::fromLatin1(f_.records[size_t(surface)].type))
+        .arg(outlines).arg(edges)
+        .arg(f.why.isEmpty() ? QStringLiteral("not a kind that is read") : f.why);
 }
 
 int BodyReader::bodyOf(const SabRecord &face) const
@@ -1371,12 +1464,15 @@ BodyMesh BodyReader::run()
             if (stopped())
                 return out_;
             const Failure f = readFace(f_.records[size_t(face)]);
-            if (f.what.isEmpty())
+            if (f.what.isEmpty()) {
                 ++out_.faces;
-            else
+            } else {
                 out_.missing[f.what] += 1;
+                if (lcFaces().isDebugEnabled())
+                    notes_ << describe(f_.records[size_t(face)], f);
+            }
             wantsFiner_ = wantsFiner_ || f.finer;
-            if (out_.indices.size() / 3 > size_t(opt_.maxTriangles)) {
+            if (f.what == kTooFine || out_.indices.size() / 3 > size_t(opt_.maxTriangles)) {
                 BodyMesh none;
                 none.missing[kTooFine] = 1;
                 return none;
@@ -1397,8 +1493,9 @@ int missingFaces(const BodyMesh &m)
 
 } // namespace
 
-BodyMesh readBody(const QByteArray &sab, const BodyOptions &options)
+BodyMesh readBody(const QByteArray &sab, const BodyOptions &asked)
 {
+    BodyOptions options = asked;
     SabFile file;
     QString error;
     if (!readSab(sab, &file, &error)) {
@@ -1408,17 +1505,31 @@ BodyMesh readBody(const QByteArray &sab, const BodyOptions &options)
     }
     BodyReader reader(file, options, 1.0);
     BodyMesh best = reader.run();
+    QStringList notes = reader.notes();
+    bool finer = reader.wantsFiner();
+    if (best.missing.contains(kTooFine) && options.tolerance > 0) {
+        // What is fine for a pipe is millions of triangles for a large tank
+        options.tolerance = 0;
+        BodyReader coarser(file, options, 1.0);
+        best = coarser.run();
+        best.coarser = true;
+        finer = coarser.wantsFiner();
+        notes = coarser.notes();
+    }
     // Coarse pieces of two outlines close to each other can cross, as at the
     // end of a thin pipe. Finer ones of the whole body do not, and its faces
     // still meet.
-    bool finer = reader.wantsFiner();
     for (double fineness = 0.25; finer && fineness > 0.01; fineness /= 4) {
         BodyReader again(file, options, fineness);
         BodyMesh m = again.run();
         finer = again.wantsFiner();
-        if (missingFaces(m) < missingFaces(best))
+        if (missingFaces(m) < missingFaces(best)) {
             best = std::move(m);
+            notes = again.notes();
+        }
     }
+    for (const QString &note : std::as_const(notes))
+        qCDebug(lcFaces).noquote() << note;
     if (best.faces == 0 && best.missing.isEmpty())
         best.missing[QStringLiteral("solid bodies without a face")] = 1;
     return best;

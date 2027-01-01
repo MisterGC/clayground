@@ -375,7 +375,7 @@ BLOCK_RECORD
 100
 AcDbSymbolTable
  70
-14
+15
   0
 BLOCK_RECORD
   5
@@ -537,11 +537,23 @@ AcDbSymbolTableRecord
 100
 AcDbBlockTableRecord
   2
+Spot
+  0
+BLOCK_RECORD
+  5
+138
+330
+1
+100
+AcDbSymbolTableRecord
+100
+AcDbBlockTableRecord
+  2
 Unused
   0
 BLOCK_RECORD
   5
-136
+13A
 330
 1
 100
@@ -561,83 +573,83 @@ BLOCKS
   0
 BLOCK
   5
-13C
-330
-101
-100
-AcDbEntity
-  8
-0
-100
-AcDbBlockBegin
-  2
-*Model_Space
- 70
-0
- 10
-0.0
- 20
-0.0
- 30
-0.0
-  3
-*Model_Space
-  1
-
-  0
-ENDBLK
-  5
-13D
-330
-101
-100
-AcDbEntity
-  8
-0
-100
-AcDbBlockEnd
-  0
-BLOCK
-  5
-13E
-330
-102
-100
-AcDbEntity
-  8
-0
-100
-AcDbBlockBegin
-  2
-*Paper_Space
- 70
-0
- 10
-0.0
- 20
-0.0
- 30
-0.0
-  3
-*Paper_Space
-  1
-
-  0
-ENDBLK
-  5
-13F
-330
-102
-100
-AcDbEntity
-  8
-0
-100
-AcDbBlockEnd
-  0
-BLOCK
-  5
 140
+330
+101
+100
+AcDbEntity
+  8
+0
+100
+AcDbBlockBegin
+  2
+*Model_Space
+ 70
+0
+ 10
+0.0
+ 20
+0.0
+ 30
+0.0
+  3
+*Model_Space
+  1
+
+  0
+ENDBLK
+  5
+141
+330
+101
+100
+AcDbEntity
+  8
+0
+100
+AcDbBlockEnd
+  0
+BLOCK
+  5
+142
+330
+102
+100
+AcDbEntity
+  8
+0
+100
+AcDbBlockBegin
+  2
+*Paper_Space
+ 70
+0
+ 10
+0.0
+ 20
+0.0
+ 30
+0.0
+  3
+*Paper_Space
+  1
+
+  0
+ENDBLK
+  5
+143
+330
+102
+100
+AcDbEntity
+  8
+0
+100
+AcDbBlockEnd
+  0
+BLOCK
+  5
+144
 330
 103
 100
@@ -723,7 +735,7 @@ AcDbLine
   0
 ENDBLK
   5
-141
+145
 330
 103
 100
@@ -735,7 +747,7 @@ AcDbBlockEnd
   0
 BLOCK
   5
-142
+146
 330
 106
 100
@@ -909,7 +921,7 @@ AcDbFace
   0
 ENDBLK
   5
-143
+147
 330
 106
 100
@@ -921,7 +933,7 @@ AcDbBlockEnd
   0
 BLOCK
   5
-144
+148
 330
 110
 100
@@ -991,7 +1003,7 @@ Flag
   0
 ENDBLK
   5
-145
+149
 330
 110
 100
@@ -1003,7 +1015,7 @@ AcDbBlockEnd
   0
 BLOCK
   5
-146
+14A
 330
 114
 100
@@ -1051,7 +1063,7 @@ Marks
   0
 ENDBLK
   5
-147
+14B
 330
 114
 100
@@ -1063,7 +1075,7 @@ AcDbBlockEnd
   0
 BLOCK
   5
-148
+14C
 330
 119
 100
@@ -1143,7 +1155,7 @@ AcDbLine
   0
 ENDBLK
   5
-149
+14D
 330
 119
 100
@@ -1155,7 +1167,7 @@ AcDbBlockEnd
   0
 BLOCK
   5
-14A
+14E
 330
 11C
 100
@@ -1205,7 +1217,7 @@ AcDbLine
   0
 ENDBLK
   5
-14B
+14F
 330
 11C
 100
@@ -1217,7 +1229,7 @@ AcDbBlockEnd
   0
 BLOCK
   5
-14C
+150
 330
 125
 100
@@ -1287,7 +1299,7 @@ Egg
   0
 ENDBLK
   5
-14D
+151
 330
 125
 100
@@ -1299,7 +1311,7 @@ AcDbBlockEnd
   0
 BLOCK
   5
-14E
+152
 330
 126
 100
@@ -1345,7 +1357,7 @@ Chicken
   0
 ENDBLK
   5
-14F
+153
 330
 126
 100
@@ -1357,7 +1369,7 @@ AcDbBlockEnd
   0
 BLOCK
   5
-150
+154
 330
 12A
 100
@@ -1383,7 +1395,7 @@ Elsewhere
   0
 ENDBLK
   5
-151
+155
 330
 12A
 100
@@ -1395,7 +1407,7 @@ AcDbBlockEnd
   0
 BLOCK
   5
-152
+156
 330
 12F
 100
@@ -1469,7 +1481,7 @@ AcDbLine
   0
 ENDBLK
   5
-153
+157
 330
 12F
 100
@@ -1481,9 +1493,89 @@ AcDbBlockEnd
   0
 BLOCK
   5
-154
+158
 330
 134
+100
+AcDbEntity
+  8
+0
+100
+AcDbBlockBegin
+  2
+Spot
+ 70
+0
+ 10
+0.0
+ 20
+0.0
+ 30
+0.0
+  3
+Spot
+  1
+
+  0
+POINT
+  5
+135
+330
+134
+100
+AcDbEntity
+  8
+0
+100
+AcDbPoint
+ 10
+0.0
+ 20
+0.0
+ 30
+0.0
+  0
+LINE
+  5
+136
+330
+134
+100
+AcDbEntity
+  8
+0
+100
+AcDbLine
+ 10
+0.0
+ 20
+0.0
+ 30
+0.0
+ 11
+1.0
+ 21
+0.0
+ 31
+0.0
+  0
+ENDBLK
+  5
+159
+330
+134
+100
+AcDbEntity
+  8
+0
+100
+AcDbBlockEnd
+  0
+BLOCK
+  5
+15A
+330
+138
 100
 AcDbEntity
   8
@@ -1507,9 +1599,9 @@ Unused
   0
 TEXT
   5
-135
+139
 330
-134
+138
 100
 AcDbEntity
   8
@@ -1531,9 +1623,9 @@ AcDbText
   0
 ENDBLK
   5
-155
+15B
 330
-134
+138
 100
 AcDbEntity
   8
@@ -1543,9 +1635,9 @@ AcDbBlockEnd
   0
 BLOCK
   5
-156
+15C
 330
-136
+13A
 100
 AcDbEntity
   8
@@ -1569,9 +1661,9 @@ Crate
   0
 3DSOLID
   5
-137
+13B
 330
-136
+13A
 100
 AcDbEntity
   8
@@ -1581,7 +1673,7 @@ AcDbModelerGeometry
 290
 1
   2
-{00000000-0000-0000-0000-000000000137}
+{00000000-0000-0000-0000-00000000013B}
 100
 AcDb3dSolid
 350
@@ -1589,9 +1681,9 @@ AcDb3dSolid
   0
 3DSOLID
   5
-138
+13C
 330
-136
+13A
 100
 AcDbEntity
   8
@@ -1601,7 +1693,7 @@ AcDbModelerGeometry
 290
 1
   2
-{00000000-0000-0000-0000-000000000138}
+{00000000-0000-0000-0000-00000000013C}
 100
 AcDb3dSolid
 350
@@ -1609,9 +1701,9 @@ AcDb3dSolid
   0
 ENDBLK
   5
-157
+15D
 330
-136
+13A
 100
 AcDbEntity
   8
@@ -2113,7 +2205,27 @@ Note
   0
 INSERT
   5
-139
+137
+330
+101
+100
+AcDbEntity
+  8
+Notes
+100
+AcDbBlockReference
+  2
+Spot
+ 10
+0.0
+ 20
+2.0
+ 30
+0.0
+  0
+INSERT
+  5
+13D
 330
 101
 100
@@ -2135,7 +2247,7 @@ Crate
   0
 3DSOLID
   5
-13A
+13E
 330
 101
 100
@@ -2149,7 +2261,7 @@ AcDbModelerGeometry
 290
 1
   2
-{00000000-0000-0000-0000-00000000013A}
+{00000000-0000-0000-0000-00000000013E}
 100
 AcDb3dSolid
 350
@@ -2157,7 +2269,7 @@ AcDb3dSolid
   0
 3DSOLID
   5
-13B
+13F
 330
 101
 100
@@ -2169,7 +2281,7 @@ AcDbModelerGeometry
 290
 1
   2
-{00000000-0000-0000-0000-00000000013B}
+{00000000-0000-0000-0000-00000000013F}
 100
 AcDb3dSolid
 350
@@ -2239,7 +2351,7 @@ AcDbDs::ID
 280
 10
 320
-137
+13B
   2
 ASM_Data
 280
@@ -2343,7 +2455,7 @@ AcDbDs::ID
 280
 10
 320
-138
+13C
   2
 ASM_Data
 280
@@ -2445,7 +2557,7 @@ AcDbDs::ID
 280
 10
 320
-13A
+13E
   2
 ASM_Data
 280
@@ -2549,7 +2661,7 @@ AcDbDs::ID
 280
 10
 320
-13B
+13F
   2
 ASM_Data
 280

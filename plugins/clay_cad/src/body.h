@@ -27,7 +27,8 @@ struct BodyOptions
     // As ReadOptions::tolerance: the largest distance between a round shape
     // and the flat pieces it is made of; 0 takes 1 % of each radius
     double tolerance = 0.0;
-    // A body of more triangles than this is not read
+    // A body of more triangles than this is read with a tolerance of 0
+    // instead, and not at all when that is not enough
     int maxTriangles = 2000000;
     // Asked again and again meanwhile; false gives up
     std::function<bool()> goOn;
@@ -41,6 +42,7 @@ struct BodyMesh
     std::vector<quint32> indices;
     int faces = 0;                  // read and cut into triangles
     QMap<QString, int> missing;     // what is not, and how often
+    bool coarser = false;           // it was too large for the tolerance
 };
 
 BodyMesh readBody(const QByteArray &sab, const BodyOptions &options = {});

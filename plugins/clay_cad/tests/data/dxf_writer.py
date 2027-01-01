@@ -161,6 +161,12 @@ class Space:
             self.point(10 + k, p)
         return handle
 
+    def point_at(self, layer, p, **how):
+        handle = self.entity("POINT", layer, **how)
+        self.g(100, "AcDbPoint")
+        self.point(10, p)
+        return handle
+
     def note(self, layer, text, **how):
         handle = self.entity("TEXT", layer, **how)
         self.g(100, "AcDbText")

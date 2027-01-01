@@ -323,14 +323,32 @@ def pointed(r, h, tip_outline=True, transform=None):
     return b
 
 
-def half_cone(r, h, transform=None):
-    """A pointed cone cut through its axis: its side runs through the tip."""
+def slit_cone(r, h, r2, transform=None):
+    """A cut-off cone stored by a circle a fiftieth as wide, far below it,
+    and with a slit there and back in its side."""
+    b = Body(transform)
+    low = b.circle((0, 0, 0), Z, (r, 0, 0))
+    high = b.circle((0, 0, h), Z, (r2, 0, 0))
+    grow = (r2 - r) / h
+    small = r / 50
+    at = (small - r) / grow
+    slit = b.line((r + grow * h / 4, 0, h / 4), (r + grow * h / 2, 0, h / 2))
+    b.face(cone((0, 0, at), Z, (small, 0, 0), 1.0, math.atan(grow)),
+           [[low], [~high], [slit, ~slit]])
+    b.face(plane((0, 0, 0), (0, 0, -1)), [[~low]])
+    b.face(plane((0, 0, h), Z), [[high]])
+    return b
+
+
+def half_cone(r, h, transform=None, tip_edge=False):
+    """A pointed cone cut through its axis: its side runs through the tip,
+    with `tip_edge` along an edge of one point there."""
     b = Body(transform)
     tip = (0, 0, h)
     arc = b.edge(Circle((0, 0, 0), Z, (r, 0, 0)), (r, 0, 0), (-r, 0, 0))
     left, right = b.line((-r, 0, 0), tip), b.line(tip, (r, 0, 0))
     base = b.line((-r, 0, 0), (r, 0, 0))
-    b.face(cone((0, 0, 0), Z, (r, 0, 0), 1.0, math.atan2(-r, h)), [[arc, left, right]])
+    b.face(cone((0, 0, 0), Z, (r, 0, 0), 1.0, math.atan2(-r, h)), [[arc, left] + ([b.edge(None, tip, tip)] if tip_edge else []) + [right]])
     b.face(plane((0, 0, 0), Z), [[~arc, ~base]], against=True)
     b.face(plane((0, 0, 0), (0, -1, 0)), [[base, ~right, ~left]])
     return b

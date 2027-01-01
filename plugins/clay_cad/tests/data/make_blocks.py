@@ -73,6 +73,11 @@ note.note("0", "Read me")
 note.line("0", (0, 0, 0), (1, 0, 0))
 model.insert("Notes", "Note")
 model.insert("Notes", "Note", (0, 1, 0))
+# A point has no shape one could miss
+spot = dxf.block("Spot")
+spot.point_at("0", (0, 0, 0))
+spot.line("0", (0, 0, 0), (1, 0, 0))
+model.insert("Notes", "Spot", (0, 2, 0))
 unused = dxf.block("Unused")
 unused.note("0", "Nobody sees this")
 

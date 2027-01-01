@@ -28,6 +28,8 @@ BODIES = {
     "cone": pointed(1, 3),
     "cone without a tip outline": pointed(1, 3, False),
     "half cone": half_cone(1, 3),
+    "half cone with a tip edge": half_cone(1, 3, tip_edge=True),
+    "slit cone": slit_cone(1, 3, 2),
     "pipe": tube(1, 0.8, 6),
     "thin pipe": tube(1, 0.995, 6, start=0.1),
     "half pipe": half_tube(1, 0.7, 4),

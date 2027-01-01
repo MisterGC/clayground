@@ -11,6 +11,7 @@
 #include "dxfreader.h"
 
 #include <QElapsedTimer>
+#include <QLoggingCategory>
 #include <QTest>
 
 #include <array>
@@ -126,6 +127,8 @@ private slots:
     void parts_know_what_they_lie_in();
     void what_cannot_be_placed_costs_that_part();
     void what_is_not_read_is_counted_once();
+    void a_point_is_counted_and_not_missed();
+    void a_face_that_is_not_read_says_why();
     void a_broken_body_costs_that_body();
     void bodies_without_their_shape();
     void far_from_zero_keeps_small_details();
@@ -312,8 +315,18 @@ void TstBlocks::what_is_not_read_is_counted_once()
     // The note is placed twice and written once; the block nobody places is
     // not looked at
     QCOMPARE(d_.unknownEntities.value(QStringLiteral("TEXT")), 1);
-    for (const Part *p : partsOn(d_, "Notes"))
-        QCOMPARE(p->missing, (QMap<QString, int>{{QStringLiteral("TEXT"), 1}}));
+    const auto notes = partsOn(d_, "Notes");
+    QCOMPARE(notes.size(), size_t(3));
+    for (int i : {0, 1})
+        QCOMPARE(notes[size_t(i)]->missing, (QMap<QString, int>{{QStringLiteral("TEXT"), 1}}));
+}
+
+void TstBlocks::a_point_is_counted_and_not_missed()
+{
+    QCOMPARE(d_.unknownEntities.value(QStringLiteral("POINT")), 1);
+    const Part *spot = partsOn(d_, "Notes").at(2);
+    QCOMPARE(spot->name, QStringLiteral("Spot"));
+    QVERIFY(spot->complete());
 }
 
 void TstBlocks::a_broken_body_costs_that_body()
@@ -335,6 +348,22 @@ void TstBlocks::a_broken_body_costs_that_body()
         if (p.mesh >= 0 && p.part == int(bodies[2] - d_.parts.data()))
             triangles += d_.meshes[size_t(p.mesh)].triangleCount();
     QCOMPARE(triangles, 12 + 10);
+}
+
+QStringList faceNotes;
+
+void TstBlocks::a_face_that_is_not_read_says_why()
+{
+    faceNotes.clear();
+    QLoggingCategory::setFilterRules(QStringLiteral("clay.cad.faces.debug=true"));
+    const auto before = qInstallMessageHandler(
+        [](QtMsgType, const QMessageLogContext &, const QString &text) { faceNotes << text; });
+    const ReadResult r = readDxfFile(data("blocks.dxf"));
+    qInstallMessageHandler(before);
+    QLoggingCategory::setFilterRules(QString());
+    QVERIFY(r.ok);
+    QCOMPARE(faceNotes, QStringList{QStringLiteral(
+        "freeform faces: spline-surface, 1 outlines, 4 edges - not a kind that is read")});
 }
 
 void TstBlocks::bodies_without_their_shape()
