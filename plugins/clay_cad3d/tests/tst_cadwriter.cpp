@@ -5,7 +5,9 @@
 // No window and no picture: what is written comes from the objects.
 #include <dxfreader.h>
 
+#include <QDir>
 #include <QFile>
+#include <QFileInfo>
 #include <QGuiApplication>
 #include <QJSValue>
 #include <QQmlComponent>
@@ -16,6 +18,11 @@
 
 #include <cmath>
 #include <memory>
+
+#ifdef Q_OS_UNIX
+#include <csignal>
+#include <sys/resource.h>
+#endif
 
 using namespace Clayground::Cad;
 
@@ -52,6 +59,9 @@ private slots:
     void aStretchedGroupIsRight();
     void aShownCadFileIsWrittenFromItsParts();
     void whatIsLeftOutIsNamed();
+    void nothingGoesMissingSilently();
+    void anEmptySceneIsNoFile();
+    void aFailedWriteLeavesTheOldFile();
     void aPartOfTheScene();
     void unitsAndScale();
     void aSceneSaysItsUnit();
@@ -360,6 +370,172 @@ void TestCadWriter::whatIsLeftOutIsNamed()
     QVERIFY(left["Gone"].contains("mesh cannot be read"));
     QVERIFY(left["Flat"].contains("no size"));
     QVERIFY(left["Board"].contains("2D"));
+}
+
+// What the scene above has not: everything that could go missing without a word
+void TestCadWriter::nothingGoesMissingSilently()
+{
+    QQmlComponent component(&engine_);
+    component.setData(R"(import QtQuick
+import QtQuick3D
+import QtQuick3D.Helpers
+import Clayground.Cad
+import Clayground.Cad3d
+import Clayground.Canvas3D
+Item {
+    property url plantFile
+    function save(file) { return CadWriter.save(view, file) }
+    View3D {
+        id: view
+        CadView3D {
+            file: CadFile { source: plantFile }
+            Box3D { objectName: "Beside the plant"; x: 3 }
+            Rectangle { width: 10; height: 10 }
+        }
+        LineBatch3D {
+            objectName: "Lines"
+            lines: [{ points: [Qt.vector3d(0, 0, 0), Qt.vector3d(NaN, 0, 0)], color: "red", width: 1 },
+                    { points: [Qt.vector3d(0, 0, 0), Qt.vector3d(1, 0, 0)], color: "red", width: 1 }]
+            Box3D { objectName: "On the lines" }
+        }
+        LabelBatch3D {
+            objectName: "Names"
+            labels: [{ position: Qt.vector3d(NaN, 0, 0), text: "nowhere", size: 1 }]
+        }
+        LabelBatch3D {
+            id: curved
+            objectName: "Curved"
+            Component.onCompleted: setCurvedLabels([{ text: "ab", color: "red", size: 1, opacity: 1,
+                positions: [Qt.vector3d(0, 0, 0), Qt.vector3d(1, 0, 0)], angles: [0, 0] }])
+        }
+        Model {
+            objectName: "Plates"
+            source: "#Cube"
+            materials: PrincipledMaterial {}
+            instancing: InstanceList { instances: [
+                InstanceListEntry { scale: Qt.vector3d(1, 0, 1) },
+                InstanceListEntry { scale: Qt.vector3d(1, 1, 1) } ] }
+        }
+        Model {
+            objectName: "Broken"
+            materials: PrincipledMaterial {}
+            geometry: ProceduralMesh {
+                positions: [Qt.vector3d(0, 0, 0), Qt.vector3d(1, 0, 0), Qt.vector3d(0, 1, 0), Qt.vector3d(NaN, 0, 0)]
+                indexes: [0, 1, 2, 0, 1, 3]
+            }
+        }
+        Model {
+            objectName: "Very many"
+            source: "#Cube"
+            materials: PrincipledMaterial {}
+            instancing: RandomInstancing {
+                instanceCount: 1000001
+                position: InstanceRange { from: Qt.vector3d(0, 0, 0); to: Qt.vector3d(9, 9, 9) }
+            }
+        }
+        // Each with a sphere of 4,900 triangles, which is there once
+        Model {
+            objectName: "Balls"
+            source: "#Sphere"
+            materials: PrincipledMaterial {}
+            instancing: RandomInstancing {
+                instanceCount: 4000
+                position: InstanceRange { from: Qt.vector3d(-900, -900, -900); to: Qt.vector3d(900, 900, 900) }
+            }
+        }
+        Model { objectName: "Clear"; source: "#Cube"; materials: PrincipledMaterial { opacity: 0 } }
+        Node { Box3D { objectName: "  " } Box3D { objectName: "Two\nlines" } }
+    }
+})", QUrl());
+    const std::unique_ptr<QObject> scene(component.createWithInitialProperties(
+        {{"plantFile", QUrl::fromLocalFile(QStringLiteral(CLAY_CAD3D_TEST_DATA
+                                                          "/../../../clay_cad/tests/data/plant-small.dxf"))}}));
+    QVERIFY2(scene, qPrintable(component.errorString()));
+    QTest::qWait(100);
+    QVariant out;
+    QMetaObject::invokeMethod(scene.get(), "save", Q_RETURN_ARG(QVariant, out),
+                              Q_ARG(QVariant, dir_.filePath("odd.dxf")));
+    const QVariantMap saved = asMap(out);
+    QVERIFY2(saved.value("ok").toBool(), qPrintable(saved.value("error").toString()));
+    QMap<QString, QString> left;
+    const auto list = saved.value("notWritten").toList();
+    for (const QVariant &l : list)
+        left[l.toMap().value("name").toString()] = l.toMap().value("why").toString();
+    QCOMPARE(left.keys(), (QStringList{"Broken", "CadView3D", "Curved", "Lines", "Names", "Plates", "Very many"}));
+    QVERIFY(left["CadView3D"].contains("2D"));
+    QVERIFY(left["Curved"].contains("curve"));
+    QVERIFY(left["Lines"].contains("no number") && left["Names"].contains("no number"));
+    QVERIFY(left["Broken"].contains("no number"));
+    QVERIFY(left["Plates"].contains("without a size"));
+    QVERIFY(left["Very many"].contains("1000000"));
+
+    const Drawing d = read("odd.dxf");
+    QCOMPARE(saved.value("parts").toInt(), int(d.parts.size()));
+    QCOMPARE(saved.value("triangles").toInt(), d.triangleCount());
+    // Beside the parts of the plant, which has no name here, and on the lines
+    QCOMPARE(part(d, "Beside the plant")->parent, -1);
+    QCOMPARE(part(d, "Beside the plant")->position.x, 3.0);
+    QCOMPARE(part(d, "Bay 1")->parent, -1);
+    QVERIFY(part(d, "On the lines"));
+    QCOMPARE(named(d, "Plates element").size(), size_t(1));
+    QCOMPARE(named(d, "Balls element").size(), size_t(4000));
+    QVERIFY(part(d, "Two lines"));
+    QVERIFY(part(d, "Box3D"));
+    QVERIFY(!part(d, "Clear"));
+    QVERIFY(QFileInfo(dir_.filePath("odd.dxf")).size() < 3000000);
+}
+
+void TestCadWriter::anEmptySceneIsNoFile()
+{
+    QQmlComponent component(&engine_);
+    component.setData(R"(import QtQuick
+import QtQuick3D
+import Clayground.Cad3d
+Item {
+    function save(file) { return CadWriter.save(view, file) }
+    function saveNothing(file) { return CadWriter.save(null, file) }
+    function saveItem(file) { return CadWriter.save(this, file) }
+    View3D { id: view; PerspectiveCamera {} DirectionalLight {} Node { objectName: "Empty" } }
+})", QUrl());
+    const std::unique_ptr<QObject> scene(component.create());
+    QVERIFY2(scene, qPrintable(component.errorString()));
+    const QList<QPair<const char *, QString>> calls{{"save", "nothing in it"}, {"saveNothing", "View3D or a Node"},
+                                                    {"saveItem", "View3D or a Node"}};
+    for (const auto &[call, why] : calls) {
+        QVariant out;
+        QMetaObject::invokeMethod(scene.get(), call, Q_RETURN_ARG(QVariant, out),
+                                  Q_ARG(QVariant, dir_.filePath("empty.dxf")));
+        QVERIFY2(asMap(out).value("error").toString().contains(why), qPrintable(asMap(out).value("error").toString()));
+        QVERIFY(!QFile::exists(dir_.filePath("empty.dxf")));
+    }
+}
+
+// The disk is full, or the like: what was there is there still
+void TestCadWriter::aFailedWriteLeavesTheOldFile()
+{
+#ifdef Q_OS_UNIX
+    QFile file(dir_.filePath("old.dxf"));
+    QVERIFY(file.open(QIODevice::WriteOnly) && file.write("old") == 3);
+    file.close();
+    const auto names = [&] { return QDir(dir_.path()).entryList(QDir::Files | QDir::Hidden); };
+    const QStringList before = names();
+    rlimit was;
+    QCOMPARE(getrlimit(RLIMIT_FSIZE, &was), 0);
+    const auto handler = std::signal(SIGXFSZ, SIG_IGN);
+    rlimit little = was;
+    little.rlim_cur = 20000;            // of some 600 KB
+    QCOMPARE(setrlimit(RLIMIT_FSIZE, &little), 0);
+    const auto r = save("old.dxf", {{"replace", true}});
+    setrlimit(RLIMIT_FSIZE, &was);
+    std::signal(SIGXFSZ, handler);
+    QVERIFY(!r.value("ok").toBool());
+    QVERIFY2(r.value("error").toString().contains("cannot write"), qPrintable(r.value("error").toString()));
+    QVERIFY(file.open(QIODevice::ReadOnly));
+    QCOMPARE(file.readAll(), "old");
+    QCOMPARE(names(), before);          // and nothing half done beside it
+#else
+    QSKIP("limits the size of files as Unix does");
+#endif
 }
 
 void TestCadWriter::aPartOfTheScene()

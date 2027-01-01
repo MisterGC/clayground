@@ -98,7 +98,7 @@ Box3D {
 
 A CAD program allows each name once, and some characters not at all. The second
 "Wall" of another shape is called `Wall (2)` there, and `Door A/B` becomes
-`Door A_B`. Clayground reads the names as you gave them.
+`Door A_B`. Clayground reads the names as you gave them, up to 250 letters.
 
 ## The right size
 
@@ -144,7 +144,9 @@ These cannot be written:
 
 - particles, and 2D items in the 3D scene;
 - a mesh that cannot be read, and a geometry of points;
-- anything scaled to 0 in one direction;
+- labels whose letters follow a curve;
+- anything scaled to 0 in one direction, or with a place that is no number;
+- a `Model` with more than a million instances;
 - what was not read from a CAD file in the first place, such as its texts;
 - the pose of a mesh with bones or morph targets, which is written as it is
   stored.
@@ -152,6 +154,12 @@ These cannot be written:
 These are no part of what you built, and not named either: hidden objects,
 cameras and lights, what hangs on a camera or a controller, and the other people
 of a session. Textures, transparency and animations are not written.
+
+A scene that would be too much for one file is not written at all, and `error`
+says what there is too much of: more than a million parts, 20 million triangles,
+or things more than 64 deep in each other. These are the limits for
+[reading a file](../cad-files/#large-files), too. When writing fails halfway,
+as on a full disk, a file that was there before stays as it was.
 
 Clayground reads such a file back with the same parts, names, places and sizes.
 It does not read the texts yet and counts them as `MTEXT`.

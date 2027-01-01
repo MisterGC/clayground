@@ -136,6 +136,7 @@ private slots:
     void namesAreKept();
     void aNameIsWrittenSoThatItIsAllowed();
     void whatIsTheSameIsWrittenOnce();
+    void whatIsTooMuchIsRefused();
     void layersAndColours();
     void twoFilesWithOneLayerName();
     void linesOfEveryKind();
@@ -373,9 +374,71 @@ void TestDxfWriter::whatIsTheSameIsWrittenOnce()
     for (int i = 0; i < 100; ++i)
         place(model, "Post", with(box(1, 1, 5)), at(2 * i, 0, 0));
     QCOMPARE(model.blocks().size(), size_t(1));
-    QCOMPARE(model.partCount(), 100);
-    QCOMPARE(model.triangleCount(), 1200);
-    QCOMPARE(writeDxf(model).count("\nMESH\n5\n"), 1);
+    Written written;
+    QCOMPARE(writeDxf(model, &written).count("\nMESH\n5\n"), 1);
+    QCOMPARE(written.error, QString());
+    QCOMPARE(written.parts, 100);
+    QCOMPARE(written.triangles, 1200);
+    QVERIFY(isNear(written.size, {199, 1, 5}, 1e-9));
+}
+
+void TestDxfWriter::whatIsTooMuchIsRefused()
+{
+    auto refused = [](const OutModel &model, const char *why) {
+        Written written;
+        const QByteArray dxf = writeDxf(model, &written);
+        return dxf.isEmpty() && written.error.contains(QLatin1String(why));
+    };
+    // Blocks within blocks: each ten times in the next is a few lines
+    auto nested = [](int depth, int times) {
+        OutModel model;
+        int block = model.addBlock("0", with(box(1, 1, 1)));
+        for (int d = 1; d < depth; ++d) {
+            OutContent c;
+            for (int k = 0; k < times; ++k) {
+                OutInsert i;
+                i.block = block;
+                i.place = at(k, 0, 0);
+                c.inserts.push_back(i);
+            }
+            block = model.addBlock(QString::number(d), std::move(c));
+        }
+        OutInsert i;
+        i.block = block;
+        model.content.inserts.push_back(i);
+        return model;
+    };
+    QVERIFY(refused(nested(8, 10), "1000000 parts"));
+    QVERIFY(refused(nested(65, 1), "64 deep"));
+    Written written;
+    const QByteArray deepest = writeDxf(nested(64, 1), &written);
+    QCOMPARE(written.parts, 64);
+    QCOMPARE(readBack(deepest).parts.size(), size_t(64));
+
+    // Turned and then stretched each thing is needed anew: 2,000 of 5,000
+    // triangles each would be ten million to store
+    OutMesh much;
+    for (int i = 0; i < 5000; ++i) {
+        much.positions.insert(much.positions.end(), {0, 1.0 + i, 0, 1, 0, double(i), 0, 2.0 + i, 1});
+        for (int k = 0; k < 3; ++k)
+            much.indices.push_back(quint32(i * 3 + k));
+    }
+    OutModel model;
+    const int one = model.addBlock("Much", with(much));
+    Affine stretched;
+    stretched.m[0][0] = 3;
+    for (int i = 0; i < 2000; ++i) {
+        OutInsert insert;
+        insert.block = one;
+        const double a = (i + 1) / 2000.0;
+        Affine turned;
+        turned.m[0][0] = turned.m[1][1] = std::cos(a);
+        turned.m[1][0] = std::sin(a);
+        turned.m[0][1] = -std::sin(a);
+        insert.place = stretched * turned;
+        model.content.inserts.push_back(insert);
+    }
+    QVERIFY(refused(model, "to store"));
 }
 
 void TestDxfWriter::layersAndColours()

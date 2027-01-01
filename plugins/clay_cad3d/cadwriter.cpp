@@ -227,8 +227,14 @@ QVariantMap CadWriter::save(QObject *what, const QVariant &file, const QVariantM
         return out;
     }
 
-    Vec3 size;
-    const QByteArray dxf = writeDxf(model, &size);
+    Written written;
+    const QByteArray dxf = writeDxf(model, &written);
+    if (!written.error.isEmpty()) {
+        QVariantMap out = failed(written.error);
+        out[QStringLiteral("notWritten")] = notWritten;
+        return out;
+    }
+    const Vec3 size = written.size;
     const double metres = metersPerUnit(model.unitCode);
     QSaveFile out(path);
     if (!out.open(QIODevice::WriteOnly) || out.write(dxf) != dxf.size() || isThere() || !out.commit())
@@ -236,8 +242,8 @@ QVariantMap CadWriter::save(QObject *what, const QVariant &file, const QVariantM
                                 : QStringLiteral("cannot write %1: %2").arg(path, out.errorString()));
     return {{QStringLiteral("ok"), true},
             {QStringLiteral("file"), path},
-            {QStringLiteral("parts"), model.partCount()},
-            {QStringLiteral("triangles"), model.triangleCount()},
+            {QStringLiteral("parts"), written.parts},
+            {QStringLiteral("triangles"), written.triangles},
             {QStringLiteral("size"), QVariantList{size.x * metres, size.y * metres, size.z * metres}},
             {QStringLiteral("notWritten"), notWritten}};
 }

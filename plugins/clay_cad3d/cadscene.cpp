@@ -39,8 +39,9 @@ namespace {
 // The height of a capital letter, which is how a CAD program measures a text,
 // in that of its font
 constexpr double kCapital = 0.7;
-// As deep as one part lies in another: the reader has a limit of 64
-constexpr int kMostDepth = 60;
+// More than a reader of CAD files takes, and each is a place in the file
+constexpr int kMostInstances = 1000000;
+constexpr int kMostLabels = 10000;
 // Colours that run into each other would make a mesh of every triangle
 constexpr int kMostColors = 250;
 
@@ -302,6 +303,8 @@ struct ScenePart
     bool named = false;         // by whoever built the scene, not by its type
     int layer = -1;             // -1 when none was chosen
     OutContent content;
+    // Where it is a block already, as one of many: nothing is in content then
+    int block = -1;
     OutStyle style;
     Affine place;
     // A CAD file: its colours are left as they are. Without a name of its own
@@ -342,7 +345,7 @@ public:
         if (auto *parent = qobject_cast<QQuick3DObject *>(node->property("parent").value<QObject *>()))
             outer = affine(parent->property("sceneTransform").value<QMatrix4x4>());
         std::vector<ScenePart> parts;
-        collect(node, turned(outer), -1, 0, true, parts);
+        collect(node, turned(outer), -1, true, parts);
         for (ScenePart &part : parts)
             insert(model_.content, std::move(part), defaultLayer_);
     }
@@ -354,11 +357,12 @@ private:
     void leave(QObject *node, const QString &why) { leave(nameOf(node), typeOf(node), why); }
     void leave(const QString &name, const QString &type, const QString &why, int count = 1)
     {
-        for (NotWritten &l : left_)
-            if (l.name == name && l.type == type && l.why == why) {
-                l.count += count;
-                return;
-            }
+        const QString key = name + QChar(0) + type + QChar(0) + why;
+        if (const auto known = leftIndex_.constFind(key); known != leftIndex_.cend()) {
+            left_[known.value()].count += count;
+            return;
+        }
+        leftIndex_.insert(key, left_.size());
         left_.append({name, type, why, count});
     }
 
@@ -380,8 +384,7 @@ private:
 
     // What stands below `node` and is drawn, each thing of its own as a part.
     // `place` leads from what `node` lies in to where the parts are put.
-    void collect(QObject *node, const Affine &place, int layer, int depth, bool asked,
-                 std::vector<ScenePart> &into)
+    void collect(QObject *node, const Affine &place, int layer, bool asked, std::vector<ScenePart> &into)
     {
         if (!node->inherits("QQuick3DNode"))
             return;
@@ -420,24 +423,41 @@ private:
 
         std::vector<ScenePart> inside;
         Affine childrenAt;
-        const bool whole = fill(node, place, part, inside, childrenAt);
-        const bool isPart = depth < kMostDepth
-                            && (part.named || !part.content.empty() || !inside.empty()
-                                || !typeMadeInQml(node).isEmpty());
-        if (!whole) {
-            const auto children = static_cast<QQuick3DObject *>(node)->childItems();
-            for (QQuick3DObject *child : children)
-                collect(child, isPart ? childrenAt : here, isPart ? -1 : layer, isPart ? depth + 1 : depth,
-                        false, isPart ? inside : into);
-        }
+        const char *whole = fill(node, place, part, inside, childrenAt);
+        const bool isPart = part.named || !part.content.empty() || !inside.empty()
+                            || !typeMadeInQml(node).isEmpty();
+        // What is in a file without a name stands beside its parts
+        const bool holds = isPart && !part.loose;
+        const auto children = static_cast<QQuick3DObject *>(node)->childItems();
+        for (QQuick3DObject *child : children)
+            if (!whole || !isMadeOf(child, whole))
+                collect(child, holds ? childrenAt : here, holds ? -1 : layer, false, holds ? inside : into);
         if (!isPart || (part.content.empty() && inside.empty()))
             return;
-        if (!(std::abs(here.determinant()) > 0)) {
+        if (!hasSize(here)) {
             leave(node, QStringLiteral("it has no size in one direction"));
             return;
         }
         part.name = nameOf(node);
         finish(std::move(part), std::move(inside), into);
+    }
+
+    static bool hasSize(const Affine &at)
+    {
+        const double size = at.determinant();
+        return std::abs(size) > 0 && std::isfinite(size) && std::isfinite(at.m[0][3])
+               && std::isfinite(at.m[1][3]) && std::isfinite(at.m[2][3]);
+    }
+
+    // Whether a child of a type of Clayground is what that is drawn with, and not
+    // what somebody put into it: it comes from the file of the type
+    static bool isMadeOf(QObject *child, const char *type)
+    {
+        const auto *context = qmlContext(child);
+        // What Qt wraps a 2D item into comes from no file. Two of them draw with one.
+        if (!context && child->inherits("QQuick3DItem2D"))
+            return !std::strcmp(type, "Label3D") || !std::strcmp(type, "PathLabel3D");
+        return !context || context->baseUrl().fileName() == QLatin1String(type) + QLatin1String(".qml");
     }
 
     // One colour for all of it belongs to the place, so that the same thing in
@@ -489,6 +509,7 @@ private:
             OutContent own = mapped(part.content, part.place);
             std::move(own.meshes.begin(), own.meshes.end(), std::back_inserter(into.meshes));
             std::move(own.lines.begin(), own.lines.end(), std::back_inserter(into.lines));
+            std::move(own.texts.begin(), own.texts.end(), std::back_inserter(into.texts));
             std::move(own.inserts.begin(), own.inserts.end(), std::back_inserter(into.inserts));
             return;
         }
@@ -496,36 +517,48 @@ private:
         i.style = part.style;
         i.style.layer = part.layer >= 0 ? part.layer : layer;
         i.place = part.place;
-        i.block = model_.addBlock(part.name, std::move(part.content));
+        i.block = part.block >= 0 ? part.block : model_.addBlock(part.name, std::move(part.content));
         into.inserts.push_back(std::move(i));
     }
 
     // --- What is drawn of one object ---
 
-    // True when that is all of it, and what it is made of is not looked at
-    bool fill(QObject *node, const Affine &place, ScenePart &part, std::vector<ScenePart> &inside,
+    // The type of Clayground it is, when that is all there is of it, and what it
+    // is drawn with is not looked at
+    const char *fill(QObject *node, const Affine &place, ScenePart &part, std::vector<ScenePart> &inside,
               Affine &childrenAt)
     {
-        if (isMade(node, "CadView3D"))
-            return fillFile(node, part);
-        if (isMade(node, "LineBatch3D"))
-            return fillLines(node->property("lines").toList(), part);
+        if (isMade(node, "CadView3D")) {
+            fillFile(node, part);
+            return "CadView3D";
+        }
+        if (isMade(node, "LineBatch3D")) {
+            fillLines(node, node->property("lines").toList(), part);
+            return "LineBatch3D";
+        }
         if (isMade(node, "BoxLine3D")) {
             QVariantMap line;
             line[QStringLiteral("points")] = node->property("positions");
             line[QStringLiteral("color")] = node->property("color");
             line[QStringLiteral("width")] = 1;
-            return fillLines({line}, part);
+            fillLines(node, {line}, part);
+            return "BoxLine3D";
         }
-        if (isMade(node, "LabelBatch3D"))
-            return fillLabels(node, part);
-        if (isMade(node, "Label3D"))
-            return fillLabel(node, part);
-        if (isMade(node, "PathLabel3D"))
-            return fillPathLabel(node, part);
+        if (isMade(node, "LabelBatch3D")) {
+            fillLabels(node, part);
+            return "LabelBatch3D";
+        }
+        if (isMade(node, "Label3D")) {
+            fillLabel(node, part);
+            return "Label3D";
+        }
+        if (isMade(node, "PathLabel3D")) {
+            fillPathLabel(node, part);
+            return "PathLabel3D";
+        }
         if (node->inherits("QQuick3DModel"))
             fillModel(node, place, part, inside, childrenAt);
-        return false;
+        return nullptr;
     }
 
     Vec3 point(const QVector3D &p) const
@@ -548,7 +581,7 @@ private:
         return out;
     }
 
-    bool fillLines(const QVariantList &lines, ScenePart &part)
+    void fillLines(QObject *node, const QVariantList &lines, ScenePart &part)
     {
         for (const QVariant &entry : lines) {
             const QVariantMap line = entry.toMap();
@@ -564,10 +597,11 @@ private:
                 out.points.insert(out.points.end(), {q.x, q.y, q.z});
             }
             out.closed = points.size() > 3 && points.front() == points.back();
-            if (points.size() > 1 && finite(out.points))
+            if (!finite(out.points))
+                leave(node, QStringLiteral("a line of it has a point that is no number"));
+            else if (points.size() > 1)
                 part.content.lines.push_back(std::move(out));
         }
-        return true;
     }
 
     static bool finite(const std::vector<double> &v)
@@ -577,33 +611,41 @@ private:
 
     // Labels lie on the ground, to be read from above: most turn to whoever
     // looks at them, which nothing does in a CAD file
-    void addText(ScenePart &part, const QString &text, const QVector3D &at, const QColor &color,
-                 double height)
+    OutText *addText(QObject *node, ScenePart &part, const QString &text, const QVector3D &at,
+                     const QColor &color, double height)
     {
         if (text.trimmed().isEmpty())
-            return;
+            return nullptr;
+        if (!std::isfinite(at.x()) || !std::isfinite(at.y()) || !std::isfinite(at.z())
+            || !std::isfinite(height)) {
+            leave(node, QStringLiteral("a label of it has a place or a size that is no number"));
+            return nullptr;
+        }
         OutText out;
         out.text = text;
         out.at = exactPoint(at);
         out.height = height * scale_;
         out.style.color = rgbOf(color);
         part.content.texts.push_back(std::move(out));
+        return &part.content.texts.back();
     }
 
-    bool fillLabels(QObject *node, ScenePart &part)
+    void fillLabels(QObject *node, ScenePart &part)
     {
         const bool inWorld = node->property("sizeMode").toInt() == 1;
         const auto labels = node->property("labels").toList();
+        // Those that setCurvedLabels() was given, letter by letter
+        if (labels.isEmpty() && node->property("glyphCount").toInt() > 0)
+            leave(node, QStringLiteral("labels whose letters follow a curve are not written"));
         for (const QVariant &entry : labels) {
             const QVariantMap l = entry.toMap();
             if (l.value(QStringLiteral("opacity"), 1).toDouble() <= 0)
                 continue;
-            addText(part, l.value(QStringLiteral("text")).toString(),
+            addText(node, part, l.value(QStringLiteral("text")).toString(),
                     l.value(QStringLiteral("position")).value<QVector3D>(),
                     l.value(QStringLiteral("color")).value<QColor>(),
                     inWorld ? l.value(QStringLiteral("size")).toDouble() * kCapital : 0);
         }
-        return true;
     }
 
     // Of a plate that is `height` high, with its text and room around it
@@ -614,29 +656,28 @@ private:
         return font > 0 ? height * kCapital * font / (1.2 * font + around) : height / 2;
     }
 
-    bool fillLabel(QObject *node, ScenePart &part)
+    void fillLabel(QObject *node, ScenePart &part)
     {
         const auto *style = node->property("labelStyle").value<QObject *>();
-        addText(part, node->property("text").toString(), {},
+        addText(node, part, node->property("text").toString(), {},
                 style ? style->property("textColor").value<QColor>() : QColor(Qt::white),
                 node->property("sizeMode").toInt() == 1
                     ? onPlate(node->property("worldHeight").toDouble(), style) : 0);
-        return true;
     }
 
     // A text that follows a line, at the places where its middle is
-    bool fillPathLabel(QObject *node, ScenePart &part)
+    void fillPathLabel(QObject *node, ScenePart &part)
     {
         auto *lines = node->property("lines").value<QObject *>();
         const QString text = node->property("text").toString().trimmed();
         if (!lines || text.isEmpty())
-            return true;
+            return;
         const QVariant line = node->property("lineId");
         QVariant total;
         QMetaObject::invokeMethod(lines, "pathLength", Q_RETURN_ARG(QVariant, total), Q_ARG(QVariant, line));
         const double length = total.toDouble(), step = node->property("repeatEvery").toDouble();
         if (!(length > 0))
-            return true;
+            return;
         const auto at = [&](double d) {
             QVariant p;
             QMetaObject::invokeMethod(lines, "positionAt", Q_RETURN_ARG(QVariant, p), Q_ARG(QVariant, line),
@@ -655,18 +696,23 @@ private:
                 along = -along;
             QVector3D middle = at(d);
             middle.setY(above);
-            addText(part, text, middle,
+            OutText *out = addText(node, part, text, middle,
                     style ? style->property("textColor").value<QColor>() : QColor(Qt::white),
                     onPlate(node->property("worldHeight").toDouble(), style));
-            OutText &out = part.content.texts.back();
+            if (!out)
+                return;
             const Vec3 right = point({along.x(), 0, along.z()});
             if (right.x != 0 || right.y != 0) {
-                out.right = right;
-                out.up = {-right.y, right.x, 0};
+                out->right = right;
+                out->up = {-right.y, right.x, 0};
             }
             d += step;
-        } while (step > 0 && d <= length && part.content.texts.size() < 10000);
-        return true;
+            if (part.content.texts.size() >= kMostLabels && step > 0 && d <= length) {
+                leave(node, QStringLiteral("its text is there more than %1 times: the rest is not written")
+                                .arg(kMostLabels));
+                return;
+            }
+        } while (step > 0 && d <= length);
     }
 
     // --- A Model ---
@@ -711,6 +757,8 @@ private:
             const bool own = m->inherits("QQuick3DCustomMaterial");
             p.byCorner = own ? !p.color.isValid() : m->property("vertexColorsEnabled").toBool();
             p.linear = !own;
+            if (const QVariant o = m->property("opacity"); o.isValid() && o.toDouble() <= 0)
+                p.color = QColor(0, 0, 0, 0);
             if (!p.color.isValid() && own)
                 p.color = declaredColor(m);
             if (!p.color.isValid())
@@ -775,8 +823,11 @@ private:
             leave(node, QStringLiteral("its material does not say which colour it has: it is written white"));
 
         OutContent content;
+        int bad = 0;
         for (size_t i = 0; i < shape->pieces.size(); ++i)
-            addPiece(*shape, shape->pieces[i], paints[std::min(i, paints.size() - 1)], content);
+            bad += addPiece(*shape, shape->pieces[i], paints[std::min(i, paints.size() - 1)], content);
+        if (bad > 0)
+            leave(node, QStringLiteral("triangles or lines of it have a corner that is no number, or not there"));
         if (content.empty()) {
             leave(node, QStringLiteral("its geometry has no triangles or lines"));
             return;
@@ -788,8 +839,10 @@ private:
         childrenAt = fillInstances(node, instances, place, std::move(content), part, inside);
     }
 
-    void addPiece(const Shape3d &shape, const Shape3d::Piece &piece, const Paint &paint, OutContent &into)
+    // Returns how many triangles or lines of it have no place
+    int addPiece(const Shape3d &shape, const Shape3d::Piece &piece, const Paint &paint, OutContent &into)
     {
+        int bad = 0;
         const size_t count = shape.positions.size();
         const size_t corners = shape.lines ? 2 : 3;
         const bool byCorner = paint.byCorner && !shape.colors.empty();
@@ -806,7 +859,11 @@ private:
                     good = std::isfinite(p.x()) && std::isfinite(p.y()) && std::isfinite(p.z());
                 }
             }
-            if (!good || (byCorner && shape.colors[f[0]].w() <= 0))
+            if (!good) {
+                ++bad;
+                continue;
+            }
+            if (byCorner && shape.colors[f[0]].w() <= 0)
                 continue;
             faces.push_back({byCorner ? cornerColor(paint, shape.colors[f[0]]) : rgbOf(paint.color), f});
         }
@@ -830,7 +887,7 @@ private:
                 const Vec3 a = point(shape.positions[f[0]]), b = point(shape.positions[f[1]]);
                 into.lines.push_back({{0, color, ColorFrom::Own}, {a.x, a.y, a.z, b.x, b.y, b.z}, false});
             }
-            return;
+            return bad;
         }
         const size_t first = into.meshes.size();
         into.meshes.resize(first + size_t(colors.size()));
@@ -843,6 +900,7 @@ private:
                 mesh.positions.insert(mesh.positions.end(), {p.x, p.y, p.z});
             }
         }
+        return bad;
     }
 
     // One shape in many places, each of which is a part in this one. They stand
@@ -867,6 +925,10 @@ private:
         count = int(std::min(qsizetype(count), table.size() / qsizetype(sizeof(Entry))));
         if (const int most = instances->instanceCountOverride(); most >= 0)
             count = std::min(count, most);
+        if (count > kMostInstances) {
+            leave(node, QStringLiteral("it has more than %1 instances").arg(kMostInstances));
+            return before;
+        }
         ScenePart one;
         one.name = QStringLiteral("%1 element").arg(nameOf(node));
         one.named = true;
@@ -874,6 +936,11 @@ private:
         one.style.from = ColorFrom::Layer;
         nameColor(one);
         const QColor own = one.style.from == ColorFrom::Own ? QColor::fromRgb(one.style.color) : QColor();
+        // Once, and not with every instance
+        one.block = model_.addBlock(one.name, std::move(one.content));
+        one.content = {};
+        inside.reserve(inside.size() + size_t(count));
+        int flat = 0;
         for (int i = 0; i < count; ++i) {
             const Entry entry = read<Entry>(table, qsizetype(i) * qsizetype(sizeof(Entry)));
             // Of light, as Qt draws it, and not as it was named
@@ -888,14 +955,18 @@ private:
                 for (int n = 0; n < 4; ++n)
                     at.m[k][n] = exact(rows[k][n]);
             p.place = turned(at) * before;
-            if (!(std::abs(p.place.determinant()) > 0))
+            if (!hasSize(p.place)) {
+                ++flat;
                 continue;
+            }
             if (own.isValid())
                 p.style.color = rgb(int(std::lround(own.red() * shown(c.redF()))),
                                     int(std::lround(own.green() * shown(c.greenF()))),
                                     int(std::lround(own.blue() * shown(c.blueF()))));
             inside.push_back(std::move(p));
         }
+        if (flat > 0)
+            leave(nameOf(node), typeOf(node), QStringLiteral("instances without a size in one direction"), flat);
         return before;
     }
 
@@ -904,24 +975,24 @@ private:
     // From the parts it was read into and not from the meshes of the view. Where
     // it stands follows from what CadView3D promises: the middle of the file
     // above its own zero point, and the lowest of it at a height of 0.
-    bool fillFile(QObject *view, ScenePart &part)
+    void fillFile(QObject *view, ScenePart &part)
     {
         part.file = true;
         part.loose = !part.named && part.layer < 0;
         auto *file = view->property("file").value<QObject *>();
         auto *source = qobject_cast<DrawingSource *>(file);
         if (!source)
-            return true;
+            return;
         const QString name = QFileInfo(file->property("source").toUrl().path()).fileName();
         const Drawing &drawing = source->drawing();
         if (drawing.placed.empty() && drawing.parts.empty()) {
             leave(name, QStringLiteral("CadFile"), QStringLiteral("nothing of it has been read"));
-            return true;
+            return;
         }
         const double unit = view->property("fileUnitsPerWorldUnit").toDouble();
         if (!(unit > 0)) {
             leave(name, QStringLiteral("CadFile"), QStringLiteral("its view has no scale"));
-            return true;
+            return;
         }
         const bool yUp = view->property("upAxis").toInt() == 1;
         const Vec3 size{drawing.extentsMax.x - drawing.extentsMin.x, drawing.extentsMax.y - drawing.extentsMin.y,
@@ -956,12 +1027,12 @@ private:
             leave(name, QStringLiteral("CadFile"),
                   QStringLiteral("not read from the file: %1").arg(what.join(QStringLiteral(", "))));
         }
-        return true;
     }
 
     OutModel &model_;
     SceneOptions options_;
     QList<NotWritten> &left_;
+    QHash<QString, qsizetype> leftIndex_;
     const QQmlEngine *engine_ = nullptr;
     double scale_ = 1;
     Affine up_, down_;

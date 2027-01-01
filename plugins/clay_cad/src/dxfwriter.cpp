@@ -11,6 +11,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <functional>
 #include <limits>
 #include <utility>
 
@@ -231,41 +232,6 @@ int OutModel::addBlock(const QString &name, OutContent &&content)
     return int(blocks_.size() - 1);
 }
 
-namespace {
-
-// Of a content with everything placed in it. A block comes after those in it.
-template<typename Own>
-qint64 total(const OutModel &model, qint64 perPlace, Own own)
-{
-    std::vector<qint64> of;
-    auto sum = [&](const OutContent &c) {
-        qint64 n = own(c);
-        for (const OutInsert &i : c.inserts)
-            n += perPlace + of[size_t(i.block)];
-        return n;
-    };
-    for (const OutBlock &b : model.blocks())
-        of.push_back(sum(b.content));
-    return sum(model.content);
-}
-
-} // namespace
-
-qint64 OutModel::partCount() const
-{
-    return total(*this, 1, [](const OutContent &) { return qint64(0); });
-}
-
-qint64 OutModel::triangleCount() const
-{
-    return total(*this, 0, [](const OutContent &c) {
-        qint64 n = 0;
-        for (const OutMesh &m : c.meshes)
-            n += qint64(m.indices.size() / 3);
-        return n;
-    });
-}
-
 // --- A drawing that was read ------------------------------------------------
 
 namespace {
@@ -367,6 +333,9 @@ private:
         insert.block = id;
         insert.attributes = kept.attributes;
         insert.place = kept.place;
+        // The reader has said so already
+        if (isFlat(insert.place))
+            return;
         for (auto &row : insert.place.m)
             row[3] *= scale_;
         insert.place = place * insert.place;
@@ -580,8 +549,11 @@ public:
     {
     }
 
-    QByteArray run()
+    QByteArray run(Written &written)
     {
+        for (const OutBlock &b : blocks_)
+            stored_ += trianglesIn(b.content);
+        stored_ += trianglesIn(content_);
         // What is skewed adds blocks at the end, whose own content is settled
         // when it is their turn
         settle(content_);
@@ -590,6 +562,20 @@ public:
             settle(c);
             blocks_[i].content = std::move(c);
         }
+        const ReadOptions most;
+        auto refuse = [&](const QString &what) {
+            written.error = QStringLiteral("this is too much for one file: %1").arg(what);
+            return QByteArray();
+        };
+        if (stored_ > kMostStored)
+            return refuse(QStringLiteral("more than %1 triangles to store").arg(kMostStored));
+        // Before it is written, which takes its time with very many
+        own_.resize(blocks_.size() + 1);
+        const Tally places = everything();
+        if (places.depth > most.maxDepth)
+            return refuse(QStringLiteral("things lie more than %1 deep in each other").arg(most.maxDepth));
+        if (places.parts > most.maxParts)
+            return refuse(QStringLiteral("more than %1 parts").arg(most.maxParts));
         measure();
         nameBlocks();
         for (const OutBlock &b : blocks_)
@@ -611,19 +597,64 @@ public:
         tables();
         blockSection();
         section("ENTITIES");
+        writing_ = &own_.back();
         content(content_, model_);
         g(0, "ENDSEC");
         objects();
         g(0, "EOF");
         const QByteArray body = std::exchange(out_, {});
         header();
+        const Tally all = everything();
+        if (all.triangles > most.maxTriangles)
+            return refuse(QStringLiteral("more than %1 triangles").arg(most.maxTriangles));
+        if (all.points > most.maxPoints)
+            return refuse(QStringLiteral("more than %1 corners and points of lines").arg(most.maxPoints));
+        written = {{}, sub(all_.hi, all_.lo), all.parts, all.triangles};
         return out_ + body;
     }
 
-    // Known once it has run
-    Vec3 size() const { return sub(all_.hi, all_.lo); }
-
 private:
+    static constexpr qint64 kMostStored = 5000000;
+
+    static qint64 trianglesIn(const OutContent &c)
+    {
+        qint64 n = 0;
+        for (const OutMesh &m : c.meshes)
+            n += qint64(m.indices.size() / 3);
+        return n;
+    }
+
+    // --- What is in the file ---
+
+    struct Tally
+    {
+        qint64 parts = 0, triangles = 0, points = 0;
+        int depth = 0;
+    };
+    // Of model space, with everything that is placed in it and in that
+    Tally everything() const
+    {
+        std::vector<Tally> of(blocks_.size());
+        std::vector<bool> known(blocks_.size(), false);
+        const std::function<Tally(const OutContent &, const Tally &)> sum =
+            [&](const OutContent &c, const Tally &own) {
+                Tally t = own;
+                for (const OutInsert &i : c.inserts) {
+                    const size_t b = size_t(i.block);
+                    if (!known[b]) {
+                        of[b] = sum(blocks_[b].content, own_[b]);
+                        known[b] = true;
+                    }
+                    t.parts += 1 + of[b].parts;
+                    t.triangles += of[b].triangles;
+                    t.points += of[b].points;
+                    t.depth = std::max(t.depth, of[b].depth + 1);
+                }
+                return t;
+            };
+        return sum(content_, own_.back());
+    }
+
     // --- Preparing ---
 
     void settle(OutContent &c)
@@ -650,6 +681,10 @@ private:
         const auto it = skewed_.constFind(key);
         if (it != skewed_.cend())
             return it.value();
+        // Counted before it is made, and no more made past the limit
+        stored_ += trianglesIn(blocks_[size_t(block)].content);
+        if (stored_ > kMostStored)
+            return block;
         const int id = int(blocks_.size());
         OutBlock own{blocks_[size_t(block)].name, mapped(blocks_[size_t(block)].content, by)};
         blocks_.push_back(std::move(own));
@@ -920,6 +955,7 @@ private:
         block(paper_, QStringLiteral("*Paper_Space"), 0, [] {});
         for (size_t i = 0; i < blocks_.size(); ++i)
             block(records_[i], names_[i], tags_[i].isEmpty() ? 0 : 2, [&] {
+                writing_ = &own_[i];
                 content(blocks_[i].content, records_[i]);
                 for (const QString &tag : tags_[i]) {
                     entity("ATTDEF", records_[i], {});
@@ -1000,6 +1036,9 @@ private:
     void write(const OutMesh &mesh, const QByteArray &owner)
     {
         const Faces f = facesOf(mesh);
+        for (const auto &face : f.faces)
+            writing_->triangles += face[3] == Faces::kNone ? 1 : 2;
+        writing_->points += qint64(f.corners.size() / 3);
         // A single face is no part when it stands by itself, a mesh is one
         if (f.faces.size() <= 2) {
             for (const auto &face : f.faces) {
@@ -1038,6 +1077,7 @@ private:
             --count;
         if (count < 2)
             return;
+        writing_->points += qint64(line.points.size() / 3);
         auto at = [&](size_t i) {
             return Vec3{line.points[i * 3], line.points[i * 3 + 1], line.points[i * 3 + 2]};
         };
@@ -1229,6 +1269,11 @@ private:
     }
 
     const OutModel &m_;
+    qint64 stored_ = 0;
+    // What each block has of its own, and last model space: counted as it is
+    // written, into the one that is
+    std::vector<Tally> own_;
+    Tally *writing_ = nullptr;
     std::vector<OutBlock> blocks_;
     OutContent content_;
     QHash<QByteArray, int> skewed_;
@@ -1249,13 +1294,10 @@ private:
 
 } // namespace
 
-QByteArray writeDxf(const OutModel &model, Vec3 *size)
+QByteArray writeDxf(const OutModel &model, Written *written)
 {
-    Writer writer(model);
-    const QByteArray dxf = writer.run();
-    if (size)
-        *size = writer.size();
-    return dxf;
+    Written unasked;
+    return Writer(model).run(written ? *written : unasked);
 }
 
 } // namespace Clayground::Cad

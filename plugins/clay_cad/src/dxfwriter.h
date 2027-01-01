@@ -99,10 +99,6 @@ public:
     const std::vector<Layer> &layers() const { return layers_; }
     const std::vector<OutBlock> &blocks() const { return blocks_; }
 
-    // How many parts a reader finds: every place of a block
-    qint64 partCount() const;
-    qint64 triangleCount() const;
-
 private:
     std::vector<Layer> layers_{{QStringLiteral("0")}};
     std::vector<bool> colored_{false};
@@ -121,9 +117,19 @@ void addDrawing(OutModel &model, OutContent &into, const Drawing &drawing, doubl
 
 // The file, as DXF 2013 and text. What no block can be placed as, because it
 // would be skewed, gets a block of its own with the skew in its shapes; what
-// has no size in some direction is left out. `size` gets that of the box around
-// everything.
-QByteArray writeDxf(const OutModel &model, Vec3 *size = nullptr);
+// no size in some direction is left out.
+//
+// Empty when it would be more than the reader takes (ReadOptions), or more than
+// five million triangles to store: a stretched group around many turned things
+// needs each of them anew. `written` says why, and else what is in the file.
+struct Written
+{
+    QString error;
+    Vec3 size;                  // of the box around everything
+    qint64 parts = 0;           // as the reader finds them: every place of a block
+    qint64 triangles = 0;
+};
+QByteArray writeDxf(const OutModel &model, Written *written = nullptr);
 
 // What a name of a block or a layer becomes: characters a CAD program does not
 // allow there are an underscore.
