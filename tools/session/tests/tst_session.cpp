@@ -92,6 +92,7 @@ private slots:
     void aModelThatIsTooLargeStaysAlone();
     void aModelThatIsStillReadFollows();
     void whyAModelIsMissingIsPlain();
+    void whyAModelIsMissingNamesNoFolder();
     void aCadFileIsKnownByHowItBegins_data();
     void aCadFileIsKnownByHowItBegins();
 
@@ -673,6 +674,29 @@ void TestSession::whyAModelIsMissingIsPlain()
         QVERIFY(!line.isEmpty() && line.size() <= 400);
         for (const QChar c : line)
             QVERIFY(c.isPrint());
+    }
+}
+
+// An error of this computer can say where a file is, and a converter anything
+void TestSession::whyAModelIsMissingNamesNoFolder()
+{
+    CadStore store;
+    store.keepFor(m_dir->filePath("games/room"));
+    const QString dxf = m_dir->filePath("private/plant.dxf"), dwg = m_dir->filePath("private/house.dwg");
+    for (const QString& path : {dxf, dwg}) {
+        store.ready(path, 0);
+        store.settled(path, 0, QStringLiteral("cannot open %1: no right to; %2/other; %3").arg(path, QDir::homePath(), m_dir->path()));
+    }
+    put("games/room/unopened.dwg", kDwg);
+    const auto all = store.kept({m_dir->filePath("games/room/unopened.dwg")});
+    QCOMPARE(all.size(), 3);
+    for (const auto& kept : all) {
+        QVERIFY(!kept.why.isEmpty());
+        QVERIFY2(!kept.why.contains(QDir::homePath()) && !kept.why.contains("private"), qPrintable(kept.why));
+        if (kept.label == "plant.dxf")
+            QVERIFY2(kept.why.startsWith("cannot open plant.dxf: no right to"), qPrintable(kept.why));
+        else if (kept.label == "house.dwg")
+            QCOMPARE(kept.why, QString("it could not be converted there"));
     }
 }
 

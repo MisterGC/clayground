@@ -31,6 +31,26 @@ QString hashed(const QString& text, int digits)
         text.normalized(QString::NormalizationForm_C).toUtf8(), QCryptographicHash::Sha256).toHex().left(digits));
 }
 
+// Why a file could not be read, for somebody else: without where it is on this
+// computer, and without what a converter has said, which can name anything
+QString forOthers(const QString& path, QString why)
+{
+    if (why.isEmpty())
+        return why;
+    if (isDwg(path))
+        return QStringLiteral("it could not be converted there");
+    const QFileInfo file(path);
+    for (const QString& place : {file.absolutePath(), file.canonicalPath(), QDir::homePath()}) {
+        // A root alone is a letter of other words
+        if (place.size() < 4)
+            continue;
+        why.replace(place + u'/', QString(), Qt::CaseInsensitive);
+        why.replace(QDir::toNativeSeparators(place + u'/'), QString(), Qt::CaseInsensitive);
+        why.replace(place, QStringLiteral("..."), Qt::CaseInsensitive);
+    }
+    return why;
+}
+
 struct Made
 {
     bool interrupted = false;
@@ -152,7 +172,7 @@ QList<CadStore::Kept> CadStore::kept(const QStringList& alsoThese)
         if (std::any_of(all.cbegin(), all.cend(), [&](const Used& u) { return u.path == path; }))
             continue;
         if (isDwg(path)) {
-            all << Used{path, 0, Failed, QStringLiteral("nobody has opened it here yet")};
+            all << Used{path, 0, Unopened, {}};
             continue;
         }
         prepare(path);
@@ -165,7 +185,9 @@ QList<CadStore::Kept> CadStore::kept(const QStringList& alsoThese)
         k.label = QFileInfo(used.path).fileName();
         k.file = keptAt(used.path, used.tolerance);
         k.waits = used.state == Reading;
-        k.why = k.waits ? QStringLiteral("it is still being read, and follows") : used.why;
+        k.why = k.waits ? QStringLiteral("it is still being read, and follows")
+            : used.state == Unopened ? QStringLiteral("nobody has opened it there yet")
+            : used.state == Failed ? forOthers(used.path, used.why) : QString();
         k.names = namesOf(used.path);
         k.tail = tail(used.tolerance);
         out << k;

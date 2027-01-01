@@ -57,7 +57,7 @@ public:
         QStringList names;      // what it goes by in the sandbox of the others,
         QString tail;           // and for a tolerance of its own this after that
         QString file;           // the one that is ready to draw
-        QString why;            // it cannot go, and why
+        QString why;            // it cannot go, and why, fit for the others
         bool waits = false;     // it will, later; then changed() comes
     };
     // What the scene has asked for, and these files too, which it may ask for when
@@ -78,7 +78,7 @@ signals:
     void changed();
 
 private:
-    enum State { Reading, There, Failed };
+    enum State { Reading, There, Failed, Unopened };
     struct Used
     {
         QString path;
