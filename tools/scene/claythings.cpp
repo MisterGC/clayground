@@ -351,10 +351,19 @@ QList<Met> Models::at(const QPointF& pixel)
     if (!std::exchange(m_gathered, true))
         // Gathered in JS: a list of objects from here is none of models for pickSubset,
         // which then finds nothing and does not complain. It warns of each entry that is
-        // no model. One without a material is there to be picked only.
+        // no model. One without a material is there to be picked only. Of what is drawn as
+        // instances it says the model that carries them, whose own place is nowhere near
+        // the one that was met, so that counts only for whoever marked it.
         m_context->setContextProperty(QStringLiteral("_clayModels"), evaluate(QStringLiteral(
             "(function(){"
             "var out = { all: [], drawn: new Map() };"
+            "function shows(c, opacity){"
+            "  for (var i = 0; i < c.materials.length; ++i) {"
+            "    var m = c.materials[i];"
+            "    if (m && opacity * (m.opacity === undefined ? 1 : m.opacity) >= 0.1) return true;"
+            "  }"
+            "  return false;"
+            "}"
             "function walk(n, opacity){"
             "  for (var i = 0; i < n.children.length && out.all.length < 20000; ++i) {"
             "    var c = n.children[i];"
@@ -362,12 +371,13 @@ QList<Met> Models::at(const QPointF& pixel)
             "    var o = opacity * (c.opacity === undefined ? 1 : c.opacity);"
             "    if (c.materials !== undefined && (!c.instancing || c.pickable)) {"
             "      out.all.push(c);"
-            "      out.drawn.set(c, o >= 0.1 && c.materials.length > 0);"
+            "      out.drawn.set(c, shows(c, o));"
             "    }"
             "    walk(c, o);"
             "  }"
             "}"
             "walk(scene, 1);"
+            "if (importScene) walk({ children: [importScene] }, 1);"
             "return out;})()")));
     const auto listOf = [](const QVariant& value) {
         return value.metaType() == QMetaType::fromType<QJSValue>() ? value.value<QJSValue>().toVariant().toList()

@@ -3,6 +3,7 @@
 #include "clayanchor.h"
 #include "clayinspect.h"
 #include "clayscenequery.h"
+#include "claythings.h"
 
 #include <QJSValue>
 #include <QJsonArray>
@@ -15,6 +16,7 @@
 #include <QQuickItem>
 #include <QVariant>
 #include <QVector3D>
+#include <algorithm>
 #include <cmath>
 
 namespace ClayScene {
@@ -188,54 +190,24 @@ QVariantList listOf(const QVariant& value)
                                                                : value.toList();
 }
 
-// What is met of all models, whether marked as pickable or not, as [model, place,
-// normal]. A model that was never drawn as a pickable one is hit at the box around
-// it, and Qt says no normal then. With `draw` those that are in the way are drawn
-// once as pickable ones, now, and after that Qt knows their surface for good.
-QVariantList metInSubset(QQmlContext* ctx, QQuickItem* view, const QPointF& inView, const std::function<void()>& draw)
+// What somebody means who points at this pixel: the nearest thing that is drawn
+// there, marked as pickable or not (#775). `pickable` is false by default, and nobody
+// marks their scenery for a question they have not asked yet.
+//
+// Of a model that was never drawn as a pickable one Qt knows only the box around it.
+// That may be in front where the model is not: around a hill, or around somebody who
+// stands in a room. So what is known by its surface comes first, then what is marked,
+// then any box. With `draw` the models that are in the way are drawn once as pickable
+// ones, now, and after that Qt knows their surface for good.
+std::optional<Met> meantAt(QQuickItem* view, const QPointF& inView, const std::function<void()>& draw)
 {
-    // The model list is gathered in JS, not handed over from C++: a
-    // QVariantList of bare QObject* does not convert to the QQuick3DModel*
-    // pickSubset wants, and it fails by returning nothing rather than by
-    // complaining. Non-models are filtered out here too - pickSubset warns
-    // once per stray entry, and an inspection facility must not add noise
-    // to the log it exists to report on.
-    QQmlExpression subset(ctx, view,
-        QStringLiteral(
-            "(function(){"
-            "var out = [];"
-            "function walk(n){"
-            "  if (!n || out.length > 4096) return;"
-            "  var c = n.children;"
-            "  for (var i = 0; i < c.length; ++i) {"
-            // Instanced geometry is excluded on purpose: pickSubset happily
-            // reports the carrier Model, whose own position is nowhere near
-            // the instance that was framed. That is a confidently wrong
-            // anchor, which is worse than none - `inspect` is how you ask a
-            // LineBatch3D or a VoxelMap what it holds.
-            "    if (c[i].pickable !== undefined && !c[i].instancing)"
-            "      out.push(c[i]);"
-            "    walk(c[i]);"
-            "  }"
-            "}"
-            "walk(scene);"
-            "if (!out.length) return [];"
-            "return pickSubset(%1,%2,out).map(function(r){"
-            "  return [r.objectHit, r.scenePosition, r.sceneNormal]; });})()")
-            .arg(inView.x()).arg(inView.y()));
-    const auto ask = [&] {
-        const QVariantList all = listOf(subset.evaluate());
-        return subset.hasError() ? QVariantList() : all;
-    };
-    QVariantList all = ask();
+    const auto* engine = qmlEngine(view);
+    QList<Met> all = metAt(view, inView, engine);
     if (draw) {
         QList<QPointer<QObject>> boxes;
-        for (const QVariant& one : std::as_const(all)) {
-            const QVariantList met = listOf(one);
-            auto* model = met.value(0).value<QObject*>();
-            if (model && !model->property("pickable").toBool() && met.value(2).value<QVector3D>().isNull())
-                boxes << model;
-        }
+        for (const Met& met : std::as_const(all))
+            if (met.normal.isNull() && !met.model->property("pickable").toBool())
+                boxes << met.model;
         if (!boxes.isEmpty()) {
             for (const auto& model : std::as_const(boxes))
                 model->setProperty("pickable", true);
@@ -243,10 +215,15 @@ QVariantList metInSubset(QQmlContext* ctx, QQuickItem* view, const QPointF& inVi
             for (const auto& model : std::as_const(boxes))
                 if (model)
                     model->setProperty("pickable", false);
-            all = ask();
+            all = metAt(view, inView, engine);
         }
     }
-    return listOf(all.value(0));
+    const auto rank = [](const Met& met) {
+        return met.drawn && !met.normal.isNull() ? 0 : met.model->property("pickable").toBool() ? 1 : 2;
+    };
+    const auto best = std::min_element(all.cbegin(), all.cend(),
+                                       [&](const Met& a, const Met& b) { return rank(a) < rank(b); });
+    return best == all.cend() ? std::nullopt : std::optional(*best);
 }
 
 // Where on a surface somebody points, and the way that faces
@@ -257,41 +234,24 @@ struct Spot
 };
 
 // The 3D half: pick through the View3D and report the node that was hit.
-// Instanced geometry is not pickable in Qt Quick 3D, so a LineBatch3D or a
-// VoxelMap answers "nothing" here - which is the honest answer, and why
+// Instanced geometry that is not marked as pickable answers "nothing" here, a
+// LineBatch3D or a VoxelMap for instance - which is the honest answer, and why
 // `inspect` exists for those.
 QJsonObject resolve3d(QQuickItem* root, QQuickItem* view, const QPointF& point,
                       std::optional<Spot>* spot, const std::function<void()>& draw)
 {
     const QPointF inView = view->mapFromItem(root, point);
-    auto* ctx = QQmlEngine::contextForObject(view);
-    if (!ctx)
-        return unresolved(QStringLiteral("the View3D has no QML context"), point);
+    auto* engine = qmlEngine(view);
+    if (!engine)
+        return unresolved(QStringLiteral("the View3D has no QML engine"), point);
 
-    // The picked object comes back as a QObject, not as JSON: that is what
-    // gives the anchor a type and a source file instead of only a name.
-    // With it comes where the ray met it, and the way the surface faces there.
-    QQmlExpression hitExpr(ctx, view,
-        QStringLiteral("(function(){var r = pick(%1,%2); return [r.objectHit, r.scenePosition, r.sceneNormal];})()")
-            .arg(inView.x()).arg(inView.y()));
-    QVariantList met = listOf(hitExpr.evaluate());
-    if (hitExpr.hasError())
-        return unresolved(hitExpr.error().toString(), point);
-    QObject* hit = met.value(0).value<QObject*>();
-
-    // Model::pickable is false by default, so plain pick() misses almost
-    // everything in an ordinary sandbox - nobody marks their scenery pickable
-    // for an annotation they have not made yet. pickSubset() ignores the flag,
-    // which is what makes anchoring work on a scene as it is written.
-    if (!hit) {
-        met = metInSubset(ctx, view, inView, draw);
-        hit = met.value(0).value<QObject*>();
-    }
+    std::optional<Met> met = meantAt(view, inView, draw);
     if (spot) {
-        // pick() does not know of Qt Quick items in the scene, and a sign before a
-        // wall is what they point at. pick() has gone through what is not marked as
-        // pickable; where it met nothing the nearest of all counts.
-        QQmlExpression item(ctx, view,
+        // The models are all that was asked about so far, and a sign before a wall is
+        // what they point at. Not in the view's context, where an id of the sandbox
+        // comes before what the view has.
+        QQmlContext own(engine->rootContext());
+        QQmlExpression item(&own, view,
             QStringLiteral("(function(){"
                            "var from = mapTo3DScene(Qt.vector3d(%1,%2,0));"
                            "var r = rayPick(from, mapTo3DScene(Qt.vector3d(%1,%2,1)).minus(from).normalized());"
@@ -300,21 +260,19 @@ QJsonObject resolve3d(QQuickItem* root, QQuickItem* view, const QPointF& point,
         const QVariantList onItem = listOf(item.evaluate());
         auto* found = onItem.value(0).value<QObject*>();
         // Not a board that another engine has put there, over the head of somebody
-        if (!item.hasError() && found && qmlEngine(found) == qmlEngine(view)
-            && (!hit || onItem.value(3).toDouble()
-                            < (met.value(1).value<QVector3D>() - onItem.value(4).value<QVector3D>()).length())) {
-            met = onItem;
-            hit = found;
-        }
+        if (!item.hasError() && found && qmlEngine(found) == engine
+            && (!met || onItem.value(3).toDouble() < (met->at - onItem.value(4).value<QVector3D>()).length()))
+            met = Met{found, onItem.value(1).value<QVector3D>(), onItem.value(2).value<QVector3D>(), true};
     }
 
-    if (!hit) {
+    if (!met) {
         return unresolved(
             QStringLiteral("nothing pickable at %1,%2 in the 3D view "
                            "(empty space, or instanced geometry, which Qt "
                            "Quick 3D cannot pick)")
                 .arg(point.x()).arg(point.y()), point);
     }
+    QObject* hit = met->model;
 
     // Up to something named, the same way the 2D side walks up: a Model deep
     // inside a component answers with the component's name when it has one.
@@ -347,7 +305,7 @@ QJsonObject resolve3d(QQuickItem* root, QQuickItem* view, const QPointF& point,
     anchor["world"] = QJsonArray{pos.x(), pos.y(), pos.z()};
     if (spot)
         // As long as the model's scale makes it
-        spot->emplace(Spot{met.value(1).value<QVector3D>(), met.value(2).value<QVector3D>().normalized()});
+        spot->emplace(Spot{met->at, met->normal.normalized()});
     return anchor;
 }
 
