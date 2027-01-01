@@ -59,7 +59,9 @@ Not shown, and counted by name instead (see [What comes in](#what-comes-in)):
 
 - texts, dimensions, hatches, splines, ellipses and points;
 - freeform faces of solid bodies, whose other faces show without them;
-- objects that only one CAD product understands (`ACAD_PROXY_ENTITY`);
+- objects that only one CAD product understands (`ACAD_PROXY_ENTITY`). In a file
+  that LibreDWG's `dwg2dxf` has converted, ordinary surfaces can be among them: see
+  [A DWG file in the Dojo](#a-dwg-file-in-the-dojo);
 - blocks whose content is in another file (external references);
 - everything in paper space, the file's layouts.
 
@@ -318,6 +320,11 @@ export CLAY_DWG_CONVERTER=dwg2dxf
   lost and what to do, where QML errors show: save the drawing as DXF 2013 or
   later in a CAD program and name that file instead. Blocks and meshes come
   through.
+- **Thin surfaces get lost as well.** LibreDWG 0.15 does not know the kind `SURFACE`
+  and writes each one as an `ACAD_PROXY_ENTITY`, which has no shape to read. They are
+  counted under that name in `unknownEntities`, and the Dojo's message about lost
+  bodies does not name them yet. The way out is the same: a DXF saved by the CAD
+  program.
 - **A large `.dwg`**, over a megabyte, is converted in the background, and
   `status` is `CadFile.Loading` until the DXF is read.
 - **A save** reloads the sandbox in the same loader process. A `.dwg` saved
