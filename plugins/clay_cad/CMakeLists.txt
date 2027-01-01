@@ -14,6 +14,8 @@ add_library(ClayCadModel STATIC
     src/drawing.h
     src/dxfreader.cpp
     src/dxfreader.h
+    src/dxfwriter.cpp
+    src/dxfwriter.h
     src/sab.cpp
     src/sab.h
     src/triangulation.cpp

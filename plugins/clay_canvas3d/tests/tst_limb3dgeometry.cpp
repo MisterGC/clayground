@@ -328,6 +328,20 @@ private slots:
         QCOMPARE(geometry.corners(), 3);
     }
 
+    // Nothing is drawn here, and it is made when a picture is
+    void isMadeWithoutAPictureOnRequest()
+    {
+        Limb3dGeometry geometry;
+        geometry.setPoints(trunk().points);
+        geometry.setRadii(trunk().radii);
+        QVERIFY(geometry.indexData().isEmpty());
+        QVERIFY(QMetaObject::invokeMethod(&geometry, "buildNow"));
+        QCOMPARE(geometry.indexData().size(), qsizetype(geometry.triangles()) * 3 * 4);
+        geometry.setCorners(8);
+        geometry.buildNow();
+        QCOMPARE(geometry.indexData().size(), qsizetype(geometry.triangles()) * 3 * 4);
+    }
+
     void saysWhatDoesNotFit()
     {
         Limb3dGeometry geometry;

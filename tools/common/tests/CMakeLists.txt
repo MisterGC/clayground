@@ -29,8 +29,8 @@ target_link_libraries(tst_shaderbaker PRIVATE
 add_test(NAME shaderbaker_unit COMMAND tst_shaderbaker)
 set_tests_properties(shaderbaker_unit PROPERTIES LABELS "dojo;unit")
 
-# The DWG converter without waiting (#855); it starts this test's own program
-# as the converter.
+# The DWG converter without waiting (#855), and the one the other way round
+# (#857); both start this test's own program as the converter.
 add_executable(tst_dwgconverter tst_dwgconverter.cpp)
 set_target_properties(tst_dwgconverter PROPERTIES AUTOMOC ON)
 target_link_libraries(tst_dwgconverter PRIVATE

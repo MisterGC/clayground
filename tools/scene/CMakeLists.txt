@@ -15,6 +15,8 @@ add_library (${PROJECT_NAME} STATIC
     clayanchor.h
     clayannotations.cpp
     clayannotations.h
+    claycadsave.cpp
+    claycadsave.h
     clayinspect.cpp
     clayinspect.h
     claysandboxname.cpp

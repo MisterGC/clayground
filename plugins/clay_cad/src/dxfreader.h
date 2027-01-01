@@ -19,6 +19,11 @@ namespace Clayground::Cad {
 ReadResult readDxf(const QByteArray &content, const ReadOptions &options = {});
 ReadResult readDxfFile(const QString &path, const ReadOptions &options = {});
 
+// What dxfwriter.h marks the record of a block with that could not have the name
+// of its object, as another one has it: the application of its extended data,
+// where the name follows as text. The reader calls the block by that name.
+constexpr const char *kNameTag = "CLAYGROUND_NAME";
+
 // The colour of an AutoCAD Colour Index (1..255). Index 7 is white, the
 // colour AutoCAD draws it in on a dark background.
 Rgb aciColor(int index);

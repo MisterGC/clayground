@@ -17,10 +17,10 @@
 // A CAD file read into the model of drawing.h, for QML (#663). It reports
 // what the file holds and hands its shapes over as packed buffers; drawing
 // them is the business of a view, which is why this type needs no Qt Quick.
-class CadFile : public QObject, public QQmlParserStatus
+class CadFile : public QObject, public QQmlParserStatus, public Clayground::Cad::DrawingSource
 {
     Q_OBJECT
-    Q_INTERFACES(QQmlParserStatus)
+    Q_INTERFACES(QQmlParserStatus Clayground::Cad::DrawingSource)
     QML_ELEMENT
 
     Q_PROPERTY(QUrl source READ source WRITE setSource NOTIFY sourceChanged)
@@ -83,7 +83,7 @@ public:
     Q_INVOKABLE QVariantMap triangles(const QString &layer = QString()) const;
 
     // For a view written in C++: the whole model
-    const Clayground::Cad::Drawing &drawing() const { return drawing_; }
+    const Clayground::Cad::Drawing &drawing() const override { return drawing_; }
 
     void classBegin() override {}
     void componentComplete() override;

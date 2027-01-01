@@ -3,17 +3,23 @@
 // ClayDwgConverter without waiting (#855): convertLater() gives its result
 // from the event loop, runs the program once for a file asked for twice, and
 // once more when the file was saved meanwhile. The converter is this test
-// itself: started with "-o <out> <in>" it takes its time and copies.
+// itself: started with "-o <out> <in>" it takes its time and copies. So is
+// the one of ClayDwgWriter (#857), which gets a "-y" before that.
 
 #include <claydwgconverter.h>
+#include <claydwgwriter.h>
 
 #include <QCoreApplication>
+#include <QDir>
 #include <QElapsedTimer>
 #include <QFile>
 #include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QTest>
 #include <QThread>
+
+#include <memory>
+#include <optional>
 
 class TstDwgConverter : public QObject
 {
@@ -26,8 +32,12 @@ private slots:
     void saved_meanwhile_is_converted_again();
     void says_why_not();
     void gone_while_it_runs();
+    void writes_a_dwg();
+    void keeps_the_old_dwg_when_it_fails();
+    void writes_none_without_a_converter();
 
 private:
+    QString written(ClayDwgWriter& writer, const QString& to);
     bool write(const QByteArray& content, int secondsLater = 0);
     QByteArray read(const QString& path) const;
     QString command() const
@@ -143,10 +153,66 @@ void TstDwgConverter::gone_while_it_runs()
     QCOMPARE(finished.count(), 0);
 }
 
+// What the writer says of it: nothing when it is there
+QString TstDwgConverter::written(ClayDwgWriter& writer, const QString& to)
+{
+    // Kept by what is called back, which may come after the wait has ended
+    auto said = std::make_shared<std::optional<QString>>();
+    writer.write(dwg_, to, [said](const QString& why) { *said = why; });
+    return QTest::qWaitFor([&] { return said->has_value(); }, 20000) ? **said
+                                                                     : QStringLiteral("nothing came back");
+}
+
+void TstDwgConverter::writes_a_dwg()
+{
+    ClayDwgWriter writer(command());
+    const QString to = dir_->filePath(QStringLiteral("Haus am See.dwg"));
+    QCOMPARE(written(writer, to), QString());
+    QCOMPARE(read(to), QByteArray("first"));
+    QVERIFY(write("second"));
+    QCOMPARE(written(writer, to), QString());
+    QCOMPARE(read(to), QByteArray("second"));
+    QCOMPARE(QDir(dir_->path()).entryList(QDir::Files).size(), 2);
+
+    // The same with the arguments named
+    ClayDwgWriter own(command() + QStringLiteral(" -o {out} {in}"));
+    QCOMPARE(written(own, dir_->filePath(QStringLiteral("own.dwg"))), QString());
+}
+
+void TstDwgConverter::keeps_the_old_dwg_when_it_fails()
+{
+    ClayDwgWriter writer(command());
+    const QString to = dir_->filePath(QStringLiteral("to.dwg"));
+    QCOMPARE(written(writer, to), QString());
+    QVERIFY(write("FAIL"));
+    const QString why = written(writer, to);
+    QVERIFY2(why.contains(QLatin1String("exit code 3")) && why.contains(QLatin1String("no drawing")),
+             qPrintable(why));
+    QCOMPARE(read(to), QByteArray("first"));
+    QCOMPARE(QDir(dir_->path()).entryList(QDir::Files).size(), 2);
+}
+
+void TstDwgConverter::writes_none_without_a_converter()
+{
+    const QString to = dir_->filePath(QStringLiteral("to.dwg"));
+    const QList<QPair<QString, QString>> wrong{
+        {QString(), QStringLiteral("none is set")},
+        {QStringLiteral("./dxf2dwg"), QStringLiteral("relative path")},
+        {QStringLiteral("no-such-converter-at-all"), QStringLiteral("not on the PATH")},
+        {command() + QStringLiteral(" \"--to={out}\" {in}"), QStringLiteral("only as an argument of its own")}};
+    for (const auto& [setting, part] : wrong) {
+        ClayDwgWriter writer(setting);
+        const QString why = written(writer, to);
+        QVERIFY2(why.contains(part) && why.contains(QLatin1String("CLAY_DWG_WRITER")), qPrintable(why));
+    }
+    QVERIFY(!QFile::exists(to));
+}
+
 int main(int argc, char** argv)
 {
     QCoreApplication app(argc, argv);
-    const QStringList args = app.arguments();
+    QStringList args = app.arguments();
+    args.removeOne(QStringLiteral("-y"));
     if (args.size() == 4 && args[1] == QLatin1String("-o")) {
         QFile in(args[3]);
         if (!in.open(QIODevice::ReadOnly))

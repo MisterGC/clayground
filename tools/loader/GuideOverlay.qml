@@ -64,6 +64,11 @@ Rectangle {
             keys: "Ctrl+T"
             descr: "Toggle trace recording"
         }
+
+        ShortcutDescr {
+            keys: "Ctrl+E"
+            descr: "Save the 3D scene as a CAD file"
+        }
         
         ShortcutDescr {
             visible: ClayLiveLoader.talkKey !== ""
