@@ -333,6 +333,18 @@ With a Mac, a Quest 3 and a phone, in some ten minutes:
 When it says that no direct connection comes about, note which networks they were. That is the case
 [a relay server](#a-relay-server) is for.
 
+To see where it stops, let both sides write down what the network library does:
+
+```bash
+CLAY_NETWORK_LOG=1 ./build/bin/claydojo --share --internet --sbx examples/xr-hall/Sandbox.qml 2>&1 | tee dojo.log
+tools/quest-run/quest-run xr_live -- --network-log 2>&1 | tee quest.log
+```
+
+In `quest.log`, `Message type: "CANDIDATE"` is an address of the other one that arrived, and
+`Changed ICE state to` says how the search for a way went on. Without these options nothing of it is
+written. Both files hold your addresses and the keys of this connection: read them before you give
+them to anybody.
+
 ## What you see of each other
 
 - Somebody in a headset is a head and two hands that move as theirs do.

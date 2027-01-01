@@ -16,6 +16,7 @@
 // answers with EXPIRE, at once and not after the 5 s a real one waits.
 
 #include "claynetwork_native.h"
+#include "testcertificate.h"
 #include "trustedcertificate.h"
 #ifdef Q_OS_WIN
 #include "failingwindowscall.h"
@@ -47,86 +48,6 @@
 #include <thread>
 
 namespace {
-
-// A certificate and its key
-struct Identity {
-    std::shared_ptr<EVP_PKEY> key;
-    std::shared_ptr<X509> cert;
-
-    std::string certPem() const
-    {
-        return pem([this](BIO *b) { PEM_write_bio_X509(b, cert.get()); });
-    }
-    std::string keyPem() const
-    {
-        return pem([this](BIO *b) {
-            PEM_write_bio_PrivateKey(b, key.get(), nullptr, nullptr, 0, nullptr, nullptr);
-        });
-    }
-
-private:
-    template <typename Write> static std::string pem(Write write)
-    {
-        BIO *bio = BIO_new(BIO_s_mem());
-        write(bio);
-        char *data = nullptr;
-        const long len = BIO_get_mem_data(bio, &data);
-        std::string out(data, static_cast<size_t>(len));
-        BIO_free(bio);
-        return out;
-    }
-};
-
-// A certificate is valid now, was until an hour ago, or will be from tomorrow on
-enum class Validity { Now, Over, NotYet };
-
-struct CertificateOptions {
-    const char *subject = "localhost";
-    const char *names = nullptr;       // the hosts it is for
-    const Identity *issuer = nullptr;  // none: it signs itself
-    bool authority = false;
-    Validity validity = Validity::Now;
-};
-
-Identity makeCertificate(const CertificateOptions &opt)
-{
-    Identity id;
-    id.key.reset(EVP_RSA_gen(2048), EVP_PKEY_free);
-    id.cert.reset(X509_new(), X509_free);
-    X509 *cert = id.cert.get();
-    X509_set_version(cert, 2);
-    uint32_t serial = 0;
-    RAND_bytes(reinterpret_cast<unsigned char *>(&serial), sizeof(serial));
-    ASN1_INTEGER_set_uint64(X509_get_serialNumber(cert), serial);
-    const long end = opt.validity == Validity::Over     ? -3600
-                     : opt.validity == Validity::NotYet ? 3600 * 49
-                                                        : 3600 * 24;
-    X509_gmtime_adj(X509_getm_notBefore(cert), end - 3600 * 25);
-    X509_gmtime_adj(X509_getm_notAfter(cert), end);
-    X509_set_pubkey(cert, id.key.get());
-    // A name of its own: OpenSSL 4 hands the certificate's subject name out
-    // read-only (#527)
-    X509_NAME *name = X509_NAME_new();
-    X509_NAME_add_entry_by_txt(name, "CN", MBSTRING_ASC,
-                               reinterpret_cast<const unsigned char *>(opt.subject), -1, -1, 0);
-    X509_set_subject_name(cert, name);
-    X509_set_issuer_name(cert, opt.issuer ? X509_get_subject_name(opt.issuer->cert.get()) : name);
-    X509_NAME_free(name);
-    X509V3_CTX ctx;
-    X509V3_set_ctx_nodb(&ctx);
-    X509V3_set_ctx(&ctx, opt.issuer ? opt.issuer->cert.get() : cert, cert, nullptr, nullptr, 0);
-    const auto extend = [&](int nid, const char *value) {
-        X509_EXTENSION *ext = X509V3_EXT_nconf_nid(nullptr, &ctx, nid, value);
-        X509_add_ext(cert, ext, -1);
-        X509_EXTENSION_free(ext);
-    };
-    if (opt.names)
-        extend(NID_subject_alt_name, opt.names);
-    if (opt.authority)
-        extend(NID_basic_constraints, "critical,CA:TRUE");
-    X509_sign(cert, opt.issuer ? opt.issuer->key.get() : id.key.get(), EVP_sha256());
-    return id;
-}
 
 class FakePeerJSServer
 {
@@ -632,6 +553,44 @@ private slots:
         QCOMPARE(errors.count(), 1);
     }
 
+    // The library's own lines name addresses and keys, so they are in the log
+    // of a program only when it was started for that (#869)
+    void theLibraryIsSilentUnlessAsked()
+    {
+        QVERIFY(!qEnvironmentVariableIsSet("CLAY_NETWORK_LOG"));
+        static std::atomic<int> lines{0};
+        lines = 0;
+        static QtMessageHandler before;
+        before = qInstallMessageHandler([](QtMsgType type, const QMessageLogContext &at, const QString &text) {
+            if (text.startsWith(QLatin1String("RTC ")))
+                ++lines;
+            else
+                before(type, at, text);
+        });
+        const auto quiet = qScopeGuard([]() {
+            qunsetenv("CLAY_NETWORK_LOG");
+            rtc::InitLogger(rtc::LogLevel::None);
+            qInstallMessageHandler(before);
+        });
+        FakePeerJSServer server(FakePeerJSServer::Options{});
+        const auto host = [&server]() {
+            ClayNetwork net;
+            net.setSignalingUrl(server.url());
+            QSignalSpy created(&net, &ClayNetwork::roomCreated);
+            net.createRoom();
+            return created.wait(10000);
+        };
+
+        QVERIFY(host());
+        QCOMPARE(lines.load(), 0);
+        qputenv("CLAY_NETWORK_LOG", "0");
+        QVERIFY(host());
+        QCOMPARE(lines.load(), 0);
+        qputenv("CLAY_NETWORK_LOG", "1");
+        QVERIFY(host());
+        QVERIFY(lines > 0);
+    }
+
     // Windows names no reason for some failures; that is no certificate it
     // trusts (#860)
     void aCheckWithoutResultRefusesTheServer_data()
@@ -875,6 +834,59 @@ private slots:
 
         QTest::qWait(1000);
         QCOMPARE(lost.count(), 0);
+    }
+
+    // The public PeerJS server passes a message on only under the connection id
+    // of an offer between the two. The host's candidates had another one, so a
+    // joiner never got any (#869). On one computer they connect all the same,
+    // as the host tries the joiner's; so what passes is counted.
+    void whatTheHostSaysBelongsToTheOffer()
+    {
+        // Before the server, whose threads use them until it is gone
+        std::mutex mutex;
+        QStringList offers;
+        int answers = 0, hostsCandidates = 0, joinersCandidates = 0;
+        QStringList strays;
+        QString code;
+        FakePeerJSServer server(FakePeerJSServer::Options{});
+        server.passes = [&](const QJsonObject &message) {
+            std::lock_guard<std::mutex> lock(mutex);
+            const QString type = message["type"].toString();
+            const QString id = message["payload"].toObject()["connectionId"].toString();
+            if (type == "OFFER") {
+                offers << id;
+                return true;
+            }
+            if (!offers.contains(id)) {
+                strays << type + " under " + id;
+                return false;
+            }
+            const bool fromHost = message["src"].toString() == code;
+            if (type == "ANSWER")
+                ++answers;
+            else if (type == "CANDIDATE")
+                ++(fromHost ? hostsCandidates : joinersCandidates);
+            return true;
+        };
+        ClayNetwork host;
+        host.setSignalingUrl(server.url());
+        QSignalSpy created(&host, &ClayNetwork::roomCreated);
+        host.createRoom();
+        QVERIFY(created.wait(10000));
+        {
+            std::lock_guard<std::mutex> lock(mutex);
+            code = host.networkId();
+        }
+        ClayNetwork joiner;
+        joiner.setSignalingUrl(server.url());
+        joiner.joinRoom(code);
+        QTRY_VERIFY_WITH_TIMEOUT(joiner.connected(), 20000);
+
+        std::lock_guard<std::mutex> lock(mutex);
+        QCOMPARE(strays, QStringList());
+        QCOMPARE(answers, 1);
+        QVERIFY(hostsCandidates > 0);
+        QVERIFY(joinersCandidates > 0);
     }
 
     // A host under a code of the app's choice (#796), and how the connection

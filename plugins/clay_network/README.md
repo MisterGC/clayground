@@ -304,6 +304,11 @@ This adds:
 - **Phase reporting**: `diagnosticMessage` announces "signaling", "ice" and "datachannel" as they happen
 - **ICE candidate reporting**: Shows which candidate types were discovered (host/srflx/relay)
 
+What libdatachannel itself does, step by step, is in the log of a desktop or
+mobile app that is started with `CLAY_NETWORK_LOG=1` in its environment. The
+lines name the addresses and the keys of each connection, and nothing else
+turns them on.
+
 Always available, verbose or not: `connectionPhase`, `phaseTiming`, `latency`
 (updated every 2 s via ping/pong), `peerStats` (latency, message and byte
 counts, the state channel and what it reports of itself) and `syncStats`

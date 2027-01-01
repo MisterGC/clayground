@@ -34,7 +34,11 @@ public:
 
     void sendOffer(const QString &targetId, const QString &sdp);
     void sendAnswer(const QString &targetId, const QString &sdp, const QString &connectionId);
-    void sendCandidate(const QString &targetId, const QString &candidate, const QString &mid);
+    // With the connectionId of the offer, as an answer has it: the public
+    // PeerJS server passes on no candidate under another one (#869). Empty for
+    // whoever made the offer.
+    void sendCandidate(const QString &targetId, const QString &candidate, const QString &mid,
+                       const QString &connectionId = QString());
     void sendReject(const QString &targetId, const QString &connectionId);
 
 signals:

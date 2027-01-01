@@ -209,6 +209,7 @@ find_package(OpenSSL REQUIRED)
 
 add_executable(tst_cloud_signaling
     tst_cloud_signaling.cpp
+    testcertificate.h
     trustedcertificate.cpp
     trustedcertificate.h
     ${CMAKE_CURRENT_SOURCE_DIR}/../claynetwork_native.cpp
@@ -245,6 +246,38 @@ add_test(NAME network_cloud_signaling COMMAND tst_cloud_signaling)
 set_tests_properties(network_cloud_signaling PROPERTIES
     LABELS "network;integration"
     TIMEOUT 300
+)
+
+# What a signaling server sends in one go, in every way TLS and TCP can cut it,
+# also after a silence (#869): against OpenSSL here, and against Mbed TLS with
+# -DCLAY_NETWORK_MBEDTLS=ON. A joiner that hangs ends it after 60 s.
+add_executable(tst_signaling_burst
+    tst_signaling_burst.cpp
+    testcertificate.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/../signaling_peerjs.cpp
+)
+
+set_target_properties(tst_signaling_burst PROPERTIES AUTOMOC ON)
+
+target_include_directories(tst_signaling_burst PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/..)
+
+target_link_libraries(tst_signaling_burst PRIVATE
+    Qt6::Core
+    Qt6::Network
+    Qt6::Test
+    LibDataChannel::LibDataChannel
+    OpenSSL::SSL
+    OpenSSL::Crypto
+)
+
+if(CLAY_NETWORK_MBEDTLS)
+    target_compile_definitions(tst_signaling_burst PRIVATE CLAY_NETWORK_MBEDTLS)
+endif()
+
+add_test(NAME network_signaling_burst COMMAND tst_signaling_burst)
+set_tests_properties(network_signaling_burst PROPERTIES
+    LABELS "network;integration"
+    TIMEOUT 120
 )
 
 # LAN signaling (#321): a taken id is refused, closed sockets are dropped

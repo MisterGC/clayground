@@ -47,6 +47,10 @@ public:
     // Whether it was told eight digits of this in a row
     bool knows(const QString& code) const;
 
+    // How many addresses it dropped because they belong to no offer, as the
+    // public one does without a word (#869)
+    int strays() const { return m_strays; }
+
     // Before a message goes on: false holds it back
     std::function<bool(QJsonObject&)> cheat = [](QJsonObject&) { return true; };
     // To the one it is for, also one that was held back; false when they are
@@ -62,6 +66,8 @@ private:
     quint16 m_port = 0;
     QHash<QString, QWebSocket*> m_clients;
     QSet<QString> m_taken;
+    QSet<QString> m_offers;
     QByteArray m_heard;
     int m_asked = 0;
+    int m_strays = 0;
 };

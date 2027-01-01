@@ -333,7 +333,7 @@ private:
     struct Link {
         QString peer;           // its key in peers_
         QString address;        // of the other end, at the signaling server
-        QString connectionId;   // PeerJS connection ID (for ANSWER matching)
+        QString connectionId;   // of the joiner's offer, on a host; else empty
     };
     using LinkPtr = std::shared_ptr<Link>;
 
