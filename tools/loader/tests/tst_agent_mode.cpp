@@ -194,6 +194,7 @@ private slots:
     void oneAfterTheOther_data();
     void oneAfterTheOther();
     void aLastShortWordIsShownAsWell();
+    void itsArmIsNotOutForWhatComesNext();
     void aStoppedAnswerAndANewQuestion();
     void aSaveLeavesItWhereItIs();
     void withoutTheServiceNobodyStandsThere();
@@ -1846,6 +1847,49 @@ void TestAgentMode::aLastShortWordIsShownAsWell()
     QTRY_COMPARE_WITH_TIMEOUT(step(), "points", 6000);
     QCOMPARE(pointsTo(), QVector3D(300, 0, -200));
     QTRY_COMPARE_WITH_TIMEOUT(step(), "", 5000);
+}
+
+// The place stays for some seconds after a short word, and the arm must not (#859)
+void TestAgentMode::itsArmIsNotOutForWhatComesNext()
+{
+    startIn3D();
+    const auto step = [&] { return figure()->character()->property("step").toString(); };
+    const auto staysDown = [&](int ms) {
+        return !QTest::qWaitFor([&] { return step() == "turns" || step() == "points"; }, ms);
+    };
+    holdAndLetGo();
+    QTRY_COMPARE(m_agent->heardOf("ask").size(), 1);
+    m_speech->toneMs = 200;
+    m_agent->sentence("[[door]] There.");
+    QTRY_COMPARE_WITH_TIMEOUT(step(), "points", 6000);
+    QElapsedTimer out;
+    out.start();
+    // Another sentence about nothing: it lowers its arm in the middle of it
+    m_speech->toneMs = 5000;
+    m_agent->sentence("It is a fine day.");
+    QTRY_VERIFY(figure()->speaks());
+    QTRY_VERIFY_WITH_TIMEOUT(step() != "points", 4000);
+    QVERIFY2(out.elapsed() < 3500, qPrintable(QString::number(out.elapsed())));
+    QTRY_COMPARE(step(), "");
+    QVERIFY(figure()->speaks());
+    QVERIFY(staysDown(1500));
+
+    // A new question: at once, and the answer to it does not take it up again
+    m_speech->toneMs = 200;
+    holdAndLetGo();
+    QTRY_COMPARE(m_agent->heardOf("ask").size(), 2);
+    m_agent->sentence("[[door]] There.");
+    QTRY_COMPARE_WITH_TIMEOUT(step(), "points", 6000);
+    press(TalkKey::kKey);
+    QCOMPARE(step(), "");
+    QVERIFY(staysDown(400));
+    release(TalkKey::kKey);
+    QTRY_COMPARE(m_agent->heardOf("ask").size(), 3);
+    QVERIFY(!figure()->pointsTo().canConvert<QVector3D>());
+    m_speech->toneMs = 2500;
+    m_agent->sentence("It is a fine day.");
+    QTRY_VERIFY(figure()->speaks());
+    QVERIFY(staysDown(2500));
 }
 
 void TestAgentMode::aStoppedAnswerAndANewQuestion()

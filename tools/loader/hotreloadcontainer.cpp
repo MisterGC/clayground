@@ -6,7 +6,7 @@
 #include <QQmlContext>
 #include <QQmlError>
 #include <QDebug>
-#include <QTimer>
+#include <QEvent>
 #include <QDir>
 #include <QCoreApplication>
 #include <QSequentialAnimationGroup>
@@ -66,6 +66,12 @@ private:
     QStringList m_dirs;
     int m_serial;
 };
+
+QEvent::Type finishLoadEvent()
+{
+    static const int type = QEvent::registerEventType();
+    return QEvent::Type(type);
+}
 
 bool needsReloadUrls()
 {
@@ -387,7 +393,19 @@ void HotReloadContainer::scheduleLoadCompletion()
     // statusChanged: on failure that would delete the sender mid-emission,
     // and on success it would run the outgoing engine's destructors nested
     // in the incoming engine's component creation.
-    QTimer::singleShot(0, this, &HotReloadContainer::finishLoad);
+    // Before everything the candidate has put off until after its load - a
+    // Qt.callLater(), a timer that runs at once, an asynchronous Loader: run
+    // beside the scene that goes, whose mistake it was could not be told, and the
+    // agent heard of none (#859).
+    QCoreApplication::postEvent(this, new QEvent(finishLoadEvent()), Qt::HighEventPriority);
+}
+
+bool HotReloadContainer::event(QEvent* event)
+{
+    if (event->type() != finishLoadEvent())
+        return QWidget::event(event);
+    finishLoad();
+    return true;
 }
 
 void HotReloadContainer::finishLoad()
