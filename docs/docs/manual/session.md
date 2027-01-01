@@ -12,10 +12,11 @@ they leave.
 
 > **Status.** A Quest 3 has joined a session of a Mac over the Wi-Fi, and the
 > shared pointer and shared notes worked. Two computers have not been tried yet. Over the
-> internet a Quest 3 on a phone's hotspot has joined a Mac in a home network, directly and without a
-> relay: 168 ms there and back, and a save showed after about two seconds. That was for a minute and
-> a half. A longer stay and a hotspot that drops out have not been tried, and a relay server only on
-> the same Mac.
+> internet two people with a Quest 3 each, in two different networks, joined a scene shared from a Mac.
+> Both were connected directly, saw the same room, and had the part an agent built there. Before that,
+> one Quest 3 on a phone's hotspot was in for a minute and a half: 168 ms there and back, and a save
+> showed after about two seconds. A network that was made to drop out has not been tried, and a relay
+> server only on the same Mac.
 
 ## Start
 
