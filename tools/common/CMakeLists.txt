@@ -8,6 +8,7 @@ set(CMAKE_AUTOMOC ON)
 add_library (${PROJECT_NAME} STATIC
     clayconvertercommand.cpp
     claydwgconverter.cpp
+    claydwgwriter.cpp
     clayfilesysobserver.cpp
     claylifeline.cpp
     clayshaderbaker.cpp
