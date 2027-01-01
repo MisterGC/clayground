@@ -95,6 +95,7 @@ private:
     void tell(const QString& result);
     void tellLater();
     void forget();
+    void refuse(const SceneMistake& mistake);
     void add(QList<SceneMistake>& to, const SceneMistake& mistake);
     // Why the scene there is now does not show in the headset; empty when it does
     QString headsetSays() const;
@@ -114,8 +115,12 @@ private:
     QList<SceneMistake> m_refused;      // of the last save, when it did not load
     QList<SceneMistake> m_beforeLoad;   // all that was known when the last load began
     QDateTime m_loadBegan;
+    // By when a message was logged it is told whose it is: one of Qt's loading thread
+    // comes later than that (#859)
     qint64 m_readFrom = 0;              // the candidate was read from here to there
     qint64 m_readTo = 0;
+    qint64 m_shownFrom = 0;             // the scene that is there, since here
+    bool m_readFailed = false;          // and what was read last did not load
     QString m_headsetBeforeLoad;        // as m_beforeLoad, of what the headset said
 
     Step m_step = Idle;

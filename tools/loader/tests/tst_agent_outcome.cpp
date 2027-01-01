@@ -84,6 +84,8 @@ private slots:
     void aSceneThatIsNeverQuiet();
     void aFolderWithASpace();
     void whatQtSaysWhileItReads();
+    void whatQtSaysOfOneThatDoesNotLoad();
+    void whatQtSaysOfTheSceneBefore();
     void severalChangesHaveOneOutcome();
     void aNewFileHidesNothing_data();
     void aNewFileHidesNothing();
@@ -498,6 +500,42 @@ void TestAgentOutcome::whatQtSaysWhileItReads()
     QVERIFY2(mistakesOf(one).size() == 1, QJsonDocument(one).toJson());
     COMPARE_MISTAKE(mistakesOf(one)[0], "Sandbox.qml", 5, "used before its declaration");
     QVERIFY(!mistakesOf(one)[0].contains("old"));
+}
+
+// It comes when the load has ended already, and is no mistake of the scene that goes on
+void TestAgentOutcome::whatQtSaysOfOneThatDoesNotLoad()
+{
+    write("Wheel.qml", "import QtQuick\nItem {\n    function go2() { console.log(a); let a = 0 }\n}\n");
+    write("Bad.qml", "import QtQuick\nItem {\n    Teapot {}\n}\n");
+    start(scene(""));
+    change("Sandbox.qml", scene("Wheel {}\nBad {}"));
+    auto one = next();
+    QCOMPARE(one["result"], QJsonValue("failed"));
+    int told = 0;
+    auto mistakes = mistakesOf(one);
+    for (const auto& each : mistakes)
+        told += each["file"].toString() == "Wheel.qml" && each["line"].toInt() == 3
+                && each["text"].toString().contains("used before its declaration") && !each.contains("old");
+    QVERIFY2(told == 1, QJsonDocument(one).toJson());
+
+    change("Sandbox.qml", scene("\n"));
+    one = next();
+    QCOMPARE(one["result"], QJsonValue("loaded"));
+    QVERIFY2(mistakesOf(one).isEmpty(), QJsonDocument(one).toJson());
+}
+
+// Logged while it was there, and here when the next one is
+void TestAgentOutcome::whatQtSaysOfTheSceneBefore()
+{
+    start(scene("    function make() { Qt.createQmlObject("
+                "\"import QtQuick; Item { function f() { console.log(a); let a = 1 } }\", root) }\n"
+                "    Timer { interval: 1; running: true; repeat: true; onTriggered: root.make() }\n"
+                "    Component.onDestruction: make()"));
+    QTest::qWait(300);
+    change("Sandbox.qml", scene("    property int repaired: 1"));
+    const auto one = next();
+    QCOMPARE(one["result"], QJsonValue("loaded"));
+    QVERIFY2(mistakesOf(one).isEmpty(), QJsonDocument(one).toJson());
 }
 
 void TestAgentOutcome::severalChangesHaveOneOutcome()

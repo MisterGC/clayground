@@ -212,6 +212,7 @@ void AgentOutcomes::forget()
     m_headsetBeforeLoad.clear();
     m_follows = false;
     // The first load is made in place of the scene, and not beside it
+    m_readFrom = loggedNow();
     m_hears = Candidate;
 }
 
@@ -250,12 +251,26 @@ void AgentOutcomes::changed(const QString& id, const QString& path)
 void AgentOutcomes::hear(const QString& text, const QString& category, const QString& file, int line, qint64 loggedAt)
 {
     // Qt reads files on a thread of its own, and what it says there comes a moment
-    // after the scene was read
-    const bool late = m_hears == Nobody && loggedAt >= m_readFrom && loggedAt <= m_readTo;
-    if ((m_hears == Nobody && !late) || !SceneMistake::isOne(text, category, file))
+    // after the scene was read, or after it is there or has failed (#859)
+    const bool read = loggedAt >= m_readFrom && (m_hears == Candidate || loggedAt <= m_readTo);
+    // Else it is of the scene that is there, or the last of the one before
+    if ((!read && (m_hears != Shown || loggedAt < m_shownFrom)) || !SceneMistake::isOne(text, category, file))
         return;
     const auto mistake = SceneMistake::read(folder(), text, file, line);
-    add(late || m_hears == Candidate ? m_candidate : m_shown, mistake);
+    if (read && m_hears != Shown)
+        add(m_candidate, mistake);
+    else if (read && m_readFailed)
+        refuse(mistake);
+    else
+        add(m_shown, mistake);
+}
+
+// The same was logged, perhaps with a broken name of the file
+void AgentOutcomes::refuse(const SceneMistake& mistake)
+{
+    if (std::none_of(m_refused.cbegin(), m_refused.cend(),
+                     [&](const auto& known) { return known.line == mistake.line && known.about == mistake.about; }))
+        add(m_refused, mistake);
 }
 
 void AgentOutcomes::add(QList<SceneMistake>& to, const SceneMistake& mistake)
@@ -305,6 +320,11 @@ void AgentOutcomes::onShown()
 {
     m_shown = std::exchange(m_candidate, {});
     m_refused.clear();
+    m_shownFrom = loggedNow();
+    // The first load has no candidateRead()
+    if (m_hears == Candidate)
+        m_readTo = m_shownFrom;
+    m_readFailed = false;
     m_hears = Shown;
 }
 
@@ -316,16 +336,16 @@ void AgentOutcomes::onLoaded()
 
 void AgentOutcomes::onFailed(const QStringList& errors)
 {
+    if (m_hears == Candidate)
+        m_readTo = loggedNow();
+    m_readFailed = true;
     m_refused.clear();
     m_hears = Nobody;
     for (const QString& error : errors)
         add(m_refused, SceneMistake::read(folder(), error));
-    // The same was logged, perhaps with a broken name of the file
     const auto logged = std::exchange(m_candidate, {});
     for (const SceneMistake& one : logged)
-        if (std::none_of(m_refused.cbegin(), m_refused.cend(),
-                         [&](const auto& known) { return known.line == one.line && known.about == one.about; }))
-            add(m_refused, one);
+        refuse(one);
     m_hears = Shown;
     if (m_step != Loading)
         return;
