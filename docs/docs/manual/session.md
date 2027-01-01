@@ -214,6 +214,10 @@ export CLAY_SESSION_MEETING=wss://meet.example.org/peerjs
 export CLAY_SESSION_STUN=stun:meet.example.org:3478
 ```
 
+A `wss` server needs a certificate that each of your devices trusts, and the Dojo says so when it
+refuses one. The `verifySignalingCertificate` its message names is for apps of your own: a session
+has no such switch.
+
 `CLAY_SESSION_STUN` is the server that tells a device its address, and `none` asks nobody: that
 works only when one of you can be reached without. The headset's app is given both when you start it
 from the computer, each time:
