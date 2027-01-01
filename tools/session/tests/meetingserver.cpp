@@ -114,6 +114,14 @@ void MeetingServer::route(const QString& from, const QString& text)
     if (message["type"].toString() == QLatin1String("HEARTBEAT"))
         return;
     message["src"] = from;
+    const QString id = message["payload"].toObject()["connectionId"].toString();
+    const QString type = message["type"].toString();
+    if (type == QLatin1String("OFFER"))
+        m_offers.insert(id);
+    if (type == QLatin1String("CANDIDATE") && !m_offers.contains(id)) {
+        ++m_strays;
+        return;
+    }
     if (!cheat(message))
         return;
     if (pass(message))
