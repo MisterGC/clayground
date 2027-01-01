@@ -1,6 +1,8 @@
 // (c) Clayground Contributors - MIT License, see "LICENSE" file
 #include "cadmeshgeometry.h"
 
+#include <QMutex>
+#include <QThreadPool>
 #include <QtMath>
 
 #include <algorithm>
@@ -42,7 +44,16 @@ const float *srgbToLinear()
     return table.data();
 }
 
+// Up to this many triangles a mesh is built at once, in a few milliseconds
+constexpr qsizetype kAtOnce = 20000;
+
 } // namespace
+
+struct CadMeshGeometry::Job
+{
+    QMutex mutex;
+    CadMeshGeometry *receiver = nullptr;
+};
 
 CadMeshData buildCadMesh(const QByteArray &positions, const QByteArray &indices,
                          const QByteArray &colors, double creaseAngle)
@@ -357,6 +368,14 @@ void CadMeshGeometry::setCreaseAngle(double angle)
 */
 
 /*!
+    \qmlproperty bool CadMeshGeometry::building
+    \brief Whether a mesh is being built in the background.
+
+    A mesh of more than 20,000 triangles is, and the scene goes on meanwhile
+    with the one that was there before.
+*/
+
+/*!
     \qmlmethod void CadMeshGeometry::setTriangles(ArrayBuffer positions, ArrayBuffer indices, ArrayBuffer colors)
     \brief Builds the geometry from the buffers of CadFile::triangles().
 
@@ -382,9 +401,59 @@ void CadMeshGeometry::clear()
     setTriangles({}, {}, {});
 }
 
+CadMeshGeometry::~CadMeshGeometry()
+{
+    leaveJob();
+}
+
+void CadMeshGeometry::leaveJob()
+{
+    if (!job_)
+        return;
+    QMutexLocker lock(&job_->mutex);
+    job_->receiver = nullptr;
+    lock.unlock();
+    job_.reset();
+}
+
 void CadMeshGeometry::rebuild()
 {
-    const CadMeshData mesh = buildCadMesh(positions_, indices_, colors_, creaseAngle_);
+    const bool before = building();
+    leaveJob();
+#if QT_CONFIG(thread)
+    if (indices_.size() / qsizetype(3 * sizeof(quint32)) > kAtOnce) {
+        auto job = std::make_shared<Job>();
+        job->receiver = this;
+        job_ = job;
+        QThreadPool::globalInstance()->start(
+            [job, positions = positions_, indices = indices_, colors = colors_,
+             angle = creaseAngle_] {
+                auto mesh = std::make_shared<CadMeshData>(
+                    buildCadMesh(positions, indices, colors, angle));
+                QMutexLocker lock(&job->mutex);
+                CadMeshGeometry *geometry = job->receiver;
+                if (!geometry)
+                    return;
+                QMetaObject::invokeMethod(geometry, [geometry, job, mesh] {
+                    if (geometry->job_ != job)
+                        return;
+                    geometry->leaveJob();
+                    geometry->show(*mesh);
+                    emit geometry->buildingChanged();
+                }, Qt::QueuedConnection);
+            });
+        if (!before)
+            emit buildingChanged();
+        return;
+    }
+#endif
+    show(buildCadMesh(positions_, indices_, colors_, creaseAngle_));
+    if (before)
+        emit buildingChanged();
+}
+
+void CadMeshGeometry::show(const CadMeshData &mesh)
+{
     QQuick3DGeometry::clear();
     setPrimitiveType(PrimitiveType::Triangles);
     setStride(CadMeshData::kStride);

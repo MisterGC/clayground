@@ -41,20 +41,141 @@ Shown:
 
 - meshes - `MESH`, `3DFACE`, polyface and polygon meshes - as solid, lit
   shapes in the colour of their layer or their own;
+- solid bodies - `3DSOLID` and its relatives `BODY`, `REGION` and the
+  surfaces - with their flat, round, conical, ring-shaped and spherical
+  faces, holes and cut-outs included;
+- blocks wherever they are placed: inside each other, turned, scaled,
+  mirrored and in rows, with the colours they take from their place;
 - line work - `LINE`, `LWPOLYLINE` and `POLYLINE` with their arc segments,
   `ARC`, `CIRCLE` - as lines of one width, broken into straight pieces;
 - every layer, which QML can switch on and off.
 
 Not shown, and counted by name instead (see [What comes in](#what-comes-in)):
 
-- texts, blocks and their inserts, dimensions, hatches, splines, ellipses
-  and 3D solids;
+- texts, dimensions, hatches, splines, ellipses and points;
+- freeform faces of solid bodies, whose other faces show without them;
+- objects that only one CAD product understands (`ACAD_PROXY_ENTITY`);
+- blocks whose content is in another file (external references);
 - everything in paper space, the file's layouts.
 
 Not taken from the file: line types (dashes) and line weights - every line
-is drawn the same width - and materials and textures. A DWG file is shown
+is drawn the same width -, materials and textures, and the colours of single
+faces of a solid body, which takes the colour of the whole. A DWG file is shown
 only in the Dojo, through a converter you install (see
 [A DWG file in the Dojo](#a-dwg-file-in-the-dojo)).
+
+## A detailed model from a CAD program
+
+A plant, a machine or a building from a CAD program is mostly made of two
+things: parts that are drawn once and placed many times (blocks), and exact
+solid bodies, such as a pipe or a flange. Both show, when the file is saved
+like this:
+
+- **As DXF, version 2013 or later.** In *Save as*, choose a DXF type with
+  2013 or 2018 in its name. An older DXF holds solid bodies in another form,
+  which is not read; the log then says to save it as 2013 or later.
+- **As text, not binary.** That is what CAD programs do unless you ask for a
+  binary DXF.
+- **With everything in the one file.** Content that lies in another file is
+  not read. Bind external references into the drawing first.
+- **From the CAD program itself, not from a converter,** when the model has
+  solid bodies. LibreDWG's `dwg2dxf` writes them without their shape: see
+  [A DWG file in the Dojo](#a-dwg-file-in-the-dojo).
+
+There is no need to explode blocks or to turn bodies into meshes before.
+
+Solid bodies were tried with files that scripts write. Nobody has reported on
+one saved by a CAD program yet.
+
+### The right size
+
+A file says in its header which unit its numbers are in, and the view draws it
+at real size from that. Some files name no unit: `unit` is then
+`"unitless"`, and the view takes one unit for a metre, so a building drawn in
+millimetres is a thousand times too large. Say what a unit is:
+
+```qml
+CadView3D {
+    file: CadFile { source: "plant.dxf" }
+    fileUnitsPerWorldUnit: 1000     // the file is in millimetres
+}
+```
+
+A door is an easy check: it is about 2 m high, so beside a figure of 1.8 m it
+has to be a little taller.
+
+### Parts
+
+Every block where it is placed is a part, and so is a solid body or a mesh that
+stands by itself. `parts(name)` gives those with a name, `part(index)` one of
+them, from 0 to `partCount - 1`:
+
+```qml
+CadFile {
+    source: "plant.dxf"
+    onStatusChanged: {
+        if (status !== CadFile.Ready)
+            return
+        for (const p of parts("Valve"))
+            console.log(p.attributes.TAG, "on", p.layer, "at", p.position)
+    }
+}
+```
+
+| A part has | |
+|---|---|
+| `name` | the name of its block. A solid body or a mesh has none in a DXF and is called by its type, such as `3DSOLID` |
+| `layer`, `color` | what it is placed on and with |
+| `attributes` | what the block was filled in with, by tag: `{"TAG": "P-101"}` |
+| `position`, `center`, `size` | where its zero point stands, and the box around it, relative to `origin` like the shapes |
+| `parent` | the number of the part it lies in, or -1 |
+| `complete`, `missing` | whether all of it was read, and what was not: `{"freeform faces": 2}` |
+| `type`, `handle`, `index` | the entity type, its number in the file, and its number among the parts |
+
+A block that was changed where it is placed - a longer door of the same door
+block - goes by the name of the original. A file of thousands of parts makes a
+long list: ask `parts()` for a name rather than for all.
+
+### What is missing
+
+Nothing is left out silently. `unknownEntities` and `warnings` count what was
+not read, and `incompletePartCount` says how many parts lack something. A mesh
+or a line that is damaged marks its part too, as `{"damaged MESH": 1}`. A
+point is counted and does not make a part incomplete, as it has no shape one
+could miss. A body that is damaged costs that body, and a block that contains
+itself is placed once and not again inside itself.
+
+To find out why faces of a solid body are missing, start the program with
+`QT_LOGGING_RULES="clay.cad.faces.debug=true"`. Each missing face then gives a
+line with its kind of surface, the number of its edges and the check that
+failed, and nothing of the file's names or places.
+
+### Large files
+
+A file of up to a megabyte is there at once. A larger one is read in the
+background: `status` is `CadFile.Loading`, `progress` rises from 0 to 1, and
+the scene goes on meanwhile.
+
+```qml
+Text {
+    visible: plant.status === CadFile.Loading
+    text: "Reading the plant: " + Math.round(plant.progress * 100) + " %"
+}
+```
+
+A file that asks for more than a computer can hold ends with
+`CadFile.Error` and an `errorString` that says which limit it met: more than a
+gigabyte or 100 million values, 20 million triangles, 20 million corners of
+meshes and points of lines, a million parts, or blocks more than 64 deep
+inside each other. A few lines can ask for that, as blocks within blocks
+multiply.
+
+To try a large model without having one, `plugins/clay_cad/tests/data/make_plant.py`
+writes a made-up plant of tanks, pumps, valves and pipes:
+
+```bash
+python3 plugins/clay_cad/tests/data/make_plant.py full plant.dxf    # 1.2 million triangles, 6,000 parts
+```
 
 ## Reading a file
 
@@ -89,8 +210,9 @@ Item {
   switches it on, and how many triangles and lines were read on it.
 
 The file is read when the component is complete and again when `source` or
-`tolerance` changes, or when `reload()` is called. Reading takes place at
-once: `status` is `CadFile.Ready` or `CadFile.Error` right after.
+`tolerance` changes, or when `reload()` is called. For a file of up to a
+megabyte `status` is `CadFile.Ready` or `CadFile.Error` right after; a larger
+one is `CadFile.Loading` first (see [Large files](#large-files)).
 
 ## A DWG file in the Dojo
 
@@ -132,6 +254,13 @@ export CLAY_DWG_CONVERTER=dwg2dxf
   is converted again when the `.dwg`'s modification time changes - saved
   again, or an older copy put back - and not on a reload that changed
   nothing.
+- **Solid bodies get lost.** LibreDWG 0.15 writes a solid body into the DXF
+  without its shape, so there is nothing to show. The Dojo says how many were
+  lost and what to do, where QML errors show: save the drawing as DXF 2013 or
+  later in a CAD program and name that file instead. Blocks and meshes come
+  through.
+- **A large `.dwg`**, over a megabyte, is converted in the background, and
+  `status` is `CadFile.Loading` until the DXF is read.
 - **A save** reloads the sandbox in the same loader process. A `.dwg` saved
   the way CAD programs do, as a new file moved over the old one, is followed
   as well as one written in place. A `.dwg` that is not there yet when the
@@ -186,6 +315,14 @@ fast but is right only for a convex face; the file's warnings count such
 faces. A `MESH` with a subdivision level above 0 is read at level 0, and the
 file's warnings say so.
 
+The round faces of a solid body are cut into flat pieces that follow
+`tolerance` too. Each edge is cut once for both faces beside it, so a body
+whose faces are all read has no gaps. At 0 a pipe gets 23 sides, which makes it
+about 1 % thinner than it is; set a tolerance, 0.1 for a file in millimetres
+say, where you look closely or measure. A body that would get more than two
+million triangles that way is read at 1 % of each radius instead, and the
+warnings count it.
+
 Line work comes in broken into straight pieces: `LINE`, `LWPOLYLINE` and
 `POLYLINE` with their arc segments, `ARC` and `CIRCLE`. `tolerance` is the
 largest distance, in file units, between a curve and its pieces; at 0, the
@@ -193,17 +330,22 @@ default, it is 1 % of each curve's radius, so a circle becomes 23 pieces
 whatever its size.
 
 Every shape carries its layer and its colour. A shape coloured "by layer"
-gets its layer's colour; a true colour wins over a colour number.
+gets its layer's colour; a true colour wins over a colour number. In a block,
+what is drawn on layer 0 is on the layer the block is placed on, and what is
+coloured "by block" takes the colour of the place. What is placed on a frozen
+layer belongs to that layer, so the layer hides all of it.
 
 Nothing is left out without being counted. Entity types the reader does not
 read are counted by name in `unknownEntities`, such as
-`{"TEXT": 12, "INSERT": 3}`; texts, blocks, dimensions, hatches, splines,
-ellipses and 3D solids are among them today. Entities in paper space (the
+`{"TEXT": 12, "HATCH": 3}`; texts, dimensions, hatches, splines and ellipses
+are among them today. An `INSERT` is counted when the file does not hold its
+block. What a block holds counts once, however often it is placed, and not at
+all when it is never placed. Entities in paper space (the
 file's layouts) are not read either, and `warnings` counts them. Both go to
 the log as one line when the file is read:
 
 ```
-clay.cad: CadFile: plan.dxf - not read: INSERT 3, TEXT 12; entities in paper space, not read: 4
+clay.cad: CadFile: plan.dxf - not read: HATCH 3, TEXT 12; entities in paper space, not read: 4
 ```
 
 ## Coordinates
@@ -303,7 +445,8 @@ out of the picture. Any other camera keeps the direction it looks in and
 backs off from the file's centre. The camera's near and far planes are
 widened when the file would not fit between them. `ready()` is the signal to
 frame on: it comes when the view has been built from a file that was read,
-the first time and after every new read.
+the first time and after every new read. Layers of more than 20,000 triangles
+are built in the background, and the signal waits for the last of them.
 
 ### How it is drawn
 
