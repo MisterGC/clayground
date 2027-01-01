@@ -72,6 +72,7 @@ Windows every program a sandbox starts ends with the Dojo as well.
 | `Ctrl+L` | Toggle logging overlay |
 | `Ctrl+F` | [Flag a moment]({{ site.baseurl }}/docs/manual/inspector/#ctrlf--flag-a-moment) — screenshot + annotation |
 | `Ctrl+T` | [Toggle trace]({{ site.baseurl }}/docs/manual/inspector/#ctrlt--toggle-trace) recording |
+| `Ctrl+E` | [Save the 3D scene as a CAD file]({{ site.baseurl }}/docs/manual/save-as-cad/) |
 | `Ctrl+P` | In a session, switch your [pointer]({{ site.baseurl }}/docs/manual/session/#showing-what-you-mean) on and off |
 | `Ctrl+N` | In a session, switch [leaving notes]({{ site.baseurl }}/docs/manual/session/#leaving-notes-for-each-other) on and off |
 | Hold `Option` (`Alt`) | With `--agent`, [ask the agent]({{ site.baseurl }}/docs/manual/agent/#asking) something; a tap stops its answer |

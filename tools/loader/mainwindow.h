@@ -1,8 +1,11 @@
 // (c) Clayground Contributors - MIT License, see "LICENSE" file
 #pragma once
 
+#include <QJsonObject>
 #include <QMainWindow>
 #include <QUrl>
+#include <QVariantMap>
+#include <functional>
 
 class HotReloadContainer;
 class AgentMode;
@@ -57,6 +60,8 @@ private slots:
     void onFlagConfirmed(const QString& annotation);
     void onFlagCancelled();
     void restartSandbox(int index);
+    // The scene as a CAD file (#857), to where a dialog is told
+    void askWhereToSaveCad();
     void saveWindowGeometry();
     void restoreWindowGeometry();
 
@@ -67,6 +72,12 @@ private:
     void startSession();
     void startAgent();
     void showSandboxName();
+    // `file` is a .dxf or a .dwg, with its whole path. `done` gets what
+    // CadWriter.save() returns, for a .dwg once the converter has ended.
+    void saveCad(const QString& file, const QString& part, const QString& view, const QVariantMap& options,
+                 const std::function<void(const QVariantMap&)>& done);
+    QJsonObject saveCadFor(const QJsonObject& request);
+    void say(const QString& line);
     void showAltMessage();
 
 private:
@@ -88,6 +99,8 @@ private:
     QQuickWidget* m_annotationOverlay = nullptr;
 
     QLabel* m_traceIndicator = nullptr;
+    // One line over the scene, for a while
+    QLabel* m_said = nullptr;
     // Tab, live only while the surface is up - a sandbox that uses Tab keeps
     // it the rest of the time.
     QShortcut* m_panelShortcut = nullptr;

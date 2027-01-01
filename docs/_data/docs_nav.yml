@@ -37,6 +37,8 @@
       url: /docs/manual/building-a-lab/
     - title: CAD Files
       url: /docs/manual/cad-files/
+    - title: Saving a Scene as a CAD File
+      url: /docs/manual/save-as-cad/
     - title: Working on a Scene Together
       url: /docs/manual/session/
     - title: Talking to an Agent
