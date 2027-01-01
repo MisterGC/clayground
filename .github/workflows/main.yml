@@ -234,6 +234,9 @@ jobs:
         # On Windows a Qt test without a console writes its log to the
         # debugger: a red one said nothing about why
         QT_FORCE_STDERR_LOGGING: 1
+        # Lets network_cloud_signaling put certificates of its own into the
+        # machine's root store on Windows, for as long as each test runs (#344)
+        CLAY_TEST_MACHINE_CERT_STORE: 1
 
     # A passing test prints nothing above, so whether a lab's records were
     # regenerated or NOT RUN was nowhere in the log; ctest keeps every test's
