@@ -18,9 +18,10 @@ if (NOT (EMSCRIPTEN OR IOS))
     add_subdirectory (topdown)
 endif()
 
-# A room, a CAD file, a meeting, a hall and a voice for a VR headset; there only
-# where Clayground.Xr is (#672, #674, #702, #736, #760)
+# A room, a CAD file, a plant, a meeting, a hall and a voice for a VR headset;
+# there only where Clayground.Xr is (#672, #674, #856, #702, #736, #760)
 if (TARGET ClayXr)
+    add_subdirectory (cad-plant)
     add_subdirectory (xr-cad)
     add_subdirectory (xr-hall)
     if (TARGET ClayNetwork)

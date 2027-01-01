@@ -180,6 +180,8 @@ set_target_properties(tst_loader_session PROPERTIES AUTOMOC ON AUTORCC ON)
 target_compile_definitions(tst_loader_session PRIVATE
     LOADER_BIN="$<TARGET_FILE:clayliveloader>"
     HALL_DIR="${CMAKE_SOURCE_DIR}/examples/xr-hall"
+    PLANT_DIR="${CMAKE_SOURCE_DIR}/examples/cad-plant"
+    CAD_DATA_DIR="${CMAKE_SOURCE_DIR}/plugins/clay_cad/tests/data"
     ROOM_DIR="${CMAKE_SOURCE_DIR}/examples/empty-room"
     CLAY_LOADER_VERSION="${CLAYGROUND_PROJECT_VERSION}"
 )
@@ -209,7 +211,7 @@ add_test(NAME loader_session COMMAND tst_loader_session)
 # session tests read what the other processes log, which on Windows goes to the
 # debugger when there is no console, hence QT_FORCE_STDERR_LOGGING
 set_tests_properties(loader_session PROPERTIES
-    LABELS "network;integration;plugins/clay_network;examples/empty-room"
+    LABELS "network;integration;plugins/clay_network;plugins/clay_cad;plugins/clay_cad3d;examples/empty-room;examples/cad-plant"
     ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software;CLAY_SOUND_MUTE=1;QT_DISABLE_SHADER_DISK_CACHE=1;QT_FORCE_STDERR_LOGGING=1"
     PROCESSORS 3
     TIMEOUT 360
@@ -231,7 +233,11 @@ if(TARGET claysession_meeting)
     add_test(NAME loader_session_internet_notes COMMAND tst_loader_session
         notesGoBothWays theLaterOfTwoChangesWins whoComesLaterGetsTheNotes aNoteThatIsWrittenOutlivesTheConnection
         whoProvesNothingHasNoNotes theNotesAreThoseOfTheSharedSandbox aSceneHasNoMoreNotesThanItMay)
+    # And a large CAD file, which comes ready to draw (#856)
+    add_test(NAME loader_session_internet_cad COMMAND tst_loader_session
+        aWholePlant smallCadFilesAreAsTheyWere aModelThatIsTooLargeIsSaidToBoth)
     set_tests_properties(loader_session_internet loader_session_internet_people loader_session_internet_notes
+                         loader_session_internet_cad
                          loader_session_internet_relay loader_session_internet_away PROPERTIES
         LABELS "network;integration;plugins/clay_network;tools/session"
         ENVIRONMENT "CLAY_SESSION_TEST_OVER=internet;QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software;CLAY_SOUND_MUTE=1;QT_DISABLE_SHADER_DISK_CACHE=1;QT_FORCE_STDERR_LOGGING=1"
@@ -240,7 +246,7 @@ if(TARGET claysession_meeting)
     )
 endif()
 # The others are in the picture, with the platform's own graphics
-add_test(NAME loader_session_drawn COMMAND tst_loader_session theOtherIsDrawn aWholeBuilding
+add_test(NAME loader_session_drawn COMMAND tst_loader_session theOtherIsDrawn aWholeBuilding aWholePlant
     aBeamFromAHeadset aBeamFromAWindow aNoteByMouseAndKeyboard)
 set_tests_properties(loader_session_drawn PROPERTIES
     LABELS "network;integration;render;plugins/clay_network;examples/xr-hall"
