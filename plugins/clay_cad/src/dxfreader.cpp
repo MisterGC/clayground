@@ -262,10 +262,16 @@ struct RawPolyline
     bool closed = false;
 };
 
+struct Block;
+
 // A block placed somewhere
 struct Insert
 {
     QString name;
+    // Looked up once, however often this stands in a block that is placed:
+    // the block, if the file holds it, and the name its parts go by
+    Block *block = nullptr;
+    QString shown;
     QString handle;
     Shape shape;
     Affine place;               // turns, scales and moves, without the base point
@@ -293,6 +299,8 @@ struct Block
     bool read = false;
     bool placing = false;           // it is being placed right now
     Content content;
+    // What a part of this block lacks: one list for all of its places
+    QMap<QString, int> missed;
     // Its shapes are kept relative to their middle, and the first of them
     // in the drawing, as they are and mirrored
     Vec3 middle;
@@ -344,7 +352,6 @@ private:
     void readBodyData(size_t b, size_t e);
     void readEntities(size_t b, size_t e);
     void readUsedBlocks();
-    Block *blockOf(const Insert &insert);
     void placeAll();
     void placeContent(const Content &content, const Block *block, const Place &at, int depth);
     void placeInsert(const Insert &insert, const Place &at, int depth);
@@ -1523,12 +1530,6 @@ void Reader::readInsert(const std::vector<std::pair<size_t, size_t>> &records, s
     into_->inserts.push_back(std::move(insert));
 }
 
-Block *Reader::blockOf(const Insert &insert)
-{
-    const auto it = blocks_.find(insert.name.toLower());
-    return it == blocks_.end() ? nullptr : &it.value();
-}
-
 // The blocks that are placed, however deep, each once. The others - arrow
 // heads, the pictures of dimensions - are never looked at.
 // What a part lacks of it. A point has no shape: it is counted among the
@@ -1545,9 +1546,13 @@ QMap<QString, int> missedOf(const Content &content)
 void Reader::readUsedBlocks()
 {
     std::vector<Block *> todo;
-    auto use = [&](const Content &content) {
-        for (const Insert &insert : content.inserts) {
-            Block *block = blockOf(insert);
+    auto use = [&](Content &content) {
+        for (Insert &insert : content.inserts) {
+            const QString key = insert.name.toLower();
+            insert.shown = originals_.value(key, insert.name);
+            const auto found = blocks_.find(key);
+            Block *block = found == blocks_.end() ? nullptr : &found.value();
+            insert.block = block;
             if (block && !block->read && !block->external) {
                 block->read = true;
                 todo.push_back(block);
@@ -1561,6 +1566,7 @@ void Reader::readUsedBlocks()
         todo.pop_back();
         into_ = &block->content;
         readEntities(block->begin, block->end);
+        block->missed = missedOf(block->content);
         use(block->content);
     }
     into_ = &model_;
@@ -1719,10 +1725,10 @@ void Reader::placeContent(const Content &content, const Block *block, const Plac
 
 void Reader::placeInsert(const Insert &insert, const Place &at, int depth)
 {
-    Block *block = blockOf(insert);
+    Block *block = insert.block;
     Part part;
     part.entityType = insert.shape.entityType;
-    part.name = originals_.value(insert.name.toLower(), insert.name);
+    part.name = insert.shown;
     part.handle = insert.handle;
     part.parent = at.part;
     part.attributes = insert.attributes;
@@ -1742,22 +1748,26 @@ void Reader::placeInsert(const Insert &insert, const Place &at, int depth)
     if (!block) {
         // Counted like a type that is not read: nothing of it can be
         d_.unknownEntities[insert.shape.entityType] += 1;
-        part.missing[QStringLiteral("blocks the file does not hold")] = 1;
+        static const QMap<QString, int> lacks{{QStringLiteral("blocks the file does not hold"), 1}};
+        part.missing = lacks;
     } else if (external) {
         ++external_;
-        part.missing[QStringLiteral("content in another file")] = 1;
+        static const QMap<QString, int> lacks{{QStringLiteral("content in another file"), 1}};
+        part.missing = lacks;
     } else if (recursive) {
         ++recursive_;
-        part.missing[QStringLiteral("blocks that contain themselves")] = 1;
+        static const QMap<QString, int> lacks{{QStringLiteral("blocks that contain themselves"), 1}};
+        part.missing = lacks;
     } else if (flat) {
         ++flatInserts_;
-        part.missing[QStringLiteral("blocks with a size of 0")] = 1;
+        static const QMap<QString, int> lacks{{QStringLiteral("blocks with a size of 0"), 1}};
+        part.missing = lacks;
     } else {
         if (depth > opt_.maxDepth) {
             fail(QStringLiteral("blocks lie more than %1 deep in each other").arg(opt_.maxDepth));
             return;
         }
-        part.missing = missedOf(block->content);
+        part.missing = block->missed;
     }
     const bool empty = !block || external || recursive || flat;
     // All of its rows at once, before the first of them is placed

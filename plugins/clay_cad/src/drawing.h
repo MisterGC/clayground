@@ -137,7 +137,7 @@ struct Part
     // part that is placed mirrored has mirrored shapes of its own.
     Affine place;
     // What of it could not be read, and how often. Parts inside it say so
-    // for themselves. A POINT is not among it, as it has no shape to miss.
+    // for themselves. All places of a block share one list. A POINT is not among it, as it has no shape to miss.
     QMap<QString, int> missing;
 
     bool complete() const { return missing.isEmpty(); }

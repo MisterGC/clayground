@@ -137,6 +137,7 @@ private slots:
     void limits_end_with_a_message_data();
     void limits_end_with_a_message();
     void what_just_fits_is_read();
+    void places_of_a_block_share_what_it_lacks();
     void a_body_of_too_many_values_is_not_read();
     void damaged_files_do_no_harm();
     void damaged_bodies_do_no_harm();
@@ -592,6 +593,37 @@ void TstBlocks::what_just_fits_is_read()
     QCOMPARE(readDxf(arcs).drawing.segmentCount(), 12);
     exact.maxPoints = 13;
     QVERIFY(readDxf(arcs, exact).ok);
+}
+
+void TstBlocks::places_of_a_block_share_what_it_lacks()
+{
+    // A block of 2,000 kinds nobody reads, inside a block in many rows, and
+    // beside it one that cannot be placed
+    QByteArray dxf = pairs({{0, "SECTION"}, {2, "BLOCKS"}, {0, "BLOCK"}, {2, "Inner"}});
+    for (int i = 0; i < 2000; ++i)
+        dxf += pairs({{0, "KIND" + QByteArray::number(i)}});
+    dxf += pairs({{0, "ENDBLK"}, {0, "BLOCK"}, {2, "Outer"}, {0, "INSERT"}, {2, "Inner"},
+                  {8, "0"}, {0, "INSERT"}, {2, "Nobody"}, {8, "0"}, {0, "ENDBLK"}, {0, "ENDSEC"},
+                  {0, "SECTION"}, {2, "ENTITIES"}, {0, "INSERT"}, {2, "Outer"}, {8, "0"},
+                  {70, "100"}, {71, "400"}, {44, "1"}, {45, "1"}, {0, "ENDSEC"}, {0, "EOF"}});
+    const ReadResult r = readDxf(dxf);
+    QVERIFY2(r.ok, qPrintable(r.error));
+    QCOMPARE(r.drawing.parts.size(), size_t(120000));
+    QCOMPARE(r.drawing.unknownEntities.size(), 2001);
+    QHash<QString, const Part *> first;
+    for (const Part &p : r.drawing.parts) {
+        const Part *&one = first[p.name];
+        if (!one)
+            one = &p;
+        if (p.name == QLatin1String("Outer"))
+            QVERIFY(p.complete());
+        else
+            QVERIFY2(p.missing.isSharedWith(one->missing), qPrintable(p.name));
+        // Nor is a name made anew for each place, however long it is
+        QVERIFY2(p.name.isSharedWith(one->name), qPrintable(p.name));
+    }
+    QCOMPARE(first.value(QStringLiteral("Inner"))->missing.size(), 2000);
+    QCOMPARE(first.value(QStringLiteral("Nobody"))->missing.size(), 1);
 }
 
 void TstBlocks::a_body_of_too_many_values_is_not_read()

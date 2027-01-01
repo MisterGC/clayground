@@ -108,6 +108,10 @@ private:
     void finish(Clayground::Cad::ReadResult &&result);
     void setStatus(Status status);
     void setProgress(double progress);
+    // Lists that many parts have in common, by where they lie in memory, so
+    // that a long list of parts holds each once
+    using Shared = QHash<const void *, QVariantMap>;
+    QVariantMap describe(int index, Shared *shared) const;
     int layerFilter(const QString &layer, bool *none) const;
 
 private slots:

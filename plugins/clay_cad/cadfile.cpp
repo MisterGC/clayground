@@ -458,6 +458,12 @@ int CadFile::incompletePartCount() const
 */
 QVariantMap CadFile::part(int index) const
 {
+    Shared shared;
+    return describe(index, &shared);
+}
+
+QVariantMap CadFile::describe(int index, Shared *shared) const
+{
     if (index < 0 || index >= partCount())
         return {};
     const Part &p = drawing_.parts[size_t(index)];
@@ -466,10 +472,20 @@ QVariantMap CadFile::part(int index) const
         return vec({v.x - o.x, v.y - o.y, v.z - o.z});
     };
     QVariantMap attributes, missing;
-    for (const auto &[tag, value] : p.attributes)
-        attributes.insert(tag, value);
-    for (auto it = p.missing.cbegin(); it != p.missing.cend(); ++it)
-        missing.insert(it.key(), it.value());
+    if (!p.attributes.isEmpty()) {
+        QVariantMap &list = (*shared)[p.attributes.constData()];
+        if (list.isEmpty())
+            for (const auto &[tag, value] : p.attributes)
+                list.insert(tag, value);
+        attributes = list;
+    }
+    if (!p.missing.isEmpty()) {
+        QVariantMap &list = (*shared)[&p.missing.cbegin().key()];
+        if (list.isEmpty())
+            for (auto it = p.missing.cbegin(); it != p.missing.cend(); ++it)
+                list.insert(it.key(), it.value());
+        missing = list;
+    }
     const Vec3 &a = p.extentsMin, &b = p.extentsMax;
     const Vec3 middle = p.hasExtents ? Vec3{a.x / 2 + b.x / 2, a.y / 2 + b.y / 2,
                                             a.z / 2 + b.z / 2} : p.position;
@@ -500,10 +516,11 @@ QVariantMap CadFile::part(int index) const
 QVariantList CadFile::parts(const QString &name) const
 {
     QVariantList out;
+    Shared shared;
     for (int i = 0; i < partCount(); ++i)
         if (name.isEmpty()
             || drawing_.parts[size_t(i)].name.compare(name, Qt::CaseInsensitive) == 0)
-            out << part(i);
+            out << describe(i, &shared);
     return out;
 }
 
