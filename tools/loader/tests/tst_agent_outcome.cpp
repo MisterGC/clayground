@@ -78,10 +78,16 @@ private slots:
     void whatShowsWhileItRuns();
     void whatWasThereBefore();
     void theSceneBeforeIsNotHeard();
+    void rightAfterItIsLoaded_data();
+    void rightAfterItIsLoaded();
     void whatShowsLater();
     void aSceneThatIsNeverQuiet();
     void aFolderWithASpace();
     void whatQtSaysWhileItReads();
+    void whatQtSaysOfOneThatDoesNotLoad();
+    void whatQtSaysOfTheSceneBefore();
+    void whatQtSaysOfAPartThatComesLater_data();
+    void whatQtSaysOfAPartThatComesLater();
     void severalChangesHaveOneOutcome();
     void aNewFileHidesNothing_data();
     void aNewFileHidesNothing();
@@ -381,6 +387,39 @@ void TestAgentOutcome::theSceneBeforeIsNotHeard()
     QCOMPARE(one["mistakes"].toArray(), QJsonArray());
 }
 
+void TestAgentOutcome::rightAfterItIsLoaded_data()
+{
+    QTest::addColumn<QByteArray>("use");
+    QTest::addColumn<QByteArray>("ball");
+    QTest::newRow("Qt.callLater") << QByteArray("Ball {}") << QByteArray("Component.onCompleted: Qt.callLater(() => nowhere())");
+    QTest::newRow("a timer that runs at once") << QByteArray("Ball {}")
+                                               << QByteArray("Timer { interval: 0; running: true; onTriggered: nowhere() }");
+    QTest::newRow("an asynchronous Loader") << QByteArray("Loader { asynchronous: true; source: \"Ball.qml\" }")
+                                            << QByteArray("Component.onCompleted: nowhere()");
+}
+
+// In the moment in which the scene before is still there, too, and goes wrong
+// as often as it can (#859)
+void TestAgentOutcome::rightAfterItIsLoaded()
+{
+    QFETCH(QByteArray, use);
+    QFETCH(QByteArray, ball);
+    write("Ball.qml", "import QtQuick\nItem {\n    " + ball + "\n}\n");
+    start(scene("    function again() { Qt.callLater(again); nobody() }\n"
+                "    Timer { interval: 1; running: true; repeat: true; onTriggered: nobody() }\n"
+                "    Component.onCompleted: again()\n"
+                "    Component.onDestruction: nobody()"));
+    // More than once: what runs first in that moment is not the same each time
+    for (int i = 0; i < 3; ++i) {
+        change("Sandbox.qml", scene(use + "\n    property int turn: " + QByteArray::number(i)));
+        const auto one = next();
+        const QByteArray said = QJsonDocument(one).toJson();
+        QCOMPARE(one["result"], QJsonValue("loaded"));
+        QVERIFY2(mistakesOf(one).size() == 1, said);
+        COMPARE_MISTAKE(mistakesOf(one)[0], "Ball.qml", 3, "nowhere");
+    }
+}
+
 void TestAgentOutcome::whatShowsLater()
 {
     start(scene(""));
@@ -463,6 +502,69 @@ void TestAgentOutcome::whatQtSaysWhileItReads()
     QVERIFY2(mistakesOf(one).size() == 1, QJsonDocument(one).toJson());
     COMPARE_MISTAKE(mistakesOf(one)[0], "Sandbox.qml", 5, "used before its declaration");
     QVERIFY(!mistakesOf(one)[0].contains("old"));
+}
+
+// It comes when the load has ended already, and is no mistake of the scene that goes on
+void TestAgentOutcome::whatQtSaysOfOneThatDoesNotLoad()
+{
+    write("Wheel.qml", "import QtQuick\nItem {\n    function go2() { console.log(a); let a = 0 }\n}\n");
+    write("Bad.qml", "import QtQuick\nItem {\n    Teapot {}\n}\n");
+    start(scene(""));
+    change("Sandbox.qml", scene("Wheel {}\nBad {}"));
+    auto one = next();
+    QCOMPARE(one["result"], QJsonValue("failed"));
+    int told = 0;
+    auto mistakes = mistakesOf(one);
+    for (const auto& each : mistakes)
+        told += each["file"].toString() == "Wheel.qml" && each["line"].toInt() == 3
+                && each["text"].toString().contains("used before its declaration") && !each.contains("old");
+    QVERIFY2(told == 1, QJsonDocument(one).toJson());
+
+    change("Sandbox.qml", scene("\n"));
+    one = next();
+    QCOMPARE(one["result"], QJsonValue("loaded"));
+    QVERIFY2(mistakesOf(one).isEmpty(), QJsonDocument(one).toJson());
+}
+
+// Logged while it was there, and here when the next one is
+void TestAgentOutcome::whatQtSaysOfTheSceneBefore()
+{
+    start(scene("    function make() { Qt.createQmlObject("
+                "\"import QtQuick; Item { function f() { console.log(a); let a = 1 } }\", root) }\n"
+                "    Timer { interval: 1; running: true; repeat: true; onTriggered: root.make() }\n"
+                "    Component.onDestruction: make()"));
+    QTest::qWait(300);
+    change("Sandbox.qml", scene("    property int repaired: 1"));
+    const auto one = next();
+    QCOMPARE(one["result"], QJsonValue("loaded"));
+    QVERIFY2(mistakesOf(one).isEmpty(), QJsonDocument(one).toJson());
+}
+
+void TestAgentOutcome::whatQtSaysOfAPartThatComesLater_data()
+{
+    QTest::addColumn<int>("functions");
+    QTest::newRow("a small one") << 0;
+    QTest::newRow("one that takes longer to read") << 200;
+}
+
+// Qt reads it while the scene before is taken down
+void TestAgentOutcome::whatQtSaysOfAPartThatComesLater()
+{
+    QFETCH(int, functions);
+    start(scene(""));
+    for (int i = 0; i < 3; ++i) {
+        // Another one each time: Qt does not compile one again that is the same
+        QByteArray more = "    property int turn: " + QByteArray::number(i) + "\n";
+        for (int f = 0; f < functions; ++f)
+            more += "    function f" + QByteArray::number(f) + "(x) { return x + turn }\n";
+        write("Ball.qml", "import QtQuick\nItem {\n    function go2() { console.log(a); let a = 0 }\n" + more + "}\n");
+        change("Sandbox.qml", scene("    Loader { asynchronous: true; source: \"Ball.qml\" }\n    property int turn: " + QByteArray::number(i)));
+        const auto one = next();
+        const QByteArray said = QJsonDocument(one).toJson();
+        QCOMPARE(one["result"], QJsonValue("loaded"));
+        QVERIFY2(mistakesOf(one).size() == 1, said);
+        COMPARE_MISTAKE(mistakesOf(one)[0], "Ball.qml", 3, "used before its declaration");
+    }
 }
 
 void TestAgentOutcome::severalChangesHaveOneOutcome()

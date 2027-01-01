@@ -563,6 +563,48 @@ Item {
     check("--pick names the object under the pixel and its colour",
           picked.get("hit") == "theCube" and "color" in picked, str(picked))
 
+    # An anchor is about the thing in front, whichever surfaces Qt happens to know:
+    # it knows that of a mesh from when a model with it was drawn as a pickable one,
+    # and of any other model the box around it (#775).
+    def anchored(name, models):
+        write(os.path.join(tmp, name), """
+import QtQuick
+import QtQuick3D
+Item {
+    id: root
+    width: 400; height: 300
+    property int frames: 0
+    FrameAnimation { running: true; onTriggered: ++root.frames }
+    component Plain: Model { materials: PrincipledMaterial { baseColor: "#7d8a72" } }
+    View3D {
+        anchors.fill: parent
+        PerspectiveCamera { position: Qt.vector3d(0, 0, 400) }
+        DirectionalLight {}
+""" + models + """
+    }
+}
+""")
+        code, out, err = run(args.clayrender,
+                             [os.path.join(tmp, name), "--out",
+                              os.path.join(tmp, "anchor3d.png"), "--size", "400x300",
+                              "--wait-for", "frames > 10",
+                              "--anchor", "195,145,10,10"])
+        return json.loads(out.strip().splitlines()[0]) if out.strip() else {"exit": code, "err": err}
+
+    anchor = anchored("Earlier.qml", """
+        Plain { objectName: "floor"; source: "#Rectangle"; z: -60; scale: Qt.vector3d(6, 6, 1); pickable: root.frames < 6 }
+        Plain { objectName: "wall"; source: "#Cube" }
+""")
+    check("--anchor names the wall in front of a floor that was pickable before",
+          anchor.get("objectName") == "wall", str(anchor))
+    anchor = anchored("Elsewhere.qml", """
+        Plain { objectName: "ground"; source: "#Cube"; z: -200; scale: Qt.vector3d(4, 4, 1) }
+        Plain { objectName: "tower"; source: "#Cylinder" }
+        Plain { objectName: "button"; source: "#Cube"; x: 150; scale: Qt.vector3d(0.2, 0.2, 0.2); pickable: true }
+""")
+    check("--anchor names the tower while another cube than the ground is pickable",
+          anchor.get("objectName") == "tower", str(anchor))
+
     # A selector answers for anything in the scene, hook or no hook (#177).
     write(os.path.join(tmp, "Mixed.qml"), """
 import QtQuick
