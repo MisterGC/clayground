@@ -12,8 +12,10 @@ they leave.
 
 > **Status.** A Quest 3 has joined a session of a Mac over the Wi-Fi, and the
 > shared pointer and shared notes worked. Two computers have not been tried yet. Over the
-> internet nobody has tried it: it ran on one Mac, with a meeting server and a relay server on the
-> same Mac.
+> internet a Quest 3 on a phone's hotspot has joined a Mac in a home network, directly and without a
+> relay: 168 ms there and back, and a save showed after about two seconds. That was for a minute and
+> a half. A longer stay and a hotspot that drops out have not been tried, and a relay server only on
+> the same Mac.
 
 ## Start
 
