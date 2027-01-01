@@ -9,6 +9,7 @@
 #include "sessioncarrier.h"
 #include "sessioncode.h"
 
+#include <QElapsedTimer>
 #include <QHash>
 #include <QObject>
 #include <QPointF>
@@ -16,6 +17,7 @@
 #include <QQuaternion>
 #include <QSet>
 #include <QString>
+#include <QTimer>
 #include <QVariantList>
 #include <QVector3D>
 #include <memory>
@@ -183,6 +185,8 @@ public:
 
     // From the room: this person has read enough (#811)
     Q_INVOKABLE void closeWords() { emit wordsClosed(); }
+    // How far a try to connect is, as Network.connectionPhase
+    Q_INVOKABLE virtual void reaching(const QString& phase) { Q_UNUSED(phase) }
 
     void setWordsAtFigure(bool at);
     bool wordsAtFigure() const { return m_wordsAtFigure; }
@@ -425,6 +429,18 @@ public:
     // Back to Entering, with nothing of the network left
     void leave();
 
+    // For a page of somebody who has no scene yet (#870): what goes on, and for
+    // how many seconds. Said anew with waited().
+    QString doing() const;
+    QString progress() const;
+    int seconds() const;
+    // As long as no connection comes about, it is tried for this long. Then it
+    // is Entering again, and notice() says why. Somebody who was in the scene
+    // stays in it, and it is tried on.
+    static constexpr int kTryMs = 30000;
+    // Another time for tests; before enter()
+    void setTryMs(int ms) { m_limit.setInterval(ms); }
+
     // The connection to the host is gone, and may come back
     bool isAway() const { return m_away; }
 
@@ -460,8 +476,11 @@ public:
     void roomsFound(const QVariantList& rooms) override;
     void routed(const QString& node, const QString& route) override;
     void failed(const QString& reason, const QString& message) override;
+    void reaching(const QString& phase) override;
 
 signals:
+    // Another second has gone by for somebody who waits
+    void waited();
     // agentshare.h says what
     void agentSaid(const QVariantMap& message);
 
@@ -474,6 +493,11 @@ private:
     // Over the internet there is one place to knock at
     void knockOutside();
     void knockAgain(int ms);
+    // From now on it is tried, unless it is already
+    void beginTry();
+    void endTry();
+    // Why it did not work this time. It is tried again.
+    void triedInVain(const QString& why, bool again = true);
     void takeKey(const QVariantMap& message);
     void begin(const QByteArray& word);
     void failedOutside(const QString& reason, const QString& message);
@@ -481,7 +505,7 @@ private:
     void backWith(const QString& notice);
     void onConnected();
     void onTold();
-    void giveUpRoom(const QString& notice);
+    void giveUpRoom(const QString& notice, bool again = false);
     void introduce();
     void hearNote(const QVariantMap& message);
 
@@ -489,6 +513,14 @@ private:
     LiveSource m_source;
     QTimer m_patience;
     QTimer m_again;
+    QTimer m_limit;                 // runs while no connection comes about
+    QTimer m_ticks;
+    QElapsedTimer m_since;          // what goes on now has begun
+    int m_ticked = 0;
+    QString m_why;                  // the last try did not work
+    bool m_found = false;           // the meeting server has answered this try
+    bool m_wasInside = false;       // a scene was shown since the code was entered
+    int m_entry = 0;                // what was put off in an older one is not done
     int m_wait = 0;                 // before the last try
     std::optional<SessionCode::Agreement> m_agreement;  // while it is on its way
     QString m_ends;

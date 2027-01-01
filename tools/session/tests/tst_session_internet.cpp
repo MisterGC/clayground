@@ -19,6 +19,7 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QMetaProperty>
+#include <QPointer>
 #include <QProcess>
 #include <QQmlComponent>
 #include <QQmlEngine>
@@ -89,6 +90,13 @@ bool hangUpAfter(quint16 port, const QByteArray& message)
     return true;
 }
 
+// The host is found, and the guest waits for its answer to the end
+bool nothingFromTheHost(QJsonObject& message)
+{
+    const QString type = message["type"].toString();
+    return type != "ANSWER" && !(type == "CANDIDATE" && message["src"] == SessionCode::meetingName(kFind));
+}
+
 // Two of them who pass on what each hears
 const char* kBetween = R"(import QtQml
 QtObject {
@@ -141,6 +149,13 @@ private slots:
     void whoHangsUpOnTheWiFiEndsNothing();
     void nobodyIsThereYet();
     void theDigitsAreTaken();
+    void aTryEndsAfterThirtySeconds();
+    void whyItEnded_data();
+    void whyItEnded();
+    void whoIsConnectedIsNotSentAway();
+    void whoStopsIsFreeAtOnce_data();
+    void whoStopsIsFreeAtOnce();
+    void anOldTryDoesNotReachTheNext();
     void theWiFiAsksNobodyOutside_data();
     void theWiFiAsksNobodyOutside();
     void settingsThatAreNone_data();
@@ -169,7 +184,7 @@ private:
     {
         return {QStringLiteral("/home/anna/relay.json"), relay.address(), kUser, kPassword};
     }
-    std::unique_ptr<GuestSession> guest(const QString& code = kFind + kCode);
+    std::unique_ptr<GuestSession> guest(const QString& code = kFind + kCode, int tryMs = GuestSession::kTryMs);
     std::unique_ptr<QObject> stranger(const QString& url);
     static bool connected(const QObject* stranger) { return stranger->property("connected").toBool(); }
     static int count(const QObject* stranger) { return stranger->property("count").toInt(); }
@@ -227,12 +242,13 @@ std::unique_ptr<HostSession> TestSessionInternet::host(const QString& code, cons
     return made;
 }
 
-std::unique_ptr<GuestSession> TestSessionInternet::guest(const QString& code)
+std::unique_ptr<GuestSession> TestSessionInternet::guest(const QString& code, int tryMs)
 {
     auto made = std::make_unique<GuestSession>(m_dir->filePath(QStringLiteral(".came%1").arg(++m_guests)));
     made->setName("Ben");
     auto* one = made.get();
     connect(&one->source(), &LiveSource::ready, one, [one](const QString& folder) { one->shown(folder); });
+    one->setTryMs(tryMs);
     one->enter(m_engine.get(), code);
     return made;
 }
@@ -433,7 +449,8 @@ void TestSessionInternet::aChangedConnectionIsNone()
     };
     const auto anna = host();
     QTRY_VERIFY_WITH_TIMEOUT(m_server->has(name()), 10000);
-    const auto ben = guest();
+    // Longer than usual: the host says what it has seen after the guest has
+    const auto ben = guest(kFind + kCode, 90000);
     QTRY_VERIFY2_WITH_TIMEOUT(ben->notice().contains("no direct connection comes about"),
                               qPrintable(ben->notice()), 20000);
     QTRY_VERIFY2_WITH_TIMEOUT(anna->line().contains("Somebody has found the session, and no direct connection"),
@@ -671,6 +688,161 @@ void TestSessionInternet::theDigitsAreTaken()
     m_server->giveBack(name());
     QTRY_VERIFY_WITH_TIMEOUT(m_server->has(name()), 15000);
     QTRY_VERIFY(!anna->line().contains("meeting server"));
+}
+
+// Nobody shares anything: each second is said, and with the thirtieth it is over
+void TestSessionInternet::aTryEndsAfterThirtySeconds()
+{
+    QCOMPARE(GuestSession::kTryMs, 30000);
+    GuestSession ben(m_dir->filePath(".came"));
+    QStringList said;
+    connect(&ben, &GuestSession::waited, &ben, [&] { said << ben.progress().section(u'\n', -1); });
+    QElapsedTimer since;
+    since.start();
+    QVERIFY(ben.enter(m_engine.get(), kFind + kCode));
+    QCOMPARE(ben.doing(), QStringLiteral("Looking for the session"));
+    QCOMPARE(ben.progress(), QStringLiteral("Asking the meeting server for it.\n0 of at most 30 seconds"));
+    QTRY_VERIFY2_WITH_TIMEOUT(ben.notice().endsWith("still runs. Trying again."), qPrintable(ben.notice()), 10000);
+    QVERIFY2(ben.progress().startsWith("Waiting a moment before the next try.\n"), qPrintable(ben.progress()));
+    QTRY_COMPARE_WITH_TIMEOUT(ben.phase(), GuestSession::Entering, 32000);
+    const qint64 took = since.elapsed();
+    QVERIFY2(took > 29000 && took < 31000, qPrintable(QString::number(took)));
+    QVERIFY2(ben.notice().contains("no session with these first six digits now")
+                 && ben.notice().endsWith(" Tried for 30 seconds."), qPrintable(ben.notice()));
+    for (int second = 1; second < 30; ++second)
+        QCOMPARE(said.value(second - 1), QStringLiteral("%1 of at most 30 seconds").arg(second));
+    // By itself it does not begin again
+    QVERIFY(!ben.isOpen());
+    const int asked = m_server->asked();
+    const int count = int(said.size());
+    QTest::qWait(7000);
+    QCOMPARE(m_server->asked(), asked);
+    QCOMPARE(said.size(), count);
+    QCOMPARE(ben.phase(), GuestSession::Entering);
+}
+
+void TestSessionInternet::whyItEnded_data()
+{
+    QTest::addColumn<QString>("typed");
+    QTest::addColumn<QString>("trouble");
+    QTest::addColumn<int>("tryMs");
+    QTest::addColumn<QString>("why");
+    QTest::newRow("no meeting server") << kFind + kCode << "server" << 4000
+                                       << "The meeting server does not answer, so the session cannot be found.";
+    QTest::newRow("no way") << kFind + kCode << "way" << 17000
+                            << "The session is there, and no direct connection comes about: one of the two networks";
+    QTest::newRow("nobody on the Wi-Fi") << kCode << "" << 4000 << "No session was found on this Wi-Fi.";
+    // A try that has not come to its end
+    QTest::newRow("no answer") << kFind + kCode << "way" << 3000 << "The session did not answer.";
+}
+
+void TestSessionInternet::whyItEnded()
+{
+    QFETCH(QString, typed);
+    QFETCH(QString, trouble);
+    QFETCH(int, tryMs);
+    QFETCH(QString, why);
+    std::unique_ptr<HostSession> anna;
+    if (trouble == "way") {
+        anna = host();
+        QTRY_VERIFY_WITH_TIMEOUT(m_server->has(name()), 10000);
+        m_server->cheat = &nothingFromTheHost;
+    } else if (trouble == "server") {
+        m_server->stop();
+    }
+    const auto ben = guest(typed, tryMs);
+    if (trouble == "way")
+        QTRY_VERIFY2(ben->progress().startsWith("Connecting to the other one's Dojo.\n"), qPrintable(ben->progress()));
+    QTRY_COMPARE_WITH_TIMEOUT(ben->phase(), GuestSession::Entering, tryMs + 1000);
+    QVERIFY2(ben->notice().startsWith(why), qPrintable(ben->notice()));
+    QVERIFY2(ben->notice().endsWith(QStringLiteral(" Tried for %1 seconds.").arg(tryMs / 1000)), qPrintable(ben->notice()));
+    QVERIFY(!ben->notice().contains("again"));
+    QVERIFY(!ben->isOpen());
+}
+
+// To read the question and to fetch a large scene takes as long as it takes. A
+// host that goes before the scene is here is waited for as at the beginning.
+void TestSessionInternet::whoIsConnectedIsNotSentAway()
+{
+    const auto anna = host();
+    QTRY_VERIFY_WITH_TIMEOUT(m_server->has(name()), 10000);
+    GuestSession ben(m_dir->filePath(".came"));
+    ben.setTryMs(5000);
+    QVERIFY(ben.enter(m_engine.get(), kFind + kCode));
+    QTRY_COMPARE_WITH_TIMEOUT(ben.phase(), GuestSession::Asking, 5000);
+    QTest::qWait(5500);
+    QCOMPARE(ben.phase(), GuestSession::Asking);
+    ben.agree();
+    QCOMPARE(ben.doing(), QStringLiteral("Fetching the scene"));
+    QVERIFY2(ben.progress().startsWith("From Anna: room/Sandbox.qml, 1 file") && ben.progress().endsWith("\n0 seconds"),
+             qPrintable(ben.progress()));
+    // Nobody here shows what has come
+    QTest::qWait(5500);
+    QCOMPARE(ben.phase(), GuestSession::Arriving);
+    QVERIFY2(ben.progress().endsWith("\n5 seconds"), qPrintable(ben.progress()));
+    anna->close();
+    QTRY_COMPARE_WITH_TIMEOUT(ben.phase(), GuestSession::Searching, 3000);
+    QCOMPARE(ben.notice(), QStringLiteral("Anna has ended the session. Trying again."));
+    QTRY_COMPARE_WITH_TIMEOUT(ben.phase(), GuestSession::Entering, 6000);
+    QVERIFY2(ben.notice().endsWith(" Tried for 5 seconds."), qPrintable(ben.notice()));
+}
+
+void TestSessionInternet::whoStopsIsFreeAtOnce_data()
+{
+    QTest::addColumn<QString>("begins");
+    QTest::newRow("asking the server") << "Asking the meeting server";
+    QTest::newRow("connecting") << "Connecting to the other";
+    QTest::newRow("between two tries") << "Waiting a moment";
+}
+
+// And the next one, with the same code, comes about as if it was the first
+void TestSessionInternet::whoStopsIsFreeAtOnce()
+{
+    QFETCH(QString, begins);
+    std::unique_ptr<HostSession> anna;
+    if (!begins.startsWith("Waiting")) {
+        anna = host();
+        QTRY_VERIFY_WITH_TIMEOUT(m_server->has(name()), 10000);
+        m_server->cheat = &nothingFromTheHost;
+    }
+    const auto ben = guest();
+    QTRY_VERIFY2_WITH_TIMEOUT(ben->progress().startsWith(begins), qPrintable(ben->progress()), 10000);
+    ben->leave();
+    QCOMPARE(ben->phase(), GuestSession::Entering);
+    QCOMPARE(ben->notice(), QString());
+    QVERIFY(!ben->isOpen());
+    m_server->cheat = [](QJsonObject&) { return true; };
+    if (!anna) {
+        anna = host();
+        QTRY_VERIFY_WITH_TIMEOUT(m_server->has(name()), 10000);
+    }
+    QVERIFY(ben->enter(m_engine.get(), kFind + kCode));
+    QTRY_COMPARE_WITH_TIMEOUT(ben->phase(), GuestSession::Asking, 10000);
+    QCOMPARE(ben->notice(), QString());
+}
+
+// Stopped while it was ending by itself: what was put off is not done to the
+// next one, and nothing the old network still says is taken for its news
+void TestSessionInternet::anOldTryDoesNotReachTheNext()
+{
+    const auto anna = host();
+    QTRY_VERIFY_WITH_TIMEOUT(m_server->has(name()), 10000);
+    const auto ben = guest();
+    const QPointer<QObject> old = ben->room();
+    QVERIFY(old);
+    ben->failed("incompatible-version", "another one");
+    ben->leave();
+    QVERIFY(ben->enter(m_engine.get(), kFind + kCode));
+    QVERIFY(old && ben->room() != old);
+    QMetaObject::invokeMethod(old->property("net").value<QObject*>(), "_attemptFailed",
+                              Q_ARG(QString, "nobody-there"), Q_ARG(QString, "late"));
+    QCOMPARE(ben->notice(), QString());
+    QStringList notices;
+    connect(ben.get(), &Session::changed, this, [&] { notices << ben->notice(); });
+    QTRY_COMPARE_WITH_TIMEOUT(ben->phase(), GuestSession::Asking, 10000);
+    notices.removeAll(QString());
+    QCOMPARE(notices, QStringList());
+    QVERIFY(!old);
 }
 
 // The servers of this test are set, and whoever is on the Wi-Fi does not ask them
