@@ -139,9 +139,19 @@ Item {
             compare(plant.unknownEntities, {})
             compare(plant.warnings, [])
             compare(plant.incompletePartCount, 0)
-            compare(plant.partCount, 102)
+            compare(plant.partCount, 354)
             compare(plant.parts("Pump").map(p => p.attributes.TAG),
                     ["P-101", "P-111", "P-201", "P-211"])
+            // A straight pipe has a name of its own and says which line it is on
+            const pipes = plant.parts().filter(p => p.name.startsWith("Pipe "))
+            compare(pipes.length, 24)
+            for (const p of pipes) {
+                verify(/^Pipe DN(100|50) x [\d.]+$/.test(p.name), p.name)
+                verify(/^L-\d+$/.test(p.attributes.LINE), p.attributes.LINE)
+                // As long as its name says
+                const long = Math.max(p.size.x, p.size.y, p.size.z)
+                verify(Math.abs(long - Number(p.name.split(" x ")[1])) < 0.01, p.name + ": " + long)
+            }
             const bay = plant.part(plant.parts("Tank")[1].parent)
             compare(bay.name, "Bay 2")
             // The layers a part stands on, not layer 0 its shapes are drawn on

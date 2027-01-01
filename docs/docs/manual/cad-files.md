@@ -174,7 +174,7 @@ To try a large model without having one, `plugins/clay_cad/tests/data/make_plant
 writes a made-up plant of tanks, pumps, valves and pipes:
 
 ```bash
-python3 plugins/clay_cad/tests/data/make_plant.py full plant.dxf    # 1.2 million triangles
+python3 plugins/clay_cad/tests/data/make_plant.py full plant.dxf    # 1.2 million triangles, 6,000 parts
 ```
 
 ## Reading a file
