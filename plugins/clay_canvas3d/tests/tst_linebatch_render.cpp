@@ -139,16 +139,29 @@ QList<Edge> edges(const QImage &image)
     return found;
 }
 
-// The mean length of dashes that are as long as the gaps between them, in the scene,
-// 0 when there are too few. Taken from the first edge to the last, over all dashes and
-// gaps between: an edge is only known to the pixel, and with one pixel for each unit of
-// the picture, as on GitHub's Windows, that is 2 units of the scene at a depth of 750
-// but 20 at 2200. The mean of single dashes has the far ones in it with an error of
-// their own each, which made it 4 % too long there though every edge was in its pixel
-// (#853). This way only the two outer edges count, and their error is shared by all
-double dashLength(const QImage &image)
+// The mean length of the whole dashes in the scene, 0 when there are too few. Each far
+// dash has an error of its own in it, see dashAndGapLength()
+double dashLength(const QList<Edge> &all)
 {
-    const QList<Edge> all = edges(image);
+    double sum = 0;
+    int dashes = 0;
+    for (int i = 0; i + 1 < all.size(); ++i) {
+        if (all[i].begins) {
+            sum += all[i + 1].depth - all[i].depth;
+            ++dashes;
+        }
+    }
+    return dashes < 2 ? 0 : sum / dashes;
+}
+
+// The mean length of dashes and the equally long gaps between them, in the scene, 0
+// when there are too few. It does not tell a longer dash from a longer gap, but is the
+// finer measure: an edge is only known to the pixel, and with one pixel for each unit of
+// the picture, as on GitHub's Windows, that is 2 units of the scene at a depth of 750
+// but 20 at 2200. The mean of single dashes was 4 % too long there though every edge was
+// in its pixel (#853). Here only the two outer edges count, and all share their error
+double dashAndGapLength(const QList<Edge> &all)
+{
     return all.size() < 6 ? 0 : (all.last().depth - all.first().depth) / (all.size() - 1);
 }
 
@@ -338,14 +351,15 @@ void TestLineBatch::screenDashesAreAsLongAsFromClipNear()
     QVariantMap scene{{"near", near}, {"inScene", inScene}, {"lineWidth", inScene ? 20 : 8},
                       {"style", QVariantMap{{"dash", QVariantList{pixels, pixels}}, {"patternUnits", "screen"}, {"flow", 1}}}};
     scene["from"] = -near;
-    const double expected = dashLength(look(scene));
+    const QList<Edge> fromClipNear = edges(look(scene));
+    const double expected = dashAndGapLength(fromClipNear);
     // So many pixels of the whole line, which lie evenly in the scene. With a width
     // in pixels the round far end, which is drawn beyond it, stretches them a little
-    const double inPixels = expected * (awayFromMiddle(near) - awayFromMiddle(kFar)) / (kFar - near);
+    const double inPixels = dashLength(fromClipNear) * (awayFromMiddle(near) - awayFromMiddle(kFar)) / (kFar - near);
     QVERIFY2(std::abs(inPixels - pixels) < 0.08 * pixels, qPrintable(QString::number(inPixels)));
     scene["from"] = from;
     scene["to"] = to;
-    const double dashes = dashLength(look(scene));
+    const double dashes = dashAndGapLength(edges(look(scene)));
     // An edge is found up to 0.7 pixels off. With one pixel for each unit of the picture
     // that is up to 1.6 units of the scene for the first and 14 for the last, shared by
     // six dashes and gaps: 2.6, and as much again for the expected length, of about 200
