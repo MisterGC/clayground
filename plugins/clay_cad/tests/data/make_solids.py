@@ -18,6 +18,7 @@ BODIES = {
     "profile": prism([(0, 0), (5, 0), (5, 1), (1, 1), (1, 4), (0, 4)], 7, transform=MOVED),
     "plate": prism([(0, 0), (10, 0), (10, 6), (0, 6)], 1,
                    [[(1, 1), (4, 1), (4, 5), (1, 5)], [(6, 1), (9, 1), (7.5, 4)]]),
+    "wedge with loose planes": loose_wedge(3, 2, 1),
     # Cylinders and cones
     "drilled plate": prism([(0, 0), (10, 0), (10, 6), (0, 6)], 1,
                            [(3, 3, 1), (7, 3, 1), [(4.5, 1), (5.5, 1), (5.5, 2), (4.5, 2)]]),
@@ -40,6 +41,10 @@ BODIES = {
     "tank": dome(2, 3),
     "bead": bead(2, 1),
     "ring": ring(5, 1),
+    "apple": spindle(1, 2),
+    "lemon": spindle(-1, 2),
+    "cut apple": spindle(1, 2, cut=1.2),
+    "fillet": fillet(3, 1, 1.2),
     "elbow": elbow(5, 1, 0.8),
     "long bend": elbow(5, 1, 0.8, 1.5 * math.pi),
     "small bend": elbow(5, 1, 0, math.pi / 4, MOVED),

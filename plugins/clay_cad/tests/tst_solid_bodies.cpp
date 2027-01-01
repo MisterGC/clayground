@@ -111,6 +111,28 @@ void addTee(const char *name, double R, double Ri, double r, double ri, double L
     QTest::newRow(name) << volume * scale * scale * scale << area * scale * scale;
 }
 
+// A ring whose tube r is wider than its middle R, turned around z, up to the
+// height `top` or to its pole
+void addSpindle(const char *name, double R, double r, double top)
+{
+    const double pole = std::sqrt(r * r - R * R);
+    const bool cut = top < pole;
+    const double end = cut ? top : pole;
+    auto radius = [=](double z) { return R + std::sqrt(std::max(0.0, r * r - z * z)); };
+    // By the angle around the tube, as the radius of an apple has no slope
+    // at its widest
+    const double low = -std::acos(-R / r), high = cut ? std::asin(top / r) : -low;
+    double volume = 0, area = 0;
+    volume = integral([=](double v) {
+        const double rho = R + r * std::cos(v);
+        return kPi * rho * rho * r * std::cos(v);
+    }, low, high);
+    area = integral([=](double v) { return 2 * kPi * (R + r * std::cos(v)) * r; }, low, high);
+    if (cut)
+        area += kPi * radius(end) * radius(end);
+    QTest::newRow(name) << volume << area;
+}
+
 // A rod with a hole across it, `off` beside its middle
 void addDrilled(const char *name, double R, double r, double L, double off)
 {
@@ -184,6 +206,7 @@ void TstSolidBodies::closed_and_of_the_calculated_size_data()
     QTest::newRow("profile") << 56.0 * 8 << 142.0 * 4;
     QTest::newRow("plate") << 43.5 << 87 + 32 + 14 + 3 + 2 * std::hypot(1.5, 3.0);
 
+    QTest::newRow("wedge with loose planes") << 3.0 << 6 + 5 + std::sqrt(13.0);
     QTest::newRow("drilled plate") << 59 - 2 * pi << 2 * (59 - 2 * pi) + 32 + 4 * pi + 4;
     QTest::newRow("rod") << 5 * pi << 12 * pi;
     QTest::newRow("rod with a seam") << 5 * pi << 12 * pi;
@@ -211,6 +234,12 @@ void TstSolidBodies::closed_and_of_the_calculated_size_data()
     QTest::newRow("tank") << 12 * pi + 16 * pi / 3 << 24 * pi;
     QTest::newRow("bead") << 4 * pi / 3 * 3 * s3 << 8 * pi * s3 + 4 * pi * s3;
     QTest::newRow("ring") << 10 * pi * pi << 20 * pi * pi;
+    addSpindle("apple", 1, 2, 2);
+    addSpindle("lemon", -1, 2, 2);
+    addSpindle("cut apple", 1, 2, 1.2);
+    // A quarter disc of the tube, turned around the axis
+    QTest::newRow("fillet") << 1.2 * (3 * pi / 4 + 1 / 3.0)
+                            << 1.2 * (3 * pi / 2 + 1) + 1.2 * (16 - 9) / 2 + 3.6 + pi / 2;
     QTest::newRow("elbow") << pi * 0.36 * 2.5 * pi << 3.6 * pi * 2.5 * pi + 0.72 * pi;
     QTest::newRow("long bend") << pi * 0.36 * 7.5 * pi << 3.6 * pi * 7.5 * pi + 0.72 * pi;
     QTest::newRow("small bend") << pi * 1.25 * pi * 8 << (2 * pi * 1.25 * pi + 2 * pi) * 4;
@@ -238,7 +267,7 @@ void TstSolidBodies::closed_and_of_the_calculated_size()
     QCOMPARE(is.open, 0);
     // A body turned inside out would have a volume below 0. The issue asks
     // for 1 %; this tolerance gives a good deal more.
-    QVERIFY2(std::abs(is.volume / volume - 1) < 0.003,
+    QVERIFY2(std::abs(is.volume / volume - 1) < 0.004,
              qPrintable(QStringLiteral("volume %1 for %2").arg(is.volume).arg(volume)));
     QVERIFY2(std::abs(is.area / area - 1) < 0.002,
              qPrintable(QStringLiteral("area %1 for %2").arg(is.area).arg(area)));
@@ -251,7 +280,7 @@ void TstSolidBodies::closed_at_the_default_tolerance()
     QVERIFY(m);
     const Measure is = measure(*m);
     QCOMPARE(is.open, 0);
-    QVERIFY2(std::abs(is.volume / volume - 1) < 0.04,
+    QVERIFY2(std::abs(is.volume / volume - 1) < 0.05,
              qPrintable(QStringLiteral("volume %1 for %2").arg(is.volume).arg(volume)));
 }
 

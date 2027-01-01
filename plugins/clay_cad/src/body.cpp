@@ -141,8 +141,19 @@ struct Surface
     double ringRadius = 0;  // from a ring's axis to the middle of its tube
     bool hollow = false;    // a sphere or ring whose outside is within
 
-    bool closedU() const { return kind != Plane; }
-    bool closedV() const { return kind == Ring; }
+    // A ring whose tube is wider than its middle runs through its own axis.
+    // What is outside of that is a shape with two poles, like an apple, or
+    // with a middle below 0 like a lemon.
+    bool poled() const { return kind == Sphere || (kind == Ring && ringRadius < radius); }
+    // The angle around the tube, or the latitude, at which the poles lie
+    double poleAt() const { return kind == Sphere ? kPi / 2 : std::acos(-ringRadius / radius); }
+
+    void turnTo(const Vec3 &axis)
+    {
+        z = normed(axis);
+        x = normed(cross(std::abs(z.x) < 0.9 ? Vec3{1, 0, 0} : Vec3{0, 1, 0}, z));
+        y = cross(z, x);
+    }
     double radiusAt(double v) const { return radius + widening * v; }
 
     Vec3 at(double u, double v) const
@@ -196,7 +207,7 @@ struct Surface
         case Ring:
             *u = std::atan2(b, a);
             *v = std::atan2(c, std::hypot(a, b) - ringRadius);
-            return true;
+            return std::hypot(a, b) > 1e-9 * radius;
         }
         return false;
     }
@@ -731,9 +742,7 @@ bool BodyReader::readSurface(int record, Surface *s) const
             return false;
         s->kind = Surface::Plane;
         s->origin = v[0];
-        s->z = normed(v[1]);
-        s->x = normed(cross(std::abs(s->z.x) < 0.9 ? Vec3{1, 0, 0} : Vec3{0, 1, 0}, s->z));
-        s->y = cross(s->z, s->x);
+        s->turnTo(v[1]);
         return true;
     }
     if (r.type == "cone-surface") {
@@ -761,22 +770,18 @@ bool BodyReader::readSurface(int record, Surface *s) const
         s->radius = std::abs(n[0]);
         s->hollow = n[0] < 0;
         if (v.size() >= 3 && len(v[2]) > 0) {
-            s->z = normed(v[2]);
-            s->x = normed(cross(std::abs(s->z.x) < 0.9 ? Vec3{1, 0, 0} : Vec3{0, 1, 0}, s->z));
-            s->y = cross(s->z, s->x);
+            s->turnTo(v[2]);
         }
         return true;
     }
     if (r.type == "torus-surface") {
-        // A tube wider than its ring runs through itself; it is not read
+        // At the same radius its two poles are one point, which is not read
         if (v.size() < 2 || n.size() < 2 || !(len(v[1]) > 0) || n[1] == 0
-            || !(n[0] > std::abs(n[1])))
+            || !(std::abs(std::abs(n[0] / n[1]) - 1) > 1e-6) || n[0] < -std::abs(n[1]))
             return false;
         s->kind = Surface::Ring;
         s->origin = v[0];
-        s->z = normed(v[1]);
-        s->x = normed(cross(std::abs(s->z.x) < 0.9 ? Vec3{1, 0, 0} : Vec3{0, 1, 0}, s->z));
-        s->y = cross(s->z, s->x);
+        s->turnTo(v[1]);
         s->ringRadius = n[0];
         s->radius = std::abs(n[1]);
         s->hollow = n[1] < 0;
@@ -859,7 +864,7 @@ Failure BodyReader::readFace(const SabRecord &face)
     // A cone may be stored by a small circle far from the face
     auto away = [&](double v) {
         return s.kind == Surface::Plane
-                   ? 1e-3 * size
+                   ? 0.05 * size
                    : 0.02 * std::max({s.radius, s.ringRadius,
                                       s.kind == Surface::Cone ? std::abs(s.radiusAt(v)) : 0.0});
     };
@@ -874,6 +879,22 @@ Failure BodyReader::readFace(const SabRecord &face)
             fits = fits && d <= away(v) + 1e-9;
             beside = std::max(beside, d / std::max({size, s.radius, 1e-300}));
         }
+    // Three corners are flat whatever the plane beside them says, and a
+    // plane may be stored loosely: what counts is where the edges are
+    if (s.kind == Surface::Plane && beside > 1e-6
+        && (fits || (loops.size() == 1 && loops[0].size() == 3))) {
+        Vec3 normal;
+        const Vec3 first = pointAt(loops[0][0]);
+        for (const Loop &l : loops)
+            for (size_t k = 0; k < l.size(); ++k)
+                normal = add(normal, cross(sub(pointAt(l[k]), first),
+                                           sub(pointAt(l[(k + 1) % l.size()]), first)));
+        fits = len(normal) > 1e-9 * size * size;
+        if (fits) {
+            s.origin = first;
+            s.turnTo(normal);
+        }
+    }
     if (!fits)
         return {kUnfit, false, QStringLiteral("%1 of its size beside the surface").arg(beside, 0, 'g', 2)};
     if (s.kind == Surface::Plane)
@@ -971,8 +992,7 @@ void BodyReader::chooseAxis(Surface *s, const std::vector<Loop> &loops) const
         if (best > 0.35)
             break;
     }
-    s->x = normed(cross(std::abs(s->z.x) < 0.9 ? Vec3{1, 0, 0} : Vec3{0, 1, 0}, s->z));
-    s->y = cross(s->z, s->x);
+    s->turnTo(s->z);
 }
 
 Failure BodyReader::cutRound(Surface s, std::vector<Loop> loops, bool reversed)
@@ -981,7 +1001,8 @@ Failure BodyReader::cutRound(Surface s, std::vector<Loop> loops, bool reversed)
     // one that is made where a triangle would lie too far from the surface
     enum { Outside = -1, South = -2, North = -3, OnSurface = -4 };
     const bool cone = s.kind == Surface::Cone, sphere = s.kind == Surface::Sphere;
-    const bool ring = s.kind == Surface::Ring;
+    const bool ring = s.kind == Surface::Ring && !s.poled();
+    const bool poled = s.poled();
     constexpr qint64 kQuarter = kSpan / 4;
 
     int tip = -1;
@@ -1068,7 +1089,7 @@ Failure BodyReader::cutRound(Surface s, std::vector<Loop> loops, bool reversed)
         paths.push_back(std::move(p));
     }
 
-    double lowV = -kPi / 2, highV = kPi / 2;
+    double lowV = poled ? -s.poleAt() : 0, highV = -lowV;
     if (cone) {
         lowV = std::numeric_limits<double>::infinity();
         highV = -lowV;
@@ -1122,13 +1143,13 @@ Failure BodyReader::cutRound(Surface s, std::vector<Loop> loops, bool reversed)
     if (cone)
         widest = std::max(std::abs(s.radiusAt(lowV)), std::abs(s.radiusAt(highV)))
                  * std::max(1.0, s.ratio);
-    else if (ring)
+    else if (s.kind == Surface::Ring)
         widest = s.ringRadius + s.radius;
     const double stepX = double(kSpan) / segments(widest, kTurn);
     // A cylinder is straight along its axis, so its height counts as less
     // than a step: triangles then reach as little as they can around it
     const double stepY = cone ? double(kSpan)
-                         : sphere ? double(kSpan / 2) / (segments(s.radius, kTurn) / 2.0)
+                         : poled ? double(kSpan / 2) / segments(s.radius, highV - lowV)
                                   : double(kSpan) / segments(s.radius, kTurn);
 
     // Lines of points for a surface that is round both ways. They are spread
@@ -1185,7 +1206,7 @@ Failure BodyReader::cutRound(Surface s, std::vector<Loop> loops, bool reversed)
     std::vector<qint64> columns, rows;
     if (cone) {
         ids.assign(size_t(cut.band(kSpan / 8, kSpan / 8 * 7, 3)), Outside);
-    } else if (sphere) {
+    } else if (poled) {
         rows = lines(true, stepY);
         const int n = segments(s.radius, kTurn);
         cut.band(kQuarter, 3 * kQuarter, std::max(3, n));
@@ -1202,12 +1223,41 @@ Failure BodyReader::cutRound(Surface s, std::vector<Loop> loops, bool reversed)
         qint64 xs[3], ys[3];
         three(columns, xs);
         three(rows, ys);
+        // None of the first nine points may lie on an outline, where the face
+        // beside it would know nothing of it
+        auto clear = [&] {
+            for (const Path &p : paths)
+                for (size_t k = 0; k < p.at.size(); ++k) {
+                    Triangulation::Point a = p.at[k], b = p.at[(k + 1) % p.at.size()];
+                    if (k + 1 == p.at.size()) {
+                        b.x += p.turnsX * kSpan;
+                        b.y += p.turnsY * kSpan;
+                    }
+                    const double ux = double(b.x - a.x) / stepX, uy = double(b.y - a.y) / stepY;
+                    for (qint64 x : xs)
+                        for (qint64 y : ys) {
+                            const double vx = double(nearest((a.x + b.x) / 2, x) - a.x) / stepX;
+                            const double vy = double(nearest((a.y + b.y) / 2, y) - a.y) / stepY;
+                            const double l2 = ux * ux + uy * uy;
+                            const double along = l2 > 0 ? std::clamp((ux * vx + uy * vy) / l2, 0.0, 1.0)
+                                                        : 0.0;
+                            if (std::hypot(vx - along * ux, vy - along * uy) < 0.1)
+                                return false;
+                        }
+                }
+            return true;
+        };
+        for (int k = 1; k < 40 && !clear(); ++k)
+            for (int i = 0; i < 3; ++i) {
+                xs[i] = qint64(0.0137 * k * double(kSpan)) + kSpan * i / 3;
+                ys[i] = qint64(0.0221 * k * double(kSpan)) + kSpan * i / 3;
+            }
         ids.assign(size_t(cut.torus(xs, ys)), OnSurface);
     }
 
     // On a sphere or a ring only the way round says which side of an outline
     // is the face, so they all have to run as seen from the same side
-    const bool inward = (sphere || ring) && reversed != s.hollow;
+    const bool inward = (poled || ring) && reversed != s.hollow;
     std::vector<std::vector<Triangulation::Corner>> outlines;
     for (const Path &p : paths) {
         outlines.emplace_back();
@@ -1236,14 +1286,16 @@ Failure BodyReader::cutRound(Surface s, std::vector<Loop> loops, bool reversed)
 
     const int most = opt_.maxTriangles;
     // Two triangles to a point of the lines laid over the surface
-    if (sphere && 2.0 * double(rows.size()) * double(kSpan) / stepX > most)
+    if (poled && 2.0 * double(rows.size()) * double(kSpan) / stepX > most)
         return {kTooFine};
     if (ring && 2.0 * double(rows.size()) * double(columns.size()) > most)
         return {kTooFine};
     for (qint64 y : rows) {
-        if (sphere) {
+        if (poled) {
             const double v = surfaceAt({0, y})[1];
-            const int n = std::max(3, int(std::ceil(double(kSpan) / stepX * std::cos(v) - 0.01)));
+            const double around = s.kind == Surface::Sphere
+                                      ? std::cos(v) : (s.ringRadius + s.radius * std::cos(v)) / widest;
+            const int n = std::max(3, int(std::ceil(double(kSpan) / stepX * around - 0.01)));
             for (int k = 0; k < n; ++k)
                 if (cut.insertInside({kSpan * k / n, y}, 0.4) >= 0)
                     ids.push_back(OnSurface);
@@ -1336,12 +1388,12 @@ Failure BodyReader::cutRound(Surface s, std::vector<Loop> loops, bool reversed)
                 return {kUncut, false, QStringLiteral("a face that reaches outside")};
             case South:
                 if (south < 0)
-                    south = addPoint(s.at(0, -kPi / 2));
+                    south = addPoint(s.at(0, lowV));
                 corners[size_t(i)] = south;
                 break;
             case North:
                 if (north < 0)
-                    north = addPoint(s.at(0, kPi / 2));
+                    north = addPoint(s.at(0, highV));
                 corners[size_t(i)] = north;
                 break;
             case OnSurface:

@@ -457,6 +457,58 @@ def ball(r, transform=None, hollow=0.0):
     return b
 
 
+def spindle(ring, tube, transform=None, cut=None):
+    """A ring whose tube is wider than its middle: an apple, with `ring`
+    below 0 a lemon. `cut` takes off what is above that height."""
+    b = Body(transform)
+    side = torus((0, 0, 0), Z, ring, tube)
+    if cut is None:
+        b.face(side, [])
+    else:
+        r = ring + math.sqrt(tube * tube - cut * cut)
+        c = b.circle((0, 0, cut), Z, (r, 0, 0))
+        b.face(side, [[~c]])
+        b.face(plane((0, 0, cut), Z), [[c]])
+    return b
+
+
+def fillet(ring, tube, angle, transform=None):
+    """A wedge of a quarter ring, as where a rounded edge turns a corner: its
+    round face is a patch between four arcs that begins at the angle 0."""
+    b = Body(transform)
+    def at(a, rad, z): return (rad * math.cos(a), rad * math.sin(a), z)
+    ends = []
+    for a in (0.0, angle):
+        m = at(a, ring, 0)
+        out, up = at(a, ring + tube, 0), at(a, ring, tube)
+        arc = b.edge(Circle(m, cross(sub(out, m), Z), sub(out, m)), out, up)
+        ends.append((m, out, up, arc))
+    (m0, o0, u0, a0), (m1, o1, u1, a1) = ends
+    def round_(rad, z, p, q): return b.edge(Circle((0, 0, z), Z, (rad, 0, 0)), p, q)
+    outer, top = round_(ring + tube, 0, o0, o1), round_(ring, tube, u0, u1)
+    inner = round_(ring, 0, m0, m1)
+    up0, up1 = b.line(m0, u0), b.line(m1, u1)
+    in0, in1 = b.line(m0, o0), b.line(m1, o1)
+    b.face(torus((0, 0, 0), Z, ring, tube), [[outer, a1, ~top, ~a0]])
+    b.face(plane((0, 0, 0), (0, 0, -1)), [[inner, in1, ~outer, ~in0]])
+    b.face(cone((0, 0, 0), Z, (ring, 0, 0)), [[up0, top, ~up1, ~inner]], against=True)
+    b.face(plane(m0, (0, -1, 0)), [[in0, a0, ~up0]])
+    b.face(plane(m1, (-math.sin(angle), math.cos(angle), 0)), [[up1, ~a1, ~in1]])
+    return b
+
+
+def loose_wedge(x, y, z, transform=None):
+    """Half a box, its flat faces stored with planes that lean and lie a
+    little beside their corners."""
+    b = prism([(0, 0), (x, 0), (0, y)], z, transform=transform)
+    for i, (surface, outlines, against) in enumerate(b.faces):
+        e = outlines[0][0]
+        p = b.corners[b.edges[e if e >= 0 else ~e][1]]
+        n = [(0, -1, 0), norm((y, x, 0)), (-1, 0, 0), Z, Z][i]
+        b.faces[i] = (plane(add(p, mul(n, 0.02)), add(n, (0.01, -0.012, 0.011))), outlines, against)
+    return b
+
+
 def dome(r, h, transform=None):
     """A tank: a cylinder with half a ball on it."""
     b = Body(transform)
