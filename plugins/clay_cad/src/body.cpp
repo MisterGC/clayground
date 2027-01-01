@@ -736,7 +736,7 @@ bool BodyReader::readSurface(int record, Surface *s) const
 {
     const SabRecord &r = f_.records[size_t(record)];
     std::vector<Vec3> v;
-    const std::vector<double> n = numbers(r, &v);
+    std::vector<double> n = numbers(r, &v);
     if (r.type == "plane-surface") {
         if (v.size() < 2 || !(len(v[1]) > 0))
             return false;
@@ -748,7 +748,16 @@ bool BodyReader::readSurface(int record, Surface *s) const
     if (r.type == "cone-surface") {
         // Centre, axis and the vector to the far point of an ellipse, the
         // ratio of its two radii, and the sine and cosine of the angle the
-        // side leans by; a cylinder leans by none
+        // side leans by; a cylinder leans by none. Between them stands how
+        // far round the ellipse goes, each end a number or none.
+        const SabToken *t = f_.begin(r), *end = f_.end(r);
+        while (t != end && t->kind != SabToken::Real)
+            ++t;
+        for (int i = 0; i < 2 && t != end && ++t != end; ++i)
+            if (t->kind == SabToken::True && n.size() > 1) {
+                n.erase(n.begin() + 1);
+                ++t;
+            }
         if (v.size() < 3 || n.size() < 3 || !(len(v[1]) > 0) || !(len(v[2]) > 0) || !(n[0] > 0)
             || !(std::abs(n[2]) > 1e-9))
             return false;

@@ -98,10 +98,12 @@ def plane(p, n):
     return "plane-surface", t_place(p) + t_dir(n) + t_dir(u) + t_flag(False) + INFINITE * 4
 
 
-def cone(p, axis, major, ratio=1.0, angle=0.0):
-    """A cylinder, or with an angle a cone that widens along the axis."""
+def cone(p, axis, major, ratio=1.0, angle=0.0, limits=None):
+    """A cylinder, or with an angle a cone that widens along the axis.
+    `limits` says from where to where its ellipse goes round."""
+    around = (b"".join(t_flag(True) + t_real(x) for x in limits) if limits else INFINITE * 2)
     return "cone-surface", (t_place(p) + t_dir(norm(axis)) + t_dir(major) + t_real(ratio)
-                            + INFINITE * 2 + t_real(math.sin(angle)) + t_real(math.cos(angle))
+                            + around + t_real(math.sin(angle)) + t_real(math.cos(angle))
                             + t_real(math.sqrt(dot(major, major))) + t_flag(False) + INFINITE * 4)
 
 
@@ -380,7 +382,7 @@ def half_tube(r, inner, h, transform=None):
             arcs[z, rad] = b.edge(c, p(rad, 1, z), p(rad, -1, z), backwards=back)
     up = {(rad, s): b.line(p(rad, s, 0), p(rad, s, h)) for rad in (r, inner) for s in (1, -1)}
     ends = {(z, s): b.line(p(inner, s, z), p(r, s, z)) for z in (0, h) for s in (1, -1)}
-    b.face(cone((0, 0, 0), Z, (r, 0, 0)), [[arcs[0, r], up[r, -1], ~arcs[h, r], ~up[r, 1]]])
+    b.face(cone((0, 0, 0), Z, (r, 0, 0), limits=(0.0, math.pi)), [[arcs[0, r], up[r, -1], ~arcs[h, r], ~up[r, 1]]])
     b.face(cone((0, 0, 0), Z, (inner, 0, 0)),
            [[~arcs[0, inner], up[inner, 1], arcs[h, inner], ~up[inner, -1]]], against=True)
     b.face(plane((0, 0, 0), (0, 0, -1)), [[~arcs[0, r], ~ends[0, 1], arcs[0, inner], ends[0, -1]]])

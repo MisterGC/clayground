@@ -12,6 +12,7 @@
 
 #include <QElapsedTimer>
 #include <QLoggingCategory>
+#include <QSet>
 #include <QTest>
 
 #include <array>
@@ -199,23 +200,19 @@ void TstBlocks::no_placement_mirrors()
 
 void TstBlocks::a_shape_is_kept_once()
 {
-    // The flag stands in thirteen places and is kept twice: as it is and
+    // The flag shows in twelve places and is kept twice: as it is and
     // mirrored
-    int kept = 0, drawn = 0;
-    for (const Placed &p : d_.placed)
-        if (p.part >= 0 && d_.parts[size_t(p.part)].name.compare(QLatin1String("flag"),
-                                                                Qt::CaseInsensitive) == 0
-            && p.mesh >= 0) {
-            ++drawn;
-            kept = std::max(kept, p.mesh);
-        }
-    QCOMPARE(drawn, 12);
+    int drawn = 0;
     QSet<int> meshes;
-    for (const Placed &p : d_.placed)
-        if (p.part >= 0 && p.mesh >= 0
-            && d_.parts[size_t(p.part)].name.compare(QLatin1String("flag"),
-                                                     Qt::CaseInsensitive) == 0)
-            meshes.insert(p.mesh);
+    for (const Placed &p : d_.placed) {
+        if (p.part < 0 || p.mesh < 0
+            || d_.parts[size_t(p.part)].name.compare(QLatin1String("flag"),
+                                                     Qt::CaseInsensitive) != 0)
+            continue;
+        ++drawn;
+        meshes.insert(p.mesh);
+    }
+    QCOMPARE(drawn, 12);
     QCOMPARE(meshes.size(), 2);
 }
 
