@@ -76,12 +76,15 @@ private:
     }
 };
 
+// A certificate is valid now, was until an hour ago, or will be from tomorrow on
+enum class Validity { Now, Over, NotYet };
+
 struct CertificateOptions {
     const char *subject = "localhost";
     const char *names = nullptr;       // the hosts it is for
     const Identity *issuer = nullptr;  // none: it signs itself
     bool authority = false;
-    bool expired = false;
+    Validity validity = Validity::Now;
 };
 
 Identity makeCertificate(const CertificateOptions &opt)
@@ -94,7 +97,9 @@ Identity makeCertificate(const CertificateOptions &opt)
     uint32_t serial = 0;
     RAND_bytes(reinterpret_cast<unsigned char *>(&serial), sizeof(serial));
     ASN1_INTEGER_set_uint64(X509_get_serialNumber(cert), serial);
-    const long end = opt.expired ? -3600 : 3600 * 24;
+    const long end = opt.validity == Validity::Over     ? -3600
+                     : opt.validity == Validity::NotYet ? 3600 * 49
+                                                        : 3600 * 24;
     X509_gmtime_adj(X509_getm_notBefore(cert), end - 3600 * 25);
     X509_gmtime_adj(X509_getm_notAfter(cert), end);
     X509_set_pubkey(cert, id.key.get());
@@ -132,7 +137,7 @@ public:
         // Signed by itself and otherwise valid, so the only reason for it to
         // fail verification is that nobody vouches for it
         const char *certificateNames = "DNS:localhost,IP:127.0.0.1";
-        bool certificateExpired = false;
+        Validity certificateValidity = Validity::Now;
         const char *tlsHost = "localhost";
     };
 
@@ -144,7 +149,7 @@ public:
         if (opt.tls) {
             CertificateOptions certificate;
             certificate.names = opt.certificateNames;
-            certificate.expired = opt.certificateExpired;
+            certificate.validity = opt.certificateValidity;
             const Identity id = makeCertificate(certificate);
             certificate_ = id.certPem();
             config.enableTls = true;
@@ -490,22 +495,24 @@ private slots:
     {
         QTest::addColumn<QByteArray>("host");
         QTest::addColumn<QByteArray>("names");
-        QTest::addColumn<bool>("expired");
+        QTest::addColumn<Validity>("validity");
         QTest::addColumn<QString>("reason"); // none: it is accepted
         const QByteArray localhost("localhost");
         const QByteArray address("127.0.0.1");
         QTest::newRow("for this host")
-            << localhost << QByteArray("DNS:localhost") << false << QString();
+            << localhost << QByteArray("DNS:localhost") << Validity::Now << QString();
         QTest::newRow("for another host")
-            << localhost << QByteArray("DNS:elsewhere.example") << false
+            << localhost << QByteArray("DNS:elsewhere.example") << Validity::Now
             << "it is for another host than localhost";
         QTest::newRow("for this address")
-            << address << QByteArray("IP:127.0.0.1") << false << QString();
+            << address << QByteArray("IP:127.0.0.1") << Validity::Now << QString();
         QTest::newRow("for another address")
-            << address << QByteArray("IP:127.0.0.2") << false
+            << address << QByteArray("IP:127.0.0.2") << Validity::Now
             << "it is for another host than 127.0.0.1";
         QTest::newRow("expired")
-            << localhost << QByteArray("DNS:localhost") << true << "it has expired";
+            << localhost << QByteArray("DNS:localhost") << Validity::Over << "it has expired";
+        QTest::newRow("not valid yet")
+            << localhost << QByteArray("DNS:localhost") << Validity::NotYet << "it is not valid yet";
     }
 
     void trustedCertificateIsAccepted()
@@ -514,13 +521,13 @@ private slots:
             QSKIP("needs a certificate in the machine's root store: CLAY_TEST_MACHINE_CERT_STORE=1");
         QFETCH(QByteArray, host);
         QFETCH(QByteArray, names);
-        QFETCH(bool, expired);
+        QFETCH(Validity, validity);
         QFETCH(QString, reason);
         const bool accepted = reason.isEmpty();
         FakePeerJSServer::Options opt = tlsServer();
         opt.tlsHost = host.constData();
         opt.certificateNames = names.constData();
-        opt.certificateExpired = expired;
+        opt.certificateValidity = validity;
         FakePeerJSServer server(opt);
         const TrustedCertificate trusted(server.certificate());
         QVERIFY2(trusted.error().isEmpty(), qPrintable(trusted.error()));
