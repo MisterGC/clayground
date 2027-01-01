@@ -495,6 +495,7 @@ void HostSession::share(const QString& entry)
     const bool first = m_entry != entry;
     m_entry = entry;
     m_whyNot.clear();
+    const QStringList left = m_share.left();
     const bool shared = m_share.take(entry, &m_whyNot);
     setScene(ClayScene::sandboxName(entry), shared);
     if (!shared) {
@@ -511,7 +512,25 @@ void HostSession::share(const QString& entry)
     }
     for (const QString& path : m_share.added())
         qInfo().noquote() << "Session: new in the folder and shared:" << path;
+    tellLeft(left);
     emit changed();
+}
+
+void HostSession::shareReady()
+{
+    if (m_share.folder().isEmpty())
+        return;
+    const QStringList before = m_share.left();
+    m_share.takeReady();
+    tellLeft(before);
+    emit changed();
+}
+
+void HostSession::tellLeft(const QStringList& before) const
+{
+    for (const QString& left : m_share.left())
+        if (!before.contains(left))
+            qWarning().noquote() << "Session: not for the others:" << left;
 }
 
 void HostSession::shareNothing()
@@ -558,7 +577,15 @@ QString HostSession::line() const
         if (m_notes > 0)
             what += m_notes == 1 ? QStringLiteral(", and the note left in this scene")
                                  : QStringLiteral(", and the %1 notes left in this scene").arg(m_notes);
+        if (m_share.readyCount() > 0)
+            what += m_share.readyCount() == 1 ? QStringLiteral(", and a CAD file ready to draw, not the file itself")
+                                              : QStringLiteral(", and %1 CAD files ready to draw, not the files themselves")
+                                                    .arg(m_share.readyCount());
         lines << what;
+        if (!m_share.left().isEmpty())
+            lines << QStringLiteral("Not for the others: %1%2.").arg(m_share.left().first(),
+                         m_share.left().size() > 1 ? QStringLiteral(", and %1 more").arg(m_share.left().size() - 1)
+                                                   : QString());
         if (!m_share.outside().isEmpty())
             lines << QStringLiteral("Not complete for the others: %1, from outside the folder.")
                          .arg(m_share.outside().first());

@@ -20,6 +20,9 @@ Joining::Joining(QObject* stage, QQmlEngine* engine, LiveScene* scene, const QSt
     // As in a Dojo that joins: CadWriter of Clayground.Cad3d asks for this
     QCoreApplication::instance()->setProperty("clayCadWriteRefused", QStringLiteral(
         "this scene is somebody else's: who shares it can save it as a CAD file"));
+    m_missingSaid.setSingleShot(true);
+    m_missingSaid.setInterval(15000);
+    connect(&m_missingSaid, &QTimer::timeout, this, &Joining::tell);
     m_guest.setCanAsk(true);
     m_stage->setProperty("build", QStringLiteral("Clayground %1").arg(Session::build()));
     m_agent.setButton(m_stage->property("askButton").toString());
@@ -48,6 +51,7 @@ Joining::Joining(QObject* stage, QQmlEngine* engine, LiveScene* scene, const QSt
         // The scene that has just gone may have taken the button with it
         listen();
         m_language.of(m_scene->root());
+        m_missingSaid.start();
         m_guest.shown(folder);
         m_agent.sceneCame(m_version);
     });
@@ -144,11 +148,18 @@ void Joining::tell()
         page = QStringLiteral("inside");
         title = QStringLiteral("%1's session").arg(m_guest.hostName());
         text = m_guest.what() + QStringLiteral("\n\nA on the right controller brings this board back.");
+        for (const QString& missing : m_scene->missing().mid(0, 2))
+            text += u'\n' + missing + u'.';
     }
     m_stage->setProperty("pageTitle", title);
     m_stage->setProperty("pageText", text);
     m_stage->setProperty("pageNotice", m_guest.notice());
     m_stage->setProperty("page", page);
     // In the scene the board is away, so what there is to say has its own
-    m_stage->setProperty("message", page == QLatin1String("inside") ? m_guest.notice() : QString());
+    QString message = page == QLatin1String("inside") ? m_guest.notice() : QString();
+    // Nothing in the scene says why a model is not there
+    if (const QStringList missing = m_scene->missing(); message.isEmpty() && m_missingSaid.isActive()
+        && page == QLatin1String("inside") && !missing.isEmpty())
+        message = missing.mid(0, 3).join(QStringLiteral(".\n")) + u'.';
+    m_stage->setProperty("message", message);
 }

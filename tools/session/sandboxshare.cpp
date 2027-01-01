@@ -4,6 +4,7 @@
 #include "livesource.h"
 
 #include <claysandboxname.h>
+#include <dxfreader.h>
 
 #include <QCryptographicHash>
 #include <QDateTime>
@@ -16,6 +17,7 @@
 #include <QRandomGenerator>
 #include <QRegularExpression>
 #include <algorithm>
+#include <utility>
 
 namespace {
 constexpr int kHoldSeconds = 10;    // a question for news is held back
@@ -51,6 +53,10 @@ bool SandboxShare::staysHere(const QString& path)
     for (const QString& part : parts)
         if (part.startsWith(u'.'))
             return true;
+    // A whole CAD file is more than somebody shows who shares a scene
+    if (path.endsWith(QLatin1String(".dxf"), Qt::CaseInsensitive)
+        || path.endsWith(QLatin1String(".dwg"), Qt::CaseInsensitive))
+        return true;
     // Built code: it runs with more rights than QML, and only on a computer
     // like this one
     static const QRegularExpression library(QStringLiteral("\\.(so(\\.[0-9.]+)?|dylib|dll|a|lib|exe)$"),
@@ -60,7 +66,8 @@ bool SandboxShare::staysHere(const QString& path)
 
 // What git has in this folder or would take into it. So whatever a person told
 // git to leave alone stays here, too.
-QStringList SandboxShare::list(const QString& folder, QString* why)
+// A CAD file goes into `cad` instead: whatever its name is, by what is in it.
+QStringList SandboxShare::list(const QString& folder, QStringList* cad, QString* why)
 {
     QProcess git;
     auto environment = QProcessEnvironment::systemEnvironment();
@@ -88,7 +95,16 @@ QStringList SandboxShare::list(const QString& folder, QString* why)
     auto take = [&](const QString& path) {
         const QFileInfo file(folder + u'/' + path);
         // Gone since, a folder behind a link, or a link that leads elsewhere
-        if (staysHere(path) || !file.isFile() || !file.canonicalFilePath().startsWith(real))
+        if (!file.isFile() || !file.canonicalFilePath().startsWith(real))
+            return;
+        if (Clayground::Cad::isCadFile(file.filePath())) {
+            // But none that is hidden, such as what a converter has made
+            if (!path.startsWith(u'.') && !path.contains(QLatin1String("/.")))
+                *cad << file.filePath();
+            return;
+        }
+        // This name is for what is ready to draw
+        if (staysHere(path) || path.startsWith(QLatin1String(CadStore::FOLDER) + u'/'))
             return;
         // What a link inside the folder leads to goes by its own name, too
         const QString target = file.canonicalFilePath().mid(real.size());
@@ -117,7 +133,17 @@ bool SandboxShare::take(const QString& entry, QString* why)
     const QString folder = QFileInfo(entry).absolutePath();
     const QString before = m_folder;
     const QStringList old = paths();
-    const QStringList now = list(folder, &reason);
+    QStringList cad;
+    QStringList now = list(folder, &cad, &reason);
+    // Whatever a CadFile was told to read is one, also when it looks like none
+    if (m_ready && reason.isEmpty()) {
+        QStringList read;
+        for (const CadStore::Kept& kept : m_ready({}))
+            read << kept.source;
+        now.removeIf([&](const QString& path) {
+            return read.contains(QDir::cleanPath(folder + u'/' + path));
+        });
+    }
 
     qint64 all = 0;
     for (const QString& path : now)
@@ -158,16 +184,94 @@ bool SandboxShare::take(const QString& entry, QString* why)
         files.insert(path, file);
     }
     m_folder = folder;
+    m_entry = entry;
+    m_cad = cad;
     m_files = files;
+    // What was ready to draw may still be: addReady() knows it again
+    for (const File& ready : std::as_const(m_readyKnown))
+        content.insert(ready.sha256, m_content.value(ready.sha256));
     m_content = content;
+    addReady();
     m_added.clear();
     if (before == folder)
         for (const QString& path : files.keys())
             if (!old.contains(path))
                 m_added << path;
     findOutside();
-    publish(entry);
+    publish();
     return true;
+}
+
+void SandboxShare::takeReady()
+{
+    // Nothing of the folder is read: it may be another one by now than what has
+    // loaded here
+    if (m_folder.isEmpty())
+        return;
+    addReady();
+    publish();
+}
+
+// Beside the rest, as far as there is room: the small ones first, so that one that
+// is too large keeps no other out
+void SandboxShare::addReady()
+{
+    const QString own = QLatin1String(CadStore::FOLDER) + u'/';
+    m_files.removeIf([&](const auto& file) { return file.key().startsWith(own); });
+    m_left.clear();
+    m_readyCount = 0;
+    if (!m_ready)
+        return;
+    QList<CadStore::Kept> all = m_ready(m_cad);
+    for (CadStore::Kept& kept : all)
+        if (kept.why.isEmpty() && !QFileInfo(kept.file).isFile())
+            kept.why = QStringLiteral("it could not be kept ready to draw");
+    const auto size = [](const CadStore::Kept& kept) { return QFileInfo(kept.file).size(); };
+    std::stable_sort(all.begin(), all.end(), [&](const auto& a, const auto& b) { return size(a) < size(b); });
+    qint64 sum = bytes();
+    qsizetype count = m_files.size();
+    const auto put = [&](const QStringList& names, const QString& end, const QByteArray& content) {
+        const File file{0, content.size(), QString::fromLatin1(
+            QCryptographicHash::hash(content, QCryptographicHash::Sha256).toHex())};
+        m_content.insert(file.sha256, content);
+        for (const QString& name : names)
+            m_files.insert(name + end, file);
+        return file;
+    };
+    const auto before = std::exchange(m_readyKnown, {});
+    for (CadStore::Kept& kept : all) {
+        const qint64 more = size(kept) * kept.names.size();
+        if (kept.why.isEmpty() && sum + more > kMaxBytes)
+            kept.why = QStringLiteral("it has %1 MB ready to draw, and a session sends at most %2 MB in all")
+                           .arg(double(size(kept)) / 1e6, 0, 'f', 0).arg(kMaxBytes / 1'000'000);
+        if (kept.why.isEmpty() && count + kept.names.size() > kMaxFiles)
+            kept.why = QStringLiteral("a session sends at most %1 files").arg(kMaxFiles);
+        // One that is as it was is not read again on every save
+        const qint64 changed = QFileInfo(kept.file).lastModified().toMSecsSinceEpoch();
+        const File known = before.value(kept.file);
+        const bool same = known.changed == changed && known.size == size(kept)
+            && m_content.contains(known.sha256);
+        QFile file(kept.file);
+        if (kept.why.isEmpty() && !same && !file.open(QIODevice::ReadOnly))
+            kept.why = QStringLiteral("it could not be read");
+        if (kept.why.isEmpty()) {
+            File now = put(kept.names, kept.tail + QStringLiteral(".claycad"),
+                           same ? m_content.value(known.sha256) : file.readAll());
+            now.changed = changed;
+            m_readyKnown.insert(kept.file, now);
+            sum += more;
+            count += kept.names.size();
+            ++m_readyCount;
+            continue;
+        }
+        m_left << kept.label + QStringLiteral(" - ") + kept.why;
+        put(kept.names, QStringLiteral(".why"), CadStore::whyFile(kept.label, kept.why));
+    }
+    // What is of no file any more
+    QSet<QString> used;
+    for (const File& file : std::as_const(m_files))
+        used << file.sha256;
+    m_content.removeIf([&](const auto& content) { return !used.contains(content.key()); });
 }
 
 void SandboxShare::clear()
@@ -177,6 +281,10 @@ void SandboxShare::clear()
     m_content.clear();
     m_added.clear();
     m_outside.clear();
+    m_cad.clear();
+    m_left.clear();
+    m_readyCount = 0;
+    m_readyKnown.clear();
     m_state = {{"version", QString()}, {"stamp", QStringLiteral("none-%1").arg(++m_versions)}};
     tellNews();
 }
@@ -212,12 +320,12 @@ void SandboxShare::findOutside()
     }
 }
 
-void SandboxShare::publish(const QString& entry)
+void SandboxShare::publish()
 {
     QJsonArray files;
     for (auto it = m_files.cbegin(); it != m_files.cend(); ++it)
         files.append(QJsonObject{{"path", it.key()}, {"size", it->size}, {"sha256", it->sha256}});
-    const QString name = QFileInfo(entry).fileName();
+    const QString name = QFileInfo(m_entry).fileName();
     const QByteArray version = QCryptographicHash::hash(
         QJsonDocument(QJsonArray{m_folder, name, files}).toJson(QJsonDocument::Compact),
         QCryptographicHash::Sha256).toHex();
@@ -229,7 +337,7 @@ void SandboxShare::publish(const QString& entry)
                {"files", files},
                // Tells this sandbox from another one, for the notes of whoever
                // stands in it (#735)
-               {"scene", ClayScene::sandboxName(entry)},
+               {"scene", ClayScene::sandboxName(m_entry)},
                {"install", false}};
     tellNews();
 }

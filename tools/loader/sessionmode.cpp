@@ -159,6 +159,14 @@ SessionMode::SessionMode(Side side, ClayLiveLoader* loader, HotReloadContainer* 
         });
 
     if (m_host) {
+        auto* store = &m_loader->cadStore();
+        m_host->setReady([store](const QStringList& also) { return store->kept(also); });
+        // While a scene is being read anew they are still those of the last one,
+        // and what has loaded is shared with them anyway
+        connect(store, &CadStore::changed, this, [this] {
+            if (!m_container->isReloading())
+                m_host->shareReady();
+        });
         m_host->open(engine());
         qInfo().noquote() << (m_host->overInternet() ? "Session: open over the internet, code"
                                                      : "Session: open on this Wi-Fi, code")
@@ -389,6 +397,7 @@ void SessionMode::onLoaded()
         return;
     }
     m_guest->shown(m_version);
+    tell();
     if (std::exchange(m_waits, false))
         showVersion();
 }
@@ -488,6 +497,9 @@ void SessionMode::tell()
                             m_guest->what());
     if (!m_guest->notice().isEmpty())
         line += u'\n' + m_guest->notice();
+    if (const QStringList missing = m_loader->cadStore().missing(); scene && !missing.isEmpty())
+        line += u'\n' + missing.first()
+              + (missing.size() > 1 ? QStringLiteral(", and %1 more").arg(missing.size() - 1) : QString());
     m_bar->say(line);
     m_bar->setVisible(scene && phase != GuestSession::Entering);
 }

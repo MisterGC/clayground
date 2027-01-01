@@ -96,7 +96,8 @@ public:
     // 7: over the internet the two sides agree on a key first (#796).
     // 8: the host's headset says how a scene is drawn in it (#799).
     // 10: the host's headset can put the character somewhere else (#810).
-    static constexpr int kProtocol = 10;
+    // 11: a CAD file stays with the host, and comes ready to draw (#856).
+    static constexpr int kProtocol = 11;
 
     ~Session() override;
 
@@ -309,6 +310,10 @@ public:
     // The sandbox as it is on the disk now; called once it has loaded here
     void share(const QString& entry);
     void shareNothing();
+    // What the scene's CAD files are for the others
+    void setReady(const SandboxShare::Ready& ready) { m_share.setReady(ready); }
+    // More of them are ready to draw now
+    void shareReady();
     const SandboxShare& files() const { return m_share; }
 
     QString code() const { return m_code; }
@@ -366,6 +371,7 @@ private:
     void introduce(const QString& node, const QUrlQuery& query);
     void agreeOnKey(const QString& node, Guest& guest, const QByteArray& theirs);
     QString codeLine() const;
+    void tellLeft(const QStringList& before) const;
 
     QString m_code;
     QString m_tag;

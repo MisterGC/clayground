@@ -25,6 +25,8 @@ add_library (${PROJECT_NAME} STATIC
     agentsound.h
     agentvoice.cpp
     agentvoice.h
+    cadstore.cpp
+    cadstore.h
     carrier.cpp
     carrier.h
     commit.cpp
@@ -95,6 +97,7 @@ target_include_directories(${PROJECT_NAME} PRIVATE ${_commit_dir})
 target_compile_features(${PROJECT_NAME} PUBLIC cxx_std_17)
 target_link_libraries(${PROJECT_NAME}
 PUBLIC
+  Clayground::CadModel
   clayscene
   Qt::Core
   Qt::Gui
