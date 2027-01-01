@@ -50,6 +50,10 @@ add_executable(tst_annotations
     ../mainwindow.h
     ../agentmode.cpp
     ../agentmode.h
+    ../agentmouse.cpp
+    ../agentmouse.h
+    ../agentcarry.cpp
+    ../agentcarry.h
     ../agentglide.cpp
     ../agentglide.h
     ../agentoutcome.cpp
@@ -138,6 +142,10 @@ add_executable(tst_loader_session
     ../mainwindow.h
     ../agentmode.cpp
     ../agentmode.h
+    ../agentmouse.cpp
+    ../agentmouse.h
+    ../agentcarry.cpp
+    ../agentcarry.h
     ../agentglide.cpp
     ../agentglide.h
     ../agentoutcome.cpp
@@ -250,6 +258,10 @@ if(TARGET clayagent_scripted)
         tst_agent_mode.cpp
         ../agentmode.cpp
         ../agentmode.h
+        ../agentmouse.cpp
+        ../agentmouse.h
+        ../agentcarry.cpp
+        ../agentcarry.h
         ../agentglide.cpp
         ../agentglide.h
         ../agentoutcome.cpp
@@ -313,7 +325,7 @@ if(TARGET clayagent_scripted)
     add_test(NAME loader_agent COMMAND tst_agent_mode)
     # Where the character stands goes by what is drawn, so once in a real window
     add_test(NAME loader_agent_render COMMAND tst_agent_mode onScreenItStandsWhereItIsSeen
-        onScreenItStandsBesideATable)
+        onScreenItStandsBesideATable onScreenItIsPutWhereItIsSeen)
     set_tests_properties(loader_agent_render PROPERTIES
         LABELS "integration;render;tools/agent"
         ENVIRONMENT "CLAY_SOUND_MUTE=1;QT_DISABLE_SHADER_DISK_CACHE=1"
@@ -420,7 +432,7 @@ if(TARGET clayagent_scripted AND TARGET ClayXr)
         Qt6::Widgets
     )
     add_dependencies(tst_session_agent clay_qml_modules)
-    # Six, so that none is long: with an agent, its character, where it goes, the language and
+    # Seven, so that none is long: with an agent, its character, where it goes and is put, the language and
     # the web, how long its text is there, and what a session is without one
     add_test(NAME loader_session_agent COMMAND tst_session_agent
         askedInAHeadsetAndHeardByAll theQuestionSaysWhatTheHeadsetPointsAt aPictureOfWhatTheHeadsetSees
@@ -430,6 +442,8 @@ if(TARGET clayagent_scripted AND TARGET ClayXr)
         itComesAlongWhileTheAnswerGoesOn)
     add_test(NAME loader_session_agent_place COMMAND tst_session_agent theyLookAroundWhereTheyArrive theyTurnRoundBeforeAWall
         theyLookAtAMachineOnAWall)
+    add_test(NAME loader_session_agent_moved COMMAND tst_session_agent theHandOfAHeadsetHasIt theirHeadsetPutsItElsewhere
+        itIsPutDownWhenTheHeadsetGoes)
     add_test(NAME loader_session_agent_choices COMMAND tst_session_agent
         theLanguageOfTheHeadsetsScene theSceneIsSwitchedFromTheHeadset theSettingsFileIsAMatterOfTheHost everybodyReadsThatItSearches)
     add_test(NAME loader_session_agent_text COMMAND tst_session_agent
@@ -443,7 +457,7 @@ if(TARGET clayagent_scripted AND TARGET ClayXr)
         PROCESSORS 3
         TIMEOUT 120
     )
-    set_tests_properties(loader_session_agent loader_session_agent_character loader_session_agent_place loader_session_agent_choices loader_session_agent_text loader_session_no_agent PROPERTIES
+    set_tests_properties(loader_session_agent loader_session_agent_character loader_session_agent_place loader_session_agent_moved loader_session_agent_choices loader_session_agent_text loader_session_no_agent PROPERTIES
         LABELS "network;integration;tools/agent;tools/xr-live;tools/session;plugins/clay_network;plugins/clay_sound;plugins/clay_xr"
         ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software;CLAY_SOUND_MUTE=1;QT_DISABLE_SHADER_DISK_CACHE=1;QT_FORCE_STDERR_LOGGING=1"
         PROCESSORS 3
@@ -500,6 +514,8 @@ find_package(Qt6 COMPONENTS Quick3D QUIET)
 if(TARGET Qt6::Quick3D)
     add_executable(tst_xrpicture
         tst_xrpicture.cpp
+        ../agentcarry.cpp
+        ../agentcarry.h
         ../agentglide.cpp
         ../agentglide.h
         ../agentoutcome.cpp

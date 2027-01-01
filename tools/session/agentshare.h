@@ -90,6 +90,9 @@ private:
 //     scene {l, s}                 the language the scene there has, and whether
 //                                  it was switched to it just now; from the
 //                                  headset of the host alone (#768)
+//     move {from, way}             they have hold of the character and point
+//                                  there; without the two they let go of it.
+//                                  From the headset of the host alone (#810)
 //     drawn {id, rate, why}        the answer to "count": pictures a second, or
 //                                  why the scene did not load there
 //     shows {why}                  whenever another version came to the headset
@@ -160,6 +163,8 @@ public:
 
     // From the session. `who` stays the same when somebody comes back.
     void come(const QString& node, const QString& name, const QString& who, bool canAsk);
+    // The connection is lost and their place is held (#325): nobody holds on that long
+    void away(const QString& node);
     void go(const QString& node);
     void hear(const QString& node, const QVariantMap& message);
     // The session is over
@@ -173,6 +178,10 @@ signals:
     void asked(const QByteArray& wav, const QJsonValue& pointsAt);
     void asksChanged();
     void tapped();
+    // Somebody in it has hold of the character, and lets go of it. That comes, too,
+    // when it is not the host's any more, away or gone.
+    void carried(const QVector3D& from, const QVector3D& way);
+    void putDown();
     // The language of the scene in it, whenever that headset says it
     void sceneSaid(const QString& language, bool switched);
     // To the last count(), once: pictures a second, 0 for none, or `why` the
@@ -190,6 +199,7 @@ private:
         NoteTalk::Budget budget;
     };
     void setAsks(Asks asks);
+    void endCarry();
     Guest* find(const QString& node);
     void tell(const Guest& guest);
     void toAll(const QVariantMap& message);
@@ -203,6 +213,7 @@ private:
     AgentWords m_card;
     AgentPose m_pose;
     Asks m_asks = Nothing;
+    bool m_carries = false;
     QTimer m_soon;
     int m_sounds = 0;
     int m_counts = 0;

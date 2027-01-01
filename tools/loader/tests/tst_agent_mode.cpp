@@ -5,6 +5,7 @@
 // it, services that follow a script, a file in place of the microphone and
 // playback at volume 0. Nobody is recorded, nothing is heard, no model runs.
 
+#include "agentcarry.h"
 #include "agentglide.h"
 #include "agentmode.h"
 #include "agentpicture.h"
@@ -42,6 +43,7 @@
 #include <QQmlListReference>
 #include <QQuickItem>
 #include <QQuickWidget>
+#include <QRandomGenerator>
 #include <QRegularExpression>
 #include <QScrollArea>
 #include <QScrollBar>
@@ -82,7 +84,11 @@ import QtQuick3D
 Item {
     property int version: %1
     readonly property alias scene: view.scene
+    readonly property alias view: view
+    property int presses: 0
+    property int moves: 0
     function told() { return "" }
+    MouseArea { anchors.fill: parent; onPressed: parent.presses++; onPositionChanged: parent.moves++ }
     View3D {
         id: view
         anchors.fill: parent
@@ -133,6 +139,10 @@ void write(const QString& path, const QByteArray& content)
         qFatal("cannot write %s", qPrintable(path));
 }
 } // namespace
+
+// A thing as a box, as a ray meets it
+struct Thing { QVector3D low, high; };
+Q_DECLARE_METATYPE(Thing)
 
 class TestAgentMode : public QObject
 {
@@ -201,6 +211,19 @@ private slots:
     void itGoesAroundThem_data();
     void itGoesAroundThem();
     void itTurnsBackBehindThem();
+    void whereItIsPutDown_data();
+    void whereItIsPutDown();
+    void itIsNeverPutIntoAThing();
+    void whatIsSeenIsInItsWayAsWell();
+    void itFollowsTheHand();
+    void aDragPutsItElsewhere();
+    void aShortPressDoesNothing();
+    void whatIsNearerThanItIsPressed();
+    void whatIsOpenHasThePress();
+    void itStaysWhereItWasPut();
+    void itComesWhenTheCameraHasGone();
+    void whoHasItKeepsIt();
+    void itGoesWhileItIsHeld();
     void atTheEdgeOfThePicture_data();
     void atTheEdgeOfThePicture();
     void whatIsNotMarkedIsInTheWayAsWell_data();
@@ -211,6 +234,8 @@ private slots:
     void onScreenItStandsWhereItIsSeen();
     void onScreenItStandsBesideATable_data();
     void onScreenItStandsBesideATable();
+    void onScreenItIsPutWhereItIsSeen_data();
+    void onScreenItIsPutWhereItIsSeen();
     void onScreenAPictureFromAPlace_data();
     void onScreenAPictureFromAPlace();
     void onScreenTheirOwnViewStays();
@@ -235,6 +260,19 @@ private:
     }
     int m_wishes = 0;
     void startIn3D();
+    // The same with a floor, and with these things on it
+    void startOnAFloor(const QList<Thing>& things = {});
+    AgentPresence* presence() { return m_window->agent()->presence(); }
+    // Where this place of the scene is in the window
+    QPoint pixelOf(const QVector3D& place);
+    // Once it is drawn where it was put
+    QPoint chest()
+    {
+        [&] { QTRY_VERIFY(!figure()->glides() && figure()->at() == figure()->pose().at); }();
+        return pixelOf(figure()->at() + QVector3D(0, 70, 0));
+    }
+    void drag(const QPoint& from, const QPoint& to, int steps = 10);
+    static bool isAt(const QVector3D& place, const QVector3D& there) { return (place - there).length() < 4; }
     // How many characters are in the scene that is shown
     int characters()
     {
@@ -1991,9 +2029,6 @@ void TestAgentMode::besideThem()
 
 static AgentPlace::Scene through(const QVector3D& eye, float down);
 
-// Of things as boxes, as a ray meets them
-struct Thing { QVector3D low, high; };
-Q_DECLARE_METATYPE(Thing)
 static std::optional<QVector3D> meetsOneOf(const QList<Thing>& things, const QVector3D& from, const QVector3D& way, float length)
 {
     float nearest = length;
@@ -2099,6 +2134,532 @@ void TestAgentMode::itDoesNotStandOnATableThatIsNotMarked()
         QVERIFY2(std::abs(place.at.y()) < 1, qPrintable(at));
         QVERIFY2(place.at.x() < 10 || place.at.x() > 190 || place.at.z() < 60 || place.at.z() > 200, qPrintable(at));
     }
+}
+
+void TestAgentMode::whereItIsPutDown_data()
+{
+    // It stands at 80, 0, -220, and somebody points from 0, 120, 0
+    QTest::addColumn<QList<Thing>>("things");
+    QTest::addColumn<QVector3D>("pointed");
+    QTest::addColumn<bool>("room");
+    QTest::addColumn<QVector3D>("at");
+    const Thing floor{{-2000, -10, -2000}, {2000, 0, 2000}};
+    const Thing table{{100, 70, -350}, {260, 75, -260}}, block{{100, 0, -350}, {260, 75, -260}};
+    const Thing wall{{-2000, 0, -520}, {2000, 300, -500}};
+    const QVector3D none;
+    QTest::newRow("the floor") << QList{floor} << QVector3D(-150, 0, -300) << true << QVector3D(-150, 0, -300);
+    QTest::newRow("a table") << QList{floor, table} << QVector3D(180, 75, -300) << true << QVector3D(180, 75, -300);
+    QTest::newRow("the side of a block") << QList{floor, block} << QVector3D(180, 30, -260) << true << QVector3D(163.6f, 0, -236.4f);
+    QTest::newRow("beside a thing on a table") << QList{floor, table, Thing{{190, 75, -350}, {260, 110, -260}}} << QVector3D(178, 75, -300) << true << QVector3D(163.6f, 75, -276);
+    QTest::newRow("a table with things all over it") << QList{floor, Thing{{100, 0, -2000}, {260, 75, 2000}}, Thing{{190, 75, -2000}, {260, 110, 2000}}, Thing{{100, 75, -2000}, {165, 110, 2000}}} << QVector3D(178, 75, -300) << true << QVector3D(71.3f, 0, -120.1f);
+    QTest::newRow("under a table") << QList{floor, table} << QVector3D(180, 0, -330) << false << none;
+    QTest::newRow("under a lamp") << QList{floor, Thing{{-200, 110, -350}, {-100, 115, -250}}} << QVector3D(-150, 0, -300) << false << none;
+    QTest::newRow("under a high lamp") << QList{floor, Thing{{-200, 126, -350}, {-100, 130, -250}}} << QVector3D(-150, 0, -300) << true << QVector3D(-150, 0, -300);
+    QTest::newRow("a wall") << QList{floor, wall} << QVector3D(0, 100, -500) << true << QVector3D(0, 0, -471.9f);
+    // 28 from it along the way is too near there
+    QTest::newRow("a wall from the side") << QList{floor, wall} << QVector3D(600, 100, -500) << true << QVector3D(556.6f, 0, -463.8f);
+    QTest::newRow("a wall that alone is marked") << QList{wall} << QVector3D(0, 100, -500) << true << QVector3D(0, 0, -471.9f);
+    QTest::newRow("a step") << QList{floor, Thing{{-500, 0, -500}, {0, 18, -200}}} << QVector3D(-150, 18, -300) << true << QVector3D(-150, 18, -300);
+    QTest::newRow("beyond the edge of the floor") << QList{Thing{{-200, -10, -400}, {200, 0, 200}}} << QVector3D(0, 0, -900) << false << none;
+    QTest::newRow("where no ground is marked") << QList<Thing>{} << QVector3D(-150, 0, -300) << true << QVector3D(-150, 0, -300);
+    QTest::newRow("the sky") << QList{floor} << QVector3D(0, 200, -300) << false << none;
+    QTest::newRow("almost level") << QList{floor} << QVector3D(0, 0, -1990) << false << none;
+}
+
+void TestAgentMode::whereItIsPutDown()
+{
+    QFETCH(QList<Thing>, things);
+    QFETCH(QVector3D, pointed);
+    QFETCH(bool, room);
+    QFETCH(QVector3D, at);
+    AgentPlace::Scene scene;
+    scene.meets = [=](const QVector3D& from, const QVector3D& way, float length) { return meetsOneOf(things, from, way, length); };
+    AgentPlace before;
+    before.at = {80, 0, -220};
+    const QVector3D hand(0, 120, 0);
+    const auto place = before.pointedAt({hand, pointed - hand}, 1900, scene, false);
+    QCOMPARE(place.has_value(), room);
+    if (!place)
+        return;
+    // A finger's width before what it is pointed at
+    QVERIFY2((place->at - at).length() < 3, qPrintable(QDebug::toString(place->at)));
+    QCOMPARE(place->size, before.size);
+    const float yaw = qDegreesToRadians(place->yaw);
+    const QVector3D to = QVector3D(hand.x() - place->at.x(), 0, hand.z() - place->at.z()).normalized();
+    QVERIFY(QVector3D::dotProduct(QVector3D(std::sin(yaw), 0, std::cos(yaw)), to) > 0.999f);
+}
+
+void TestAgentMode::itIsNeverPutIntoAThing()
+{
+    QRandomGenerator chance(810);
+    const auto any = [&](double from, double to) { return float(from + chance.generateDouble() * (to - from)); };
+    // The corner of a board at its head, between two of the rays that look for one
+    {
+        const QList<Thing> board{{{-76.9f, 105, 152}, {-23.5f, 121, 343.3f}}};
+        AgentPlace::Scene scene;
+        scene.meets = [&](const QVector3D& from, const QVector3D& way, float length) { return meetsOneOf(board, from, way, length); };
+        AgentPlace place;
+        place.at = {-9.5f, 0, 355.5f};
+        QVERIFY(!place.hasRoom(scene));
+        place.at = {0, 0, 366};
+        QVERIFY(place.hasRoom(scene));
+    }
+    int stood = 0;
+    for (int room = 0; room < 1500; ++room) {
+        QList<Thing> things{{{-1000, -10, -1000}, {1000, 0, 1000}}};
+        for (int i = 0; i < 12; ++i) {
+            // In braces they are made in this order, whoever compiles it
+            const QVector3D low{any(-500, 500), chance.bounded(3) ? 0 : any(0, 150), any(-500, 500)};
+            things << Thing{low, low + QVector3D{any(10, 200), any(10, 250), any(10, 200)}};
+        }
+        AgentPlace::Scene scene;
+        scene.meets = [&](const QVector3D& from, const QVector3D& way, float length) { return meetsOneOf(things, from, way, length); };
+        AgentPlace now;
+        const QVector3D hand{0, any(60, 300), any(-600, 600)};
+        // A hand in a thing sees only what is outside of it
+        if (std::any_of(things.cbegin(), things.cend(), [&](const Thing& thing) {
+                return hand.x() > thing.low.x() && hand.y() > thing.low.y() && hand.z() > thing.low.z() && hand.x() < thing.high.x()
+                    && hand.y() < thing.high.y() && hand.z() < thing.high.z();
+            }))
+            continue;
+        for (int i = 0; i < 100; ++i) {
+            const auto place = now.pointedAt({hand, QVector3D{any(-600, 600), any(-50, 250), any(-600, 600)} - hand}, 2000, scene, false);
+            if (!place)
+                continue;
+            ++stood;
+            bool stands = false;
+            for (const Thing& thing : std::as_const(things)) {
+                const float dx = qMax(0.f, qMax(thing.low.x() - place->at.x(), place->at.x() - thing.high.x()));
+                const float dz = qMax(0.f, qMax(thing.low.z() - place->at.z(), place->at.z() - thing.high.z()));
+                const bool beside = std::hypot(dx, dz) > place->size * 0.15f;
+                const QString said = QStringLiteral("room %1: %2 %3 %4 in %5 %6 %7 to %8 %9 %10").arg(room).arg(place->at.x())
+                    .arg(place->at.y()).arg(place->at.z()).arg(thing.low.x()).arg(thing.low.y()).arg(thing.low.z())
+                    .arg(thing.high.x()).arg(thing.high.y()).arg(thing.high.z());
+                QVERIFY2(beside || thing.high.y() < place->at.y() + place->size * 0.11f || thing.low.y() > place->at.y() + place->size * 0.97f,
+                         qPrintable(said));
+                stands = stands || (dx == 0 && dz == 0 && std::abs(thing.high.y() - place->at.y()) < 0.1f);
+            }
+            QVERIFY(stands);
+            now = *place;
+        }
+    }
+    QVERIFY2(stood > 25000, qPrintable(QString::number(stood)));
+}
+
+// At a window also what is not marked: a floor, a table and a wall
+void TestAgentMode::whatIsSeenIsInItsWayAsWell()
+{
+    const QVector3D eye(0, 400, 400);
+    const QList<Thing> things{{{-2000, -10, -2000}, {2000, 0, 2000}}, {{10, 0, 60}, {190, 75, 200}}, {{-2000, 0, -320}, {2000, 300, -300}}};
+    for (const bool marked : {false, true}) {
+        auto scene = through(eye, 35);
+        scene.meets = [=](const QVector3D& from, const QVector3D& way, float length) {
+            return marked ? meetsOneOf(things.mid(0, 1), from, way, length) : std::nullopt;
+        };
+        scene.seen = [=, from = scene.fromPicture](const QPointF& pixel) {
+            return meetsOneOf(things, eye, (from(pixel, 1000) - eye).normalized(), 1e5f);
+        };
+        AgentPlace now;
+        now.at = {-200, 0, 0};
+        const auto put = [&](const QVector3D& there) { return now.pointedAt({eye, there - eye}, 2000, scene, true); };
+        const auto free = put({-100, 0, 100});
+        QVERIFY(free && (free->at - QVector3D(-100, 0, 100)).length() < 5);
+        const auto onTable = put({100, 75, 130});
+        QVERIFY2(onTable && (onTable->at - QVector3D(100, 75, 130)).length() < 5, qPrintable(onTable ? QDebug::toString(onTable->at) : "none"));
+        const auto beforeWall = put({-100, 60, -300});
+        QVERIFY2(beforeWall && std::abs(beforeWall->at.y()) < 5 && beforeWall->at.z() > -300 + 20 && beforeWall->at.z() < -200,
+                 qPrintable(beforeWall ? QDebug::toString(beforeWall->at) : "none"));
+    }
+}
+
+void TestAgentMode::itFollowsTheHand()
+{
+    AgentPlace place;
+    place.at = {0, 0, -230};
+    const QVector3D hand(0, 120, 0);
+    const auto along = [](float down) { return QVector3D(0, -std::sin(qDegreesToRadians(down)), -std::cos(qDegreesToRadians(down))); };
+    // By its chest, its head, over its head from close by, and its feet
+    for (const float taken : {12.f, -1.f, 27.f}) {
+        AgentCarry carry;
+        carry.begin(place, {hand, along(taken)});
+        const auto lands = [&](float down) {
+            const auto put = place.pointedAt(carry.aim({hand, along(down)}), 1e5f, {}, false);
+            return put ? -put->at.z() : 1e6f;
+        };
+        // It does not jump
+        QVERIFY2(std::abs(lands(taken) - 230) < 1 && std::abs(lands(taken + 0.5f) - 230) < 12, qPrintable(QString::number(lands(taken + 0.5f))));
+        // The hand goes down and it comes nearer, all the way
+        float last = lands(taken);
+        for (float down = taken + 1; down < 80; ++down) {
+            QVERIFY2(lands(down) < last, qPrintable(QStringLiteral("%1 taken, %2 down: %3 after %4").arg(taken).arg(down).arg(lands(down)).arg(last)));
+            last = lands(down);
+        }
+        // And stands where it is pointed at in the end
+        QVERIFY(std::abs(lands(70) - 120 / std::tan(qDegreesToRadians(70.f))) < 1);
+        QVERIFY(carry.reach() > 1900);
+    }
+}
+
+void TestAgentMode::startOnAFloor(const QList<Thing>& things)
+{
+    startIn3D();
+    // The file that was just written may be loaded once more, and a load ends a drag
+    QTest::qWait(700);
+    QTRY_VERIFY(figure()->character());
+    presence()->setMeets([things = things + QList{Thing{{-2000, -10, -2000}, {2000, 0, 2000}}}](
+                             const QVector3D& from, const QVector3D& way, float length) { return meetsOneOf(things, from, way, length); });
+    QCOMPARE(figure()->pose().at, QVector3D(80, 0, 180));
+}
+
+QPoint TestAgentMode::pixelOf(const QVector3D& place)
+{
+    auto* view = root()->property("view").value<QQuickItem*>();
+    QVector3D out;
+    QMetaObject::invokeMethod(view, "mapFrom3DScene", Q_RETURN_ARG(QVector3D, out), Q_ARG(QVector3D, place));
+    auto* widget = m_window->findChild<HotReloadContainer*>()->findChild<QQuickWidget*>();
+    return widget->mapTo(m_window.get(), view->mapToScene(out.toPointF()).toPoint());
+}
+
+void TestAgentMode::drag(const QPoint& from, const QPoint& to, int steps)
+{
+    auto* window = m_window->windowHandle();
+    QTest::mousePress(window, Qt::LeftButton, {}, from);
+    for (int i = 1; i <= steps; ++i) {
+        QTest::mouseMove(window, from + (to - from) * i / steps);
+        QTest::qWait(20);
+    }
+    QTest::mouseRelease(window, Qt::LeftButton, {}, to);
+}
+
+void TestAgentMode::aDragPutsItElsewhere()
+{
+    startOnAFloor({{{-2000, 0, -320}, {2000, 300, -300}}});
+    const auto pose = [&] { return figure()->pose(); };
+    const int arrival = pose().arrival;
+    // On the way it goes along
+    auto* window = m_window->windowHandle();
+    const QPoint there = pixelOf({-100, 0, 60}), before = chest();
+    QTest::mousePress(window, Qt::LeftButton, {}, before);
+    QCOMPARE(presence()->holder(), AgentPresence::Nobody);
+    QTest::mouseMove(window, before + QPoint(-20, 0));
+    QCOMPARE(presence()->holder(), AgentPresence::Mouse);
+    QTRY_VERIFY(pose().at.x() < 75 && pose().at.x() > 20);
+    QTest::mouseMove(window, there);
+    QTRY_VERIFY2(isAt(pose().at, {-100, 0, 60}), qPrintable(QDebug::toString(pose().at)));
+    QTest::mouseRelease(window, Qt::LeftButton, {}, there);
+    QCOMPARE(presence()->holder(), AgentPresence::Nobody);
+    // It is the same one, as large as before, and looks at who put it there
+    QCOMPARE(pose().size, 125);
+    QCOMPARE(pose().arrival, arrival);
+    QVERIFY2(qAbs(pose().yaw - qRadiansToDegrees(std::atan2(100., 340.))) < 2, qPrintable(QString::number(pose().yaw)));
+    QTRY_COMPARE(figure()->at(), pose().at);
+
+    // At a wall it stands before it, and at the sky where it was last
+    drag(chest(), pixelOf({-60, 100, -300}));
+    QVERIFY2(pose().at.z() > -300 + 20 && pose().at.z() < -260 && pose().at.y() == 0, qPrintable(QDebug::toString(pose().at)));
+    const QVector3D last = pose().at;
+    drag(chest(), QPoint(chest().x(), 1));
+    QVERIFY2((pose().at - last).length() < 30 && pose().at.z() > -300 + 20, qPrintable(QDebug::toString(pose().at)));
+    QCOMPARE(root()->property("presses").toInt(), 0);
+    QCOMPARE(root()->property("moves").toInt(), 0);
+    // Beside it everything is the scene's
+    drag(pixelOf({200, 0, 0}), pixelOf({150, 0, 0}));
+    QCOMPARE(root()->property("presses").toInt(), 1);
+    QVERIFY(root()->property("moves").toInt() > 0);
+}
+
+void TestAgentMode::aShortPressDoesNothing()
+{
+    startOnAFloor();
+    auto* window = m_window->windowHandle();
+    const auto pose = figure()->pose();
+    QTest::mouseClick(window, Qt::LeftButton, {}, chest());
+    QTest::mouseDClick(window, Qt::LeftButton, {}, chest());
+    QTest::mousePress(window, Qt::LeftButton, {}, chest());
+    QTest::mouseMove(window, chest() + QPoint(2, 1));
+    QTest::qWait(700);
+    QTest::mouseRelease(window, Qt::LeftButton, {}, chest() + QPoint(2, 1));
+    QTest::qWait(200);
+    QVERIFY(figure()->pose() == pose);
+    QCOMPARE(root()->property("presses").toInt(), 0);
+    // Another button is not for it
+    QTest::mouseClick(window, Qt::RightButton, {}, chest());
+    QVERIFY(figure()->pose() == pose);
+}
+
+void TestAgentMode::whatIsNearerThanItIsPressed()
+{
+    // A box between the camera and it
+    startOnAFloor({{{30, 0, 260}, {110, 90, 280}}});
+    const auto pose = figure()->pose();
+    drag(pixelOf({70, 80, 280}), pixelOf({-100, 0, 60}));
+    QCOMPARE(root()->property("presses").toInt(), 1);
+    QVERIFY(figure()->pose() == pose);
+    // Its head is over that
+    drag(pixelOf({80, 115, 180}), pixelOf({-100, 0, 60}));
+    QCOMPARE(root()->property("presses").toInt(), 1);
+    QVERIFY(figure()->pose().at.x() < 0);
+
+    // Something of the sandbox's window lies over it, or shows in place of the 3D view:
+    // that hears the press, however large it is
+    m_window.reset();
+    write(m_dir->filePath("one/Sandbox.qml"), QByteArray(kScene).replace("%1", "1")
+              .replace("Item {\n    property int version", R"(Item {
+    id: root
+    property string shows: ""
+    property int heard: 0
+    component Page: Rectangle {
+        color: "#304060"
+        MouseArea { anchors.fill: parent; onPressed: ++root.heard }
+    }
+    Rectangle { anchors.fill: parent; color: "#204020" }
+    Page { anchors.fill: parent; visible: root.shows === "instead" }
+    Page { anchors.fill: parent; z: 2; visible: root.shows === "page" }
+    Page { anchors.fill: parent; z: 2; visible: root.shows === "dimmed"; color: "#80000000" }
+    Page { x: parent.width / 2; width: parent.width / 2; height: parent.height; z: 2; visible: root.shows === "panel" }
+    Item {
+        anchors.fill: parent; z: 2; visible: root.shows === "drawn"
+        Canvas { x: parent.width / 2; width: parent.width / 2; height: parent.height }
+        MouseArea { anchors.fill: parent; onPressed: ++root.heard }
+    }
+    Canvas { anchors.fill: parent; z: 2; visible: root.shows === "lines" }
+    property int version)")
+              .replace("        id: view\n", "        id: view\n        visible: root.shows !== \"instead\"\n"));
+    start();
+    QTRY_VERIFY(figure()->character());
+    QTest::qWait(700);
+    QTRY_VERIFY(figure()->character());
+    const QPoint there = chest(), elsewhere = pixelOf({-100, 0, 60});
+    const auto now = figure()->pose();
+    // By the page, or by what the sandbox has over all of its window
+    const auto sandboxHeard = [&] { return root()->property("heard").toInt() + root()->property("presses").toInt(); };
+    int heard = 0;
+    for (const char* shows : {"panel", "page", "dimmed", "drawn", "instead"}) {
+        root()->setProperty("shows", shows);
+        QTest::qWait(50);
+        QTest::mouseClick(m_window->windowHandle(), Qt::LeftButton, {}, there);
+        QVERIFY2(sandboxHeard() == ++heard, shows);
+        QTest::qWait(QApplication::doubleClickInterval() + 50);
+        drag(there, elsewhere);
+        QVERIFY2(sandboxHeard() == ++heard, shows);
+        QVERIFY2(figure()->pose() == now, shows);
+        QTest::qWait(QApplication::doubleClickInterval() + 50);
+    }
+    // A layer that is seen through does not keep it from being taken, and what is
+    // behind the 3D view neither
+    for (const char* shows : {"lines", ""}) {
+        root()->setProperty("shows", shows);
+        QTest::qWait(50);
+        const QVector3D before = figure()->pose().at;
+        drag(chest(), pixelOf(*shows ? QVector3D(-100, 0, 60) : QVector3D(150, 0, 0)));
+        QVERIFY2((figure()->pose().at - before).length() > 50, shows);
+    }
+    QCOMPARE(sandboxHeard(), heard);
+}
+
+// Popups are not below the sandbox's own item, they are beside it in the window
+void TestAgentMode::whatIsOpenHasThePress()
+{
+    write(m_dir->filePath("one/Sandbox.qml"), QByteArray(kScene).replace("%1", "1")
+              .replace("import QtQuick3D\n", "import QtQuick3D\nimport QtQuick.Controls.Basic\n")
+              .replace("Item {\n    property int version", R"(Item {
+    id: root
+    property int heard: 0
+    property point over: Qt.point(0, 0)
+    readonly property var parts: ({ popup: popup, dialog: dialog, list: list.popup, modal: modal })
+    Popup {
+        id: popup
+        x: root.over.x - 60; y: root.over.y - 60; width: 120; height: 120; padding: 0
+        closePolicy: Popup.NoAutoClose
+        background: null
+        contentItem: MouseArea { onPressed: ++root.heard }
+    }
+    Dialog {
+        id: dialog
+        x: root.over.x - 80; y: root.over.y - 60; width: 160; height: 120; padding: 0
+        modal: true
+        closePolicy: Popup.NoAutoClose
+        contentItem: Button { text: "Go on"; onPressed: ++root.heard }
+    }
+    ComboBox {
+        id: list
+        x: root.over.x - 60; y: root.over.y - 90; width: 120; height: 30
+        model: ["one", "two", "three"]
+        onActivated: ++root.heard
+    }
+    Popup { id: modal; width: 30; height: 30; modal: true; dim: false; closePolicy: Popup.NoAutoClose }
+    property int version)"));
+    start();
+    QTRY_VERIFY(figure()->character());
+    QTest::qWait(700);
+    QTRY_VERIFY(figure()->character());
+    auto* window = m_window->windowHandle();
+    const QPoint there = chest(), elsewhere = pixelOf({-100, 0, 60});
+    root()->setProperty("over", QPointF(m_window->findChild<HotReloadContainer*>()->findChild<QQuickWidget*>()->mapFrom(m_window.get(), there)));
+    const auto heard = [&] { return root()->property("heard").toInt(); };
+    const auto now = figure()->pose();
+    int clicks = 0;
+    for (const QString& name : {"popup", "dialog", "list", "modal"}) {
+        auto* part = root()->property("parts").value<QJSValue>().property(name).toQObject();
+        QVERIFY2(part, qPrintable(name));
+        const auto open = [&] {
+            QMetaObject::invokeMethod(part, "open");
+            [&] { QTRY_VERIFY2(part->property("opened").toBool(), qPrintable(name)); }();
+        };
+        open();
+        // As a hand does: an entry of a list that just opened is not pressed before
+        // the mouse has moved
+        for (const int x : {-3, 0}) {
+            QTest::mouseMove(window, there + QPoint(x, 0));
+            QTest::qWait(50);
+        }
+        QTest::mouseClick(window, Qt::LeftButton, {}, there);
+        // The last one is elsewhere, and still nothing behind it is pressed
+        clicks += name != "modal";
+        QTRY_VERIFY2(heard() == clicks, qPrintable(name));
+        QTest::qWait(QApplication::doubleClickInterval() + 50);
+        if (!part->property("opened").toBool())
+            open();
+        drag(there, elsewhere);
+        QVERIFY2(figure()->pose() == now, qPrintable(name));
+        clicks = heard();
+        QMetaObject::invokeMethod(part, "close");
+        QTRY_VERIFY2(!part->property("visible").toBool(), qPrintable(name));
+        QTest::qWait(QApplication::doubleClickInterval() + 50);
+    }
+    // Closed, they are no more in the way
+    drag(there, elsewhere);
+    QVERIFY(figure()->pose().at.x() < 0);
+}
+
+// While it talks, points and changes files, and after a save
+void TestAgentMode::itStaysWhereItWasPut()
+{
+    startOnAFloor();
+    drag(chest(), pixelOf({-100, 0, 60}));
+    const QVector3D there = figure()->pose().at;
+    QVERIFY(isAt(there, {-100, 0, 60}));
+    m_speech->toneMs = 1200;
+    holdAndLetGo();
+    QTRY_COMPARE(m_agent->heardOf("ask").size(), 1);
+    m_agent->state("writing");
+    m_agent->sentence("[[door]] One.");
+    QTRY_COMPARE(pointsTo(), QVector3D(300, 0, -200));
+    // It is taken elsewhere while it does so, and goes on
+    drag(chest(), pixelOf({150, 0, 0}));
+    const QVector3D then = figure()->pose().at;
+    QVERIFY2(isAt(then, {150, 0, 0}), qPrintable(QDebug::toString(then)));
+    QCOMPARE(pointsTo(), QVector3D(300, 0, -200));
+    m_agent->state("changing");
+    QTRY_COMPARE(figure()->doing(), int(AgentPose::Changing));
+    const int arrival = figure()->pose().arrival;
+    write(m_dir->filePath("one/Sandbox.qml"), QByteArray(kScene).replace("%1", "2"));
+    QTRY_VERIFY(root() && root()->property("version").toInt() == 2);
+    QTRY_VERIFY(figure()->character());
+    QCOMPARE(figure()->pose().at, then);
+    m_agent->end();
+    QTRY_COMPARE_WITH_TIMEOUT(figure()->doing(), int(AgentPose::Resting), 8000);
+    // Somebody joins with a headset: it is a person already, and stays
+    presence()->beAPerson();
+    QTest::qWait(1500);
+    QCOMPARE(figure()->pose().at, then);
+    QCOMPARE(figure()->pose().arrival, arrival);
+
+    // A save without a 3D view, and one with it
+    write(m_dir->filePath("one/Sandbox.qml"), QByteArray(kSandbox).replace("%1", "3"));
+    QTRY_VERIFY(root() && root()->property("version").toInt() == 3);
+    QVERIFY(!figure()->character());
+    write(m_dir->filePath("one/Sandbox.qml"), QByteArray(kScene).replace("%1", "4"));
+    QTRY_VERIFY(root() && root()->property("version").toInt() == 4);
+    QTRY_VERIFY(figure()->character());
+    QCOMPARE(figure()->pose().at, then);
+    // It is taken hold of there, too
+    drag(chest(), pixelOf({-100, 0, 60}));
+    QVERIFY2(isAt(figure()->pose().at, {-100, 0, 60}), qPrintable(QDebug::toString(figure()->pose().at)));
+
+    // In another sandbox it begins as ever
+    write(m_dir->filePath("two/Sandbox.qml"), QByteArray(kScene).replace("%1", "100"));
+    m_loader->setSbxIndex(1);
+    QTRY_VERIFY(root() && root()->property("version").toInt() == 100);
+    QTRY_COMPARE(figure()->pose().at, QVector3D(80, 0, 180));
+}
+
+void TestAgentMode::itComesWhenTheCameraHasGone()
+{
+    startOnAFloor();
+    drag(chest(), pixelOf({-100, 0, 60}));
+    const QVector3D there = figure()->pose().at;
+    auto* eye = root()->property("view").value<QObject*>()->property("camera").value<QObject*>();
+    const auto ask = [&] {
+        holdAndLetGo();
+        QTest::qWait(300);
+        QTRY_VERIFY_WITH_TIMEOUT(!presence()->glides(), 8000);
+    };
+    // Turned away, and a little aside: it is not in the picture and stays
+    eye->setProperty("eulerRotation", QVector3D(-10, 180, 0));
+    eye->setProperty("position", QVector3D(200, 160, 500));
+    ask();
+    QCOMPARE(figure()->pose().at, there);
+    // Farther than twice its height: it comes
+    eye->setProperty("position", QVector3D(200, 160, 640));
+    ask();
+    QVERIFY2(figure()->pose().at.z() > 640, qPrintable(QDebug::toString(figure()->pose().at)));
+    // And from there it comes as it does without having been put
+    const QVector3D then = figure()->pose().at;
+    eye->setProperty("eulerRotation", QVector3D(-10, 0, 0));
+    ask();
+    QVERIFY(figure()->pose().at != then);
+}
+
+void TestAgentMode::whoHasItKeepsIt()
+{
+    startOnAFloor();
+    const QVector3D hand(80, 120, 400);
+    const auto at = [&](const QVector3D& place) { return AgentRay{hand, place - hand}; };
+    presence()->carry(AgentPresence::Headset, at({80, 70, 180}));
+    presence()->carry(AgentPresence::Headset, at({-150, 0, 200}));
+    QTRY_VERIFY(isAt(figure()->pose().at, {-150, 0, 200}));
+    drag(chest(), pixelOf({0, 0, 0}));
+    QCOMPARE(presence()->holder(), AgentPresence::Headset);
+    QVERIFY(isAt(figure()->pose().at, {-150, 0, 200}));
+    // It does not come along while it is held, and only who has it puts it down
+    presence()->beSeen();
+    presence()->putDown(AgentPresence::Mouse);
+    QCOMPARE(presence()->holder(), AgentPresence::Headset);
+    // The last place counts, however soon it is let go
+    presence()->carry(AgentPresence::Headset, at({-150, 0, 100}));
+    presence()->putDown(AgentPresence::Headset);
+    QVERIFY(isAt(figure()->pose().at, {-150, 0, 100}));
+    QCOMPARE(presence()->holder(), AgentPresence::Nobody);
+}
+
+void TestAgentMode::itGoesWhileItIsHeld()
+{
+    startOnAFloor();
+    auto* window = m_window->windowHandle();
+    const QPoint from = chest(), to = pixelOf({-100, 0, 60});
+    QTest::mousePress(window, Qt::LeftButton, {}, from);
+    QTest::mouseMove(window, to);
+    QTRY_VERIFY(isAt(figure()->pose().at, {-100, 0, 60}));
+    // A save: what it stood on goes
+    write(m_dir->filePath("one/Sandbox.qml"), QByteArray(kScene).replace("%1", "2"));
+    QTRY_VERIFY(root() && root()->property("version").toInt() == 2);
+    QCOMPARE(presence()->holder(), AgentPresence::Nobody);
+    QTest::mouseMove(window, to + QPoint(50, 0));
+    QTest::mouseRelease(window, Qt::LeftButton, {}, to + QPoint(50, 0));
+    QVERIFY(isAt(figure()->pose().at, {-100, 0, 60}));
+    QCOMPARE(root()->property("presses").toInt(), 0);
+    // And its service
+    QTRY_VERIFY(figure()->character());
+    QTest::mousePress(window, Qt::LeftButton, {}, chest());
+    QTest::mouseMove(window, pixelOf({-50, 0, 100}));
+    QCOMPARE(presence()->holder(), AgentPresence::Mouse);
+    m_agent->close();
+    QTRY_VERIFY(!figure()->character());
+    QCOMPARE(presence()->holder(), AgentPresence::Nobody);
+    QTest::mouseMove(window, to);
+    QTest::mouseRelease(window, Qt::LeftButton, {}, to);
+    QCOMPARE(presence()->holder(), AgentPresence::Nobody);
 }
 
 void TestAgentMode::whenItComesAlong_data()
@@ -2770,6 +3331,85 @@ Item {
     QVERIFY2(qAbs(pose.at.y()) < 1, qPrintable(at));
     QCOMPARE(pose.size, 125);
     QVERIFY2(std::abs(pose.at.x() - 80) > 80 || std::abs(pose.at.z() - 230) > 45, qPrintable(at));
+}
+
+void TestAgentMode::onScreenItIsPutWhereItIsSeen_data()
+{
+    QTest::addColumn<bool>("marked");
+    QTest::newRow("marked") << true;
+    QTest::newRow("not marked") << false;
+}
+
+// The mouse and real models: a floor, a block, a wall and a post before it all
+void TestAgentMode::onScreenItIsPutWhereItIsSeen()
+{
+    if (QGuiApplication::platformName() == "offscreen" || QGuiApplication::platformName() == "minimal")
+        QSKIP("nothing is drawn here");
+    QFETCH(bool, marked);
+    write(m_dir->filePath("one/Sandbox.qml"), QByteArray(R"(import QtQuick
+import QtQuick3D
+Item {
+    property int version: 1
+    readonly property alias view: view
+    property int presses: 0
+    function told() { return "" }
+    MouseArea { anchors.fill: parent; onPressed: parent.presses++ }
+    component Thing: Model {
+        property color tint
+        pickable: MARKED
+        materials: PrincipledMaterial { baseColor: tint }
+    }
+    View3D {
+        id: view
+        anchors.fill: parent
+        environment: SceneEnvironment { backgroundMode: SceneEnvironment.Color; clearColor: "#a8c0d8" }
+        camera: PerspectiveCamera { y: 200; z: 1500; eulerRotation.x: -20 }
+        DirectionalLight { eulerRotation: Qt.vector3d(-50, 30, 0); castsShadow: true }
+        Thing { source: "#Rectangle"; eulerRotation.x: -90; scale: Qt.vector3d(40, 40, 1); tint: "#7d8a72" }
+        Thing { source: "#Cube"; x: -120; y: 37; z: 1130; scale: Qt.vector3d(1.6, 0.74, 0.9); tint: "#a0522d" }
+        Thing { source: "#Cube"; y: 150; z: 900; scale: Qt.vector3d(20, 3, 0.2); tint: "#d8d0c0" }
+        Thing { source: "#Cylinder"; x: 51; y: 40; z: 1330; scale: Qt.vector3d(0.1, 0.8, 0.1); tint: "#404040" }
+    }
+}
+)").replace("MARKED", marked ? "true" : "false"));
+    m_loader = std::make_unique<ClayLiveLoader>();
+    m_loader->addSandboxes({m_dir->filePath("one/Sandbox.qml")});
+    m_loader->setSbxIndex(0);
+    QString error;
+    AgentSettings settings = AgentSettings::read(settingsFile(*m_dir, m_agent->port(), m_speech->port()), &error);
+    QCOMPARE(error, "");
+    settings.characterSize = 125;
+    m_loader->setAgent(settings);
+    m_window = std::make_unique<MainWindow>(m_loader.get());
+    m_window->resize(1200, 860);
+    m_window->show();
+    QTRY_VERIFY(line().startsWith("Hold "));
+    QTRY_VERIFY(figure()->character());
+    QTest::qWait(300);
+    const auto at = [&] { return figure()->pose().at; };
+    const auto said = [&] { return QDebug::toString(at()); };
+    QVERIFY2(isAt(at(), {80, 0, 1280}), qPrintable(said()));
+    const auto presses = [&] { return root()->property("presses").toInt(); };
+
+    // The post is before it
+    const QVector3D start = at();
+    drag(pixelOf({51, 50, 1335}), pixelOf({250, 0, 1100}));
+    QCOMPARE(presses(), 1);
+    QCOMPARE(at(), start);
+    // On the block, and all of it is on it
+    drag(chest(), pixelOf({-120, 74, 1130}));
+    QVERIFY2(isAt(at(), {-120, 74, 1130}), qPrintable(said()));
+    // Before the wall
+    drag(chest(), pixelOf({150, 60, 910}), 1);
+    QVERIFY2(qAbs(at().y()) < 3 && at().z() > 910 + 18 && at().z() < 990, qPrintable(said()));
+    // On the floor again, and at the side of the block beside it
+    drag(chest(), pixelOf({250, 0, 1200}));
+    QVERIFY2(isAt(at(), {250, 0, 1200}), qPrintable(said()));
+    drag(chest(), pixelOf({-100, 20, 1175}));
+    QVERIFY2(qAbs(at().y()) < 3 && at().z() > 1175 + 18, qPrintable(said()));
+    QCOMPARE(presses(), 1);
+    if (const QString folder = qEnvironmentVariable("CLAY_TEST_PICTURES"); !folder.isEmpty())
+        QTest::qWait(400), m_window->grab().save(folder + "/put-" + QTest::currentDataTag() + ".png");
 }
 
 void TestAgentMode::atTheEdgeOfThePicture_data()

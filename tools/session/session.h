@@ -95,7 +95,8 @@ public:
     // 6: it glides, and is not made anew at each place (#771).
     // 7: over the internet the two sides agree on a key first (#796).
     // 8: the host's headset says how a scene is drawn in it (#799).
-    static constexpr int kProtocol = 9;
+    // 10: the host's headset can put the character somewhere else (#810).
+    static constexpr int kProtocol = 10;
 
     ~Session() override;
 

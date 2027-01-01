@@ -7,6 +7,7 @@
 #include <QDebug>
 #include <QJsonObject>
 #include <algorithm>
+#include <utility>
 
 namespace {
 constexpr int kMostQuestion = 1000;
@@ -221,6 +222,7 @@ void AgentShare::setMine(const QString& node)
     m_whyNotShown.clear();
     m_voice.clear();
     setAsks(Nothing);
+    endCarry();
     qInfo().noquote() << "Session:" << (who.isEmpty() ? QStringLiteral("no headset is the host's")
                                                       : guest->name + QStringLiteral(" is the host's headset"));
     for (const Guest& one : std::as_const(m_guests))
@@ -247,12 +249,19 @@ void AgentShare::come(const QString& node, const QString& name, const QString& w
     emit headsetsChanged();
 }
 
+void AgentShare::away(const QString& node)
+{
+    if (mine() == node)
+        endCarry();
+}
+
 void AgentShare::go(const QString& node)
 {
     if (mine() == node) {
         m_whyNotShown.clear();
         m_voice.clear();
         setAsks(Nothing);
+        endCarry();
     }
     if (m_guests.removeIf([&](const Guest& one) { return one.node == node; }))
         emit headsetsChanged();
@@ -265,6 +274,7 @@ void AgentShare::close()
     m_whyNotShown.clear();
     m_voice.clear();
     setAsks(Nothing);
+    endCarry();
     m_soon.stop();
     emit headsetsChanged();
 }
@@ -275,6 +285,12 @@ void AgentShare::setAsks(Asks asks)
         return;
     m_asks = asks;
     emit asksChanged();
+}
+
+void AgentShare::endCarry()
+{
+    if (std::exchange(m_carries, false))
+        emit putDown();
 }
 
 void AgentShare::tell(const Guest& guest)
@@ -327,6 +343,18 @@ void AgentShare::hear(const QString& node, const QVariantMap& message)
     if (what == QLatin1String("scene")) {
         if (node == mine())
             emit sceneSaid(NoteTalk::words(message.value("l").toString(), kMostLanguage), message.value("s").toBool());
+        return;
+    }
+    if (what == QLatin1String("move")) {
+        if (node != mine())
+            return;
+        const auto from = AgentPoses::place(message.value("from")), way = AgentPoses::place(message.value("way"));
+        if (from && way && !way->normalized().isNull()) {
+            m_carries = true;
+            emit carried(*from, way->normalized());
+        } else {
+            endCarry();
+        }
         return;
     }
     if (what == QLatin1String("shows")) {

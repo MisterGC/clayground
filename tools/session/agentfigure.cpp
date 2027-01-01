@@ -10,11 +10,13 @@
 #include <QQuickItem>
 #include <QTimer>
 #include <cmath>
+#include <limits>
 
 namespace {
 // In parts of its height
 constexpr float kMouth = 0.86f;
 constexpr float kOverHead = 1.36f;      // clear of the sign over it
+constexpr float kAround = 0.2f;         // from its middle to a little beside its shoulders
 // As far as the text is read, some 6 m; a little more until it goes, so that it
 // does not come and go for somebody who stands there
 constexpr float kNear = 4.8f;
@@ -38,7 +40,8 @@ AgentFigure::AgentFigure(QObject* parent)
 
 AgentFigure::~AgentFigure()
 {
-    // Its engine may go right after this
+    // Its engine may go right after this, and whoever listens is on the way out, too
+    blockSignals(true);
     m_character.reset();
     m_gone.reset();
 }
@@ -180,6 +183,14 @@ bool AgentFigure::shows() const
     return since < kShowsMs;
 }
 
+void AgentFigure::setMovable(bool movable)
+{
+    if (m_movable == movable)
+        return;
+    m_movable = movable;
+    emit movableChanged();
+}
+
 void AgentFigure::setWords(const AgentWords& words)
 {
     if (m_words == words)
@@ -207,6 +218,36 @@ void AgentFigure::look()
     hearFrom();
     placeWords();
     emit pictured();
+}
+
+qreal AgentFigure::meets(const QVector3D& from, const QVector3D& way) const
+{
+    if (!m_character)
+        return -1;
+    // What of the way is between its feet and the top of its head, and then what of
+    // that is in the round of it
+    const QVector3D at = from - m_at;
+    double in = 0, out = std::numeric_limits<double>::infinity();
+    if (std::abs(way.y()) > 1e-6f) {
+        const double feet = -at.y() / way.y(), head = (m_size - at.y()) / way.y();
+        in = qMax(in, qMin(feet, head));
+        out = qMin(out, qMax(feet, head));
+    } else if (at.y() < 0 || at.y() > m_size) {
+        return -1;
+    }
+    const double wide = m_size * kAround;
+    const double a = way.x() * way.x() + way.z() * way.z(), b = at.x() * way.x() + at.z() * way.z(),
+                 c = at.x() * at.x() + at.z() * at.z() - wide * wide;
+    if (a > 1e-9) {
+        const double root = b * b - a * c;
+        if (root < 0)
+            return -1;
+        in = qMax(in, (-b - std::sqrt(root)) / a);
+        out = qMin(out, (-b + std::sqrt(root)) / a);
+    } else if (c > 0) {
+        return -1;
+    }
+    return in <= out ? in : -1;
 }
 
 // Towards where the host has it, without a jerk

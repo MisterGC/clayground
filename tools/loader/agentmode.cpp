@@ -38,6 +38,19 @@ AgentMode::AgentMode(const AgentSettings& settings, ClayLiveLoader* loader, HotR
     connect(m_presence, &AgentPresence::placed, this, &AgentMode::tell);
     connect(m_presence, &AgentPresence::moved, this, &AgentMode::tellFigure);
     m_presence->setAsker([this] { return asker(); });
+    m_mouse = new AgentMouse(m_presence, container, this);
+    if (m_host) {
+        // A click is for a note while some are taken, and others see where it points
+        m_mouse->setBusy([this] { return m_host->noting(); });
+        connect(m_mouse, &AgentMouse::at, m_host, &Session::mouseAt);
+    }
+    // In the headset of --xr
+    m_figure.setMovable(true);
+    connect(&m_figure, &AgentFigure::carried, this, [this](const QVector3D& from, const QVector3D& way) {
+        if (m_figure.pose().shown)
+            m_presence->carry(AgentPresence::Stage, {from, way});
+    });
+    connect(&m_figure, &AgentFigure::letGo, this, [this] { m_presence->putDown(AgentPresence::Stage); });
     connect(&m_figure, &AgentFigure::heardFrom, &m_sound, &AgentSound::setPlace);
     connect(&m_figure, &AgentFigure::showsWordsChanged, this, [this] {
         if (m_host)
@@ -178,6 +191,11 @@ void AgentMode::share()
             complain(missing);
     });
     connect(&agent, &AgentShare::tapped, this, &AgentMode::end);
+    connect(&agent, &AgentShare::carried, this, [this](const QVector3D& from, const QVector3D& way) {
+        if (m_figure.pose().shown)
+            m_presence->carry(AgentPresence::Headset, {from, way});
+    });
+    connect(&agent, &AgentShare::putDown, this, [this] { m_presence->putDown(AgentPresence::Headset); });
 }
 
 // Whoever shares the scene, wherever they asked
@@ -277,6 +295,8 @@ void AgentMode::tellFigure()
     m_figure.show(pose);
     if (m_host)
         m_host->agent().showFigure(pose);
+    if (!pose.shown)
+        m_presence->putDown();
 }
 
 // They hear it where they are: in their headset once one is marked

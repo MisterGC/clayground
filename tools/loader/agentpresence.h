@@ -1,6 +1,7 @@
 // (c) Clayground Contributors - MIT License, see "LICENSE" file
 #pragma once
 
+#include "agentcarry.h"
 #include "agentglide.h"
 #include "agentplace.h"
 #include "agentstay.h"
@@ -54,7 +55,25 @@ public:
         bool shows = false;         // it points at something and stays for that
     };
     void setAsker(const std::function<Asker()>& asker) { m_asker = asker; }
-    bool glides() const { return m_glide.isOn(); }
+    // On its way, by itself or in somebody's hand
+    bool glides() const { return m_glide.isOn() || m_holder != Nobody; }
+
+    // Somebody has hold of it and points there (#810): with the mouse, or with the
+    // trigger in the headset that shows this scene, or in one of a session. Who has
+    // it first keeps it. It goes along until they put it down, and then it stays
+    // while they do.
+    enum Holder { Nobody, Mouse, Stage, Headset };
+    void carry(Holder holder, const AgentRay& ray);
+    void putDown(Holder holder);
+    // Whoever has it: they lose it
+    void putDown() { putDown(m_holder); }
+    Holder holder() const { return m_holder; }
+    // What the mouse is aimed at, here in the scene's widget; nothing where there is
+    // no picture of a 3D scene
+    std::optional<AgentRay> rayAt(const QPointF& at) const;
+    // Whether the character is what somebody sees there, and nothing before it
+    bool isUnder(const QPointF& at) const;
+
     // For the tests, where nothing is drawn: what a ray meets, as in AgentPlace::Scene
     using Meets = decltype(AgentPlace::Scene::meets);
     void setMeets(const Meets& meets) { m_meets = meets; }
@@ -83,6 +102,7 @@ private:
     void begin();
     void look();
     void follow();
+    void goAlong();
     std::optional<AgentPlace> placeBeside(const AgentLook& who);
     AgentPlace::Scene askable(QQuickItem* shown) const;
     AgentPlace::Scene onStage() const;
@@ -110,6 +130,12 @@ private:
     QTimer m_follows;
     QElapsedTimer m_lastStep;
     AgentStay m_stay;
+    Holder m_holder = Nobody;
+    AgentCarry m_carry;
+    std::optional<AgentRay> m_ray;      // the last one, until it was looked at
+    // Somebody has put it there, and where the camera of the window was then
+    struct Put { AgentPlace place; std::optional<QVector3D> eye; };
+    std::optional<Put> m_put;
     QString m_who;
     QElapsedTimer m_since;      // for m_stay
     // Where they were and how they looked when there was no place for it beside them

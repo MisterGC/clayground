@@ -69,7 +69,8 @@ controller brings the board back, to leave.
 
 It has to be the same version of Clayground as the other one's Dojo, so install it
 again after an update. That includes the changes that brought the pointers, the notes, the
-agent and its character, and what the agent hears of its changes: an app or a Dojo from before says when joining that the two do not fit together.
+agent, its character and the way to move it, and what the agent hears of its changes: an app or a
+Dojo from before says when joining that the two do not fit together.
 
 ### An app for somebody else's Dojo
 
@@ -465,6 +466,11 @@ answer, each from their own device, and reads the question and the answer.
   place, beside where people start. It looks at your eyes while you speak, and thinks from the moment
   you let go of B. When you go to another place, it comes along with you, and not with the others. Each of you
   hears its voice from where it stands.
+- **You can put the character somewhere else**, from the window of your Dojo with the mouse or from
+  the headset you marked with the trigger, as
+  [without a session](../agent/#the-character-in-the-scene). Everybody sees it go there and stand
+  there. Nobody else can move it: when they press on it, that goes to what is behind it. Once you go
+  to another place, it comes along again.
 - **The text** stands over the character's head. From more than some 6 m away it stands below your
   line of sight instead and comes along when you walk on, and so does what is said about your headset
   alone. It goes 15 seconds after the answer has ended.

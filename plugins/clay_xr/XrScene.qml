@@ -819,7 +819,7 @@ XrView {
     function _tellPull(hand, pressed) {
         const told = _pulls.indexOf(hand) >= 0;
         if (pressed && !told && !_taken[hand] && !_pointerOn && !sceneNotes.active && _tracking) {
-            const taker = _takerAt(hand === "left" ? leftController : rightController);
+            const taker = _takerAt(hand);
             if (taker) {
                 _taken[hand] = taker;
                 taker.pulled(hand);
@@ -853,14 +853,23 @@ XrView {
         for (const hand of Object.keys(_taken))
             if (_taken[hand] === taker) delete _taken[hand];
     }
+    // Where a hand is aimed, as meets() is asked it, also for one that has a pull
+    // and follows the hand. As with the laser, on the still screen it is what the
+    // picture shows there, and null on its frame. Copies: what a controller answers
+    // goes on with it, also when it was kept from before.
+    function _aimOf(hand) {
+        const controller = hand === "left" ? leftController : rightController;
+        const copy = v => Qt.vector3d(v.x, v.y, v.z);
+        const from = copy(controller.scenePosition), ahead = copy(controller.forward);
+        const monitor = still.along(from, ahead);
+        if (monitor) return monitor.onPicture ? monitor : null;
+        return { from: from, direction: ahead };
+    }
     // The one that a hand is aimed at, unless something of the scene is nearer
-    function _takerAt(controller) {
+    function _takerAt(hand) {
+        const line = _takers.length > 0 ? _aimOf(hand) : null;
+        if (!line) return null;
         let nearest = null, reach = Infinity;
-        const from = controller.scenePosition, ahead = controller.forward;
-        // As with the laser: on the still screen it is what the picture shows there
-        const monitor = _takers.length > 0 ? still.along(from, ahead) : null;
-        if (monitor && !monitor.onPicture) return null;
-        const line = monitor || { from: from, direction: ahead };
         for (const taker of _takers) {
             const far = taker ? taker.meets(line.from, line.direction) : -1;
             if (far >= 0 && far < reach) {

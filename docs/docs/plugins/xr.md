@@ -201,7 +201,7 @@ XrScene {
   Live, cannot keep an action. It listens to `triggerPressed(hand)` and
   `triggerReleased(hand)` of `XrScene` instead, which come while the trigger has
   no other use. `examples/empty-room` operates its handles that way. A pull that closes
-  the agent's text does not come.
+  the agent's text or takes hold of its character does not come.
 - While the still screen shows a walk and the beam is on it, `position` is the
   place the picture shows under the dot, not a place on the screen.
 - It costs one `rayPick` a frame while it is on. That took 0.11 ms with 2000

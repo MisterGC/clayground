@@ -46,6 +46,7 @@
 #include <QQuickWidget>
 #include <QRandomGenerator>
 #include <QRegularExpression>
+#include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QTest>
 #include <QTimer>
@@ -95,12 +96,20 @@ LiveStage {
     onTriggerPressed: ++pulls
     // The right hand at the agent's text, wherever that stands
     function pullAtText() {
-        const text = _takers[0], from = rightHand.scenePosition;
-        const at = text.mapPositionToScene(Qt.vector3d(0, text.above ? 40 : text.lower ? -520 : -190, 0));
-        rightHand.rotation = locomotion.origin.sceneRotation.inverted()
-            .times(Quaternion.lookAt(from, at));
+        const text = _takers.find(one => one.words !== undefined);
+        aimAt(text.mapPositionToScene(Qt.vector3d(0, text.above ? 40 : text.lower ? -520 : -190, 0)));
         _rightTrigger.read(1);
     }
+    function aimAt(place, hand) {
+        const one = hand || rightHand;
+        one.rotation = locomotion.origin.sceneRotation.inverted().times(Quaternion.lookAt(one.scenePosition, place));
+    }
+    // And at the agent's character, at its chest
+    function chest() {
+        const figure = _takers.find(one => one.figure !== undefined).figure;
+        return figure.at.plus(Qt.vector3d(0, figure.size * 0.6, 0));
+    }
+    function pullAtCharacter() { aimAt(chest()); _rightTrigger.read(1); }
     comfort.storeName: ""
     askAtFirstStart: false
     locomotion.castRay: () => ({ hit: false })
@@ -346,6 +355,8 @@ public:
         }
     }
 
+    // As when its battery is empty
+    void kill() { m_process.kill(); }
     void tell(const QByteArray& line) { m_process.write(line + '\n'); }
     QByteArray log()
     {
@@ -402,6 +413,9 @@ private slots:
     void whatTheHeadsetCouldNotShowBefore();
     void itComesAlongWithWhoAsks();
     void itComesAlongWhileTheAnswerGoesOn();
+    void theHandOfAHeadsetHasIt();
+    void theirHeadsetPutsItElsewhere();
+    void itIsPutDownWhenTheHeadsetGoes();
     void theyLookAroundWhereTheyArrive();
     void theyTurnRoundBeforeAWall();
     void theyLookAtAMachineOnAWall_data();
@@ -427,6 +441,7 @@ private:
     QPushButton* button(const char* name) { return m_window->findChild<QPushButton*>(name); }
     QString line() { return m_window->findChild<QLabel*>("agentLine")->text(); }
     AgentSound* sound() { return m_window->agent()->sound(); }
+    HostSession* sharing() { return m_window->session()->host(); }
     int version() { return m_window->findChild<HotReloadContainer*>()->rootObject()->property("version").toInt(); }
     // `more` of its root's properties
     void save(int version, const QByteArray& more = {})
@@ -1451,6 +1466,231 @@ void TestSessionAgent::itComesAlongWithWhoAsks()
     TRY(isThere(own->at()) && isThere(at((*m_headset)["at"])) && isThere(at((*m_other)["at"])));
 }
 
+// A floor, and a wall across everything
+static AgentPresence::Meets aWallAt(float z)
+{
+    return [z](const QVector3D& from, const QVector3D& way, float length) -> std::optional<QVector3D> {
+        std::optional<QVector3D> out;
+        for (const float far : {way.y() < 0 && from.y() > 0 ? -from.y() / way.y() : -1, way.z() < 0 && from.z() > z ? (z - from.z()) / way.z() : -1})
+            if (far > 0 && far <= length) {
+                length = far;
+                out = from + way * far;
+            }
+        return out;
+    };
+}
+
+// What the trigger does to it on the real stage, with a made-up hand (#810)
+void TestSessionAgent::theHandOfAHeadsetHasIt()
+{
+    // No headset and no simulator is asked
+    qputenv("XR_RUNTIME_JSON", m_dir->filePath("no-runtime.json").toUtf8());
+    qputenv("XR_LOADER_DEBUG", "none");
+    QQmlEngine engine;
+    engine.addImportPath(QCoreApplication::applicationDirPath() + "/qml");
+    QQmlComponent component(&engine);
+    component.setData(kStage, QUrl::fromLocalFile(QStringLiteral(XR_LIVE_DIR "/Test.qml")));
+    std::unique_ptr<QObject> stage(component.create());
+    QVERIFY2(stage, qPrintable(component.errorString()));
+    AgentFigure figure;
+    QSignalSpy carried(&figure, &AgentFigure::carried), letGo(&figure, &AgentFigure::letGo);
+    AgentPose pose;
+    pose.shown = true;
+    pose.at = {0, 0, -250};
+    figure.enterStage(&engine, stage.get());
+    figure.show(pose);
+    QVERIFY(figure.character());
+    const auto does = [&](const QString& line) { evaluate(stage.get(), line); };
+    const auto pulls = [&] { return stage->property("pulls").toInt(); };
+    const auto lets = [&] { does("_rightTrigger.read(0); _leftTrigger.read(0)"); };
+
+    // Not theirs to move: it is the scene's
+    does("pullAtCharacter()");
+    lets();
+    QCOMPARE(pulls(), 1);
+    figure.setMovable(true);
+
+    // A short pull, and one that trembles for a while
+    does("pullAtCharacter()");
+    lets();
+    does("pullAtCharacter()");
+    for (int i = 0; i < 20; ++i) {
+        does(QStringLiteral("aimAt(chest().plus(Qt.vector3d(%1, 3, 0)))").arg(i % 2 ? 6 : -6));
+        QTest::qWait(16);
+    }
+    lets();
+    QTest::qWait(50);
+    QCOMPARE(carried.size() + letGo.size(), 0);
+    QCOMPARE(pulls(), 1);
+
+    // It is moved, and the first way is the one of the pull
+    does("pullAtCharacter()");
+    does("aimAt(Qt.vector3d(-150, 0, -200))");
+    QTRY_VERIFY(carried.size() >= 3);
+    const auto way = [&](qsizetype i) { return carried[i][1].value<QVector3D>(); };
+    const QVector3D hand = carried[0][0].value<QVector3D>();
+    QVERIFY(QVector3D::dotProduct(way(0), (QVector3D(0, 75, -250) - hand).normalized()) > 0.9999f);
+    QVERIFY(QVector3D::dotProduct(way(carried.size() - 1), (QVector3D(-150, 0, -200) - hand).normalized()) > 0.9999f);
+    // The other hand on it does nothing, and does not let go of it either
+    does("leftHand.position = Qt.vector3d(-20, 120, -30); aimAt(chest(), leftHand); _leftTrigger.read(1)");
+    does("_leftTrigger.read(0)");
+    QCOMPARE(letGo.size(), 0);
+    lets();
+    QCOMPARE(letGo.size(), 1);
+    QCOMPARE(pulls(), 1);
+    const auto told = carried.size();
+    QTest::qWait(100);
+    QCOMPARE(carried.size(), told);
+
+    // Something of the scene is nearer: 200 away, and it is 230
+    pose.at = {0, 0, -280};
+    figure.show(pose);
+    QTRY_COMPARE(figure.at(), pose.at);
+    does("beam = true");
+    does("pullAtCharacter()");
+    lets();
+    QCOMPARE(pulls(), 2);
+    does("beam = false");
+
+    // It is not theirs any more, or gone, while they hold it
+    const auto hold = [&] {
+        does("pullAtCharacter()");
+        does("aimAt(Qt.vector3d(-150, 0, -200))");
+        const auto before = carried.size();
+        QTRY_VERIFY(carried.size() > before);
+    };
+    hold();
+    figure.setMovable(false);
+    QCOMPARE(letGo.size(), 2);
+    lets();
+    figure.setMovable(true);
+    hold();
+    figure.show({});
+    QTRY_COMPARE(letGo.size(), 3);
+    lets();
+    // And then the pull is the scene's
+    does("_rightTrigger.read(1)");
+    lets();
+    QCOMPARE(pulls(), 3);
+}
+
+void TestSessionAgent::theirHeadsetPutsItElsewhere()
+{
+    host(WithAgent);
+    auto* own = m_window->agent()->figure();
+    auto* presence = m_window->agent()->presence();
+    join("headset");
+    mark("Quest 3");
+    TRY((*m_headset)["mine"].toBool() || (*m_other)["mine"].toBool());
+    if ((*m_other)["mine"].toBool())
+        std::swap(m_headset, m_other);
+    const auto at = [](const QJsonValue& value) { return AgentPoses::place(value.toVariant()).value_or(QVector3D(0, -999, 0)); };
+    const auto allAt = [&](const QVector3D& place, float off = 3) {
+        return (own->at() - place).length() < off && (at((*m_headset)["at"]) - own->at()).length() < 0.1f
+            && (at((*m_other)["at"]) - own->at()).length() < 0.1f;
+    };
+    const QVector3D start(80, 0, 80), there(-150, 0, 0);
+    TRY(allAt(start, 0.1f));
+    presence->setMeets(aWallAt(-200));
+
+    // Somebody else: it is their scene's, and what a changed program says is nothing
+    m_other->tell("pullAtCharacter()");
+    TRY((*m_other)["pulls"].toInt() == 1);
+    m_other->tell("aimAt(Qt.vector3d(-150, 0, 0))");
+    m_other->tell("_rightTrigger.read(0)");
+    for (int i = 0; i < 2; ++i)
+        m_other->tell(R"(raw {"agent": "move", "from": [20, 120, 270], "way": [-0.5, -0.4, -0.7]})");
+    m_other->tell(R"(raw {"agent": "move"})");
+    // And a short pull of the one whose agent it is
+    m_headset->tell("pullAtCharacter()");
+    m_headset->tell("_rightTrigger.read(0)");
+    QTest::qWait(500);
+    QCOMPARE(presence->holder(), AgentPresence::Nobody);
+    QCOMPARE(own->pose().at, start);
+
+    // They have it, and everybody sees where it goes
+    m_headset->tell("pullAtCharacter()");
+    m_headset->tell("aimAt(Qt.vector3d(-150, 0, 0))");
+    TRY(allAt(there));
+    QCOMPARE(presence->holder(), AgentPresence::Headset);
+    m_headset->tell("_rightTrigger.read(0)");
+    TRY(presence->holder() == AgentPresence::Nobody);
+    QVERIFY(allAt(there));
+    QCOMPARE((*m_headset)["pulls"].toInt(), 0);
+
+    // It stays while they turn round and take a step, while it answers and changes
+    // files, and after the save
+    m_headset->tell("head.eulerRotation = Qt.vector3d(0, 180, 0)");
+    m_headset->tell("locomotion.headPosition = Qt.vector3d(150, 160, 0)");
+    askFromHeadset(1);
+    m_agent->sentence("[[pump_2]] That is a pump.");
+    TRY(m_headset->played() == 1);
+    m_agent->state("changing");
+    save(2);
+    TRY((*m_headset)["version"].toInt() == 2 && (*m_other)["version"].toInt() == 2 && version() == 2);
+    m_agent->end();
+    TRY((*m_headset)["doing"].toInt() == AgentPose::Resting && (*m_other)["doing"].toInt() == AgentPose::Resting);
+    QTest::qWait(1800);
+    QVERIFY(allAt(there));
+
+    // At a wall it stands before it. From a hand that is not one: no place at all.
+    m_headset->tell("pullAtCharacter()");
+    m_headset->tell("aimAt(Qt.vector3d(-100, 80, -200))");
+    TRY(own->pose().at.z() < -150);
+    QVERIFY2(own->pose().at.z() > -200 + 20 && own->pose().at.y() == 0, qPrintable(trouble()));
+    m_headset->tell(R"(raw {"agent": "move", "from": [20, 1e30, 270], "way": [0, 0, 0]})");
+    m_headset->tell("_rightTrigger.read(0)");
+    TRY(presence->holder() == AgentPresence::Nobody);
+
+    // The host takes the mark away while they hold it, and gives it back
+    m_headset->tell("pullAtCharacter()");
+    const QVector3D then(200, 0, 100);
+    m_headset->tell("aimAt(Qt.vector3d(200, 0, 100))");
+    TRY(presence->holder() == AgentPresence::Headset && allAt(then));
+    sharing()->agent().setMine({});
+    QCOMPARE(presence->holder(), AgentPresence::Nobody);
+    TRY(!(*m_headset)["mine"].toBool());
+    m_headset->tell("aimAt(Qt.vector3d(-150, 0, 0))");
+    QTest::qWait(300);
+    QVERIFY(allAt(then));
+    m_headset->tell("_rightTrigger.read(0)");
+    sharing()->agent().setMine(sharing()->agent().headsets().at(0).node);
+    if (!sharing()->agent().hasMine())
+        QFAIL("no mark");
+
+    // Another place: it comes along as ever
+    TRY((*m_headset)["mine"].toBool() || (*m_other)["mine"].toBool());
+    if ((*m_other)["mine"].toBool())
+        std::swap(m_headset, m_other);
+    QTest::qWait(500);
+    QVERIFY(allAt(then));
+    presence->setMeets(aWallAt(-5000));
+    m_headset->tell("head.eulerRotation = Qt.vector3d(0, 0, 0)");
+    m_headset->tell("locomotion.headPosition = Qt.vector3d(0, 160, -900)");
+    TRY(own->pose().at.z() < -700 && !presence->glides());
+    TRY(allAt(own->pose().at));
+    QVERIFY2(!m_headset->log().contains("TypeError") && !m_other->log().contains("TypeError"), qPrintable(trouble()));
+}
+
+void TestSessionAgent::itIsPutDownWhenTheHeadsetGoes()
+{
+    host(WithAgent);
+    auto* own = m_window->agent()->figure();
+    auto* presence = m_window->agent()->presence();
+    join("window");
+    mark("Quest 3");
+    TRY((*m_headset)["mine"].toBool() && (*m_headset)["at"] == QJsonValue(QJsonArray{80, 0, 80}));
+    m_headset->tell("pullAtCharacter()");
+    m_headset->tell("aimAt(Qt.vector3d(-150, 0, 0))");
+    TRY(presence->holder() == AgentPresence::Headset && (own->pose().at - QVector3D(-150, 0, 0)).length() < 3);
+    m_headset->kill();
+    TRY(presence->holder() == AgentPresence::Nobody);
+    // Though their place is held
+    QVERIFY(sharing()->agent().hasMine());
+    QVERIFY((own->pose().at - QVector3D(-150, 0, 0)).length() < 3);
+    TRY((AgentPoses::place((*m_other)["at"].toVariant()).value_or(QVector3D()) - own->pose().at).length() < 0.1f);
+}
+
 // Who walks to the thing while the agent goes on talking about it is not left
 // alone. While its arm is out it stays, or it would point past that.
 void TestSessionAgent::itComesAlongWhileTheAnswerGoesOn()
@@ -1534,19 +1774,6 @@ void TestSessionAgent::theyLookAroundWhereTheyArrive()
     }
 }
 
-// A floor, and a wall across everything
-static AgentPresence::Meets aWallAt(float z)
-{
-    return [z](const QVector3D& from, const QVector3D& way, float length) -> std::optional<QVector3D> {
-        std::optional<QVector3D> out;
-        for (const float far : {way.y() < 0 && from.y() > 0 ? -from.y() / way.y() : -1, way.z() < 0 && from.z() > z ? (z - from.z()) / way.z() : -1})
-            if (far > 0 && far <= length) {
-                length = far;
-                out = from + way * far;
-            }
-        return out;
-    };
-}
 
 void TestSessionAgent::theyLookAtAMachineOnAWall_data()
 {
