@@ -6,6 +6,11 @@ error now is "TLS certificate refused: " and the reason, in the same words
 for OpenSSL, Mbed TLS and, with libdatachannel-windows-verify.patch before
 this one, Windows. Not fixed upstream as of v0.25.0.
 
+A server that hangs up when it hears of the refusal could end the TCP
+connection before the TLS transport had reported its failure, and then there
+was no error at all. The end of the TCP connection asks for the reason, too;
+it is known before the server hears of it.
+
 diff --git a/src/impl/tlstransport.hpp b/src/impl/tlstransport.hpp
 index 392bbc0..a8fb81d 100644
 --- a/src/impl/tlstransport.hpp
@@ -99,41 +104,63 @@ index 0d38feb..ab01a2c 100644
  #if USE_MBEDTLS
  	mbedtls_x509_crt mCaCert;
 diff --git a/src/impl/websocket.cpp b/src/impl/websocket.cpp
-index ed97980..ae7173e 100644
+index ed97980..14d12a6 100644
 --- a/src/impl/websocket.cpp
 +++ b/src/impl/websocket.cpp
-@@ -317,6 +317,13 @@ shared_ptr<HttpProxyTransport> WebSocket::initProxyTransport() {
+@@ -246,6 +246,10 @@ shared_ptr<TcpTransport> WebSocket::setTcpTransport(shared_ptr<TcpTransport> tra
+ 				remoteClose();
+ 				break;
+ 			case State::Disconnected:
++				// A server that hears its certificate was refused hangs up, which can
++				// get here before the TLS transport has said that it failed
++				if (auto refused = refusedCertificate())
++					triggerTlsError(std::move(*refused));
+ 				remoteClose();
+ 				break;
+ 			default:
+@@ -317,6 +321,21 @@ shared_ptr<HttpProxyTransport> WebSocket::initProxyTransport() {
  	}
  }
  
-+string WebSocket::tlsFailure() {
++optional<string> WebSocket::refusedCertificate() {
 +	if (auto transport = std::atomic_load(&mTlsTransport))
 +		if (auto reason = transport->refusedCertificate())
 +			return "TLS certificate refused: " + *reason;
-+	return "TLS connection failed";
++	return nullopt;
++}
++
++// Called by the TLS and by the TCP transport, whichever is first. The second
++// one waits, as it closes the connection afterwards.
++void WebSocket::triggerTlsError(string error) {
++	std::lock_guard lock(mTlsErrorMutex);
++	if (!std::exchange(mTlsErrorTriggered, true))
++		triggerError(std::move(error));
 +}
 +
  shared_ptr<TlsTransport> WebSocket::initTlsTransport() {
  	PLOG_VERBOSE << "Starting TLS transport";
  	using State = TlsTransport::State;
-@@ -348,7 +355,7 @@ shared_ptr<TlsTransport> WebSocket::initTlsTransport() {
+@@ -348,7 +367,7 @@ shared_ptr<TlsTransport> WebSocket::initTlsTransport() {
  				initWsTransport();
  				break;
  			case State::Failed:
 -				triggerError("TLS connection failed");
-+				triggerError(tlsFailure());
++				triggerTlsError(refusedCertificate().value_or("TLS connection failed"));
  				remoteClose();
  				break;
  			case State::Disconnected:
 diff --git a/src/impl/websocket.hpp b/src/impl/websocket.hpp
-index ef82068..71a2e1c 100644
+index ef82068..434a375 100644
 --- a/src/impl/websocket.hpp
 +++ b/src/impl/websocket.hpp
-@@ -69,6 +69,8 @@ struct WebSocket final : public Channel, public std::enable_shared_from_this<Web
+@@ -69,6 +69,11 @@ struct WebSocket final : public Channel, public std::enable_shared_from_this<Web
  private:
  	static certificate_ptr loadCertificate(const Configuration& config);
  
-+	string tlsFailure();
++	optional<string> refusedCertificate();
++	void triggerTlsError(string error);
++	std::mutex mTlsErrorMutex;
++	bool mTlsErrorTriggered = false;
 +
  	void scheduleConnectionTimeout();
  

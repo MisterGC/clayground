@@ -32,6 +32,7 @@
 #include <QElapsedTimer>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QScopeGuard>
 #include <QSignalSpy>
 #include <QTcpServer>
 #include <QTcpSocket>
@@ -395,12 +396,17 @@ private:
                 return;
             const QByteArray in = socket->readAll();
             BIO_write(SSL_get_rbio(ssl.get()), in.constData(), int(in.size()));
-            if (SSL_do_handshake(ssl.get()) == 1)
+            const int result = SSL_do_handshake(ssl.get());
+            if (result == 1)
                 ++accepted_;
+            const bool failed = SSL_get_error(ssl.get(), result) == SSL_ERROR_SSL;
             char out[4096];
             int n = 0;
             while ((n = BIO_read(SSL_get_wbio(ssl.get()), out, sizeof(out))) > 0)
                 socket->write(out, n);
+            // The client has refused the certificate
+            if (failed)
+                socket->abort();
         });
     }
 
@@ -593,6 +599,37 @@ private slots:
         QCOMPARE(errors.count(), accepted ? 0 : 1);
         if (!accepted)
             QCOMPARE(errors.first().first().toString(), refused(kUnknownIssuer));
+    }
+
+    // A server hangs up as soon as it hears that its certificate was refused.
+    // That could get ahead of the reason, and the error read as if the server
+    // had closed the connection by itself (#860). The library logs the failure
+    // before it reports it; waiting there lets the server always be first.
+    void theReasonSurvivesAServerThatHangsUp()
+    {
+        static std::atomic<int> waits{0};
+        waits = 0;
+        rtc::InitLogger(rtc::LogLevel::Error, [](rtc::LogLevel, std::string message) {
+            if (message.find("Handshake failed") == std::string::npos)
+                return;
+            ++waits;
+            std::this_thread::sleep_for(std::chrono::milliseconds(300));
+        });
+        const auto quiet = qScopeGuard([]() { rtc::InitLogger(rtc::LogLevel::None); });
+        CertificateOptions opt;
+        opt.names = "DNS:localhost";
+        TlsChainServer server(makeCertificate(opt), nullptr);
+
+        ClayNetwork net;
+        net.setSignalingUrl(server.url());
+        QSignalSpy errors(&net, &ClayNetwork::errorOccurred);
+        net.createRoom();
+
+        QTRY_VERIFY_WITH_TIMEOUT(!errors.isEmpty(), 10000);
+        QCOMPARE(errors.first().first().toString(), refused(kUnknownIssuer));
+        QTest::qWait(600);
+        QVERIFY(waits > 0);
+        QCOMPARE(errors.count(), 1);
     }
 
     // Windows names no reason for some failures; that is no certificate it
