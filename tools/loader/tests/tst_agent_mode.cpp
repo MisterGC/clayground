@@ -1226,6 +1226,37 @@ void TestAgentMode::onScreenThePlaceTheyPointAt_data()
     QTest::newRow("a sign before a wall") << QByteArray("Node { z: 200; Rectangle { objectName: \"sign\"; x: -100; y: -100; width: 200; height: 200 } }\n"
                                                         "Model { source: \"#Cube\"; objectName: \"wall\"; scale: Qt.vector3d(9, 9, 1); pickable: true }")
                                           << QVector3D(30, 40, 200) << QVector3D(0, 0, 1) << "sign";
+    // What is marked as pickable is no nearer for that (#775)
+    const QByteArray paint = "materials: PrincipledMaterial { baseColor: \"#7d8a72\" }";
+    const QByteArray floor = "Model { source: \"#Rectangle\"; objectName: \"Floor\"; eulerRotation.x: -90; "
+                             "scale: Qt.vector3d(40, 40, 1); pickable: true; " + paint + " }\n";
+    const QByteArray wall = "Model { source: \"#Cube\"; objectName: \"wall\"; scale: Qt.vector3d(4, 4, 1); " + paint + " }\n";
+    const QVector3D onWall(120, 30, 50), ahead(0, 0, 1);
+    QTest::newRow("a wall before a marked floor") << floor + wall << onWall << ahead << "wall";
+    QTest::newRow("where something is called scene") << floor + wall + "Node { id: scene }\n" << onWall << ahead << "wall";
+    QTest::newRow("a marked box before a wall") << wall + "Model { source: \"#Cube\"; objectName: \"box\"; x: 120; y: 30; z: 200; "
+                                                          "pickable: true; " + paint + " }"
+                                                << QVector3D(120, 30, 250) << ahead << "box";
+    // To be picked, and nothing of it is seen
+    QTest::newRow("a wall behind what is not drawn")
+        << wall + "Model { source: \"#Cube\"; objectName: \"target\"; x: 120; z: 200; pickable: true }\n"
+                  "Model { source: \"#Cube\"; objectName: \"clear\"; x: 120; z: 300; scale: Qt.vector3d(3, 3, 0.1); pickable: true; "
+                  "materials: PrincipledMaterial { opacity: 0 } }"
+        << onWall << ahead << "wall";
+    // Through the corner of the box around it, where the hill itself is not
+    QTest::newRow("a floor beside a hill") << floor + "Model { source: \"#Cone\"; objectName: \"hill\"; z: 100; "
+                                                      "scale: Qt.vector3d(4, 1, 4); " + paint + " }"
+                                           << QVector3D(190, 0, 250) << QVector3D(0, 1, 0) << "Floor";
+    // From within its box, as in a room that is one model
+    QTest::newRow("a floor in a large frame")
+        << floor + "Model { objectName: \"frame\"; " + paint + "\n geometry: ProceduralMesh { "
+                   "positions: [Qt.vector3d(-900, -10, -900), Qt.vector3d(-880, -10, -900), Qt.vector3d(-880, 800, 900)]; "
+                   "indexes: [0, 1, 2] } }"
+        << QVector3D(60, 0, 100) << QVector3D(0, 1, 0) << "Floor";
+    QTest::newRow("marked instances before a floor")
+        << floor + "Model { source: \"#Cube\"; objectName: \"crates\"; pickable: true; " + paint + "\n instancing: InstanceList { "
+                   "instances: [InstanceListEntry { position: Qt.vector3d(120, 50, 0) }, InstanceListEntry { position: Qt.vector3d(-120, 50, 0) }] } }"
+        << QVector3D(120, 30, 50) << ahead << "crates";
 }
 
 void TestAgentMode::onScreenThePlaceTheyPointAt()
@@ -1238,6 +1269,7 @@ void TestAgentMode::onScreenThePlaceTheyPointAt()
     QFETCH(QString, name);
     write(m_dir->filePath("one/Sandbox.qml"), R"(import QtQuick
 import QtQuick3D
+import QtQuick3D.Helpers
 Item {
     property int version: 1
     readonly property alias view: view
