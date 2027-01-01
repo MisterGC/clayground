@@ -13,6 +13,7 @@
 #include <array>
 #include <cmath>
 #include <limits>
+#include <optional>
 
 namespace Clayground::Cad {
 
@@ -28,6 +29,14 @@ const Affine &Drawing::place(const Placed &p) const
 {
     static const Affine still;
     return p.part < 0 ? still : parts[size_t(p.part)].place;
+}
+
+const Affine *Drawing::moved(const Placed &p) const
+{
+    if (p.part < 0)
+        return nullptr;
+    const Part &part = parts[size_t(p.part)];
+    return part.entityType == QLatin1String("INSERT") ? &part.place : nullptr;
 }
 
 int Drawing::triangleCount() const
@@ -2016,6 +2025,44 @@ ReadResult readDxfFile(const QString &path, const ReadOptions &options)
         return r;
     }
     return readDxf(f.readAll(), options);
+}
+
+bool isCadFile(const QString &path)
+{
+    QFile f(path);
+    if (!f.open(QIODevice::ReadOnly))
+        return false;
+    QByteArray head = f.read(64 * 1024);
+    if (head.startsWith("AutoCAD Binary DXF"))
+        return true;
+    // AC1009 to AC1032, and whatever comes after that
+    if (head.size() >= 6 && head.startsWith("AC1") && head.at(3) >= '0' && head.at(3) <= '9'
+        && head.at(4) >= '0' && head.at(4) <= '9' && head.at(5) >= '0' && head.at(5) <= '9')
+        return true;
+    if (head.startsWith("\xef\xbb\xbf"))
+        head.remove(0, 3);
+    // Pairs of a number and a value, and the first that is no comment opens a
+    // section
+    qsizetype at = 0;
+    const auto line = [&]() -> std::optional<QByteArray> {
+        const qsizetype end = head.indexOf('\n', at);
+        if (end < 0)
+            return std::nullopt;
+        const QByteArray out = head.mid(at, end - at).trimmed();
+        at = end + 1;
+        return out;
+    };
+    bool comments = false;
+    while (const auto code = line()) {
+        const auto value = line();
+        if (*code == "0")
+            return value && *value == "SECTION";
+        if (*code != "999")
+            return false;
+        comments = true;
+    }
+    // Nothing but comments so far
+    return comments;
 }
 
 } // namespace Clayground::Cad

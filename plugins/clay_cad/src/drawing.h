@@ -10,6 +10,7 @@
 
 #include <atomic>
 #include <functional>
+#include <memory>
 #include <vector>
 
 // The model a CAD file is read into: layers, triangles and line work, with
@@ -239,6 +240,9 @@ struct Drawing
     int layerIndex(const QString &name) const;
     // From the positions of a shape to the drawing's
     const Affine &place(const Placed &p) const;
+    // The same, or null for a shape whose positions are the drawing's already:
+    // one outside any block
+    const Affine *moved(const Placed &p) const;
     // As drawn: a block placed twice counts twice
     int triangleCount() const;
     int segmentCount() const;
@@ -253,6 +257,9 @@ class DrawingSource
 public:
     virtual ~DrawingSource() = default;
     virtual const Drawing &drawing() const = 0;
+    // The same for whoever goes on with it on another thread, or after the
+    // source has read another file. Nobody changes it any more.
+    virtual std::shared_ptr<const Drawing> sharedDrawing() const = 0;
 };
 
 struct ReadOptions
@@ -291,4 +298,4 @@ struct ReadResult
 
 } // namespace Clayground::Cad
 
-Q_DECLARE_INTERFACE(Clayground::Cad::DrawingSource, "clayground.Cad.DrawingSource")
+Q_DECLARE_INTERFACE(Clayground::Cad::DrawingSource, "clayground.Cad.DrawingSource/2")

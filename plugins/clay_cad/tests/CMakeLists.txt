@@ -5,7 +5,7 @@
 
 find_package(Qt6 REQUIRED COMPONENTS Test Gui Qml)
 
-foreach(_test dxf_reader blocks solid_bodies dxf_writer)
+foreach(_test dxf_reader blocks solid_bodies dxf_writer ready_file)
     add_executable(tst_clay_cad_${_test} tst_${_test}.cpp)
     set_target_properties(tst_clay_cad_${_test} PROPERTIES AUTOMOC ON)
     target_compile_definitions(tst_clay_cad_${_test} PRIVATE

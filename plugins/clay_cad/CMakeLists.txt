@@ -16,6 +16,10 @@ add_library(ClayCadModel STATIC
     src/dxfreader.h
     src/dxfwriter.cpp
     src/dxfwriter.h
+    src/rayindex.cpp
+    src/rayindex.h
+    src/readyfile.cpp
+    src/readyfile.h
     src/sab.cpp
     src/sab.h
     src/triangulation.cpp
@@ -26,6 +30,11 @@ target_include_directories(ClayCadModel PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
 target_link_libraries(ClayCadModel PUBLIC Qt6::Core)
 target_compile_features(ClayCadModel PUBLIC cxx_std_17)
 set_target_properties(ClayCadModel PROPERTIES POSITION_INDEPENDENT_CODE ON)
+# What a file that is ready to draw was made with (#856): an update may read more
+# out of the same CAD file. Raise the number when the reader changes within a
+# version.
+target_compile_definitions(ClayCadModel PRIVATE
+    CLAY_CAD_READER="${CLAYGROUND_PROJECT_VERSION}-1")
 
 include(clayplugin)
 

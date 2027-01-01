@@ -6,8 +6,12 @@
 // The files are written by the test. No window.
 
 #include "cadfile.h"
+#include "dxfreader.h"
+#include "readyfile.h"
 
 #include <QCoreApplication>
+#include <QDateTime>
+#include <QDir>
 #include <QElapsedTimer>
 #include <QEventLoop>
 #include <QFile>
@@ -79,6 +83,12 @@ private slots:
     void gone_while_it_is_read();
     void a_converter_that_loses_bodies_is_named();
     void a_large_dwg_is_waited_for();
+    void the_second_start_reads_no_cad_file_data();
+    void the_second_start_reads_no_cad_file();
+    void a_dwg_is_converted_once();
+    void what_was_kept_and_is_damaged_is_read_anew();
+    void a_guest_has_no_cad_file();
+    void a_ready_file_is_a_source_too();
 
 private:
     QString write(const QString &name, const QByteArray &content);
@@ -304,6 +314,195 @@ void TstCadFileLoading::a_large_dwg_is_waited_for()
     // One that comes again is not for this file any more
     emit converter.finished(dwg, {{QStringLiteral("error"), "late"}});
     QCOMPARE(file.status(), CadFile::Ready);
+}
+
+// Stands for tools/session/cadstore.h
+class Store : public QObject
+{
+    Q_OBJECT
+public:
+    Store() { qApp->setProperty("clayCadStore", QVariant::fromValue<QObject *>(this)); }
+    ~Store() override { qApp->setProperty("clayCadStore", QVariant()); }
+    QVariantMap answer;
+    QStringList settledWith;
+
+    Q_INVOKABLE QVariantMap ready(const QString &, double) { return answer; }
+    Q_INVOKABLE void settled(const QString &path, double, const QString &why)
+    {
+        settledWith << QFileInfo(path).fileName() + QLatin1Char('|') + why;
+    }
+};
+
+void TstCadFileLoading::the_second_start_reads_no_cad_file_data()
+{
+    QTest::addColumn<QByteArray>("content");
+    QFile small(data("blocks.dxf"));
+    QVERIFY(small.open(QIODevice::ReadOnly));
+    QTest::newRow("small") << small.readAll();
+    QTest::newRow("large") << drawing(60000);
+}
+
+void TstCadFileLoading::the_second_start_reads_no_cad_file()
+{
+    QFETCH(QByteArray, content);
+    const QString source = write(QStringLiteral("plan.dxf"), content);
+    const QString kept = dir_.filePath(QStringLiteral("kept.claycad"));
+    QFile::remove(kept);
+    Store store;
+    store.answer = {{QStringLiteral("file"), kept}};
+    CadFile first;
+    first.componentComplete();
+    first.setSource(QUrl::fromLocalFile(source));
+    QTRY_COMPARE_WITH_TIMEOUT(first.status(), CadFile::Ready, 60000);
+    QCOMPARE(store.settledWith, QStringList(QStringLiteral("plan.dxf|")));
+    QVERIFY(QFileInfo::exists(kept));
+    QCOMPARE(QDir(dir_.path()).entryList({QStringLiteral("kept*")}).size(), 1);
+
+    // Another drawing under the same name, size and time: only who reads it finds
+    // that out
+    const QDateTime time = QFileInfo(source).lastModified();
+    {
+        QFile f(source);
+        QVERIFY(f.open(QIODevice::WriteOnly));
+        f.write(QByteArray(content.size(), 'x'));
+        f.close();
+        QVERIFY(f.open(QIODevice::ReadWrite));
+        QVERIFY(f.setFileTime(time, QFileDevice::FileModificationTime));
+    }
+    CadFile second;
+    second.componentComplete();
+    second.setSource(QUrl::fromLocalFile(source));
+    QTRY_COMPARE_WITH_TIMEOUT(second.status(), CadFile::Ready, 60000);
+    QCOMPARE(second.parts(), first.parts());
+    QCOMPARE(second.layers(), first.layers());
+    QCOMPARE(second.triangles(), first.triangles());
+    QCOMPARE(second.lines(), first.lines());
+    QCOMPARE(second.unknownEntities(), first.unknownEntities());
+    QCOMPARE(second.warnings(), first.warnings());
+    QCOMPARE(second.origin(), first.origin());
+
+    // Saved again, it is read again
+    write(QStringLiteral("plan.dxf"), "0\nSECTION\n2\nENTITIES\n0\nLINE\n8\n0\n11\n1\n0\nENDSEC\n0\nEOF\n");
+    second.reload();
+    QTRY_COMPARE_WITH_TIMEOUT(second.status(), CadFile::Ready, 60000);
+    QCOMPARE(second.polylineCount(), 1);
+    QCOMPARE(second.meshCount(), 0);
+    // And for another tolerance
+    const QByteArray before = Clayground::Cad::readyMadeFrom(kept);
+    second.setTolerance(0.5);
+    QTRY_COMPARE_WITH_TIMEOUT(second.status(), CadFile::Ready, 60000);
+    QVERIFY(Clayground::Cad::readyMadeFrom(kept) != before);
+}
+
+void TstCadFileLoading::a_dwg_is_converted_once()
+{
+    Store store;
+    store.answer = {{QStringLiteral("file"), dir_.filePath(QStringLiteral("dwg.claycad"))}};
+    const QString dwg = write(QStringLiteral("once.dwg"), "AC1032");
+    Converter converter;
+    converter.result = {{QStringLiteral("file"), data("blocks.dxf")}};
+    qApp->setProperty("clayDwgConverter", QVariant::fromValue<QObject *>(&converter));
+    for (int i = 0; i < 2; ++i) {
+        CadFile file;
+        file.componentComplete();
+        file.setSource(QUrl::fromLocalFile(dwg));
+        QCOMPARE(file.status(), CadFile::Ready);
+        QVERIFY(file.partCount() > 0);
+    }
+    QCOMPARE(converter.atOnce, 1);
+    qApp->setProperty("clayDwgConverter", QVariant());
+}
+
+void TstCadFileLoading::what_was_kept_and_is_damaged_is_read_anew()
+{
+    Store store;
+    const QString kept = dir_.filePath(QStringLiteral("damaged.claycad"));
+    store.answer = {{QStringLiteral("file"), kept}};
+    const QString source = write(QStringLiteral("whole.dxf"), drawing(3));
+    CadFile file;
+    file.componentComplete();
+    file.setSource(QUrl::fromLocalFile(source));
+    QCOMPARE(file.status(), CadFile::Ready);
+    QFile f(kept);
+    QVERIFY(f.open(QIODevice::ReadWrite));
+    QVERIFY(f.seek(f.size() / 2 + 40));
+    f.write("damage");
+    f.close();
+    file.reload();
+    QCOMPARE(file.status(), CadFile::Ready);
+    QCOMPARE(file.partCount(), 3);
+    QVERIFY(Clayground::Cad::readReadyFile(kept).ok);
+    // Where nothing can be kept it is shown all the same
+    store.answer = {{QStringLiteral("file"), dir_.filePath(QStringLiteral("no/folder/x.claycad"))}};
+    store.settledWith.clear();
+    file.reload();
+    QCOMPARE(file.status(), CadFile::Ready);
+    QCOMPARE(store.settledWith.size(), 1);
+    QVERIFY(!store.settledWith.first().endsWith(QLatin1Char('|')));
+}
+
+void TstCadFileLoading::a_guest_has_no_cad_file()
+{
+    Store store;
+    const QString given = dir_.filePath(QStringLiteral("given.claycad"));
+    const auto read = Clayground::Cad::readDxfFile(data("blocks.dxf"));
+    QVERIFY(Clayground::Cad::writeReadyFile(given, read.drawing, "whatever"));
+    const QUrl source = QUrl::fromLocalFile(dir_.filePath(QStringLiteral("not-here.dxf")));
+    store.answer = {{QStringLiteral("file"), given}, {QStringLiteral("given"), true}};
+    CadFile file, real;
+    file.componentComplete();
+    real.componentComplete();
+    file.setSource(source);
+    QCOMPARE(file.status(), CadFile::Ready);
+    store.answer = {};
+    real.setSource(QUrl::fromLocalFile(data("blocks.dxf")));
+    QCOMPARE(file.parts(), real.parts());
+
+    // Damaged on purpose, and much too large
+    QFile f(given);
+    QVERIFY(f.open(QIODevice::WriteOnly));
+    f.write("CLAYCAD\n" + QByteArray("\x01\0\0\0\0\0\0\0", 8) + QByteArray(50, '\xff'));
+    f.close();
+    store.answer = {{QStringLiteral("file"), given}, {QStringLiteral("given"), true}};
+    QTest::ignoreMessage(QtWarningMsg, QRegularExpression(QStringLiteral("not-here.dxf - .*damaged")));
+    file.reload();
+    QCOMPARE(file.status(), CadFile::Error);
+    QCOMPARE(file.partCount(), 0);
+    Clayground::Cad::Drawing many;
+    many.layers.resize(1);
+    Clayground::Cad::Mesh m;
+    m.positions.resize(9);
+    m.indices.assign(3 * 100000, 0);
+    many.meshes.push_back(m);
+    Clayground::Cad::Placed p;
+    p.mesh = 0;
+    many.placed.assign(300, p);
+    QVERIFY(Clayground::Cad::writeReadyFile(given, many, {}));
+    QTest::ignoreMessage(QtWarningMsg, QRegularExpression(QStringLiteral("more than 20000000 triangles")));
+    file.reload();
+    QTRY_COMPARE_WITH_TIMEOUT(file.status(), CadFile::Error, 60000);
+
+    // And why there is none
+    store.answer = {{QStringLiteral("error"), QStringLiteral("not-here.dxf is not in this session: too large")}};
+    QTest::ignoreMessage(QtWarningMsg, QRegularExpression(QStringLiteral("too large")));
+    file.reload();
+    QCOMPARE(file.status(), CadFile::Error);
+    QCOMPARE(file.errorString(), QStringLiteral("not-here.dxf is not in this session: too large"));
+    QVERIFY(store.settledWith.isEmpty());
+}
+
+void TstCadFileLoading::a_ready_file_is_a_source_too()
+{
+    const QString ready = dir_.filePath(QStringLiteral("shipped.claycad"));
+    const auto read = Clayground::Cad::readDxfFile(data("blocks.dxf"));
+    QVERIFY(Clayground::Cad::writeReadyFile(ready, read.drawing, {}));
+    Store store;
+    store.answer = {{QStringLiteral("error"), QStringLiteral("is not asked")}};
+    CadFile file;
+    file.componentComplete();
+    file.setSource(QUrl::fromLocalFile(ready));
+    QCOMPARE(file.status(), CadFile::Ready);
+    QCOMPARE(file.partCount(), int(read.drawing.parts.size()));
 }
 
 QTEST_GUILESS_MAIN(TstCadFileLoading)

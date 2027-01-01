@@ -19,6 +19,10 @@ namespace Clayground::Cad {
 ReadResult readDxf(const QByteArray &content, const ReadOptions &options = {});
 ReadResult readDxfFile(const QString &path, const ReadOptions &options = {});
 
+// Whether a file is a drawing of a CAD program, a DXF of either kind or a DWG,
+// whatever it is called: by how it begins. CadFile goes by the content, too.
+bool isCadFile(const QString &path);
+
 // What dxfwriter.h marks the record of a block with that could not have the name
 // of its object, as another one has it: the application of its extended data,
 // where the name follows as text. The reader calls the block by that name.
