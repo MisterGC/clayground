@@ -2,6 +2,7 @@
 
 #include "claynetwork_native.h"
 #include "attempt.h"
+#include "librarylog.h"
 #include "lanaddress.h"
 #include "signaling_peerjs.h"
 #include "signaling_local.h"
@@ -50,6 +51,7 @@ ClayNetwork::ClayNetwork(QObject *parent)
     , clientToken_(QUuid::createUuid().toString(QUuid::WithoutBraces))
     , wireVersion_(hs::kWireVersion)
 {
+    clay::network::logLibraryIfAsked();
     guard_->owner = this;
     clock_.start();
     QObject::connect(signaling_.get(), &PeerJSSignaling::connected,

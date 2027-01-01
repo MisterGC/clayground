@@ -553,6 +553,44 @@ private slots:
         QCOMPARE(errors.count(), 1);
     }
 
+    // The library's own lines name addresses and keys, so they are in the log
+    // of a program only when it was started for that (#869)
+    void theLibraryIsSilentUnlessAsked()
+    {
+        QVERIFY(!qEnvironmentVariableIsSet("CLAY_NETWORK_LOG"));
+        static std::atomic<int> lines{0};
+        lines = 0;
+        static QtMessageHandler before;
+        before = qInstallMessageHandler([](QtMsgType type, const QMessageLogContext &at, const QString &text) {
+            if (text.startsWith(QLatin1String("RTC ")))
+                ++lines;
+            else
+                before(type, at, text);
+        });
+        const auto quiet = qScopeGuard([]() {
+            qunsetenv("CLAY_NETWORK_LOG");
+            rtc::InitLogger(rtc::LogLevel::None);
+            qInstallMessageHandler(before);
+        });
+        FakePeerJSServer server(FakePeerJSServer::Options{});
+        const auto host = [&server]() {
+            ClayNetwork net;
+            net.setSignalingUrl(server.url());
+            QSignalSpy created(&net, &ClayNetwork::roomCreated);
+            net.createRoom();
+            return created.wait(10000);
+        };
+
+        QVERIFY(host());
+        QCOMPARE(lines.load(), 0);
+        qputenv("CLAY_NETWORK_LOG", "0");
+        QVERIFY(host());
+        QCOMPARE(lines.load(), 0);
+        qputenv("CLAY_NETWORK_LOG", "1");
+        QVERIFY(host());
+        QVERIFY(lines > 0);
+    }
+
     // Windows names no reason for some failures; that is no certificate it
     // trusts (#860)
     void aCheckWithoutResultRefusesTheServer_data()
