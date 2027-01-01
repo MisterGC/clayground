@@ -154,6 +154,72 @@ Item {
             click(board, "no");
             tryVerify(() => yes === 1 && no === 1);
         }
+        // While it is tried (#870)
+        function test_it_can_be_stopped_and_the_code_stays() {
+            const s = makeStage();
+            let stopped = 0;
+            s.leaveAsked.connect(() => ++stopped);
+            s._tracking = true;
+            s.page = "code";
+            const board = s.joinPage.board;
+            for (const digit of "482913706155") click(board, "key:" + digit);
+            const area = name => {
+                const item = findChild(board, name);
+                return item.mapToItem(board, 0, 0, item.width, item.height);
+            };
+            const apart = (a, b) => a.right <= b.left || b.right <= a.left || a.bottom <= b.top || b.bottom <= a.top;
+            s.page = "busy";
+            const stop = area("stop");
+            click(board, "stop");
+            tryVerify(() => stopped === 1);
+            // The trigger pulled once more hits nothing on any other page
+            for (const name of ["find", "no", "yes", "close", "key:3", "key:6", "key:9", "key:Clear"])
+                verify(apart(stop, area(name)), "apart from " + name);
+            s.page = "code";
+            verify(!findChild(board, "stop").visible);
+            compare(findChild(board, "typed").text, "482 913 706 155");
+            // Also after the headset was off for a while
+            s.page = "busy";
+            s._tracking = false;
+            s.page = "code";
+            s._tracking = true;
+            const again = s.joinPage.board;
+            compare(findChild(again, "typed").text, "482 913 706 155");
+            click(again, "key:Clear");
+            compare(findChild(again, "typed").text, "_");
+            click(again, "key:7");
+            // Used once somebody is in the scene
+            s.page = "inside";
+            s.page = "code";
+            compare(findChild(s.joinPage.board, "typed").text, "_");
+        }
+        // The longest there is, above the button and above the keys
+        function test_what_it_says_fits() {
+            const s = makeStage();
+            s._tracking = true;
+            s.pageTitle = "Looking for the session";
+            s.pageText = "Waiting a moment before the next try.\n29 of at most 30 seconds";
+            const long = ["The session is there, and no direct connection comes about: one of the two networks does not let it "
+                + "through. Another network can help, such as a phone's hotspot for one of you.",
+                "No session was found on this Wi-Fi. Both computers have to be in the same one. Some Wi-Fis hide devices "
+                + "from each other: then type the longer code, with the number at its end.",
+                "The session has another code: check the last twelve digits. If they are right, something answered in its "
+                + "place. Nothing was taken from it."];
+            for (const why of long) {
+                s.page = "busy";
+                s.pageNotice = why + " Trying again.";
+                const board = s.joinPage.board, notice = findChild(board, "notice");
+                // Nothing is drawn here, so the column is told to
+                const end = () => { notice.parent.forceLayout(); return notice.mapToItem(board, 0, notice.height).y; };
+                verify(end() <= findChild(board, "stop").y, "ends at " + end());
+                s.page = "code";
+                s.pageText = "";
+                s.pageNotice = why + " Tried for 30 seconds.";
+                const key = findChild(board, "key:1");
+                verify(end() <= key.mapToItem(board, 0, 0).y, "ends at " + end());
+                s.pageText = "Waiting a moment before the next try.\n29 of at most 30 seconds";
+            }
+        }
         function test_inside_the_board_comes_with_a_button() {
             const s = makeStage();
             let left = 0;

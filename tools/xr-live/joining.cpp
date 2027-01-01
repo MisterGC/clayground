@@ -37,6 +37,7 @@ Joining::Joining(QObject* stage, QQmlEngine* engine, LiveScene* scene, const QSt
     connect(m_stage, SIGNAL(agreed()), &m_guest, SLOT(agree()));
     connect(m_stage, SIGNAL(leaveAsked()), this, SLOT(leave()));
     connect(&m_guest, &Session::changed, this, &Joining::tell);
+    connect(&m_guest, &GuestSession::waited, this, &Joining::tell);
 
     connect(&m_guest.source(), &LiveSource::ready, this, [this](const QString& folder, const QString& entry) {
         m_scene->setName(m_guest.source().scene());
@@ -109,6 +110,9 @@ void Joining::enter(const QString& code)
 
 void Joining::leave()
 {
+    // The try has ended just before the button was hit: why is still to be read
+    if (m_guest.phase() == GuestSession::Entering && !m_scene->root())
+        return;
     m_guest.leave();
     m_shown.clear();
     m_scene->clear();
@@ -126,8 +130,10 @@ void Joining::tell()
     case GuestSession::Entering:
         page = QStringLiteral("code");
         title = QStringLiteral("Join a session");
-        text = QStringLiteral("Type the code that the other one's Dojo shows: twelve digits on the same Wi-Fi, "
-                              "eighteen over the internet.");
+        // Why it did not work takes the place of it
+        if (m_guest.notice().isEmpty())
+            text = QStringLiteral("Type the code that the other one's Dojo shows: twelve digits on the same Wi-Fi, "
+                                  "eighteen over the internet.");
         break;
     case GuestSession::Asking:
         page = QStringLiteral("ask");
@@ -135,9 +141,8 @@ void Joining::tell()
         text = m_guest.question();
         break;
     default:
-        title = phase == GuestSession::Searching ? QStringLiteral("Looking for the session")
-                                                 : QStringLiteral("Fetching the scene");
-        text = QStringLiteral("A moment ...");
+        title = m_guest.doing();
+        text = m_guest.progress();
     }
     // A lost connection leaves the person in the scene
     if (scene && page == QLatin1String("busy")) {

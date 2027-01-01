@@ -45,7 +45,13 @@ XrStage {
     property bool _boardAsked: false
     readonly property bool _joinShown: tracking && page !== "" && (page !== "inside" || _boardAsked)
     pointing: _joinShown
-    onPageChanged: _boardAsked = false
+    // The code so far, also over a while without the headset on. It is done with
+    // once somebody is in the scene.
+    property string _typed: ""
+    onPageChanged: {
+        _boardAsked = false;
+        if (page === "inside") _typed = "";
+    }
     // Later: once the headset is found, the person is still to be put at the
     // start, and the board would stand in front of where they were
     on_JoinShownChanged: Qt.callLater(_placeJoin)
@@ -150,6 +156,8 @@ XrStage {
                     text: stage.pageText
                     notice: stage.pageNotice
                     build: stage.build
+                    Component.onCompleted: typed = stage._typed
+                    onTypedChanged: stage._typed = typed
                     // Later: the board is still handling its click
                     onEntered: (code) => Qt.callLater(stage.codeEntered, code)
                     onAgreed: Qt.callLater(stage.agreed)
