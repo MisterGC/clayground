@@ -15,6 +15,7 @@
 #include <QQuickItem>
 #include <QSet>
 #include <QVariant>
+#include <algorithm>
 #include <cstring>
 #include <functional>
 #include <limits>
@@ -311,11 +312,11 @@ std::optional<QVector3D> middleOf(QObject* scene, const QQmlEngine* engine, cons
 }
 
 namespace {
-// What is drawn of a scene, gathered once
-class Drawn
+// The models of a scene, gathered once
+class Models
 {
 public:
-    Drawn(QQuickItem* view, const QQmlEngine* engine)
+    Models(QQuickItem* view, const QQmlEngine* engine)
         : m_view(view)
         , m_engine(engine)
     {
@@ -324,7 +325,8 @@ public:
         if (auto* own = view ? qmlEngine(view) : nullptr)
             m_context = std::make_unique<QQmlContext>(own->rootContext());
     }
-    std::optional<QVector3D> at(const QPointF& pixel);
+    QList<Met> at(const QPointF& pixel);
+    std::optional<QVector3D> seenAt(const QPointF& pixel);
 
 private:
     QVariant evaluate(const QString& script)
@@ -342,22 +344,26 @@ private:
     bool m_gathered = false;
 };
 
-std::optional<QVector3D> Drawn::at(const QPointF& pixel)
+QList<Met> Models::at(const QPointF& pixel)
 {
     if (!m_view || !m_context)
-        return std::nullopt;
+        return {};
     if (!std::exchange(m_gathered, true))
-        // Gathered in JS, as resolve3d() does: a list of objects from here is none of
-        // models for pickSubset. One without a material is there to be picked only.
-        m_context->setContextProperty(QStringLiteral("_clayDrawn"), evaluate(QStringLiteral(
+        // Gathered in JS: a list of objects from here is none of models for pickSubset,
+        // which then finds nothing and does not complain. It warns of each entry that is
+        // no model. One without a material is there to be picked only.
+        m_context->setContextProperty(QStringLiteral("_clayModels"), evaluate(QStringLiteral(
             "(function(){"
-            "var out = [];"
+            "var out = { all: [], drawn: new Map() };"
             "function walk(n, opacity){"
-            "  for (var i = 0; i < n.children.length && out.length < 20000; ++i) {"
+            "  for (var i = 0; i < n.children.length && out.all.length < 20000; ++i) {"
             "    var c = n.children[i];"
+            "    if (!c.visible) continue;"
             "    var o = opacity * (c.opacity === undefined ? 1 : c.opacity);"
-            "    if (!c.visible || o < 0.1) continue;"
-            "    if (c.materials !== undefined && c.materials.length > 0 && !c.instancing) out.push(c);"
+            "    if (c.materials !== undefined && (!c.instancing || c.pickable)) {"
+            "      out.all.push(c);"
+            "      out.drawn.set(c, o >= 0.1 && c.materials.length > 0);"
+            "    }"
             "    walk(c, o);"
             "  }"
             "}"
@@ -368,32 +374,47 @@ std::optional<QVector3D> Drawn::at(const QPointF& pixel)
                                                                    : value.toList();
     };
     const auto hits = listOf(evaluate(QStringLiteral(
-        "_clayDrawn && _clayDrawn.length ? pickSubset(%1, %2, _clayDrawn).map("
-        "  function(r) { return [r.objectHit, r.scenePosition, r.distance]; }) : []")
+        "_clayModels && _clayModels.all.length ? pickSubset(%1, %2, _clayModels.all).map(function(r) {"
+        "  return [r.objectHit, r.scenePosition, r.sceneNormal, r.distance, _clayModels.drawn.get(r.objectHit) === true]; }) : []")
         .arg(pixel.x()).arg(pixel.y())));
-    std::optional<QVector3D> nearest;
-    double least = 0;
+    QList<std::pair<double, Met>> found;
     for (const QVariant& hit : hits) {
         const QVariantList met = listOf(hit);
-        const auto* thing = met.value(0).value<QObject*>();
-        const double distance = met.value(2).toDouble();
-        if (!thing || (qmlEngine(thing) && qmlEngine(thing) != m_engine) || (nearest && distance >= least))
-            continue;
-        least = distance;
-        nearest = met.value(1).value<QVector3D>();
+        auto* model = met.value(0).value<QObject*>();
+        if (model && (!qmlEngine(model) || qmlEngine(model) == m_engine))
+            found.append({met.value(3).toDouble(), Met{model, met.value(1).value<QVector3D>(),
+                                                       met.value(2).value<QVector3D>(), met.value(4).toBool()}});
     }
-    return nearest;
+    std::stable_sort(found.begin(), found.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+    QList<Met> out;
+    for (const auto& one : std::as_const(found))
+        out << one.second;
+    return out;
+}
+
+std::optional<QVector3D> Models::seenAt(const QPointF& pixel)
+{
+    const QList<Met> all = at(pixel);
+    for (const Met& met : all)
+        if (met.drawn && !met.model->property("instancing").value<QObject*>())
+            return met.at;
+    return std::nullopt;
 }
 } // namespace
 
+QList<Met> metAt(QQuickItem* view, const QPointF& pixel, const QQmlEngine* engine)
+{
+    return Models(view, engine).at(pixel);
+}
+
 std::optional<QVector3D> seenAt(QQuickItem* view, const QPointF& pixel, const QQmlEngine* engine)
 {
-    return Drawn(view, engine).at(pixel);
+    return Models(view, engine).seenAt(pixel);
 }
 
 std::function<std::optional<QVector3D>(const QPointF&)> seenIn(QQuickItem* view, const QQmlEngine* engine)
 {
-    return [drawn = std::make_shared<Drawn>(view, engine)](const QPointF& pixel) { return drawn->at(pixel); };
+    return [models = std::make_shared<Models>(view, engine)](const QPointF& pixel) { return models->seenAt(pixel); };
 }
 
 QObject* cameraOf(QObject* view)
