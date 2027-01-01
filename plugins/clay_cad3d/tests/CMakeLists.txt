@@ -25,6 +25,41 @@ include(claytest)
 clay_add_qml_test(cad3d_qml IMPORTS_BUILT_MODULE
     DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/qml)
 
+# A scene saved as a CAD file and read back (#857). The types of the scene come
+# from the built modules; nothing is drawn.
+add_executable(tst_clay_cad3d_writer tst_cadwriter.cpp)
+set_target_properties(tst_clay_cad3d_writer PROPERTIES AUTOMOC ON)
+target_compile_definitions(tst_clay_cad3d_writer PRIVATE
+    CLAY_CAD3D_TEST_DATA="${CMAKE_CURRENT_SOURCE_DIR}/data"
+    CLAY_QML_IMPORT_DIR="${CMAKE_BINARY_DIR}/bin/qml")
+target_link_libraries(tst_clay_cad3d_writer PRIVATE
+    Clayground::CadModel Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick Qt6::Quick3D Qt6::Test)
+add_dependencies(tst_clay_cad3d_writer clay_qml_modules)
+add_test(NAME clay_cad3d_writer COMMAND tst_clay_cad3d_writer)
+set_tests_properties(clay_cad3d_writer PROPERTIES
+    LABELS "clay_cad3d;unit"
+    ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+if(WIN32)
+    set_tests_properties(clay_cad3d_writer PROPERTIES
+        ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${CMAKE_BINARY_DIR}/bin")
+endif()
+
+# What ezdxf and LibreDWG say about that file, the labels in it among it. Skipped
+# without them: see the same test of Clayground.Cad.
+find_package(Python3 COMPONENTS Interpreter QUIET)
+if(Python3_Interpreter_FOUND AND NOT EMSCRIPTEN)
+    add_test(NAME clay_cad3d_second_program
+        COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/../../clay_cad/tests/second_program.py
+                $<TARGET_FILE:tst_clay_cad3d_writer>)
+    set_tests_properties(clay_cad3d_second_program PROPERTIES
+        LABELS "clay_cad3d;plugins/clay_cad" SKIP_RETURN_CODE 77
+        ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+    if(WIN32)
+        set_tests_properties(clay_cad3d_second_program PROPERTIES
+            ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${CMAKE_BINARY_DIR}/bin")
+    endif()
+endif()
+
 # The picture test: scene.dxf drawn in a real window and compared with
 # data/scene.png, then layers switched off and on, and the draw calls counted.
 # It also holds the 200,000 triangle measurement, which runs only when

@@ -1,8 +1,8 @@
 # (c) Clayground Contributors - MIT License, see "LICENSE" file
 #
-# What others say about the files Clayground writes (#857). Runs the writer's
-# test, which leaves its files behind, and lets ezdxf and LibreDWG read them:
-#   python3 second_program.py <tst_clay_cad_dxf_writer>
+# What others say about the files Clayground writes (#857). Runs a test that
+# leaves its files behind, and lets ezdxf and LibreDWG read them:
+#   python3 second_program.py <tst_clay_cad_dxf_writer or tst_clay_cad3d_writer>
 #
 # ezdxf has a check for DXF files. It is looked for in this Python and in the one
 # the environment variable CLAY_EZDXF_PYTHON names. Ends with 77, which ctest
@@ -25,7 +25,8 @@ def expect(ok, what):
         bad += 1
         print("  wrong:", what)
 
-for path in sorted(Path(sys.argv[1]).glob("*.dxf")):
+folder = Path(sys.argv[1])
+for path in sorted(folder.glob("*.dxf")):
     doc = ezdxf.readfile(path)
     found = doc.audit()
     print(f"  ezdxf {path.name}: {len(found.errors)} errors, {len(found.fixes)} repaired, "
@@ -33,18 +34,37 @@ for path in sorted(Path(sys.argv[1]).glob("*.dxf")):
     for e in found.errors + found.fixes:
         expect(False, f"{path.name}: {e.code} {e.message}")
 
-doc = ezdxf.readfile(Path(sys.argv[1]) / "texts.dxf")
+def texts_in(insert):
+    return [e for e in insert.virtual_entities() if e.dxftype() == "MTEXT"]
+
+# The labels of plugins/clay_cad3d/tests/write/Scene.qml, where they are in it
+if (folder / "scene.dxf").exists():
+    doc = ezdxf.readfile(folder / "scene.dxf")
+    labels = {t.plain_text(): t for i in doc.modelspace().query("INSERT") for t in texts_in(i)}
+    for text, place, height in (("Pumpe {1}", (1, -3, 3), 0.7),
+                                        ("K\u00fchlung\nAus", (4, -3, 3), 1.4),
+                                        ("North", (-3, 4, 2), None)):
+        expect(text in labels, f"{text!r} is not among {sorted(labels)}")
+        found = labels.get(text)
+        if found:
+            expect(found.dxf.insert.isclose(place, abs_tol=1e-6), f"{text!r} is at {found.dxf.insert}")
+            expect(height is None or abs(found.dxf.char_height - height) < 1e-6,
+                   f"{text!r} is {found.dxf.char_height} high")
+    print(f"  ezdxf found the labels {sorted(labels)}")
+    sys.exit(1 if bad else 0)
+
+doc = ezdxf.readfile(folder / "texts.dxf")
 text, = doc.modelspace().query("MTEXT")
 expect(text.plain_text() == "Pumpe {1} \\ x^2\nK\u00fchlung", f"the text is {text.plain_text()!r}")
 expect(text.dxf.insert.isclose((1, 2, 3)), f"it stands at {text.dxf.insert}")
 expect(text.dxf.char_height == 0.25 and text.dxf.color == 1, "its height or its colour")
 sign, = doc.modelspace().query("INSERT")
-inside, = [e for e in sign.virtual_entities() if e.dxftype() == "MTEXT"]
+inside, = texts_in(sign)
 expect(inside.plain_text() == "a" * 600, "the long text")
 expect(inside.dxf.insert.isclose((14, 5, 6)), f"it stands at {inside.dxf.insert}")
 expect(inside.dxf.extrusion.isclose((1, 0, 0)), f"it faces {inside.dxf.extrusion}")
 
-doc = ezdxf.readfile(Path(sys.argv[1]) / "scaled-plant-small.dxf")
+doc = ezdxf.readfile(folder / "scaled-plant-small.dxf")
 names = [b.name for b in doc.blocks]
 expect("Pump" in names and "Pipe DN100 x 340" in names, "the plant's blocks")
 expect(doc.units == 6, "the plant is in metres")

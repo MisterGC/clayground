@@ -3,6 +3,7 @@
 
 #include <QList>
 #include <QMap>
+#include <QObject>
 #include <QPair>
 #include <QString>
 #include <QStringList>
@@ -245,6 +246,15 @@ struct Drawing
     int polylineCount() const;
 };
 
+// Who has a drawing that was read: what CadFile is to a library that links no
+// other plugin. qobject_cast finds it by the name below.
+class DrawingSource
+{
+public:
+    virtual ~DrawingSource() = default;
+    virtual const Drawing &drawing() const = 0;
+};
+
 struct ReadOptions
 {
     // The largest distance between a curve and the straight pieces it is
@@ -280,3 +290,5 @@ struct ReadResult
 };
 
 } // namespace Clayground::Cad
+
+Q_DECLARE_INTERFACE(Clayground::Cad::DrawingSource, "clayground.Cad.DrawingSource")

@@ -70,6 +70,9 @@ struct OutContent
     }
 };
 
+// What is in it where `at` takes it
+OutContent mapped(const OutContent &from, const Affine &at);
+
 struct OutBlock
 {
     QString name;

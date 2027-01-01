@@ -63,7 +63,8 @@ void mapPoints(std::vector<double> &points, const Affine &at)
     }
 }
 
-// The shapes of a content where `at` takes them, and what is placed in it too
+} // namespace
+
 OutContent mapped(const OutContent &from, const Affine &at)
 {
     OutContent out = from;
@@ -89,6 +90,8 @@ OutContent mapped(const OutContent &from, const Affine &at)
         insert.place = at * insert.place;
     return out;
 }
+
+namespace {
 
 // --- Content by what is in it -----------------------------------------------
 
@@ -739,11 +742,11 @@ private:
                 c = QLatin1Char(' ');
         g(code, line.toUtf8());
     }
-    void point(int code, const Vec3 &p, int digits = 12)
+    void point(int code, const Vec3 &p)
     {
-        g(code, p.x, digits);
-        g(code + 10, p.y, digits);
-        g(code + 20, p.z, digits);
+        g(code, p.x);
+        g(code + 10, p.y);
+        g(code + 20, p.z);
     }
     void section(const char *name)
     {
@@ -975,7 +978,22 @@ private:
             write(insert, owner);
     }
 
-    // Eight digits for a corner: it was a 32-bit number, which has no more
+    // A corner was a 32-bit number, and is written as short as that one can be
+    void corner(int code, const Vec3 &p)
+    {
+        for (const double v : {p.x, p.y, p.z}) {
+            const float f = float(v);
+            QByteArray text;
+            for (int digits = 6; digits <= 9; ++digits) {
+                text = QByteArray::number(double(f), 'g', digits);
+                if (text.toFloat() == f)
+                    break;
+            }
+            g(code, text == "-0" ? QByteArray("0") : text);
+            code += 10;
+        }
+    }
+
     void write(const OutMesh &mesh, const QByteArray &owner)
     {
         const Faces f = facesOf(mesh);
@@ -986,7 +1004,7 @@ private:
                 g(100, "AcDbFace");
                 for (size_t k = 0; k < 4; ++k) {
                     const size_t i = (k == 3 && face[3] == Faces::kNone ? face[2] : face[k]) * 3;
-                    point(10 + int(k), {f.corners[i], f.corners[i + 1], f.corners[i + 2]}, 8);
+                    corner(10 + int(k), {f.corners[i], f.corners[i + 1], f.corners[i + 2]});
                 }
             }
             return;
@@ -996,7 +1014,7 @@ private:
         g(71, 2); g(72, 0); g(91, 0);
         g(92, int(f.corners.size() / 3));
         for (size_t i = 0; i < f.corners.size(); i += 3)
-            point(10, {f.corners[i], f.corners[i + 1], f.corners[i + 2]}, 8);
+            corner(10, {f.corners[i], f.corners[i + 1], f.corners[i + 2]});
         int size = 0;
         for (const auto &face : f.faces)
             size += face[3] == Faces::kNone ? 4 : 5;

@@ -1,0 +1,427 @@
+// (c) Clayground Contributors - MIT License, see "LICENSE" file
+//
+// CadWriter (#857): write/Scene.qml has one of everything a scene is built of.
+// It is saved, and the file is read back by Clayground's own reader.
+// No window and no picture: what is written comes from the objects.
+#include <dxfreader.h>
+
+#include <QFile>
+#include <QGuiApplication>
+#include <QJSValue>
+#include <QQmlComponent>
+#include <QQmlEngine>
+#include <QTemporaryDir>
+#include <QTest>
+#include <QUrl>
+
+#include <cmath>
+#include <memory>
+
+using namespace Clayground::Cad;
+
+namespace {
+
+QVariantMap asMap(const QVariant &v)
+{
+    return v.metaType() == QMetaType::fromType<QJSValue>() ? v.value<QJSValue>().toVariant().toMap()
+                                                           : v.toMap();
+}
+
+bool near(const Vec3 &a, double x, double y, double z, double tolerance = 1e-4)
+{
+    return std::abs(a.x - x) <= tolerance && std::abs(a.y - y) <= tolerance
+           && std::abs(a.z - z) <= tolerance;
+}
+
+} // namespace
+
+class TestCadWriter : public QObject
+{
+    Q_OBJECT
+
+private slots:
+    void initTestCase();
+    void everyObjectIsAPart();
+    void itStandsWhereItStood_data();
+    void itStandsWhereItStood();
+    void layersAreThoseChosen();
+    void manyOfOneAreWrittenOnce();
+    void linesAndAreas();
+    void labelsAreWritten();
+    void instancesAreParts();
+    void aStretchedGroupIsRight();
+    void aShownCadFileIsWrittenFromItsParts();
+    void whatIsLeftOutIsNamed();
+    void aPartOfTheScene();
+    void unitsAndScale();
+    void aFileThatIsThereIsKept();
+    void whatCannotBeIsRefused_data();
+    void whatCannotBeIsRefused();
+    void aHostCanRefuse();
+
+private:
+    QVariantMap save(const QString &file, const QVariantMap &options = {});
+    Drawing read(const QString &file);
+    std::vector<int> named(const Drawing &d, const QString &name) const;
+    const Part *part(const Drawing &d, const QString &name) const;
+
+    QTemporaryDir dir_;
+    QQmlEngine engine_;
+    std::unique_ptr<QObject> scene_;
+    QVariantMap saved_;
+    Drawing all_;
+};
+
+QVariantMap TestCadWriter::save(const QString &file, const QVariantMap &options)
+{
+    QVariant out;
+    QMetaObject::invokeMethod(scene_.get(), "save", Q_RETURN_ARG(QVariant, out),
+                              Q_ARG(QVariant, dir_.filePath(file)), Q_ARG(QVariant, options));
+    return asMap(out);
+}
+
+Drawing TestCadWriter::read(const QString &file)
+{
+    const ReadResult r = readDxfFile(dir_.filePath(file));
+    if (!r.ok)
+        qWarning("%s", qPrintable(r.error));
+    return r.drawing;
+}
+
+std::vector<int> TestCadWriter::named(const Drawing &d, const QString &name) const
+{
+    std::vector<int> out;
+    for (size_t i = 0; i < d.parts.size(); ++i)
+        if (d.parts[i].name == name)
+            out.push_back(int(i));
+    return out;
+}
+
+const Part *TestCadWriter::part(const Drawing &d, const QString &name) const
+{
+    const auto all = named(d, name);
+    return all.empty() ? nullptr : &d.parts[size_t(all.front())];
+}
+
+void TestCadWriter::initTestCase()
+{
+    engine_.addImportPath(QStringLiteral(CLAY_QML_IMPORT_DIR));
+    QQmlComponent component(&engine_, QUrl::fromLocalFile(
+        QStringLiteral(CLAY_CAD3D_TEST_DATA "/../write/Scene.qml")));
+    scene_.reset(component.createWithInitialProperties(
+        {{"plantFile", QUrl::fromLocalFile(QStringLiteral(CLAY_CAD3D_TEST_DATA
+                                                          "/../../../clay_cad/tests/data/plant-small.dxf"))}}));
+    QVERIFY2(scene_, qPrintable(component.errorString()));
+    QCoreApplication::processEvents();
+    saved_ = save("scene.dxf");
+    QVERIFY2(saved_.value("ok").toBool(), qPrintable(saved_.value("error").toString()));
+    if (const QString keep = qEnvironmentVariable("CLAY_CAD_KEEP"); !keep.isEmpty())
+        QFile::copy(dir_.filePath("scene.dxf"), keep + "/scene.dxf");
+    all_ = read("scene.dxf");
+    QCOMPARE(saved_.value("parts").toInt(), int(all_.parts.size()));
+    QCOMPARE(saved_.value("triangles").toInt(), all_.triangleCount());
+    QCOMPARE(all_.unitName, "metres");
+}
+
+void TestCadWriter::everyObjectIsAPart()
+{
+    const QMap<QString, int> expected{
+        {"House", 1}, {"Wall", 2}, {"Roof", 1}, {"Fence post", 10}, {"Tree", 2}, {"Pond", 1},
+        {"Plinth", 1}, {"Arm", 1}, {"Cable", 1}, {"LineBatch3D", 1}, {"Thick line", 1},
+        {"Signs", 1}, {"Caption", 1}, {"Drum", 1}, {"Cube", 1}, {"Bolts", 1}, {"Voxels", 1},
+        {"Skewed", 1}, {"Bolts element", 3}, {"Voxels element", 2},
+        // Of the trees
+        {"Box3D", 2}, {"Sphere", 2},
+        // What only holds another thing is that thing
+        {"MultiLine3D", 0}, {"Model", 0},
+        // And what is not in the scene for whoever looks at it
+        {"Goes with the eye", 0}, {"Hidden", 0}, {"Gone", 0}, {"Flat", 0}, {"Nothing in it", 0},
+        {"CadView3D", 0}};
+    for (auto it = expected.cbegin(); it != expected.cend(); ++it)
+        QVERIFY2(int(named(all_, it.key()).size()) == it.value(),
+                 qPrintable(QStringLiteral("%1: %2").arg(it.key()).arg(named(all_, it.key()).size())));
+}
+
+void TestCadWriter::itStandsWhereItStood_data()
+{
+    QTest::addColumn<QString>("name");
+    QTest::addColumn<QVector3D>("position");    // in the file, with Z up
+    QTest::addColumn<QVector3D>("low");
+    QTest::addColumn<QVector3D>("high");
+    QTest::addColumn<QString>("color");
+    // The house is turned a quarter to the left: what was along x goes away
+    QTest::newRow("a wall in the house") << "Wall" << QVector3D(10, 0, 0)
+        << QVector3D(9.9f, -2, 0) << QVector3D(10.1f, 2, 3) << "#ff0000";
+    QTest::newRow("its roof") << "Roof" << QVector3D(10, 0, 3)
+        << QVector3D(7.5f, -3, 3) << QVector3D(12.5f, 3, 4) << "#123456";
+    QTest::newRow("a post") << "Fence post" << QVector3D(0, 5, 0)
+        << QVector3D(-0.05f, 4.95f, 0) << QVector3D(0.05f, 5.05f, 1) << "#ffffff";
+    QTest::newRow("an area") << "Pond" << QVector3D(0, -5, 0)
+        << QVector3D(0, -8, 0) << QVector3D(4, -5, 0) << "#0000ff";
+    QTest::newRow("a solid area") << "Plinth" << QVector3D(-5, 0, 0)
+        << QVector3D(-5, -2, 0) << QVector3D(-3, 0, 0.5f) << "#ffff00";
+    // 0.1 thick, two metres up, and round at both ends
+    QTest::newRow("a limb") << "Arm" << QVector3D(-8, 0, 0)
+        << QVector3D(-8.1f, -0.1f, -0.1f) << QVector3D(-7.9f, 0.1f, 2.1f) << "#ff00ff";
+    QTest::newRow("a line") << "Cable" << QVector3D(0, 0, 0)
+        << QVector3D(0, -3, 0) << QVector3D(2, 0, 2) << "#00ffff";
+    QTest::newRow("a thick line") << "Thick line" << QVector3D(0, 0, 0)
+        << QVector3D(0, -4, 1) << QVector3D(0, 0, 1) << "#ff8000";
+    // Qt's cylinder is 100 high and as thick, all but a hair
+    QTest::newRow("Qt's cylinder, lying") << "Drum" << QVector3D(20, 0, 1)
+        << QVector3D(19.0004f, -0.4998f, 0.5002f) << QVector3D(20.9996f, 0.4998f, 1.4998f) << "#00aa00";
+    QTest::newRow("Qt's cube") << "Cube" << QVector3D(22, 0, 0)
+        << QVector3D(21.5f, -0.5f, -0.5f) << QVector3D(22.5f, 0.5f, 0.5f) << "#aa0000";
+}
+
+void TestCadWriter::itStandsWhereItStood()
+{
+    QFETCH(QString, name);
+    QFETCH(QVector3D, position);
+    QFETCH(QVector3D, low);
+    QFETCH(QVector3D, high);
+    QFETCH(QString, color);
+    const Part *p = part(all_, name);
+    QVERIFY(p);
+    auto text = [](const Vec3 &v) {
+        return QStringLiteral("(%1, %2, %3)").arg(v.x).arg(v.y).arg(v.z);
+    };
+    const QString is = QStringLiteral("at %1, from %2 to %3").arg(text(p->position), text(p->extentsMin),
+                                                                  text(p->extentsMax));
+    QVERIFY2(near(p->position, position.x(), position.y(), position.z()), qPrintable(is));
+    QVERIFY2(near(p->extentsMin, low.x(), low.y(), low.z()), qPrintable(is));
+    QVERIFY2(near(p->extentsMax, high.x(), high.y(), high.z()), qPrintable(is));
+    QCOMPARE(QStringLiteral("#%1").arg(p->color & 0xffffff, 6, 16, QLatin1Char('0')), color);
+}
+
+void TestCadWriter::layersAreThoseChosen()
+{
+    auto layerOf = [&](const QString &name) { return all_.layers[size_t(part(all_, name)->layer)].name; };
+    QCOMPARE(layerOf("House"), "Walls");
+    // From what it is in
+    QCOMPARE(layerOf("Wall"), "Walls");
+    QCOMPARE(layerOf("Roof"), "Roof");
+    QCOMPARE(layerOf("Fence post"), "0");
+    QVERIFY(save("layer.dxf", {{"layer", "Scene: all"}}).value("ok").toBool());
+    const Drawing d = read("layer.dxf");
+    QCOMPARE(d.layers[size_t(part(d, "Fence post")->layer)].name, "Scene_ all");
+    QCOMPARE(d.layers[size_t(part(d, "Roof")->layer)].name, "Roof");
+}
+
+void TestCadWriter::manyOfOneAreWrittenOnce()
+{
+    int posts = 0, trees = 0, walls = 0;
+    for (const KeptBlock &b : all_.blocks) {
+        posts += b.name == "Fence post";
+        trees += b.name == "Tree";
+        walls += b.name == "Wall";
+    }
+    QCOMPARE(posts, 1);
+    QCOMPARE(trees, 1);
+    QCOMPARE(walls, 2);     // of two sizes
+    const auto all = named(all_, "Fence post");
+    for (size_t i = 0; i < all.size(); ++i) {
+        QVERIFY(near(all_.parts[size_t(all[i])].position, double(i), 5, 0));
+        QCOMPARE(all_.parts[size_t(all[i])].color, i % 2 ? rgb(128, 128, 128) : rgb(255, 255, 255));
+    }
+    // The second tree is twice as large
+    const Part &tree = all_.parts[size_t(named(all_, "Tree")[1])];
+    QVERIFY(near(tree.position, 4, 8, 0));
+    const Part &small = all_.parts[size_t(named(all_, "Tree")[0])];
+    QVERIFY(small.extentsMax.z > 3.4 && small.extentsMax.z < 3.5);  // Qt's sphere is not quite round
+    QVERIFY(std::abs(tree.extentsMax.z - 2 * small.extentsMax.z) < 1e-4);
+}
+
+void TestCadWriter::linesAndAreas()
+{
+    int lines = 0, closed = 0;
+    QSet<Rgb> colors;
+    for (const Placed &p : all_.placed)
+        if (p.polyline >= 0 && p.part == named(all_, "LineBatch3D").front()) {
+            ++lines;
+            closed += all_.polylines[size_t(p.polyline)].closed;
+            colors << p.color;
+        }
+    QCOMPARE(lines, 2);
+    QCOMPARE(closed, 1);
+    QCOMPARE(colors, (QSet<Rgb>{rgb(255, 0, 0), rgb(0, 255, 0)}));
+    // The pond has a hole: 4 times 3 less 1
+    double area = 0;
+    for (const Placed &p : all_.placed) {
+        if (p.mesh < 0 || p.part != named(all_, "Pond").front())
+            continue;
+        const Mesh &m = all_.meshes[size_t(p.mesh)];
+        for (size_t i = 0; i + 2 < m.indices.size(); i += 3) {
+            const float *a = &m.positions[m.indices[i] * 3], *b = &m.positions[m.indices[i + 1] * 3],
+                        *c = &m.positions[m.indices[i + 2] * 3];
+            area += std::abs((b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])) / 2;
+        }
+    }
+    QVERIFY2(std::abs(area - 11) < 1e-4, QByteArray::number(area));
+}
+
+void TestCadWriter::labelsAreWritten()
+{
+    // Counted by the reader and not read; that a second program finds them is
+    // tests/second_program.py of Clayground.Cad
+    QFile file(dir_.filePath("scene.dxf"));
+    QVERIFY(file.open(QIODevice::ReadOnly));
+    const QByteArray dxf = file.readAll();
+    QCOMPARE(all_.unknownEntities.value("MTEXT"), 3);
+    QVERIFY(dxf.contains("\nPumpe \\{1\\}\n"));
+    QVERIFY(dxf.contains("\nKühlung\\PAus\n"));
+    QVERIFY(dxf.contains("\n10\n1\n20\n-3\n30\n2\n40\n0.7\n"));
+    QVERIFY(dxf.contains("\nNorth\n"));
+    QVERIFY(near(part(all_, "Signs")->position, 0, 0, 1));
+    QVERIFY(near(part(all_, "Caption")->position, -3, 4, 2));
+}
+
+void TestCadWriter::instancesAreParts()
+{
+    const auto all = named(all_, "Bolts element");
+    const Rgb colors[] = {rgb(255, 0, 0), rgb(128, 128, 128), rgb(0, 0, 255)};
+    for (size_t i = 0; i < 3; ++i) {
+        const Part &p = all_.parts[size_t(all[i])];
+        QCOMPARE(all_.parts[size_t(p.parent)].name, "Bolts");
+        QCOMPARE(p.color, colors[i]);
+    }
+}
+
+void TestCadWriter::aStretchedGroupIsRight()
+{
+    const Part *p = part(all_, "Skewed");
+    QVERIFY(near(p->position, -20, 0, 0));
+    const double half = std::sqrt(0.5);
+    QVERIFY(near(p->extentsMin, -20 - half, -3 * half, 0));
+    QVERIFY(near(p->extentsMax, -20 + half, 3 * half, 1));
+}
+
+void TestCadWriter::aShownCadFileIsWrittenFromItsParts()
+{
+    const ReadResult r = readDxfFile(QStringLiteral(CLAY_CAD3D_TEST_DATA
+                                                    "/../../../clay_cad/tests/data/plant-small.dxf"));
+    QVERIFY(r.ok);
+    const Drawing &plant = r.drawing;
+    // The parts of the plant one after the other, as they are in the file
+    size_t at = 0;
+    while (at < all_.parts.size() && all_.parts[at].name != plant.parts.front().name)
+        ++at;
+    QVERIFY(at + plant.parts.size() <= all_.parts.size());
+    // It stands at x = 50 on the ground, and the file was in millimetres
+    const Vec3 low{plant.origin.x, plant.origin.y, plant.extentsMin.z};
+    auto placed = [&](const Vec3 &p) {
+        return Vec3{(p.x - low.x) / 1000 + 50, (p.y - low.y) / 1000, (p.z - low.z) / 1000};
+    };
+    for (size_t i = 0; i < plant.parts.size(); ++i) {
+        const Part &was = plant.parts[i], &is = all_.parts[at + i];
+        QCOMPARE(is.name, was.name);
+        QCOMPARE(is.attributes, was.attributes);
+        QCOMPARE(is.color, was.color);
+        QCOMPARE(all_.layers[size_t(is.layer)].name, plant.layers[size_t(was.layer)].name);
+        QCOMPARE(is.parent < 0 ? -1 : is.parent - int(at), was.parent);
+        const Vec3 p = placed(was.position), lo = placed(was.extentsMin), hi = placed(was.extentsMax);
+        QVERIFY2(near(is.position, p.x, p.y, p.z), qPrintable(was.name));
+        QVERIFY2(near(is.extentsMin, lo.x, lo.y, lo.z), qPrintable(was.name));
+        QVERIFY2(near(is.extentsMax, hi.x, hi.y, hi.z), qPrintable(was.name));
+    }
+}
+
+void TestCadWriter::whatIsLeftOutIsNamed()
+{
+    QMap<QString, QString> left;
+    const auto list = saved_.value("notWritten").toList();
+    for (const QVariant &l : list)
+        left[l.toMap().value("name").toString()] = l.toMap().value("why").toString();
+    QCOMPARE(left.keys(), (QStringList{"Board", "Flat", "Gone"}));
+    QVERIFY(left["Gone"].contains("mesh cannot be read"));
+    QVERIFY(left["Flat"].contains("no size"));
+    QVERIFY(left["Board"].contains("2D"));
+}
+
+void TestCadWriter::aPartOfTheScene()
+{
+    QVariant out;
+    QMetaObject::invokeMethod(scene_.get(), "savePart", Q_RETURN_ARG(QVariant, out),
+                              Q_ARG(QVariant, scene_->property("house")),
+                              Q_ARG(QVariant, QUrl::fromLocalFile(dir_.filePath("house.dxf"))),
+                              Q_ARG(QVariant, QVariantMap()));
+    QVERIFY2(asMap(out).value("ok").toBool(), qPrintable(asMap(out).value("error").toString()));
+    const Drawing d = read("house.dxf");
+    QCOMPARE(d.parts.size(), size_t(4));
+    // Where it stands in the scene
+    QVERIFY(near(part(d, "House")->position, 10, 0, 0));
+    QVERIFY(near(part(d, "Roof")->extentsMin, 7.5, -3, 3));
+}
+
+void TestCadWriter::unitsAndScale()
+{
+    QVERIFY(save("mm.dxf", {{"unit", "millimetres"}}).value("ok").toBool());
+    Drawing d = read("mm.dxf");
+    QCOMPARE(d.unitName, "millimetres");
+    QVERIFY(near(part(d, "Roof")->extentsMax, 12500, 3000, 4000, 0.1));
+    // A scene whose unit is a centimetre
+    QVERIFY(save("cm.dxf", {{"metersPerWorldUnit", 0.01}}).value("ok").toBool());
+    d = read("cm.dxf");
+    QVERIFY(near(part(d, "Roof")->extentsMax, 0.125, 0.03, 0.04, 1e-6));
+}
+
+void TestCadWriter::aFileThatIsThereIsKept()
+{
+    QFile file(dir_.filePath("mine.dxf"));
+    QVERIFY(file.open(QIODevice::WriteOnly) && file.write("mine") == 4);
+    file.close();
+    for (const QVariantMap &options : {QVariantMap(), QVariantMap{{"replace", false}}}) {
+        const auto r = save("mine.dxf", options);
+        QVERIFY(!r.value("ok").toBool());
+        QVERIFY(r.value("error").toString().contains("there already"));
+    }
+    QVERIFY(file.open(QIODevice::ReadOnly));
+    QCOMPARE(file.readAll(), "mine");
+    file.close();
+    QVERIFY(save("mine.dxf", {{"replace", true}}).value("ok").toBool());
+    QVERIFY(file.size() > 1000);
+}
+
+void TestCadWriter::whatCannotBeIsRefused_data()
+{
+    QTest::addColumn<QString>("file");
+    QTest::addColumn<QVariantMap>("options");
+    QTest::addColumn<QString>("why");
+    QTest::newRow("no file") << "" << QVariantMap() << "no file";
+    QTest::newRow("no whole path") << "scene.dxf" << QVariantMap() << "whole path";
+    QTest::newRow("somewhere else") << "https://example.com/a.dxf" << QVariantMap() << "whole path";
+    QTest::newRow("no DXF") << "/tmp/Sandbox.qml" << QVariantMap() << ".dxf";
+    QTest::newRow("a DWG") << "/tmp/a.dwg" << QVariantMap() << "Dojo";
+    QTest::newRow("no folder") << dir_.filePath("no/folder/a.dxf") << QVariantMap() << "cannot write";
+    QTest::newRow("a typo") << dir_.filePath("a.dxf") << QVariantMap{{"layr", "a"}} << "no option \"layr\"";
+    QTest::newRow("no unit") << dir_.filePath("a.dxf") << QVariantMap{{"unit", "cubits"}} << "no unit";
+    QTest::newRow("no scale") << dir_.filePath("a.dxf") << QVariantMap{{"metersPerWorldUnit", 0}} << "above 0";
+    QTest::newRow("a text for replace") << dir_.filePath("a.dxf") << QVariantMap{{"replace", "false"}}
+                                        << "true or false";
+}
+
+void TestCadWriter::whatCannotBeIsRefused()
+{
+    QFETCH(QString, file);
+    QFETCH(QVariantMap, options);
+    QFETCH(QString, why);
+    QVariant out;
+    QMetaObject::invokeMethod(scene_.get(), "save", Q_RETURN_ARG(QVariant, out), Q_ARG(QVariant, file),
+                              Q_ARG(QVariant, options));
+    QVERIFY(!asMap(out).value("ok").toBool());
+    QVERIFY2(asMap(out).value("error").toString().contains(why), qPrintable(asMap(out).value("error").toString()));
+    QVERIFY(!QFile::exists(dir_.filePath("a.dxf")));
+}
+
+void TestCadWriter::aHostCanRefuse()
+{
+    qApp->setProperty("clayCadWriteRefused", "this is somebody else's scene");
+    const auto r = save("theirs.dxf");
+    qApp->setProperty("clayCadWriteRefused", QVariant());
+    QVERIFY(!r.value("ok").toBool());
+    QCOMPARE(r.value("error").toString(), "this is somebody else's scene");
+    QVERIFY(!QFile::exists(dir_.filePath("theirs.dxf")));
+}
+
+QTEST_MAIN(TestCadWriter)
+#include "tst_cadwriter.moc"
