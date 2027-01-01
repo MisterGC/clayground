@@ -165,7 +165,8 @@ AgentOutcomes::AgentOutcomes(HotReloadContainer* container, XrMode* xr, HostSess
     connect(container, &HotReloadContainer::sourceChanged, this, &AgentOutcomes::forget);
     connect(container, &HotReloadContainer::loadingStarted, this, &AgentOutcomes::onLoadingStarted);
     // Until the new scene is there it is the old one that is heard, or what comes
-    // of its end, and nobody has to know of either
+    // of its end, and nobody has to know of either. What the new one put off until
+    // after its load runs later (#859).
     connect(container, &HotReloadContainer::candidateRead, this, [this] {
         m_hears = Nobody;
         m_readTo = loggedNow();

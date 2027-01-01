@@ -78,6 +78,8 @@ private slots:
     void whatShowsWhileItRuns();
     void whatWasThereBefore();
     void theSceneBeforeIsNotHeard();
+    void rightAfterItIsLoaded_data();
+    void rightAfterItIsLoaded();
     void whatShowsLater();
     void aSceneThatIsNeverQuiet();
     void aFolderWithASpace();
@@ -379,6 +381,39 @@ void TestAgentOutcome::theSceneBeforeIsNotHeard()
     const auto one = next();
     QCOMPARE(one["result"], QJsonValue("loaded"));
     QCOMPARE(one["mistakes"].toArray(), QJsonArray());
+}
+
+void TestAgentOutcome::rightAfterItIsLoaded_data()
+{
+    QTest::addColumn<QByteArray>("use");
+    QTest::addColumn<QByteArray>("ball");
+    QTest::newRow("Qt.callLater") << QByteArray("Ball {}") << QByteArray("Component.onCompleted: Qt.callLater(() => nowhere())");
+    QTest::newRow("a timer that runs at once") << QByteArray("Ball {}")
+                                               << QByteArray("Timer { interval: 0; running: true; onTriggered: nowhere() }");
+    QTest::newRow("an asynchronous Loader") << QByteArray("Loader { asynchronous: true; source: \"Ball.qml\" }")
+                                            << QByteArray("Component.onCompleted: nowhere()");
+}
+
+// In the moment in which the scene before is still there, too, and goes wrong
+// as often as it can (#859)
+void TestAgentOutcome::rightAfterItIsLoaded()
+{
+    QFETCH(QByteArray, use);
+    QFETCH(QByteArray, ball);
+    write("Ball.qml", "import QtQuick\nItem {\n    " + ball + "\n}\n");
+    start(scene("    function again() { Qt.callLater(again); nobody() }\n"
+                "    Timer { interval: 1; running: true; repeat: true; onTriggered: nobody() }\n"
+                "    Component.onCompleted: again()\n"
+                "    Component.onDestruction: nobody()"));
+    // More than once: what runs first in that moment is not the same each time
+    for (int i = 0; i < 3; ++i) {
+        change("Sandbox.qml", scene(use + "\n    property int turn: " + QByteArray::number(i)));
+        const auto one = next();
+        const QByteArray said = QJsonDocument(one).toJson();
+        QCOMPARE(one["result"], QJsonValue("loaded"));
+        QVERIFY2(mistakesOf(one).size() == 1, said);
+        COMPARE_MISTAKE(mistakesOf(one)[0], "Ball.qml", 3, "nowhere");
+    }
 }
 
 void TestAgentOutcome::whatShowsLater()

@@ -79,9 +79,9 @@ signals:
 
 protected:
     void resizeEvent(QResizeEvent *event) override;
+    bool event(QEvent* event) override;
 
 private slots:
-    void finishLoad();
     void onFadeInFinished();
     void onQuickWidgetStatusChanged(QQuickWidget::Status status);
 
@@ -94,6 +94,7 @@ private:
     void promoteCandidate();
     void discardCandidate();
     void scheduleLoadCompletion();
+    void finishLoad();
     void setupQuickWidget(QQuickWidget* widget);
 
 private:
