@@ -868,9 +868,15 @@ void MainWindow::askWhereToSaveCad()
             }
             const auto left = saved.value("notWritten").toList();
             const qlonglong parts = saved.value("parts").toLongLong();
-            QString line = QStringLiteral("Saved %1, %2 %3")
+            // With its size: a scene that counts in centimetres and does not say
+            // so is a hundred times too large
+            QStringList size;
+            const auto sides = saved.value("size").toList();
+            for (const QVariant& side : sides)
+                size << QString::number(side.toDouble(), 'g', 3);
+            QString line = QStringLiteral("Saved %1, %2 %3, %4 m")
                                .arg(QFileInfo(saved.value("file").toString()).fileName())
-                               .arg(parts).arg(parts == 1 ? "part" : "parts");
+                               .arg(parts).arg(parts == 1 ? "part" : "parts", size.join(QStringLiteral(" x ")));
             qInfo().noquote() << "Saved" << saved.value("file").toString();
             for (const QVariant& entry : left) {
                 const auto l = entry.toMap();

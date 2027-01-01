@@ -135,7 +135,7 @@ Writes what is in the 3D scene as a DXF, with each object as a named part.
 `.clay/inspect/`, like that of a screenshot. With a converter named in
 `CLAY_DWG_WRITER` a `.dwg` is written as well.
 
-Returns `ok`, `file`, `parts`, `triangles` and `notWritten`, a list of what is in
+Returns `ok`, `file`, `parts`, `triangles`, `size` in metres and `notWritten`, a list of what is in
 the scene and not in the file. With `ok: false`, `error` says why.
 
 ### annotations / annotate — the user's remarks about the running scene

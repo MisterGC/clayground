@@ -34,6 +34,11 @@ struct NotWritten
     int count = 1;
 };
 
+// How long a unit of the scene that `node` is in is: what Locomotion3D walks by,
+// and with it XrScene, or anything else in the scene with a property
+// unitsPerMeter. 1 when nothing in it says so.
+double metersPerWorldUnit(QObject *node);
+
 // Adds `node` with all below it to the model, whose unit has to be set. What
 // stands where in the scene stands there in the file, with Z up. `node` is a Node
 // or a scene, such as View3D.scene.

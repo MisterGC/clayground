@@ -121,8 +121,9 @@ void addDrawing(OutModel &model, OutContent &into, const Drawing &drawing, doubl
 
 // The file, as DXF 2013 and text. What no block can be placed as, because it
 // would be skewed, gets a block of its own with the skew in its shapes; what
-// has no size in some direction is left out.
-QByteArray writeDxf(const OutModel &model);
+// has no size in some direction is left out. `size` gets that of the box around
+// everything.
+QByteArray writeDxf(const OutModel &model, Vec3 *size = nullptr);
 
 // What a name of a block or a layer becomes: characters a CAD program does not
 // allow there are an underscore.

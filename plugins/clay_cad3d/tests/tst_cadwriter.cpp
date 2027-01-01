@@ -54,6 +54,7 @@ private slots:
     void whatIsLeftOutIsNamed();
     void aPartOfTheScene();
     void unitsAndScale();
+    void aSceneSaysItsUnit();
     void aFileThatIsThereIsKept();
     void whatCannotBeIsRefused_data();
     void whatCannotBeIsRefused();
@@ -134,7 +135,7 @@ void TestCadWriter::everyObjectIsAPart()
         {"House", 1}, {"Wall", 2}, {"Roof", 1}, {"Fence post", 10}, {"Tree", 2}, {"Pond", 1},
         {"Plinth", 1}, {"Arm", 1}, {"Cable", 1}, {"LineBatch3D", 1}, {"Thick line", 1},
         {"Signs", 1}, {"Caption", 1}, {"Drum", 1}, {"Cube", 1}, {"Bolts", 1}, {"Voxels", 1},
-        {"Skewed", 1}, {"Bolts element", 3}, {"Voxels element", 2},
+        {"Skewed", 1}, {"Shaded", 1}, {"Colourless", 1}, {"Bolts element", 3}, {"Voxels element", 2},
         {"pump", 1}, {"Rock", 1}, {"Road", 1}, {"Road name", 1}, {"Links", 1},
         // Of the trees
         {"Box3D", 2}, {"Sphere", 2},
@@ -176,6 +177,8 @@ void TestCadWriter::itStandsWhereItStood_data()
     // Qt's cylinder is 100 high and as thick, all but a hair
     QTest::newRow("Qt's cylinder, lying") << "Drum" << QVector3D(20, 0, 1)
         << QVector3D(19.0004f, -0.4998f, 0.5002f) << QVector3D(20.9996f, 0.4998f, 1.4998f) << "#00aa00";
+    QTest::newRow("a shader of its own") << "Shaded" << QVector3D(27, 0, 0)
+        << QVector3D(26.5f, -0.5f, -0.5f) << QVector3D(27.5f, 0.5f, 0.5f) << "#336699";
     QTest::newRow("Qt's cube") << "Cube" << QVector3D(22, 0, 0)
         << QVector3D(21.5f, -0.5f, -0.5f) << QVector3D(22.5f, 0.5f, 0.5f) << "#aa0000";
 }
@@ -352,7 +355,8 @@ void TestCadWriter::whatIsLeftOutIsNamed()
     const auto list = saved_.value("notWritten").toList();
     for (const QVariant &l : list)
         left[l.toMap().value("name").toString()] = l.toMap().value("why").toString();
-    QCOMPARE(left.keys(), (QStringList{"Board", "Flat", "Gone"}));
+    QCOMPARE(left.keys(), (QStringList{"Board", "Colourless", "Flat", "Gone"}));
+    QVERIFY(left["Colourless"].contains("written white"));
     QVERIFY(left["Gone"].contains("mesh cannot be read"));
     QVERIFY(left["Flat"].contains("no size"));
     QVERIFY(left["Board"].contains("2D"));
@@ -383,6 +387,42 @@ void TestCadWriter::unitsAndScale()
     QVERIFY(save("cm.dxf", {{"metersPerWorldUnit", 0.01}}).value("ok").toBool());
     d = read("cm.dxf");
     QVERIFY(isNear(part(d, "Roof")->extentsMax, 0.125, 0.03, 0.04, 1e-6));
+}
+
+// A scene one walks through counts in centimetres, and says so
+void TestCadWriter::aSceneSaysItsUnit()
+{
+    QQmlComponent component(&engine_);
+    component.setData(R"(import QtQuick
+import QtQuick3D
+import Clayground.Cad3d
+import Clayground.Canvas3D
+Item {
+    function save(file, options) { return CadWriter.save(view, file, options) }
+    function saveBox(file, options) { return CadWriter.save(box, file, options) }
+    View3D {
+        id: view
+        PerspectiveCamera {}
+        Box3D { id: box; objectName: "Box"; width: 100; height: 200; depth: 50 }
+        Locomotion3D {}
+    }
+})", QUrl());
+    const std::unique_ptr<QObject> scene(component.create());
+    QVERIFY2(scene, qPrintable(component.errorString()));
+    auto sizeOf = [&](const char *call, const QVariantMap &options) {
+        QVariant out;
+        QMetaObject::invokeMethod(scene.get(), call, Q_RETURN_ARG(QVariant, out),
+                                  Q_ARG(QVariant, dir_.filePath("unit.dxf")), Q_ARG(QVariant, options));
+        const auto sides = asMap(out).value("size").toList();
+        return sides.size() == 3 ? Vec3{sides[0].toDouble(), sides[1].toDouble(), sides[2].toDouble()} : Vec3{};
+    };
+    QVERIFY(isNear(sizeOf("save", {}), 1, 0.5, 2));
+    QVERIFY(isNear(read("unit.dxf").extentsMax, 0.5, 0.25, 2));
+    // In metres, whatever the file counts in, and a part of it is no different
+    QVERIFY(isNear(sizeOf("saveBox", {{"replace", true}, {"unit", "millimetres"}}), 1, 0.5, 2));
+    QVERIFY(isNear(read("unit.dxf").extentsMax, 500, 250, 2000));
+    // What the call says counts more
+    QVERIFY(isNear(sizeOf("save", {{"replace", true}, {"metersPerWorldUnit", 1}}), 100, 50, 200));
 }
 
 void TestCadWriter::aFileThatIsThereIsKept()

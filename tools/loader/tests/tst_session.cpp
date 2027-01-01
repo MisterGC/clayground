@@ -703,7 +703,7 @@ void TestSession::theOwnSceneIsSavedWhereTheDialogSays()
     QVERIFY(QMetaObject::invokeMethod(dialog, "accept"));
     const auto* said = window.findChild<QLabel*>("said");
     QVERIFY(said);
-    QCOMPARE(said->text(), QString("Saved room.dxf, 1 part"));
+    QCOMPARE(said->text(), QString("Saved room.dxf, 1 part, 100 x 100 x 100 m"));
     QVERIFY(QFile(own.filePath("room.dxf")).size() > 1000);
 }
 

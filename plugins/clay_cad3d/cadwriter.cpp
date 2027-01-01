@@ -165,7 +165,10 @@ QString take(const QVariantMap &options, OutModel &model, SceneOptions &scene, b
         by default, and then nothing is written over
     \li \c unit: the unit of the file, \c "metres" by default, or
         \c "millimetres", \c "centimetres", \c "inches" or \c "feet"
-    \li \c metersPerWorldUnit: how long one unit of the scene is, 1 by default
+    \li \c metersPerWorldUnit: how long one unit of the scene is. By default
+        what the scene says: one with a Locomotion3D or an XrScene has
+        \c unitsPerMeter, and any other Node can have that property. Without
+        it a unit is a metre
     \li \c layer: the layer of what names none, \c "0" by default
     \li \c textHeight: how high a capital letter is of a label that has a
         size on the screen only, in units of the scene; by default 1 % of
@@ -173,7 +176,8 @@ QString take(const QVariantMap &options, OutModel &model, SceneOptions &scene, b
     \endlist
 
     Returns an object with \c ok, \c error (why not, when it is not ok),
-    \c file (the path), \c parts (how many a reader finds), \c triangles and
+    \c file (the path), \c parts (how many a reader finds), \c triangles,
+    \c size (of everything in metres, with z up) and
     \c notWritten: a list of what is in the scene and not in the file,
     each with \c name, \c type, \c why and \c count.
 */
@@ -192,6 +196,8 @@ QVariantMap CadWriter::save(QObject *what, const QVariant &file, const QVariantM
     OutModel model;
     SceneOptions scene;
     bool replace = false;
+    const bool isView = what->inherits("QQuick3DViewport");
+    scene.metersPerWorldUnit = metersPerWorldUnit(isView ? what->property("scene").value<QObject *>() : what);
     if (why = take(options, model, scene, &replace); !why.isEmpty())
         return failed(why);
     auto isThere = [&] {
@@ -204,7 +210,7 @@ QVariantMap CadWriter::save(QObject *what, const QVariant &file, const QVariantM
 
     QList<NotWritten> left;
     scene.engine = qmlEngine(what);
-    if (what->inherits("QQuick3DViewport")) {
+    if (isView) {
         for (const char *name : {"scene", "importScene"})
             if (auto *root = what->property(name).value<QObject *>())
                 addScene(model, root, scene, left);
@@ -221,7 +227,9 @@ QVariantMap CadWriter::save(QObject *what, const QVariant &file, const QVariantM
         return out;
     }
 
-    const QByteArray dxf = writeDxf(model);
+    Vec3 size;
+    const QByteArray dxf = writeDxf(model, &size);
+    const double metres = metersPerUnit(model.unitCode);
     QSaveFile out(path);
     if (!out.open(QIODevice::WriteOnly) || out.write(dxf) != dxf.size() || isThere() || !out.commit())
         return failed(isThere() ? there
@@ -230,5 +238,6 @@ QVariantMap CadWriter::save(QObject *what, const QVariant &file, const QVariantM
             {QStringLiteral("file"), path},
             {QStringLiteral("parts"), model.partCount()},
             {QStringLiteral("triangles"), model.triangleCount()},
+            {QStringLiteral("size"), QVariantList{size.x * metres, size.y * metres, size.z * metres}},
             {QStringLiteral("notWritten"), notWritten}};
 }

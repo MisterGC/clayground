@@ -11,6 +11,7 @@
 #include <QHash>
 #include <QMatrix4x4>
 #include <QMetaObject>
+#include <QMetaProperty>
 #include <QQmlContext>
 #include <QQmlEngine>
 #include <QQmlFile>
@@ -673,9 +674,25 @@ private:
     struct Paint
     {
         QColor color;
-        bool byCorner = false;      // times the colour at each corner
-        bool linear = true;         // in which those are
+        bool byCorner = false;      // by the colours of the mesh, if it has any
+        bool linear = true;         // in which those are, and times the colour
+        bool known = true;
     };
+
+    // Of a material with a shader of its own: the first its author gave it, which
+    // may be called anything. Not that of the edges some of them draw.
+    static QColor declaredColor(const QObject *material)
+    {
+        const QMetaObject *meta = material->metaObject(), *qt = meta;
+        while (qt && std::strcmp(qt->className(), "QQuick3DCustomMaterial"))
+            qt = qt->superClass();
+        for (int i = qt ? qt->propertyCount() : 0; i < meta->propertyCount(); ++i) {
+            const QMetaProperty property = meta->property(i);
+            if (property.typeId() == QMetaType::QColor && !QByteArray(property.name()).startsWith("edge"))
+                return property.read(material).value<QColor>();
+        }
+        return {};
+    }
 
     // Of its materials the one for a piece; without any nothing is drawn
     static std::vector<Paint> paintsOf(QObject *node)
@@ -694,10 +711,13 @@ private:
             const bool own = m->inherits("QQuick3DCustomMaterial");
             p.byCorner = own ? !p.color.isValid() : m->property("vertexColorsEnabled").toBool();
             p.linear = !own;
+            if (!p.color.isValid() && own)
+                p.color = declaredColor(m);
             if (!p.color.isValid())
                 p.color = node->property("color").value<QColor>();
-            if (!p.color.isValid())
-                p.color = p.byCorner ? QColor(Qt::white) : QColor(200, 200, 200);
+            p.known = p.color.isValid();
+            if (!p.known)
+                p.color = QColor(Qt::white);
             out.push_back(p);
         }
         return out;
@@ -709,7 +729,7 @@ private:
         int out[3];
         for (int i = 0; i < 3; ++i) {
             const double v = qBound(0.0, double(c[i]), 1.0);
-            const double shown = paint.linear ? shownAs(v * linearOf(double(own[i]))) : v * double(own[i]);
+            const double shown = paint.linear ? shownAs(v * linearOf(double(own[i]))) : v;
             out[i] = int(std::lround(shown * 255));
         }
         return rgb(out[0], out[1], out[2]);
@@ -749,6 +769,11 @@ private:
             || QQmlListReference(node, "morphTargets").size() > 0)
             leave(node, QStringLiteral("it is written as its mesh is stored, without its bones and morph targets"));
 
+        auto *instances = qobject_cast<QQuick3DInstancing *>(node->property("instancing").value<QObject *>());
+        if (shape->colors.empty() && !instances
+            && std::any_of(paints.begin(), paints.end(), [](const Paint &p) { return !p.known; }))
+            leave(node, QStringLiteral("its material does not say which colour it has: it is written white"));
+
         OutContent content;
         for (size_t i = 0; i < shape->pieces.size(); ++i)
             addPiece(*shape, shape->pieces[i], paints[std::min(i, paints.size() - 1)], content);
@@ -756,7 +781,6 @@ private:
             leave(node, QStringLiteral("its geometry has no triangles or lines"));
             return;
         }
-        auto *instances = qobject_cast<QQuick3DInstancing *>(node->property("instancing").value<QObject *>());
         if (!instances) {
             part.content = std::move(content);
             return;
@@ -945,6 +969,23 @@ private:
 };
 
 } // namespace
+
+double metersPerWorldUnit(QObject *node)
+{
+    auto *top = qobject_cast<QQuick3DObject *>(node);
+    while (top && top->parentItem())
+        top = top->parentItem();
+    // What is further out first
+    QList<QQuick3DObject *> all{top};
+    for (qsizetype i = 0; top && i < all.size(); ++i) {
+        bool isNumber = false;
+        const double units = all[i]->property("unitsPerMeter").toDouble(&isNumber);
+        if (isNumber && units > 1e-9 && units < 1e9)
+            return 1 / units;
+        all += all[i]->childItems();
+    }
+    return 1;
+}
 
 void addScene(OutModel &model, QObject *node, const SceneOptions &options, QList<NotWritten> &left)
 {

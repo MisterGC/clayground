@@ -620,6 +620,9 @@ public:
         return out_ + body;
     }
 
+    // Known once it has run
+    Vec3 size() const { return sub(all_.hi, all_.lo); }
+
 private:
     // --- Preparing ---
 
@@ -1246,9 +1249,13 @@ private:
 
 } // namespace
 
-QByteArray writeDxf(const OutModel &model)
+QByteArray writeDxf(const OutModel &model, Vec3 *size)
 {
-    return Writer(model).run();
+    Writer writer(model);
+    const QByteArray dxf = writer.run();
+    if (size)
+        *size = writer.size();
+    return dxf;
 }
 
 } // namespace Clayground::Cad

@@ -157,6 +157,21 @@ Item {
                 set(1, 1, 1, "#00ff00")
             }
         }
+        // With a shader of its own, whose colour is called as its author likes
+        Model {
+            objectName: "Shaded"
+            source: "#Cube"
+            position: Qt.vector3d(27, 0, 0)
+            scale: Qt.vector3d(0.01, 0.01, 0.01)
+            materials: CustomMaterial { property color edgeTint: "#000000"; property real shine: 1; property color tint: "#336699" }
+        }
+        Model {
+            objectName: "Colourless"
+            source: "#Cube"
+            position: Qt.vector3d(29, 0, 0)
+            scale: Qt.vector3d(0.01, 0.01, 0.01)
+            materials: CustomMaterial { property real shine: 1 }
+        }
         // From a file of Qt's asset importer
         Model {
             source: root.meshFile

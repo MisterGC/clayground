@@ -16,7 +16,7 @@ well, with [a converter you name](#a-dwg-from-the-dojo).
 ## In the Dojo
 
 Press `Ctrl+E` (`Cmd+E` on a Mac), and say where the file goes. The Dojo says
-how many parts are in it, and the log (`Ctrl+L`) lists what is not. The sandbox
+how many parts are in it and how large it is, and the log (`Ctrl+L`) lists what is not. The sandbox
 itself needs nothing for this, only a `View3D`.
 
 A script or an agent does the same through the
@@ -56,7 +56,7 @@ optional:
 |---|---|
 | `replace` | `true` replaces a file that is there already. Without it such a file is kept, and `error` says so |
 | `unit` | the unit of the file: `"metres"` by default, or `"millimetres"`, `"centimetres"`, `"inches"`, `"feet"` |
-| `metersPerWorldUnit` | how long one unit of your scene is, 1 by default. A scene that counts in centimetres gives 0.01 |
+| `metersPerWorldUnit` | how long one unit of your scene is, when [the scene does not say so itself](#the-right-size) |
 | `layer` | the layer of everything that names none, `"0"` by default |
 | `textHeight` | how high a capital letter is, in units of the scene, of a label that has a size on the screen only. By default 1 % of the size of everything |
 
@@ -70,6 +70,7 @@ The call returns an object:
 | `ok`, `error` | whether the file was written, and why not |
 | `file` | its path |
 | `parts`, `triangles` | how many a reader finds in it |
+| `size` | how large all of it is, in metres and with z up |
 | `notWritten` | what is in the scene and not in the file: a list of `name`, `type`, `why` and `count` |
 
 ## What becomes a part
@@ -99,6 +100,22 @@ A CAD program allows each name once, and some characters not at all. The second
 "Wall" of another shape is called `Wall (2)` there, and `Door A/B` becomes
 `Door A_B`. Clayground reads the names as you gave them.
 
+## The right size
+
+A unit of the scene is a metre, unless the scene says something else. One that
+you walk through with `Locomotion3D` or [`XrScene`](../vr/) does: its
+`unitsPerMeter` is 100, so a unit is a centimetre. Any other scene says it with
+a property of that name on one of its Nodes:
+
+```qml
+View3D {
+    Node { property real unitsPerMeter: 100 }   // it counts in centimetres
+}
+```
+
+The Dojo tells the size in metres when it has saved a scene, and `size` does
+after a call, so a house of 800 m stands out.
+
 ## What is written
 
 | In the scene | In the file |
@@ -115,8 +132,10 @@ A CAD program allows each name once, and some characters not at all. The second
 - **Z is up** in the file, as CAD programs have it, and Y in the scene. Every
   thing stands where it stood: the scene's `(x, y, z)` is the file's
   `(x, -z, y)`.
-- **Colours** are those of the materials. Where each corner has its own colour,
-  they are written in up to 250 steps.
+- **Colours** are those of the materials. Of a `CustomMaterial` it is the first
+  colour you declared in it, and where it has none the object is white and
+  listed. Where each corner has its own colour, they are written in up to 250
+  steps.
 
 ## What is left out
 
