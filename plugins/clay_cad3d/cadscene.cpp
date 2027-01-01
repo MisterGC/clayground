@@ -289,7 +289,7 @@ std::optional<Shape3d> shapeOf(const QUrl &source)
     const auto indices = mesh.indexBuffer();
     readIndices(indices.data, indices.componentType == QSSGMesh::Mesh::ComponentType::UnsignedInt16, shape);
     for (const auto &subset : mesh.subsets())
-        shape.pieces.push_back({subset.offset, subset.count});
+        shape.pieces.push_back({qsizetype(subset.offset), qsizetype(subset.count)});
     clampPieces(shape);
     return shape;
 }
