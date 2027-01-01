@@ -1,8 +1,13 @@
 // (c) Clayground Contributors - MIT License, see "LICENSE" file
 #include "dxfreader.h"
 
+#include "body.h"
+#include "vec3.h"
+
 #include <QByteArrayView>
+#include <QElapsedTimer>
 #include <QFile>
+#include <QHash>
 
 #include <algorithm>
 #include <array>
@@ -19,20 +24,50 @@ int Drawing::layerIndex(const QString &name) const
     return -1;
 }
 
+const Affine &Drawing::place(const Placed &p) const
+{
+    static const Affine still;
+    return p.part < 0 ? still : parts[size_t(p.part)].place;
+}
+
 int Drawing::triangleCount() const
 {
     int n = 0;
-    for (const auto &m : meshes)
-        n += m.triangleCount();
+    for (const Placed &p : placed)
+        if (p.mesh >= 0)
+            n += meshes[size_t(p.mesh)].triangleCount();
     return n;
 }
 
 int Drawing::segmentCount() const
 {
     int n = 0;
-    for (const auto &p : polylines)
-        n += std::max(0, p.pointCount() - 1);
+    for (const Placed &p : placed)
+        if (p.polyline >= 0)
+            n += std::max(0, polylines[size_t(p.polyline)].pointCount() - 1);
     return n;
+}
+
+int Drawing::meshCount() const
+{
+    return int(std::count_if(placed.begin(), placed.end(),
+                             [](const Placed &p) { return p.mesh >= 0; }));
+}
+
+int Drawing::polylineCount() const
+{
+    return int(std::count_if(placed.begin(), placed.end(),
+                             [](const Placed &p) { return p.polyline >= 0; }));
+}
+
+Affine operator*(const Affine &a, const Affine &b)
+{
+    Affine out;
+    for (int r = 0; r < 3; ++r)
+        for (int c = 0; c < 4; ++c)
+            out.m[r][c] = a.m[r][0] * b.m[0][c] + a.m[r][1] * b.m[1][c] + a.m[r][2] * b.m[2][c]
+                          + (c == 3 ? a.m[r][3] : 0.0);
+    return out;
 }
 
 Rgb aciColor(int index)
@@ -170,23 +205,14 @@ QString toText(QByteArrayView v)
     QString s = QString::fromUtf8(v);
     if (s.contains(QChar::ReplacementCharacter))
         s = QString::fromLatin1(v);
+    // A letter the code page lacks: \U+00C4
+    for (qsizetype at = 0; (at = s.indexOf(QLatin1String("\\U+"), at)) >= 0; ++at) {
+        bool ok = false;
+        const uint code = s.mid(at + 3, 4).toUInt(&ok, 16);
+        if (ok && s.size() >= at + 7)
+            s.replace(at, 7, QChar(char16_t(code)));
+    }
     return s;
-}
-
-Vec3 sub(const Vec3 &a, const Vec3 &b) { return {a.x - b.x, a.y - b.y, a.z - b.z}; }
-Vec3 cross(const Vec3 &a, const Vec3 &b)
-{
-    return {a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x};
-}
-double len(const Vec3 &a) { return std::sqrt(a.x * a.x + a.y * a.y + a.z * a.z); }
-Vec3 normed(const Vec3 &a)
-{
-    const double l = len(a);
-    return l > 0 ? Vec3{a.x / l, a.y / l, a.z / l} : Vec3{0, 0, 1};
-}
-bool same(const Vec3 &a, const Vec3 &b)
-{
-    return a.x == b.x && a.y == b.y && a.z == b.z;
 }
 
 // The object coordinate system of a planar entity (ARC, CIRCLE, LWPOLYLINE,
@@ -224,6 +250,9 @@ struct RawMesh
     Shape shape;
     std::vector<double> positions;
     std::vector<quint32> indices;
+    QString handle;
+    bool isPart = false;        // where it stands by itself
+    QMap<QString, int> missing; // of a solid body
 };
 
 struct RawPolyline
@@ -231,6 +260,53 @@ struct RawPolyline
     Shape shape;
     std::vector<double> points;
     bool closed = false;
+};
+
+// A block placed somewhere
+struct Insert
+{
+    QString name;
+    QString handle;
+    Shape shape;
+    Affine place;               // turns, scales and moves, without the base point
+    Vec3 column, row;           // from one of a row to the next
+    int columns = 1, rows = 1;
+    QList<QPair<QString, QString>> attributes;
+};
+
+// What model space or a block holds
+struct Content
+{
+    std::vector<RawMesh> meshes;
+    std::vector<RawPolyline> polylines;
+    std::vector<Insert> inserts;
+    QMap<QString, int> unread;      // entity types that are not read
+    QMap<QString, int> missing;     // what its solid bodies lack
+};
+
+struct Block
+{
+    size_t begin = 0, end = 0;      // its records
+    Vec3 base;
+    bool external = false;          // its content is in another file
+    bool read = false;
+    bool placing = false;           // it is being placed right now
+    Content content;
+    // Its shapes are kept relative to their middle, and the first of them
+    // in the drawing, as they are and mirrored
+    Vec3 middle;
+    int meshes = -1, polylines = -1;
+    int mirroredMeshes = -1, mirroredPolylines = -1;
+};
+
+// What a shape in a block takes from the place of the block
+struct Place
+{
+    Affine world;
+    int layer = 0;
+    Rgb color = 0;
+    int frozen = -1;                // the layer that hides all of it
+    int part = -1;
 };
 
 // The fields every entity has, read from the whole record.
@@ -243,6 +319,7 @@ struct Common
     bool paperSpace = false;
     bool invisible = false;
     Vec3 extrusion{0, 0, 1};
+    QString handle;
 };
 
 struct Vertex2d
@@ -261,8 +338,19 @@ private:
     bool tokenize(const QByteArray &content, QString *error);
     void readHeader(size_t b, size_t e);
     void readTables(size_t b, size_t e);
+    void readBlockRecords(size_t b, size_t e);
+    void readBlocks(size_t b, size_t e);
+    void readBodyData(size_t b, size_t e);
     void readEntities(size_t b, size_t e);
+    void readUsedBlocks();
+    Block *blockOf(const Insert &insert);
+    void placeAll();
+    void placeContent(const Content &content, const Block *block, const Place &at, int depth);
+    void placeInsert(const Insert &insert, const Place &at, int depth);
+    void keepShapes(Block &block, bool mirrored);
     void finish();
+    bool goOn(double done);
+    void fail(const QString &why);
 
     Common common(size_t b, size_t e) const;
     int layerFor(const QString &name);
@@ -275,8 +363,14 @@ private:
                       size_t first, size_t last, const Shape &s, const Common &c);
     void read3dFace(size_t b, size_t e, const Shape &s);
     void readMesh(size_t b, size_t e, const Shape &s);
+    void readInsert(const std::vector<std::pair<size_t, size_t>> &records, size_t first,
+                    size_t last, const Shape &s, const Common &c);
+    void readSolid(size_t b, size_t e, const Shape &s, const Common &c);
 
-    int segments(double radius, double sweep) const;
+    int segments(double radius, double sweep) const
+    {
+        return curveSegments(radius, sweep, opt_.tolerance);
+    }
     void appendArc(std::vector<double> &out, const Ocs &ocs, double cx, double cy,
                    double z, double r, double a0, double sweep, bool withFirst) const;
     std::vector<double> bulgePolyline(const std::vector<Vertex2d> &v, bool closed,
@@ -286,9 +380,25 @@ private:
     ReadOptions opt_;
     std::vector<Pair> pairs_;
     Drawing d_;
-    std::vector<RawMesh> meshes_;
-    std::vector<RawPolyline> polylines_;
+    Content model_;
+    Content *into_ = &model_;       // what is being read
+    bool inBlock_ = false;
+    QHash<QString, int> layerIndex_;
+    QHash<QString, Block> blocks_;              // by name in small letters
+    QHash<QString, QString> originals_;         // "*u12" -> the block it is a copy of
+    QHash<quint64, std::pair<size_t, size_t>> bodyData_;    // by handle
 
+    QElapsedTimer clock_;
+    QString error_;
+    bool interrupted_ = false;
+    size_t pairsRead_ = 0;
+    qint64 triangles_ = 0;
+
+    int external_ = 0;
+    int recursive_ = 0;
+    int textBodies_ = 0;
+    int flatInserts_ = 0;
+    QMap<QString, int> bodyMissing_;
     int paperSpace_ = 0;
     int invisible_ = 0;
     int byBlock_ = 0;
@@ -323,6 +433,8 @@ bool Reader::tokenize(const QByteArray &content, QString *error)
     while (nextLine(&codeLine)) {
         if (codeLine.isEmpty() && pos >= n)
             break;
+        if ((pairs_.size() & 0xffff) == 0 && !goOn(0.3 * double(pos) / double(n)))
+            return false;
         bool ok = false;
         const int code = codeLine.toInt(&ok);
         if (!ok) {
@@ -348,17 +460,32 @@ ReadResult Reader::run(const QByteArray &content)
         result.error = QStringLiteral("a binary DXF is not read; save the file as ASCII DXF");
         return result;
     }
-    if (!tokenize(content, &result.error))
+    if (content.size() > opt_.maxBytes) {
+        result.error = QStringLiteral("the file is too large: %1 MB, and at most %2 MB are read")
+                           .arg(content.size() >> 20).arg(opt_.maxBytes >> 20);
         return result;
+    }
+    clock_.start();
+    auto ended = [&] {
+        result.error = error_;
+        result.interrupted = interrupted_;
+        return result;
+    };
+    if (!tokenize(content, &result.error))
+        return interrupted_ ? ended() : result;
 
     d_.layers.push_back({QStringLiteral("0"), aciColor(7), true, false});
+    layerIndex_.insert(QStringLiteral("0"), 0);
 
-    bool sawSection = false;
+    // The sections first, then what they hold: the shapes of solid bodies
+    // stand at the end of a file and its blocks before the layers' colours
+    // would be known in some
+    struct Section { QByteArrayView name; size_t begin, end; };
+    std::vector<Section> sections;
     size_t i = 0;
     const size_t n = pairs_.size();
     while (i < n) {
         if (pairs_[i].code == 0 && pairs_[i].value == "SECTION") {
-            sawSection = true;
             QByteArrayView name;
             size_t b = i + 1;
             if (b < n && pairs_[b].code == 2) {
@@ -369,12 +496,7 @@ ReadResult Reader::run(const QByteArray &content)
             while (e < n && !(pairs_[e].code == 0
                               && (pairs_[e].value == "ENDSEC" || pairs_[e].value == "EOF")))
                 ++e;
-            if (name == "HEADER")
-                readHeader(b, e);
-            else if (name == "TABLES")
-                readTables(b, e);
-            else if (name == "ENTITIES")
-                readEntities(b, e);
+            sections.push_back({name, b, e});
             i = e + 1;
         } else if (pairs_[i].code == 0 && pairs_[i].value == "EOF") {
             break;
@@ -382,15 +504,59 @@ ReadResult Reader::run(const QByteArray &content)
             ++i;
         }
     }
-    if (!sawSection) {
+    if (sections.empty()) {
         result.error = QStringLiteral("no SECTION found - the file is not a DXF");
         return result;
     }
-
+    const std::pair<const char *, void (Reader::*)(size_t, size_t)> readers[] = {
+        {"HEADER", &Reader::readHeader},     {"TABLES", &Reader::readTables},
+        {"ACDSDATA", &Reader::readBodyData}, {"BLOCKS", &Reader::readBlocks},
+        {"ENTITIES", &Reader::readEntities}};
+    for (const auto &[name, read] : readers)
+        for (const Section &section : sections)
+            if (section.name == name && error_.isEmpty())
+                (this->*read)(section.begin, section.end);
+    if (error_.isEmpty())
+        readUsedBlocks();
+    if (error_.isEmpty())
+        placeAll();
+    if (!error_.isEmpty())
+        return ended();
     finish();
+    if (!error_.isEmpty())
+        return ended();
+    if (opt_.progress)
+        opt_.progress(1.0);
     result.ok = true;
     result.drawing = std::move(d_);
     return result;
+}
+
+void Reader::fail(const QString &why)
+{
+    if (error_.isEmpty())
+        error_ = why;
+}
+
+// Says how far reading is and whether to go on: not when it was ended from
+// outside or takes too long
+bool Reader::goOn(double done)
+{
+    if (!error_.isEmpty())
+        return false;
+    if (opt_.cancelled && opt_.cancelled->load()) {
+        interrupted_ = true;
+        fail(QStringLiteral("reading the file was ended"));
+        return false;
+    }
+    if (opt_.maxSeconds > 0 && double(clock_.elapsed()) > opt_.maxSeconds * 1000) {
+        interrupted_ = true;
+        fail(QStringLiteral("reading the file took longer than %1 s").arg(opt_.maxSeconds));
+        return false;
+    }
+    if (opt_.progress)
+        opt_.progress(std::clamp(done, 0.0, 1.0));
+    return true;
 }
 
 void Reader::readHeader(size_t b, size_t e)
@@ -431,8 +597,43 @@ void Reader::readHeader(size_t b, size_t e)
         d_.hasHeaderExtents = false;
 }
 
+// A block whose size was changed where it is placed becomes a copy with a
+// name like *U12. Its record says which block it is a copy of.
+void Reader::readBlockRecords(size_t b, size_t e)
+{
+    QHash<quint64, QString> names;
+    std::vector<std::pair<QString, quint64>> copies;
+    for (size_t i = b; i < e; ++i) {
+        if (pairs_[i].code != 0 || pairs_[i].value != "BLOCK_RECORD")
+            continue;
+        QString name;
+        quint64 handle = 0, original = 0;
+        bool tag = false;
+        size_t j = i + 1;
+        for (; j < e && pairs_[j].code != 0; ++j) {
+            const Pair &p = pairs_[j];
+            if (p.code == 2)
+                name = toText(p.value);
+            else if (p.code == 5)
+                handle = p.value.toULongLong(nullptr, 16);
+            else if (p.code == 1001)
+                tag = p.value == "AcDbBlockRepBTag";
+            else if (p.code == 1005 && tag)
+                original = p.value.toULongLong(nullptr, 16);
+        }
+        names.insert(handle, name);
+        if (original && name.startsWith(QLatin1Char('*')))
+            copies.push_back({name.toLower(), original});
+        i = j - 1;
+    }
+    for (const auto &[copy, original] : copies)
+        if (const QString name = names.value(original); !name.isEmpty())
+            originals_.insert(copy, name);
+}
+
 void Reader::readTables(size_t b, size_t e)
 {
+    readBlockRecords(b, e);
     for (size_t i = b; i < e; ++i) {
         if (pairs_[i].code != 0 || pairs_[i].value != "LAYER")
             continue;
@@ -452,11 +653,13 @@ void Reader::readTables(size_t b, size_t e)
         }
         layer.on = aci >= 0;
         layer.color = hasTrue ? (tc | 0xff000000) : aciColor(aci == 0 ? 7 : aci);
-        const int existing = d_.layerIndex(layer.name);
-        if (existing >= 0)
+        const int existing = layerIndex_.value(layer.name, -1);
+        if (existing >= 0) {
             d_.layers[size_t(existing)] = layer;
-        else if (!layer.name.isEmpty())
+        } else if (!layer.name.isEmpty()) {
+            layerIndex_.insert(layer.name, int(d_.layers.size()));
             d_.layers.push_back(layer);
+        }
         i = j - 1;
     }
 }
@@ -468,6 +671,7 @@ Common Reader::common(size_t b, size_t e) const
         const Pair &p = pairs_[i];
         switch (p.code) {
         case 8: c.layer = toText(p.value); break;
+        case 5: c.handle = toText(p.value); break;
         case 62: c.aci = toInt(p.value); break;
         case 420: c.hasTrueColor = true; c.trueColor = Rgb(toInt(p.value)) & 0xffffff; break;
         case 67: c.paperSpace = toInt(p.value) == 1; break;
@@ -483,10 +687,11 @@ Common Reader::common(size_t b, size_t e) const
 
 int Reader::layerFor(const QString &name)
 {
-    const int i = d_.layerIndex(name);
+    const int i = layerIndex_.value(name, -1);
     if (i >= 0)
         return i;
     // A layer the table does not list: CAD programs show it in colour 7
+    layerIndex_.insert(name, int(d_.layers.size()));
     d_.layers.push_back({name, aciColor(7), true, false});
     return int(d_.layers.size() - 1);
 }
@@ -503,12 +708,27 @@ Shape Reader::shapeFor(const QString &type, const Common &c)
         s.colorFromLayer = true;
     } else if (c.aci == 0) {
         // BYBLOCK outside a block: CAD programs draw it in colour 7
-        ++byBlock_;
+        if (inBlock_)
+            s.colorFromBlock = true;
+        else
+            ++byBlock_;
         s.color = aciColor(7);
     } else {
         s.color = aciColor(c.aci);
     }
     return s;
+}
+
+// The entities that hold a solid body or the skin of one
+bool isSolid(const QString &type)
+{
+    static const QLatin1String types[] = {
+        QLatin1String("3DSOLID"),         QLatin1String("BODY"),
+        QLatin1String("REGION"),          QLatin1String("SURFACE"),
+        QLatin1String("PLANESURFACE"),    QLatin1String("EXTRUDEDSURFACE"),
+        QLatin1String("REVOLVEDSURFACE"), QLatin1String("SWEPTSURFACE"),
+        QLatin1String("LOFTEDSURFACE"),   QLatin1String("NURBSURFACE")};
+    return std::find(std::begin(types), std::end(types), type) != std::end(types);
 }
 
 void Reader::readEntities(size_t b, size_t e)
@@ -527,11 +747,18 @@ void Reader::readEntities(size_t b, size_t e)
         const auto [rb, re] = records[r];
         const QString type = toText(pairs_[rb].value);
 
-        // A POLYLINE owns the VERTEX records up to its SEQEND
+        pairsRead_ += re - rb;
+        if ((r & 0xff) == 0
+            && !goOn(0.3 + 0.6 * double(pairsRead_) / double(pairs_.size())))
+            return;
+
+        // A POLYLINE owns the VERTEX records up to its SEQEND, an INSERT the
+        // ATTRIBs
         size_t last = r;
-        if (type == QLatin1String("POLYLINE")) {
+        if (type == QLatin1String("POLYLINE") || type == QLatin1String("INSERT")) {
+            const char *owned = type == QLatin1String("INSERT") ? "ATTRIB" : "VERTEX";
             while (last + 1 < records.size()
-                   && pairs_[records[last + 1].first].value == "VERTEX")
+                   && pairs_[records[last + 1].first].value == owned)
                 ++last;
             if (last + 1 < records.size()
                 && pairs_[records[last + 1].first].value == "SEQEND")
@@ -550,37 +777,34 @@ void Reader::readEntities(size_t b, size_t e)
         } else if (type == QLatin1String("LWPOLYLINE")) {
             readLwPolyline(rb, re, shapeFor(type, c), c);
         } else if (type == QLatin1String("POLYLINE")) {
+            const size_t before = into_->meshes.size();
             readPolyline(records, r, last, shapeFor(type, c), c);
+            if (into_->meshes.size() > before) {
+                into_->meshes.back().handle = c.handle;
+                into_->meshes.back().isPart = true;
+            }
         } else if (type == QLatin1String("3DFACE")) {
             read3dFace(rb, re, shapeFor(type, c));
         } else if (type == QLatin1String("MESH")) {
+            const size_t before = into_->meshes.size();
             readMesh(rb, re, shapeFor(type, c));
+            if (into_->meshes.size() > before) {
+                into_->meshes.back().handle = c.handle;
+                into_->meshes.back().isPart = true;
+            }
+        } else if (type == QLatin1String("INSERT")) {
+            readInsert(records, r, last, shapeFor(type, c), c);
+        } else if (isSolid(type)) {
+            readSolid(rb, re, shapeFor(type, c), c);
+        } else if (type == QLatin1String("ATTDEF")) {
+            // What a placed block is asked for; its answers are ATTRIBs
         } else if (type == QLatin1String("VERTEX") || type == QLatin1String("SEQEND")) {
             ++malformed_;   // outside a POLYLINE
         } else {
-            d_.unknownEntities[type] += 1;
+            into_->unread[type] += 1;
         }
         r = last;
     }
-}
-
-int Reader::segments(double radius, double sweep) const
-{
-    // Radius and sweep are computed from the file's numbers and can
-    // overflow to infinity or NaN: such a curve is one straight piece, and
-    // no count is cast to int before it is known to fit
-    if (!(radius > 0) || !std::isfinite(radius) || !std::isfinite(sweep))
-        return 1;
-    const double tol = opt_.tolerance > 0 ? opt_.tolerance : 0.01 * radius;
-    double step = tol >= radius ? kPi / 2 : 2.0 * std::acos(1.0 - tol / radius);
-    if (!std::isfinite(step))
-        return 1;
-    step = std::clamp(step, 2.0 * kPi / 4096.0, kPi / 2);
-    const double n = std::ceil(std::abs(sweep) / step - 1e-9);
-    if (!(n >= 1))
-        return 1;
-    // A sweep is at most a full turn: 4096 pieces of the smallest step
-    return int(std::min(n, 4096.0));
 }
 
 void Reader::appendArc(std::vector<double> &out, const Ocs &ocs, double cx, double cy,
@@ -610,7 +834,7 @@ void Reader::readLine(size_t b, size_t e, const Shape &s)
         }
     }
     RawPolyline pl{s, {p0.x, p0.y, p0.z, p1.x, p1.y, p1.z}, false};
-    polylines_.push_back(std::move(pl));
+    into_->polylines.push_back(std::move(pl));
 }
 
 void Reader::readCircle(size_t b, size_t e, const Shape &s, const Common &c, bool arc)
@@ -650,7 +874,7 @@ void Reader::readCircle(size_t b, size_t e, const Shape &s, const Common &c, boo
     RawPolyline pl{s, {}, !arc};
     appendArc(pl.points, Ocs::from(c.extrusion), centre.x, centre.y, centre.z, r,
               start * kPi / 180.0, sweep * kPi / 180.0, true);
-    polylines_.push_back(std::move(pl));
+    into_->polylines.push_back(std::move(pl));
 }
 
 std::vector<double> Reader::bulgePolyline(const std::vector<Vertex2d> &v, bool closed,
@@ -714,7 +938,7 @@ void Reader::readLwPolyline(size_t b, size_t e, const Shape &s, const Common &c)
         return;
     }
     RawPolyline pl{s, bulgePolyline(v, closed, elevation, Ocs::from(c.extrusion)), closed};
-    polylines_.push_back(std::move(pl));
+    into_->polylines.push_back(std::move(pl));
 }
 
 void Reader::readPolyline(const std::vector<std::pair<size_t, size_t>> &records,
@@ -787,7 +1011,7 @@ void Reader::readPolyline(const std::vector<std::pair<size_t, size_t>> &records,
             addFace(mesh, corners);
         }
         if (!mesh.indices.empty())
-            meshes_.push_back(std::move(mesh));
+            into_->meshes.push_back(std::move(mesh));
         return;
     }
 
@@ -811,7 +1035,7 @@ void Reader::readPolyline(const std::vector<std::pair<size_t, size_t>> &records,
                 addFace(mesh, {at(i, j), at(i, j + 1), at(i + 1, j + 1), at(i + 1, j)});
             }
         }
-        meshes_.push_back(std::move(mesh));
+        into_->meshes.push_back(std::move(mesh));
         return;
     }
 
@@ -835,7 +1059,7 @@ void Reader::readPolyline(const std::vector<std::pair<size_t, size_t>> &records,
         ++malformed_;
         return;
     }
-    polylines_.push_back(std::move(pl));
+    into_->polylines.push_back(std::move(pl));
 }
 
 void Reader::read3dFace(size_t b, size_t e, const Shape &s)
@@ -863,7 +1087,7 @@ void Reader::read3dFace(size_t b, size_t e, const Shape &s)
         return;
     if (same(c[2], c[3]))
         mesh.positions.resize(9);
-    meshes_.push_back(std::move(mesh));
+    into_->meshes.push_back(std::move(mesh));
 }
 
 void Reader::readMesh(size_t b, size_t e, const Shape &s)
@@ -975,7 +1199,7 @@ void Reader::readMesh(size_t b, size_t e, const Shape &s)
     if (creased)
         ++creased_;
     if (!mesh.indices.empty())
-        meshes_.push_back(std::move(mesh));
+        into_->meshes.push_back(std::move(mesh));
 }
 
 // Breaks one face into triangles that keep its winding. A face with more
@@ -1067,54 +1291,500 @@ void Reader::addFace(RawMesh &mesh, const std::vector<quint32> &corners)
     addTriangle(corners[ring[0]], corners[ring[1]], corners[ring[2]]);
 }
 
+void Reader::readBlocks(size_t b, size_t e)
+{
+    for (size_t i = b; i < e; ++i) {
+        if (pairs_[i].code != 0 || pairs_[i].value != "BLOCK")
+            continue;
+        Block block;
+        QString name;
+        size_t j = i + 1;
+        for (; j < e && pairs_[j].code != 0; ++j) {
+            const Pair &p = pairs_[j];
+            switch (p.code) {
+            case 2: name = toText(p.value); break;
+            case 70: block.external = toInt(p.value) & (4 | 8); break;
+            case 10: block.base.x = toDouble(p.value); break;
+            case 20: block.base.y = toDouble(p.value); break;
+            case 30: block.base.z = toDouble(p.value); break;
+            default: break;
+            }
+        }
+        block.begin = j;
+        while (j < e && !(pairs_[j].code == 0 && pairs_[j].value == "ENDBLK"))
+            ++j;
+        block.end = j;
+        if (!name.isEmpty() && !blocks_.contains(name.toLower()))
+            blocks_.insert(name.toLower(), std::move(block));
+        i = j;
+    }
+}
+
+// Where the shape of each solid body stands: a CAD program writes them all
+// into a section at the end of the file, each with the handle of its entity
+void Reader::readBodyData(size_t b, size_t e)
+{
+    for (size_t i = b; i < e; ++i) {
+        if (pairs_[i].code != 0 || pairs_[i].value != "ACDSRECORD")
+            continue;
+        size_t j = i + 1, begin = 0;
+        quint64 handle = 0;
+        bool data = false;
+        for (; j < e && pairs_[j].code != 0; ++j) {
+            const Pair &p = pairs_[j];
+            if (p.code == 2)
+                data = p.value == "ASM_Data";
+            else if (p.code == 320)
+                handle = p.value.toULongLong(nullptr, 16);
+            else if (p.code == 310 && data && begin == 0)
+                begin = j;
+        }
+        if (handle && begin && !bodyData_.contains(handle))
+            bodyData_.insert(handle, {begin, j});
+        i = j - 1;
+    }
+}
+
+void Reader::readSolid(size_t b, size_t e, const Shape &s, const Common &c)
+{
+    RawMesh mesh{s, {}, {}, c.handle, true, {}};
+    const auto data = bodyData_.constFind(c.handle.toULongLong(nullptr, 16));
+    if (data == bodyData_.cend()) {
+        // Before DXF 2013 the shape stood in the entity itself, as text
+        bool text = false;
+        for (size_t i = b + 1; i < e; ++i)
+            text = text || (pairs_[i].code == 1 && !pairs_[i].value.isEmpty());
+        if (text)
+            ++textBodies_;
+        else
+            ++d_.bodiesWithoutShape;
+        into_->unread[s.entityType] += 1;
+    } else {
+        qsizetype size = 0;
+        for (size_t i = data->first; i < data->second; ++i)
+            if (pairs_[i].code == 310)
+                size += pairs_[i].value.size() / 2;
+        QByteArray sab;
+        sab.reserve(size);
+        for (size_t i = data->first; i < data->second; ++i)
+            if (pairs_[i].code == 310)
+                sab += QByteArray::fromHex(pairs_[i].value.toByteArray());
+        pairsRead_ += data->second - data->first;
+        BodyOptions options;
+        options.tolerance = opt_.tolerance;
+        options.maxTriangles = opt_.maxBodyTriangles;
+        const double done = 0.3 + 0.6 * double(pairsRead_) / double(pairs_.size());
+        options.goOn = [this, done] { return goOn(done); };
+        BodyMesh body = readBody(sab, options);
+        for (auto it = body.missing.cbegin(); it != body.missing.cend(); ++it) {
+            bodyMissing_[it.key()] += it.value();
+            into_->missing[it.key()] += it.value();
+        }
+        if (body.faces == 0)
+            into_->unread[s.entityType] += 1;
+        mesh.positions = std::move(body.positions);
+        mesh.indices = std::move(body.indices);
+        mesh.missing = std::move(body.missing);
+        if (!goOn(done))
+            return;
+    }
+    if (mesh.indices.empty() && mesh.missing.isEmpty())
+        mesh.missing[s.entityType] = 1;
+    into_->meshes.push_back(std::move(mesh));
+}
+
+void Reader::readInsert(const std::vector<std::pair<size_t, size_t>> &records, size_t first,
+                        size_t last, const Shape &s, const Common &c)
+{
+    Insert insert;
+    insert.shape = s;
+    insert.handle = c.handle;
+    Vec3 at, scale{1, 1, 1};
+    double angle = 0, columnStep = 0, rowStep = 0;
+    const auto [b, e] = records[first];
+    for (size_t i = b + 1; i < e; ++i) {
+        const Pair &p = pairs_[i];
+        switch (p.code) {
+        case 2: insert.name = toText(p.value); break;
+        case 10: at.x = toDouble(p.value); break;
+        case 20: at.y = toDouble(p.value); break;
+        case 30: at.z = toDouble(p.value); break;
+        case 41: scale.x = toDouble(p.value); break;
+        case 42: scale.y = toDouble(p.value); break;
+        case 43: scale.z = toDouble(p.value); break;
+        case 44: columnStep = toDouble(p.value); break;
+        case 45: rowStep = toDouble(p.value); break;
+        case 50: angle = toDouble(p.value) * kPi / 180.0; break;
+        case 70: insert.columns = std::max(1, toInt(p.value)); break;
+        case 71: insert.rows = std::max(1, toInt(p.value)); break;
+        default: break;
+        }
+    }
+    for (size_t r = first + 1; r <= last; ++r) {
+        const auto [ab, ae] = records[r];
+        if (pairs_[ab].value != "ATTRIB")
+            continue;
+        QString tag, value;
+        bool hasValue = false;
+        for (size_t i = ab + 1; i < ae; ++i) {
+            if (pairs_[i].code == 2) {
+                tag = toText(pairs_[i].value);
+            } else if (pairs_[i].code == 1 && !hasValue) {
+                value = toText(pairs_[i].value);
+                hasValue = true;
+            }
+        }
+        insert.attributes.append({tag, value});
+    }
+    // Turned in the plane it was drawn in; the rows run along the turned
+    // axes and are not scaled
+    const Ocs ocs = Ocs::from(c.extrusion);
+    const double co = std::cos(angle), si = std::sin(angle);
+    const Vec3 x = ocs.toWcs(co, si, 0), y = ocs.toWcs(-si, co, 0), z = ocs.az;
+    const Vec3 place = ocs.toWcs(at.x, at.y, at.z);
+    const Vec3 columns[4] = {mul(x, scale.x), mul(y, scale.y), mul(z, scale.z), place};
+    for (int k = 0; k < 4; ++k) {
+        insert.place.m[0][k] = columns[k].x;
+        insert.place.m[1][k] = columns[k].y;
+        insert.place.m[2][k] = columns[k].z;
+    }
+    insert.column = mul(x, columnStep);
+    insert.row = mul(y, rowStep);
+    into_->inserts.push_back(std::move(insert));
+}
+
+Block *Reader::blockOf(const Insert &insert)
+{
+    const auto it = blocks_.find(insert.name.toLower());
+    return it == blocks_.end() ? nullptr : &it.value();
+}
+
+// The blocks that are placed, however deep, each once. The others - arrow
+// heads, the pictures of dimensions - are never looked at.
+void Reader::readUsedBlocks()
+{
+    std::vector<Block *> todo;
+    auto use = [&](const Content &content) {
+        for (const Insert &insert : content.inserts) {
+            Block *block = blockOf(insert);
+            if (block && !block->read && !block->external) {
+                block->read = true;
+                todo.push_back(block);
+            }
+        }
+    };
+    use(model_);
+    inBlock_ = true;
+    while (!todo.empty() && error_.isEmpty()) {
+        Block *block = todo.back();
+        todo.pop_back();
+        into_ = &block->content;
+        readEntities(block->begin, block->end);
+        use(block->content);
+    }
+    into_ = &model_;
+    inBlock_ = false;
+}
+
+// The box around points, in double: file coordinates can lie far from zero
+struct Box
+{
+    Vec3 lo{std::numeric_limits<double>::infinity(), std::numeric_limits<double>::infinity(),
+            std::numeric_limits<double>::infinity()};
+    Vec3 hi{-std::numeric_limits<double>::infinity(), -std::numeric_limits<double>::infinity(),
+            -std::numeric_limits<double>::infinity()};
+
+    bool empty() const { return !(lo.x <= hi.x); }
+    void grow(const Vec3 &p)
+    {
+        lo = {std::min(lo.x, p.x), std::min(lo.y, p.y), std::min(lo.z, p.z)};
+        hi = {std::max(hi.x, p.x), std::max(hi.y, p.y), std::max(hi.z, p.z)};
+    }
+    void grow(const std::vector<double> &v)
+    {
+        for (size_t i = 0; i + 2 < v.size(); i += 3)
+            grow(Vec3{v[i], v[i + 1], v[i + 2]});
+    }
+    void grow(const std::vector<float> &v, const Affine &at)
+    {
+        for (size_t i = 0; i + 2 < v.size(); i += 3)
+            grow(at.map({v[i], v[i + 1], v[i + 2]}));
+    }
+    // Halved first: the sum of two coordinates near the limit of a double
+    // overflows
+    Vec3 middle() const
+    {
+        return empty() ? Vec3{}
+                       : Vec3{lo.x / 2 + hi.x / 2, lo.y / 2 + hi.y / 2, lo.z / 2 + hi.z / 2};
+    }
+};
+
+std::vector<float> relativeTo(const Vec3 &o, const std::vector<double> &v, bool mirrored)
+{
+    std::vector<float> out(v.size());
+    for (size_t i = 0; i + 2 < v.size(); i += 3) {
+        out[i] = mirrored ? -float(v[i] - o.x) : float(v[i] - o.x);
+        out[i + 1] = float(v[i + 1] - o.y);
+        out[i + 2] = float(v[i + 2] - o.z);
+    }
+    return out;
+}
+
+Mesh keptMesh(const RawMesh &raw, const Vec3 &middle, bool mirrored)
+{
+    Mesh mesh;
+    static_cast<Shape &>(mesh) = raw.shape;
+    mesh.positions = relativeTo(middle, raw.positions, mirrored);
+    mesh.indices = raw.indices;
+    if (mirrored)
+        for (size_t i = 0; i + 2 < mesh.indices.size(); i += 3)
+            std::swap(mesh.indices[i + 1], mesh.indices[i + 2]);
+    return mesh;
+}
+
+Polyline keptPolyline(const RawPolyline &raw, const Vec3 &middle, bool mirrored)
+{
+    Polyline pl;
+    static_cast<Shape &>(pl) = raw.shape;
+    pl.points = relativeTo(middle, raw.points, mirrored);
+    pl.closed = raw.closed;
+    return pl;
+}
+
+// The shapes of a block into the drawing, when it is first placed this way
+// round
+void Reader::keepShapes(Block &block, bool mirrored)
+{
+    int &meshes = mirrored ? block.mirroredMeshes : block.meshes;
+    int &polylines = mirrored ? block.mirroredPolylines : block.polylines;
+    if (meshes >= 0)
+        return;
+    if (block.meshes < 0 && block.mirroredMeshes < 0) {
+        Box box;
+        for (const RawMesh &m : block.content.meshes)
+            box.grow(m.positions);
+        for (const RawPolyline &p : block.content.polylines)
+            box.grow(p.points);
+        block.middle = box.middle();
+        for (auto it = block.content.unread.cbegin(); it != block.content.unread.cend(); ++it)
+            d_.unknownEntities[it.key()] += it.value();
+    }
+    meshes = int(d_.meshes.size());
+    polylines = int(d_.polylines.size());
+    for (const RawMesh &m : block.content.meshes)
+        d_.meshes.push_back(keptMesh(m, block.middle, mirrored));
+    for (const RawPolyline &p : block.content.polylines)
+        d_.polylines.push_back(keptPolyline(p, block.middle, mirrored));
+}
+
+void Reader::placeContent(const Content &content, const Block *block, const Place &at, int depth)
+{
+    const bool mirrored = block && at.world.determinant() < 0;
+    const int firstMesh = !block ? 0 : mirrored ? block->mirroredMeshes : block->meshes;
+    const int firstPolyline = !block ? 0 : mirrored ? block->mirroredPolylines : block->polylines;
+    auto placed = [&](const Shape &s) {
+        Placed p;
+        p.part = at.part;
+        p.layer = block && s.layer == 0 ? at.layer : s.layer;
+        p.color = s.colorFromLayer ? d_.layers[size_t(p.layer)].color
+                  : s.colorFromBlock ? at.color : s.color;
+        if (at.frozen >= 0)
+            p.layer = at.frozen;
+        return p;
+    };
+    for (size_t i = 0; i < content.meshes.size(); ++i) {
+        const RawMesh &m = content.meshes[i];
+        Placed p = placed(m.shape);
+        if (!block && m.isPart) {
+            Part part;
+            part.name = part.entityType = m.shape.entityType;
+            part.handle = m.handle;
+            part.layer = p.layer;
+            part.color = p.color;
+            part.missing = m.missing;
+            p.part = int(d_.parts.size());
+            d_.parts.push_back(std::move(part));
+        }
+        if (m.indices.empty())
+            continue;
+        p.mesh = firstMesh + int(i);
+        triangles_ += qint64(m.indices.size() / 3);
+        d_.placed.push_back(p);
+    }
+    for (size_t i = 0; i < content.polylines.size(); ++i) {
+        Placed p = placed(content.polylines[i].shape);
+        p.polyline = firstPolyline + int(i);
+        d_.placed.push_back(p);
+    }
+    if (triangles_ > opt_.maxTriangles)
+        fail(QStringLiteral("the file is too large: more than %1 triangles")
+                 .arg(opt_.maxTriangles));
+    for (const Insert &insert : content.inserts) {
+        if (!error_.isEmpty())
+            return;
+        placeInsert(insert, at, depth + 1);
+    }
+}
+
+void Reader::placeInsert(const Insert &insert, const Place &at, int depth)
+{
+    Block *block = blockOf(insert);
+    Part part;
+    part.entityType = insert.shape.entityType;
+    part.name = originals_.value(insert.name.toLower(), insert.name);
+    part.handle = insert.handle;
+    part.parent = at.part;
+    part.attributes = insert.attributes;
+    Place inside;
+    inside.layer = depth > 1 && insert.shape.layer == 0 ? at.layer : insert.shape.layer;
+    const Layer &layer = d_.layers[size_t(inside.layer)];
+    inside.color = insert.shape.colorFromLayer ? layer.color
+                   : insert.shape.colorFromBlock ? at.color : insert.shape.color;
+    inside.frozen = at.frozen >= 0 ? at.frozen : layer.frozen ? inside.layer : -1;
+    part.layer = inside.layer;
+    part.color = inside.color;
+
+    const bool external = block && block->external;
+    const bool recursive = block && block->placing;
+    const double size = (at.world * insert.place).determinant();
+    const bool flat = !(std::abs(size) > 0) || !std::isfinite(size);
+    if (!block) {
+        // Counted like a type that is not read: nothing of it can be
+        d_.unknownEntities[insert.shape.entityType] += 1;
+        part.missing[QStringLiteral("blocks the file does not hold")] = 1;
+    } else if (external) {
+        ++external_;
+        part.missing[QStringLiteral("content in another file")] = 1;
+    } else if (recursive) {
+        ++recursive_;
+        part.missing[QStringLiteral("blocks that contain themselves")] = 1;
+    } else if (flat) {
+        ++flatInserts_;
+        part.missing[QStringLiteral("blocks with a size of 0")] = 1;
+    } else {
+        if (depth > opt_.maxDepth) {
+            fail(QStringLiteral("blocks lie more than %1 deep in each other").arg(opt_.maxDepth));
+            return;
+        }
+        part.missing = block->content.unread;
+        for (auto it = block->content.missing.cbegin(); it != block->content.missing.cend(); ++it)
+            part.missing[it.key()] += it.value();
+    }
+    const bool empty = !block || external || recursive || flat;
+    const bool mirrored = size < 0;
+    if (!empty) {
+        keepShapes(*block, mirrored);
+        block->placing = true;
+    }
+    for (int row = 0; row < insert.rows && error_.isEmpty(); ++row) {
+        for (int column = 0; column < insert.columns && error_.isEmpty(); ++column) {
+            if (int(d_.parts.size()) >= opt_.maxParts) {
+                fail(QStringLiteral("the file is too large: more than %1 parts")
+                         .arg(opt_.maxParts));
+                break;
+            }
+            if ((d_.parts.size() & 0xfff) == 0 && !goOn(0.9))
+                break;
+            Affine own = insert.place;
+            const Vec3 off = add(mul(insert.column, column), mul(insert.row, row));
+            own.m[0][3] += off.x;
+            own.m[1][3] += off.y;
+            own.m[2][3] += off.z;
+            own = at.world * own;
+            part.position = own.map({});
+            inside.part = int(d_.parts.size());
+            if (empty) {
+                d_.parts.push_back(part);
+                continue;
+            }
+            Affine base;
+            base.m[0][3] = -block->base.x;
+            base.m[1][3] = -block->base.y;
+            base.m[2][3] = -block->base.z;
+            inside.world = own * base;
+            Affine middle;
+            middle.m[0][3] = block->middle.x;
+            middle.m[1][3] = block->middle.y;
+            middle.m[2][3] = block->middle.z;
+            if (mirrored)
+                middle.m[0][0] = -1;
+            part.place = inside.world * middle;
+            d_.parts.push_back(part);
+            placeContent(block->content, block, inside, depth);
+        }
+    }
+    if (!empty)
+        block->placing = false;
+}
+
+void Reader::placeAll()
+{
+    // Model space first, so the shapes of a file without blocks are those
+    // of its entities, one after the other. They get their place in finish():
+    // what they are relative to is the middle of everything.
+    d_.meshes.resize(model_.meshes.size());
+    d_.polylines.resize(model_.polylines.size());
+    for (auto it = model_.unread.cbegin(); it != model_.unread.cend(); ++it)
+        d_.unknownEntities[it.key()] += it.value();
+    Place world;
+    world.color = aciColor(7);
+    placeContent(model_, nullptr, world, 0);
+}
+
 void Reader::finish()
 {
-    // Extents of everything read, and the origin every position is made
+    // Extents of everything placed, and the origin every position is made
     // relative to before it becomes a 32-bit float
-    const double inf = std::numeric_limits<double>::infinity();
-    Vec3 lo{inf, inf, inf}, hi{-inf, -inf, -inf};
-    auto grow = [&](const std::vector<double> &v) {
-        for (size_t i = 0; i + 2 < v.size(); i += 3) {
-            lo.x = std::min(lo.x, v[i]);     hi.x = std::max(hi.x, v[i]);
-            lo.y = std::min(lo.y, v[i + 1]); hi.y = std::max(hi.y, v[i + 1]);
-            lo.z = std::min(lo.z, v[i + 2]); hi.z = std::max(hi.z, v[i + 2]);
+    std::vector<Box> boxes(d_.parts.size());
+    Box all;
+    for (const Placed &p : d_.placed) {
+        Box loose;
+        Box &box = p.part < 0 ? loose : boxes[size_t(p.part)];
+        const bool raw = p.part < 0
+                         || d_.parts[size_t(p.part)].entityType != QLatin1String("INSERT");
+        if (raw) {
+            box.grow(p.mesh >= 0 ? model_.meshes[size_t(p.mesh)].positions
+                                 : model_.polylines[size_t(p.polyline)].points);
+        } else {
+            const Affine &at = d_.parts[size_t(p.part)].place;
+            box.grow(p.mesh >= 0 ? d_.meshes[size_t(p.mesh)].positions
+                                 : d_.polylines[size_t(p.polyline)].points, at);
         }
-    };
-    for (const auto &m : meshes_) grow(m.positions);
-    for (const auto &p : polylines_) grow(p.points);
-    d_.hasExtents = lo.x <= hi.x;
+        if (!loose.empty()) {
+            all.grow(loose.lo);
+            all.grow(loose.hi);
+        }
+    }
+    // A part comes after the one it lies in
+    for (size_t i = boxes.size(); i-- > 0;) {
+        if (boxes[i].empty())
+            continue;
+        Part &part = d_.parts[i];
+        part.hasExtents = true;
+        part.extentsMin = boxes[i].lo;
+        part.extentsMax = boxes[i].hi;
+        Box &outer = part.parent < 0 ? all : boxes[size_t(part.parent)];
+        outer.grow(boxes[i].lo);
+        outer.grow(boxes[i].hi);
+        if (part.entityType != QLatin1String("INSERT"))
+            part.position = boxes[i].middle();
+    }
+    d_.hasExtents = !all.empty();
     if (d_.hasExtents) {
-        d_.extentsMin = lo;
-        d_.extentsMax = hi;
-        // Halved first: the sum of two coordinates near the limit of a
-        // double overflows
-        d_.origin = {lo.x / 2 + hi.x / 2, lo.y / 2 + hi.y / 2, lo.z / 2 + hi.z / 2};
+        d_.extentsMin = all.lo;
+        d_.extentsMax = all.hi;
+        d_.origin = all.middle();
     }
-    const Vec3 o = d_.origin;
-    auto relative = [&](const std::vector<double> &v) {
-        std::vector<float> out(v.size());
-        for (size_t i = 0; i + 2 < v.size(); i += 3) {
-            out[i] = float(v[i] - o.x);
-            out[i + 1] = float(v[i + 1] - o.y);
-            out[i + 2] = float(v[i + 2] - o.z);
-        }
-        return out;
-    };
-    d_.meshes.reserve(meshes_.size());
-    for (auto &m : meshes_) {
-        Mesh mesh;
-        static_cast<Shape &>(mesh) = m.shape;
-        mesh.positions = relative(m.positions);
-        mesh.indices = std::move(m.indices);
-        d_.meshes.push_back(std::move(mesh));
-    }
-    d_.polylines.reserve(polylines_.size());
-    for (auto &p : polylines_) {
-        Polyline pl;
-        static_cast<Shape &>(pl) = p.shape;
-        pl.points = relative(p.points);
-        pl.closed = p.closed;
-        d_.polylines.push_back(std::move(pl));
+    for (size_t i = 0; i < model_.meshes.size(); ++i)
+        d_.meshes[i] = keptMesh(model_.meshes[i], d_.origin, false);
+    for (size_t i = 0; i < model_.polylines.size(); ++i)
+        d_.polylines[i] = keptPolyline(model_.polylines[i], d_.origin, false);
+    for (Part &part : d_.parts) {
+        if (part.entityType != QLatin1String("INSERT"))
+            continue;
+        part.place.m[0][3] -= d_.origin.x;
+        part.place.m[1][3] -= d_.origin.y;
+        part.place.m[2][3] -= d_.origin.z;
     }
 
     auto note = [&](int count, const char *what) {
@@ -1128,6 +1798,13 @@ void Reader::finish()
     note(byBlock_, "entities coloured BYBLOCK outside a block, given colour 7");
     note(malformed_, "malformed entities or faces, not read");
     note(degenerateFaces_, "faces with fewer than three corners, not read");
+    note(external_, "blocks placed whose content is in another file, not read");
+    note(recursive_, "blocks that contain themselves, not read inside themselves");
+    note(flatInserts_, "blocks placed with a size of 0 in one direction, not read");
+    note(d_.bodiesWithoutShape, "solid bodies the file holds without their shape");
+    note(textBodies_, "solid bodies stored as text, not read; save as DXF 2013 or later");
+    for (auto it = bodyMissing_.cbegin(); it != bodyMissing_.cend(); ++it)
+        d_.warnings << QStringLiteral("%1, not read: %2").arg(it.key()).arg(it.value());
     note(fannedFaces_, "faces with more than 64 corners, cut as a fan from their first corner");
 }
 
@@ -1141,9 +1818,14 @@ ReadResult readDxf(const QByteArray &content, const ReadOptions &options)
 ReadResult readDxfFile(const QString &path, const ReadOptions &options)
 {
     QFile f(path);
+    ReadResult r;
     if (!f.open(QIODevice::ReadOnly)) {
-        ReadResult r;
         r.error = QStringLiteral("cannot open %1: %2").arg(path, f.errorString());
+        return r;
+    }
+    if (f.size() > options.maxBytes) {
+        r.error = QStringLiteral("the file is too large: %1 MB, and at most %2 MB are read")
+                      .arg(f.size() >> 20).arg(options.maxBytes >> 20);
         return r;
     }
     return readDxf(f.readAll(), options);
