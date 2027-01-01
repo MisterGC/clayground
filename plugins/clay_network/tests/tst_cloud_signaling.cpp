@@ -836,6 +836,59 @@ private slots:
         QCOMPARE(lost.count(), 0);
     }
 
+    // The public PeerJS server passes a message on only under the connection id
+    // of an offer between the two. The host's candidates had another one, so a
+    // joiner never got any (#869). On one computer they connect all the same,
+    // as the host tries the joiner's; so what passes is counted.
+    void whatTheHostSaysBelongsToTheOffer()
+    {
+        // Before the server, whose threads use them until it is gone
+        std::mutex mutex;
+        QStringList offers;
+        int answers = 0, hostsCandidates = 0, joinersCandidates = 0;
+        QStringList strays;
+        QString code;
+        FakePeerJSServer server(FakePeerJSServer::Options{});
+        server.passes = [&](const QJsonObject &message) {
+            std::lock_guard<std::mutex> lock(mutex);
+            const QString type = message["type"].toString();
+            const QString id = message["payload"].toObject()["connectionId"].toString();
+            if (type == "OFFER") {
+                offers << id;
+                return true;
+            }
+            if (!offers.contains(id)) {
+                strays << type + " under " + id;
+                return false;
+            }
+            const bool fromHost = message["src"].toString() == code;
+            if (type == "ANSWER")
+                ++answers;
+            else if (type == "CANDIDATE")
+                ++(fromHost ? hostsCandidates : joinersCandidates);
+            return true;
+        };
+        ClayNetwork host;
+        host.setSignalingUrl(server.url());
+        QSignalSpy created(&host, &ClayNetwork::roomCreated);
+        host.createRoom();
+        QVERIFY(created.wait(10000));
+        {
+            std::lock_guard<std::mutex> lock(mutex);
+            code = host.networkId();
+        }
+        ClayNetwork joiner;
+        joiner.setSignalingUrl(server.url());
+        joiner.joinRoom(code);
+        QTRY_VERIFY_WITH_TIMEOUT(joiner.connected(), 20000);
+
+        std::lock_guard<std::mutex> lock(mutex);
+        QCOMPARE(strays, QStringList());
+        QCOMPARE(answers, 1);
+        QVERIFY(hostsCandidates > 0);
+        QVERIFY(joinersCandidates > 0);
+    }
+
     // A host under a code of the app's choice (#796), and how the connection
     // to it goes
     void aHostIsFoundUnderItsOwnCode()
