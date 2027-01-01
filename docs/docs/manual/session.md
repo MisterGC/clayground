@@ -183,6 +183,11 @@ the same Wi-Fi. To talk to each other, call each other on the phone.
 Not every pair of networks lets two devices connect directly. When it does not work, both of you
 read so. Then one of you takes another network, or you name [a relay server](#a-relay-server).
 
+While it is tried, your friend reads what goes on and for how many seconds. *Stop* leads back to the
+code, which is still there. After 30 seconds without a connection it ends by itself and says why;
+*Find it* tries again. On the same Wi-Fi it is the same. A connection that is lost later, in the
+scene, is [brought back](#when-a-connection-drops) without an end.
+
 Once you are connected, the line under the scene says which way it goes, for you behind each name and
 for your friend behind yours: *direct* or *through the relay*.
 
