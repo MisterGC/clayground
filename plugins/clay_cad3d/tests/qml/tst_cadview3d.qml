@@ -2,7 +2,7 @@
 //
 // CadView3D from QML on tests/data/scene.dxf (#664): the scale that follows
 // the file's unit, the up axis, where the file stands, the layers and their
-// switches, what is drawn per layer, and framing a camera. Runs on the
+// switches, what is drawn, which part a ray meets, and framing a camera. Runs on the
 // minimal platform: nothing is drawn, the scene graph is checked.
 //
 // scene.dxf is in millimetres with Z up; its extents are x -430..550,
@@ -128,40 +128,56 @@ Item {
             compare(l[1].color, "#ff0000")
         }
 
+        // The triangles that are drawn: 12 of Housing, 60 of Tower, 4 of Roof and
+        // 12 of Cover
+        function drawn(v) { return v._drawn.shownTriangles }
+
         function test_switchingALayer() {
-            const node = named(world, "cadLayer:Housing").find(n => n.parent.parent === view
-                                                                   || isIn(n, view))
-            verify(node)
-            verify(node.visible)
+            compare(drawn(view), 76)
             view.setLayerVisible("Housing", false)
             verify(!view.layerVisible("Housing"))
             verify(!view.layers.find(x => x.name === "Housing").visible)
-            verify(!node.visible)
+            compare(drawn(view), 64)
 
             // The choice holds when the file is read again.
             scene.reload()
-            const again = named(world, "cadLayer:Housing").find(n => isIn(n, view))
-            verify(!again.visible)
+            compare(drawn(view), 64)
             view.setLayerVisible("Housing", true)
-            verify(again.visible)
+            compare(drawn(view), 76)
 
             view.setLayerVisible("Cover", true)
-            verify(named(world, "cadLayer:Cover").find(n => isIn(n, view)).visible)
+            compare(drawn(view), 88)
             view.setLayerVisible("Cover", false)
+
+            compare(view._lineBatch.count, 2)
+            view.setLayerVisible("Outline", false)
+            compare(view._lineBatch.count, 0)
+            verify(!view._lineBatch.visible)
+            view.setLayerVisible("Outline", true)
+            compare(view._lineBatch.count, 2)
+
+            // Nothing left to draw is no draw call
+            for (const l of ["Housing", "Tower", "Roof"])
+                view.setLayerVisible(l, false)
+            compare(drawn(view), 0)
+            compare(view._drawn.pieces.map(p => p.visible), [false])
+            for (const l of ["Housing", "Tower", "Roof"])
+                view.setLayerVisible(l, true)
+            compare(view._drawn.pieces.map(p => p.visible), [true])
         }
 
         function test_anotherFileSwitchesItsOwnLayers() {
             // The file's own on/off flag counts until a choice is made, and
             // follows the file the view is given.
             const shown = name => swapping.layers.find(x => x.name === name).visible
-            const node = name => named(world, "cadLayer:" + name).find(n => isIn(n, swapping))
             verify(!shown("Cover"))
             swapping.file = coverOn
             verify(shown("Cover"), "the second file switches Cover on, nothing was chosen")
             verify(swapping.layerVisible("Cover"))
-            verify(node("Cover").visible)
+            compare(drawn(swapping), 88)
             swapping.file = scene
             verify(!shown("Cover"))
+            compare(drawn(swapping), 76)
 
             // A choice wins over the file's flag, in both directions, and
             // holds when another file is given.
@@ -169,14 +185,14 @@ Item {
             swapping.setLayerVisible("Cover", true)
             swapping.file = coverOn
             verify(!shown("Housing"))
-            verify(!node("Housing").visible)
+            compare(drawn(swapping), 76)
             swapping.file = scene
             verify(shown("Cover"), "Cover was chosen on")
-            verify(node("Cover").visible)
+            compare(drawn(swapping), 76)
         }
 
         function test_lineWidthAfterARead() {
-            const outline = named(world, "cadLines:Outline").find(n => isIn(n, view))
+            const outline = view._lineBatch
             // The line table sits on the batch's inner Model.
             let table = null
             for (let i = 0; i < outline.children.length; ++i)
@@ -191,55 +207,165 @@ Item {
             compare(widths(), [1.5, 1.5])
         }
 
-        function isIn(node, ancestor) {
-            for (let n = node; n; n = n.parent)
-                if (n === ancestor)
-                    return true
-            return false
-        }
-
-        function test_oneObjectPerLayerAndKind() {
-            // A mesh Model where a layer has triangles, a LineBatch3D where it
-            // has line work, and nothing drawn for the other kind.
-            const meshes = ["0", "Housing", "Tower", "Roof", "Outline", "Cover"].map(
-                n => named(world, "cadMesh:" + n).filter(m => isIn(m, view)))
-            const lines = ["0", "Housing", "Tower", "Roof", "Outline", "Cover"].map(
-                n => named(world, "cadLines:" + n).filter(m => isIn(m, view)))
-            compare(meshes.map(m => m.length), [1, 1, 1, 1, 1, 1])
-            compare(lines.map(m => m.length), [1, 1, 1, 1, 1, 1])
-            compare(meshes.map(m => m[0].visible), [false, true, true, true, false, true])
-            compare(lines.map(m => m[0].visible), [false, false, false, false, true, false])
-            compare(meshes[2][0].geometry.triangleCount, 60)
-            compare(lines[4][0].count, 2)
+        function test_oneModelForASmallFile() {
+            compare(view._drawn.pieces.length, 1)
+            const pieces = view._drawn.pieces
+            compare(pieces[0].instancing, null)
+            // An empty one draws nothing and has nothing to draw with
+            compare(empty._drawn.pieces.length, 0)
+            compare(empty._lineBatch.count, 0)
         }
 
         function test_readyAfterEveryRead() {
-            // A file read again is drawn from what was read: the layers are
-            // built anew, not kept from before.
-            const before = named(world, "cadMesh:Tower").find(n => isIn(n, view))
+            // A file read again is drawn from what was read, not kept from before
+            const before = view._drawn.pieces[0]
             readySpy.clear()
             scene.reload()
             readySpy.wait(1000)
             compare(readySpy.count, 1)
-            const after = named(world, "cadMesh:Tower").find(n => isIn(n, view))
-            verify(after && after !== before)
-            compare(after.geometry.triangleCount, 60)
+            verify(view._drawn.pieces[0] !== before)
+            compare(drawn(view), 76)
         }
 
-        function test_blocksAndBodiesInLargeLayers() {
+        // Straight down on something in the file, from above
+        function down(v, x, y, length) {
+            return v.castRay(Qt.vector3d(x, 5, -y), Qt.vector3d(0, -1, 0), length || 100)
+        }
+
+        function test_aRayMeetsAPart() {
+            view.frame(cam)
+            const tower = view.layers.length > 0 && scene.parts().find(p => p.layer === "Tower")
+            verify(tower)
+            const at = Qt.vector3d(tower.center.x, tower.center.y, 0).times(0.001)
+            const met = down(view, at.x, at.y)
+            verify(met.hit)
+            compare(met.part.index, tower.index)
+            compare(met.part.name, "MESH")
+            compare(met.part.within, [])
+            compare(met.layer, "Tower")
+            verify(met.object, "the model it is drawn with")
+            verify(fuzzy(met.normal.y, 1, 1e-3), String(met.normal))
+            verify(fuzzy(met.position.y + met.distance, 5), met.position + " " + met.distance)
+            // Not as far as that
+            verify(!down(view, at.x, at.y, 1).hit)
+            verify(!down(view, 5, 5).hit)
+            // A layer that is not shown is gone through
+            view.setLayerVisible("Tower", false)
+            const under = down(view, at.x, at.y)
+            verify(!under.hit || under.layer !== "Tower")
+            view.setLayerVisible("Tower", true)
+            // Where the view stands, turned and scaled
+            view.position = Qt.vector3d(10, 1, 0)
+            view.eulerRotation.y = 90
+            view.scale = Qt.vector3d(2, 2, 2)
+            const moved = view.castRay(Qt.vector3d(10 - 2 * at.y, 9, -2 * at.x), Qt.vector3d(0, -1, 0), 100)
+            view.position = Qt.vector3d(0, 0, 0)
+            view.eulerRotation.y = 0
+            view.scale = Qt.vector3d(1, 1, 1)
+            verify(moved.hit)
+            compare(moved.part.index, tower.index)
+            verify(fuzzy(moved.position.y, 1 + 2 * met.position.y, 1e-3), String(moved.position))
+            verify(!empty.castRay(Qt.vector3d(0, 5, 0), Qt.vector3d(0, -1, 0), 100).hit)
+        }
+
+        function test_theHubAsksTheNearest() {
+            const all = SceneHub.castRay(world, Qt.vector3d(0, 5000, 0), Qt.vector3d(0, -1, 0), 1e6)
+            verify(all.hit)
+            // The one that is a thousand times as large is met first
+            verify(all.position.y > 100, String(all.position))
+            verify(SceneHub.castRay(view, Qt.vector3d(0, 5000, 0), Qt.vector3d(0, -1, 0), 1e6).position.y < 1)
+            view.visible = false
+            compare(SceneHub.castRay(view, Qt.vector3d(0, 5000, 0), Qt.vector3d(0, -1, 0), 1e6).hit, undefined)
+            view.visible = true
+            compare(SceneHub.castRay(cam, Qt.vector3d(0, 5000, 0), Qt.vector3d(0, -1, 0), 1e6).hit, undefined)
+        }
+
+        function test_partsInsideEachOther() {
             tryCompare(plant, "status", CadFile.Ready, 20000)
-            const wanted = plant.layers.map(l => l.triangles)
-            verify(Math.max(...wanted) > 20000, "a layer of more than 20,000: " + wanted)
             plantSpy.clear()
             plantView.file = plant
-            const meshes = plant.layers.map(l => named(world, "cadMesh:" + l.name)
-                                                 .find(n => isIn(n, plantView)).geometry)
-            verify(meshes.some(m => m.building), "the largest are built in the background")
+            tryCompare(plantSpy, "count", 1, 20000)
+            // A handwheel is in a valve, and that in a bay. What is met from
+            // above there is the wheel or what is over it.
+            const wheel = plantView.findNamed("Handwheel", Qt.vector3d(0, 0, 0))
+            verify(wheel.hit)
+            compare(wheel.part.within.length, 2)
+            verify(wheel.part.within[0].startsWith("Valve DN"), wheel.part.within.join())
+            verify(wheel.part.within[1].startsWith("Bay "), wheel.part.within.join())
+            verify(!plantView.findNamed("handwheel?", Qt.vector3d(0, 0, 0)).hit)
+            const tank = plantView.findNamed("Tank", Qt.vector3d(0, 20, 0))
+            const met = plantView.castRay(tank.middle.plus(Qt.vector3d(0, 20, 0)), Qt.vector3d(0, -1, 0), 100)
+            compare(met.part.name, "Tank")
+            verify(/^T-10[01]$/.test(met.part.attributes.TAG), JSON.stringify(met.part.attributes))
+            compare(SceneHub.findNamed(world, "Tank", Qt.vector3d(0, 20, 0)).part.index, tank.part.index)
+            // Through the top of the tank's layer
+            plantView.setLayerVisible("Tanks", false)
+            verify(!plantView.findNamed("Tank", Qt.vector3d(0, 20, 0)).hit)
+            plantView.setLayerVisible("Tanks", true)
+            plantView.file = missing
+        }
+
+        // What a headset does not see is not drawn (the tangents are of half of
+        // what it sees)
+        function test_whatIsBehindIsLeftOut() {
+            tryCompare(plant, "status", CadFile.Ready, 20000)
+            plantView.cellTriangles = 2000
+            plantSpy.clear()
+            plantView.file = plant
+            tryCompare(plantSpy, "count", 1, 20000)
+            const pieces = plantView._drawn.pieces
+            verify(pieces.length > 20 && pieces.length <= 64, String(pieces.length))
+            const seen = () => pieces.filter(p => p.visible).length
+            compare(seen(), pieces.length)
+            const up = Qt.vector3d(0, 0, 1)
+            // From the middle one way and the other way: nothing is in both, but
+            // what is beside the eye, and together it is less than all
+            const look = x => plantView._drawn.lookFrom(Qt.vector3d(0, 0, 0), Qt.vector3d(x, 0, 0), up, 1, 1)
+            look(1)
+            const ahead = pieces.map(p => p.visible)
+            look(-1)
+            const behind = pieces.map(p => p.visible)
+            verify(ahead.filter(v => v).length > 3 && behind.filter(v => v).length > 3)
+            verify(ahead.filter((v, i) => v && behind[i]).length < pieces.length / 4)
+            // From outside all of it, and away from it
+            plantView._drawn.lookFrom(Qt.vector3d(-40000, 0, 0), Qt.vector3d(1, 0, 0), up, 1, 1)
+            compare(seen(), pieces.length)
+            plantView._drawn.lookFrom(Qt.vector3d(-40000, 0, 0), Qt.vector3d(-1, 0, 0), up, 1, 1)
+            compare(seen(), 0)
+            plantView._drawn.lookFromAnywhere()
+            compare(seen(), pieces.length)
+
+            // By itself, once somebody looks through a headset in this scene
+            const head = headComponent.createObject(world, { x: 100 })
+            SceneHub.headset = head
+            head.eulerRotation.y = -90      // along x, away from the plant
+            tryVerify(() => seen() === 0)
+            head.eulerRotation.y = 90
+            tryVerify(() => seen() === pieces.length)
+            head.eulerRotation.y = -90
+            tryVerify(() => seen() === 0)
+            SceneHub.headset = null
+            tryVerify(() => seen() === pieces.length)
+            head.destroy()
+            plantView.cellTriangles = 20000
+            plantView.file = missing
+        }
+
+        Component { id: headComponent; Node {} }
+
+        function test_blocksAndBodiesInALargeFile() {
+            tryCompare(plant, "status", CadFile.Ready, 20000)
+            verify(plant.triangleCount > 20000, "more than 20,000 triangles: " + plant.triangleCount)
+            plantSpy.clear()
+            plantView.file = plant
+            verify(plantView._drawn.building, "it is built in the background")
             compare(plantSpy.count, 0)
             tryCompare(plantSpy, "count", 1, 20000)
-            // Every mesh is there when ready() comes
-            compare(meshes.map(m => m.building), wanted.map(() => false))
-            compare(meshes.map(m => m.triangleCount), wanted)
+            // Everything is there when ready() comes
+            verify(!plantView._drawn.building)
+            compare(drawn(plantView), plant.triangleCount)
+            verify(plantView._drawn.pieces.length > 1)
+            compare(plantView._lineBatch.count, plant.polylineCount)
             wait(50)
             compare(plantSpy.count, 1)
             // Two bays of 9 by 7 m; what sticks out of them stays within a metre

@@ -189,6 +189,8 @@ XrScene {
 | `hit` | it meets something |
 | `position`, `normal` | the place in the scene, and the way the surface faces there |
 | `object`, `item` | the model or the Qt Quick item it meets |
+| `part` | The part of a CAD file it meets, with its `name`, `layer` and `attributes`, or null |
+| `showsNames` | Whether that name is written beside the dot, `true` by default |
 
 - It starts switched off and is not stored. `laser.on: true` starts with it.
 - An app that uses the grip itself sets `laser.button: "none"` and calls

@@ -689,6 +689,10 @@ Three helper types measure real cost from QML:
   optional `extended: true`) showing fps and frame time — drop it into any scene
   while tuning. It automatically appends any `PerfRegistry` section averages and
   counter rates beneath the render stats.
+- **SceneHub**: where a thing that draws many parts with few models answers
+  which of them a ray meets, so that the laser pointer, notes and the agent find
+  it. `CadView3D` does; a Node with a `castRay()` of its own can join with
+  `SceneHub.add()`.
 - **PerfRegistry**: an app-wide singleton for timing named code sections and
   counting events, independent of the renderer. Wrap a block with
   `PerfRegistry.begin("name")` / `PerfRegistry.end("name")` for a rolling-average

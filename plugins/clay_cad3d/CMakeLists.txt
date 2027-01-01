@@ -15,8 +15,12 @@ include(clayplugin)
 clay_plugin(Cad3d
     VERSION 1.0
     SOURCES
+        cadbuild.cpp
+        cadbuild.h
         cadmeshgeometry.cpp
         cadmeshgeometry.h
+        cadpieces.cpp
+        cadpieces.h
         cadscene.cpp
         cadscene.h
         cadwriter.cpp

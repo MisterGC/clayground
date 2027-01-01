@@ -523,7 +523,8 @@ The files in the sandbox's folder and below, and the
 [notes left in this scene](#who-keeps-the-notes). Of the files:
 
 - no hidden file or folder, and nothing git ignores there;
-- no built library, and no link that leads out of the folder.
+- no built library, and no link that leads out of the folder;
+- [no CAD file](#cad-files).
 
 A file you add later goes with the next save, and the line names it as new. The
 folder has to be in a git checkout (`git init` in it is enough), with up to 500
@@ -531,6 +532,39 @@ files and 50 MB. If it is not, the line says why nothing is shared.
 
 A sandbox that imports from outside its folder, such as a lab with `../kits`, does
 not load at your friend's. The line names such an import.
+
+### CAD files
+
+A CAD file stays with you: no `.dxf`, no `.dwg`, and nothing else that looks like one
+or that a `CadFile` of the scene reads, whatever it is called. Nor does a copy that a
+converter made. Your friend's scene shows the model all the same, from a file that is
+ready to draw, and converts nothing.
+
+**What they do receive** is all that the scene shows and can ask for:
+
+- the shapes of the parts, as triangles and lines, and where each stands;
+- the names of the parts, layers and blocks, and the attributes of the parts, such as
+  a tag;
+- the sizes, the unit, and what was not read.
+
+They do not receive the exact solid bodies, the texts, dimensions and hatches that
+Clayground does not read, or the name and place of a file that is not in the scene's
+code. Somebody who knows how can take the shapes and names out of it, so share a model
+only with people who may see it.
+
+It goes for every CAD file the scene has opened, also one from outside the folder or
+one that git ignores: whoever shares a scene shows what is in it. A CAD file in the
+folder that the scene has not opened goes ready to draw as well, unless git ignores
+it, as the scene may open it later.
+
+- **While a large file is being read** for the first time, your friend sees the scene
+  without it. It follows by itself.
+- **When a model is too large** for the 50 MB of a session, the rest of the scene is
+  shared without it. The line under your scene says so, and so does your friend's:
+  *plant.dxf is not in this session: it has 72 MB ready to draw, and a session sends
+  at most 50 MB in all*. In a headset a board says it for some seconds. 1.5 million
+  triangles that are all different take about 8.5 MB. A larger `tolerance` of the
+  `CadFile` makes round faces coarser, and the file smaller.
 
 With an agent, the text of the question and of the answer and the sound of the answer go to
 everybody. What you say goes from your headset to your Dojo and to nobody else, and a picture the

@@ -37,6 +37,8 @@ clay_plugin( Canvas3D
         src/dynamicinstancing.h
         src/perfregistry.cpp
         src/perfregistry.h
+        src/scenehub.cpp
+        src/scenehub.h
         src/poly3dgeometry.cpp
         src/poly3dgeometry.h
         src/limb3dgeometry.cpp

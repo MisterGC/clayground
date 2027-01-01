@@ -20,6 +20,38 @@ set_tests_properties(clay_cad3d_mesh PROPERTIES
     LABELS "clay_cad3d;unit"
     ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 
+# What a drawing is merged into, on plain data
+add_executable(tst_clay_cad3d_build
+    tst_cadbuild.cpp
+    ../cadbuild.cpp
+    ../cadmeshgeometry.cpp)
+set_target_properties(tst_clay_cad3d_build PROPERTIES AUTOMOC ON)
+target_include_directories(tst_clay_cad3d_build PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/..)
+target_compile_definitions(tst_clay_cad3d_build PRIVATE
+    CLAY_CAD_TEST_DATA="${CMAKE_CURRENT_SOURCE_DIR}/../../clay_cad/tests/data")
+target_link_libraries(tst_clay_cad3d_build PRIVATE
+    Clayground::CadModel Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick3D Qt6::Test)
+add_test(NAME clay_cad3d_build COMMAND tst_clay_cad3d_build)
+set_tests_properties(clay_cad3d_build PROPERTIES LABELS "clay_cad3d;unit")
+
+# What a headset is spared, and that nothing of it is missed in the picture
+add_executable(tst_clay_cad3d_pieces
+    tst_cadpieces.cpp
+    ../cadbuild.cpp
+    ../cadmeshgeometry.cpp
+    ../cadpieces.cpp
+    ../cadpieces.h)
+set_target_properties(tst_clay_cad3d_pieces PROPERTIES AUTOMOC ON)
+target_include_directories(tst_clay_cad3d_pieces PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/..)
+target_compile_definitions(tst_clay_cad3d_pieces PRIVATE
+    CLAY_CAD_TEST_DATA="${CMAKE_CURRENT_SOURCE_DIR}/../../clay_cad/tests/data")
+target_link_libraries(tst_clay_cad3d_pieces PRIVATE
+    Clayground::CadModel Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick3D Qt6::Test)
+add_test(NAME clay_cad3d_pieces COMMAND tst_clay_cad3d_pieces)
+set_tests_properties(clay_cad3d_pieces PROPERTIES
+    LABELS "clay_cad3d;unit"
+    ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+
 # CadView3D from QML: scale, up axis, layers, framing. No picture.
 include(claytest)
 clay_add_qml_test(cad3d_qml IMPORTS_BUILT_MODULE
@@ -68,6 +100,7 @@ endif()
 add_executable(tst_clay_cad3d_render tst_cadview3d_render.cpp)
 set_target_properties(tst_clay_cad3d_render PROPERTIES AUTOMOC ON)
 target_compile_definitions(tst_clay_cad3d_render PRIVATE
+    CLAY_CAD_TEST_DATA="${CMAKE_CURRENT_SOURCE_DIR}/../../clay_cad/tests/data"
     CLAY_CAD3D_TEST_DATA="${CMAKE_CURRENT_SOURCE_DIR}/data"
     CLAY_QML_IMPORT_DIR="${CMAKE_BINARY_DIR}/bin/qml")
 target_link_libraries(tst_clay_cad3d_render PRIVATE

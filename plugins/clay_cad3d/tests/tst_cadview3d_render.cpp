@@ -54,21 +54,11 @@ Item {
     property alias drawing: drawing
     property alias stats: view.renderStats
 
-    function find(node, name) {
-        if (node.objectName === name)
-            return node
-        for (let i = 0; i < node.children.length; ++i) {
-            const found = find(node.children[i], name)
-            if (found)
-                return found
-        }
-        return null
-    }
-
-    // The colour alone: a layer's mesh without the light on it.
-    function unlit(layer) {
-        find(drawing, "cadMesh:" + layer).materials[0].lighting = PrincipledMaterial.NoLighting
-    }
+    // The colour alone: the meshes without the light on them.
+    function unlit() { drawing._material.lighting = PrincipledMaterial.NoLighting }
+    // As copies, where a shape stands this often
+    function copies(from) { drawing.copiesFrom = from }
+    readonly property int pieces: drawing._drawn.pieces.length
 
     View3D {
         id: view
@@ -199,7 +189,8 @@ private slots:
 
     void matchesStoredPicture();
     void switchingLayersChangesThePicture();
-    void oneDrawCallPerLayerAndKind();
+    void oneDrawCallForMeshesAndOneForLines();
+    void copiesLookLikeCells();
     void meshAndLinesShowTheSameColour();
     void bench200kTriangles_data();
     void bench200kTriangles();
@@ -380,7 +371,7 @@ void TestCadViewRender::switchingLayersChangesThePicture()
              qPrintable(QStringLiteral("with Cover on, only %1 pixels are magenta").arg(magenta)));
 }
 
-void TestCadViewRender::oneDrawCallPerLayerAndKind()
+void TestCadViewRender::oneDrawCallForMeshesAndOneForLines()
 {
     show({}, kWidth, kHeight);
     const quint64 empty = drawCalls();
@@ -390,13 +381,42 @@ void TestCadViewRender::oneDrawCallPerLayerAndKind()
         "source", QUrl::fromLocalFile(QStringLiteral(CLAY_CAD3D_TEST_DATA "/scene.dxf")));
     QTRY_VERIFY(m_view->rootObject()->property("framed").toBool());
     // Housing, Tower and Roof are meshes, Outline is line work, Cover is off.
-    QTRY_COMPARE(drawCalls(), quint64(4));
-    QMetaObject::invokeMethod(drawing(), "setLayerVisible", Q_ARG(QVariant, QStringLiteral("Housing")),
+    QTRY_COMPARE(drawCalls(), quint64(2));
+    QMetaObject::invokeMethod(drawing(), "setLayerVisible", Q_ARG(QVariant, QStringLiteral("Outline")),
                               Q_ARG(QVariant, false));
-    QTRY_COMPARE(drawCalls(), quint64(3));
-    QMetaObject::invokeMethod(drawing(), "setLayerVisible", Q_ARG(QVariant, QStringLiteral("Cover")),
-                              Q_ARG(QVariant, true));
-    QTRY_COMPARE(drawCalls(), quint64(4));
+    QTRY_COMPARE(drawCalls(), quint64(1));
+    for (const char *layer : {"Housing", "Tower", "Roof"})
+        QMetaObject::invokeMethod(drawing(), "setLayerVisible", Q_ARG(QVariant, QString::fromLatin1(layer)),
+                                  Q_ARG(QVariant, false));
+    QTRY_COMPARE(drawCalls(), quint64(0));
+}
+
+// Blocks turned, scaled another way in each direction, and mirrored: as copies of
+// one mesh they look as they do merged into cells
+void TestCadViewRender::copiesLookLikeCells()
+{
+    const QUrl plant = QUrl::fromLocalFile(QStringLiteral(CLAY_CAD_TEST_DATA "/plant-small.dxf"));
+    show(plant, kWidth, kHeight);
+    const int cells = m_view->rootObject()->property("pieces").toInt();
+    const QImage merged = grab(QStringLiteral("plant_cells"));
+    QObject *root = m_view->rootObject();
+    root->setProperty("framed", false);
+    root->setProperty("source", QUrl());
+    QMetaObject::invokeMethod(root, "copies", Q_ARG(QVariant, 2));
+    root->setProperty("source", plant);
+    QTRY_VERIFY(root->property("framed").toBool());
+    QVERIFY(root->property("pieces").toInt() > cells + 5);
+    const QImage copied = grab(QStringLiteral("plant_copies"));
+    int drawn = 0, different = 0;
+    for (int y = 0; y < merged.height(); ++y)
+        for (int x = 0; x < merged.width(); ++x) {
+            const QRgb a = merged.pixel(x, y), b = copied.pixel(x, y);
+            drawn += qGray(a) > 40 ? 1 : 0;
+            different += qMax(qAbs(qRed(a) - qRed(b)), qMax(qAbs(qGreen(a) - qGreen(b)),
+                                                            qAbs(qBlue(a) - qBlue(b)))) > 24 ? 1 : 0;
+        }
+    QVERIFY2(drawn > 2000, qPrintable(QString::number(drawn)));
+    QVERIFY2(different < drawn / 100, qPrintable(QStringLiteral("%1 of %2").arg(different).arg(drawn)));
 }
 
 void TestCadViewRender::meshAndLinesShowTheSameColour()
@@ -410,7 +430,7 @@ void TestCadViewRender::meshAndLinesShowTheSameColour()
     root->setProperty("linearTonemap", true);
     root->setProperty("source", QUrl::fromLocalFile(QStringLiteral(CLAY_CAD3D_TEST_DATA "/grey.dxf")));
     QTRY_VERIFY(root->property("framed").toBool());
-    QMetaObject::invokeMethod(root, "unlit", Q_ARG(QVariant, QStringLiteral("GreyMesh")));
+    QMetaObject::invokeMethod(root, "unlit");
     drawing()->setProperty("lineWidth", 8.0);
 
     const auto only = [this](const QString &shown, const QString &hidden) {

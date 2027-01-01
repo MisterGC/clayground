@@ -92,7 +92,7 @@ Each plugin comes with comprehensive documentation. Click the links to learn mor
 
 - **[Canvas](plugins/clay_canvas/README.md)**: 2D world coordinate system with camera and viewport management
 - **[Canvas3D](plugins/clay_canvas3d/README.md)**: 3D primitives including boxes, lines, and voxel maps with toon shading
-- **[CAD 3D](plugins/clay_cad3d/README.md)**: Show a CAD file in a 3D scene: meshes as lit shapes, line work as lines
+- **[CAD 3D](plugins/clay_cad3d/README.md)**: Show a CAD file in a 3D scene, a large one too, and say which of its parts is pointed at
 - **[XR](plugins/clay_xr/README.md)**: Show a 3D scene in a VR headset and move through it with the controllers
 
 **Game System Plugins:**
@@ -116,6 +116,7 @@ A bunch of example application allow you to try it out easily:
 - TopDown: Starting point for a topdown game (for example a classical RPG), comes with network support
 - PluginLive: Demonstrates how to use the Clayground LiveLoader to develop a C++ plugin
 - CAD: A CAD file (DXF) in a 3D scene, with a list to switch its layers and a control for its scale
+- CAD Plant: A made-up plant of 6,000 parts at real size, to walk through in a window or a VR headset, and to read a part's name by pointing at it
 - Locomotion: Walk, turn and teleport through a small 3D room in a window, the way a VR viewer moves
 - XR Room, XR Hall, XR CAD: A room, an exhibition hall and a CAD file to walk through in a VR headset or in a window
 - XR Meet: Two people meet in one VR scene and see each other's head and hands

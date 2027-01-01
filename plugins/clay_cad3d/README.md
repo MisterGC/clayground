@@ -18,9 +18,9 @@ import Clayground.Cad3d
 
 ## Core Components
 
-- **CadView3D** - Shows a CadFile: one lit mesh and one line batch per
-  layer, a scale that follows the file's unit, Y or Z up, layers switched on
-  and off, and a camera framed to the whole file.
+- **CadView3D** - Shows a CadFile: lit meshes and lines, a scale that follows
+  the file's unit, Y or Z up, layers switched on and off, a camera framed to
+  the whole file, and which part is under the mouse or met by a ray.
 - **CadMeshGeometry** - The mesh of one layer, with a normal and a colour at
   every corner; for a view of your own.
 - **CadWriter** - Saves a View3D, or one Node with all in it, as a DXF file:
@@ -70,6 +70,21 @@ housing.setLayerVisible("Hatching", false)
 A layer the file switches off or freezes is hidden until `setLayerVisible()`
 says otherwise; a choice made that way holds when the file is read again.
 
+### Which part is that?
+
+```qml
+MouseArea {
+    anchors.fill: parent
+    hoverEnabled: true
+    onPositionChanged: (mouse) => {
+        const part = housing.partAt(view, mouse.x, mouse.y)
+        label.text = part ? part.name : ""
+    }
+}
+```
+
+The laser pointer of an `XrScene`, notes and the agent ask by themselves.
+
 ### Saving a scene
 
 ```qml
@@ -107,8 +122,8 @@ The manual page "Saving a Scene as a CAD File" says what is written and how.
 
 ## Draw calls
 
-A layer costs at most two draw calls, one for its meshes and one for its line
-work, however many shapes it holds. A file of 200,000 triangles in four
-layers and 1,000 circles shows its first picture 0.1 to 0.15 s after its
-source is set and draws in about 1.2 ms of GPU time a frame on an Apple M5 Max
-(`tst_clay_cad3d_render` with `CLAY_CAD3D_BENCH=1`).
+All line work is one draw call. The meshes of a small file are one too, and those
+of a large one are cut into cells of what stands near each other, `mostCells` (64)
+at most. In a headset the view leaves out the cells nobody sees; at a window set
+`frustumCullingEnabled` on the camera. The manual page "CAD Files" has what was
+measured, and `examples/cad-plant/measure.py` measures it on a Quest.

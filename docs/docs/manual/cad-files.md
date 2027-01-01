@@ -32,6 +32,9 @@ holds that the reader leaves out: here two texts. `pavilion.dxf` is written by
 the drawing, or point `CadFile.source` in `Sandbox.qml` at a file of your
 own.
 
+For a large model, [`examples/cad-plant`](#walk-through-a-plant-and-point-at-its-parts)
+shows a made-up plant of 6,000 parts that you walk through.
+
 To write a CAD file, see [Saving a Scene as a CAD File](../save-as-cad/).
 
 To walk around a file in a VR headset, see
@@ -178,6 +181,60 @@ writes a made-up plant of tanks, pumps, valves and pipes:
 ```bash
 python3 plugins/clay_cad/tests/data/make_plant.py full plant.dxf    # 1.2 million triangles, 6,000 parts
 ```
+
+### The second start
+
+The Dojo keeps what it has read of a CAD file in the sandbox's `.clay/cad/`, as
+a file that is *ready to draw* and ends with `.claycad`. The next start shows the
+model from there and does not read the CAD file again. It is read anew when it was
+saved since, when you set another `tolerance`, and after an update of Clayground.
+You can delete the folder at any time.
+
+This file holds each shape once, and where it stands; the parts with their names,
+layers, attributes and places; the layers; and the blocks, so that
+[saving the scene](../save-as-cad/) works as well. It is no CAD format, and another
+version of Clayground may not read it, so keep the CAD file. Small models make small
+files: the plant of 1.26 million triangles above takes 0.3 MB, as its parts repeat.
+1.5 million triangles of which no shape is like another took 8.5 MB.
+
+An app you build reads its CAD file at every start. To spare it that, ship the file
+that is ready to draw and name it as the source:
+
+```qml
+CadFile { source: "plant.claycad" }
+```
+
+A file that is damaged, or that asks for more than
+[a CAD file may](#large-files), ends with `CadFile.Error` and an `errorString`, and
+the scene goes on.
+
+### A CAD file in a shared session
+
+In a [session](../session/#cad-files) the CAD file stays with you. Your friend gets
+what is ready to draw and converts nothing.
+
+## Walk through a plant and point at its parts
+
+`examples/cad-plant` shows the made-up plant in its full size, 6,372 parts and 1.26
+million triangles, 54 by 42 m:
+
+```bash
+./build/bin/claydojo --sbx examples/cad-plant/Sandbox.qml
+```
+
+- **Walk** with W, A, S, D, turn with Q and E, and hold Space to aim a teleport.
+- **Point** the mouse at a part to read its name, its tag and where it belongs.
+- **Start it again**: the plant is there without reading the CAD file.
+- **Share it** with `--share`, or `--share --internet`, and your friend walks through
+  the same plant and reads the same names.
+- **In a headset**, `--xr` or a friend who joins with *Clayground Live Preview*
+  shows it at real size. A press of the grip gives that hand a laser pointer, which
+  writes the name of the part beside its dot. To install the example as an app of its own on a
+  Quest 3: `tools/quest-run/quest-run cad_plant`.
+
+`measure.py` beside it measures how fast a Quest draws the plant. Nobody has to
+wear the headset: the plant drives past along a fixed way, for two sizes and three
+ways of drawing, and the numbers go to a file.
 
 ## Reading a file
 
@@ -375,9 +432,8 @@ winding) and a colour per position; normals are the view's to compute.
 
 ## Showing a file in a 3D scene
 
-`CadView3D` from `Clayground.Cad3d` shows what a `CadFile` read: the meshes
-of each layer as one solid, lit shape and the line work of each layer as one
-batch of lines.
+`CadView3D` from `Clayground.Cad3d` shows what a `CadFile` read: the meshes as
+solid, lit shapes and the line work as one batch of lines.
 
 ```qml
 import QtQuick
@@ -447,8 +503,42 @@ out of the picture. Any other camera keeps the direction it looks in and
 backs off from the file's centre. The camera's near and far planes are
 widened when the file would not fit between them. `ready()` is the signal to
 frame on: it comes when the view has been built from a file that was read,
-the first time and after every new read. Layers of more than 20,000 triangles
-are built in the background, and the signal waits for the last of them.
+the first time and after every new read. More than 20,000 triangles are put
+together in the background, and the signal waits for them.
+
+### Pointing at a part
+
+`partAt(view, x, y)` says which part is at a pixel of a `View3D`, such as under
+the mouse, and `castRay(from, direction, length)` what a ray meets first:
+
+```qml
+MouseArea {
+    anchors.fill: parent
+    hoverEnabled: true
+    onPositionChanged: (mouse) => {
+        const part = housing.partAt(view, mouse.x, mouse.y)
+        label.text = part ? part.name + ", on " + part.layer : ""
+    }
+}
+```
+
+The part is what [`part()`](#parts) returns, with `within`, the names of the parts
+it lies in, the nearest first: a handwheel is in `["Valve DN100", "Bay 3"]`. Faces
+are met from both sides, line work is not, and a hidden layer is gone through.
+
+Whoever points in a scene asks the view by itself, without a line of code:
+
+- the [laser pointer](../vr/#showing-what-you-mean) of a headset names the part, and
+  `laser.part` has it;
+- a note is about the part, and carries its name;
+- in a question to the [agent](../agent/#what-they-point-at), "this" is the part.
+  **The name of the part then goes to the service of your agent**, with the place you
+  point at. Nothing else of the part goes along, neither its attributes nor the names
+  of other parts. Think of that before you ask about somebody else's model.
+
+The models the view draws with are not `pickable`, as Qt would answer with a mesh of
+many parts. A thing of your own can answer for its parts in the same way: see
+`SceneHub` in `Clayground.Canvas3D`.
 
 ### How it is drawn
 
@@ -474,11 +564,20 @@ are built in the background, and the signal waits for the last of them.
   a face is wound.
 - Lines are `lineWidth` pixels wide, 1.5 by default. Bind `viewportSize` to
   the View3D's size so the width comes out right.
-- A layer costs at most two draw calls, one for its meshes and one for its
-  line work, however many shapes it holds. A file of 200,000 triangles in
-  four layers and 1,000 circles shows its first picture 0.1 to 0.15 s after
-  its source is set, and draws in about 1.2 ms of GPU time a frame, measured
-  on an Apple M5 Max.
+- All line work is one draw call, and the meshes of a small file are one. A
+  large model is cut into cells of what stands near each other, about
+  `cellTriangles` each (20,000) and `mostCells` (64) at most, whatever the number of
+  parts and layers.
+- What is not in the picture need not be drawn. At a window set
+  `frustumCullingEnabled: true` on the camera. In an `XrScene` the view leaves
+  the cells out by itself that nobody sees, with a margin for a head that turns
+  fast: Qt would draw also what is behind you.
+- `copiesFrom: 50` draws a shape that stands at 50 places or more as copies of
+  one mesh. That saves memory with very large models. It is off by default: copies
+  are all drawn or none, and it was not faster.
+- The made-up plant of 1.26 million triangles takes 1.3 to 1.6 ms of GPU time a
+  picture at a window, with 22 draw calls on average and 53 at most, and shows
+  0.15 s after its source is set. Measured on an Apple M5 Max at 1600 x 1000.
 
 `CadMeshGeometry` is the mesh of one layer on its own, for a view of your
 own: it takes the buffers of `triangles()` with `setTriangles()`.
@@ -496,6 +595,9 @@ turns and teleports. The buttons choose the scale:
 | Y, X (left controller) | one step larger, one step smaller |
 | A (right controller) | real size, or the nearest scale offered |
 | B (right controller) | back to the start |
+
+Point at the file with the [laser pointer](../vr/#showing-what-you-mean) to read the
+name of a part.
 
 The steps are the scales of drawings, 1 : 2, 1 : 5, 1 : 10 and so on up to
 1 : 1000, and the same the other way up to 1000 : 1. Offered are those that
