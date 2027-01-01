@@ -209,6 +209,7 @@ find_package(OpenSSL REQUIRED)
 
 add_executable(tst_cloud_signaling
     tst_cloud_signaling.cpp
+    testcertificate.h
     trustedcertificate.cpp
     trustedcertificate.h
     ${CMAKE_CURRENT_SOURCE_DIR}/../claynetwork_native.cpp
