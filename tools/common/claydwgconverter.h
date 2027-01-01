@@ -23,9 +23,14 @@
 
 #pragma once
 
+#include <QDateTime>
 #include <QObject>
+#include <QSet>
 #include <QString>
+#include <QStringList>
 #include <QVariantMap>
+
+class QProcess;
 
 class ClayDwgConverter : public QObject
 {
@@ -63,6 +68,11 @@ public:
     // to be shown as it is. Runs the program and waits for it.
     Q_INVOKABLE QVariantMap convert(const QString& dwgPath);
 
+    // The same without waiting: finished() comes with the result, at the
+    // earliest from the event loop. A .dwg that is being converted already is
+    // not converted twice (#855).
+    Q_INVOKABLE void convertLater(const QString& dwgPath);
+
     // `program` in the absolute entries of PATH, empty when none has it.
     static QString findOnPath(const QString& program);
 
@@ -76,9 +86,29 @@ signals:
     void fileUsed(const QString& dwgPath);
     // The program ran and wrote `dxfPath`.
     void converted(const QString& dwgPath, const QString& dxfPath);
+    // What convert() would have returned, for the path convertLater() got.
+    void finished(const QString& dwgPath, const QVariantMap& result);
 
 private:
+    // One run of the program: what to start and what becomes of its result
+    struct Run
+    {
+        QString asked;          // the path as it was asked for
+        QString dwg;
+        QString target;
+        QString partial;
+        QString program;
+        QString shown;          // the program's name in messages
+        QStringList arguments;
+        QDateTime stamp;
+    };
+    // True when the program has to run; else *result is the answer already.
+    bool prepare(const QString& dwgPath, Run* run, QVariantMap* result);
+    void start(QProcess& process, const Run& run);
+    QVariantMap takeOver(QProcess& process, const Run& run);
+
     QString command_;
     QString outputDir_;
     int runs_ = 0;
+    QSet<QString> running_;     // what convertLater() waits for
 };

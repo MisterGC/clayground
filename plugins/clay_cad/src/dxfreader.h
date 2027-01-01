@@ -11,10 +11,11 @@ namespace Clayground::Cad {
 // Reads an ASCII DXF into a Drawing (#663).
 //
 // Read: the unit and extents of the header, the layer table, and in model
-// space the entities MESH, 3DFACE, POLYLINE (2D and 3D polylines, polyface
-// and polygon meshes), LWPOLYLINE, LINE, ARC and CIRCLE. Every other entity
-// type is counted by name in Drawing::unknownEntities. Blocks are not
-// expanded: an INSERT is counted like any other unknown type.
+// space and in every block placed there the entities MESH, 3DFACE, POLYLINE
+// (2D and 3D polylines, polyface and polygon meshes), LWPOLYLINE, LINE, ARC,
+// CIRCLE, INSERT with its ATTRIBs, and solid bodies (3DSOLID, BODY, REGION and
+// the SURFACE family) as a DXF of version 2013 or later holds them (#855).
+// Every other entity type is counted by name in Drawing::unknownEntities.
 ReadResult readDxf(const QByteArray &content, const ReadOptions &options = {});
 ReadResult readDxfFile(const QString &path, const ReadOptions &options = {});
 

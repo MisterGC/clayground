@@ -149,10 +149,12 @@ Button {
 ```
 
 - **Meshes and line work** — meshes as lit shapes, lines, arcs and circles as lines, in the file's colours
+- **Detailed models** — exact solid bodies such as pipes and flanges, and blocks placed many times over
+- **Parts** — each with its name, layer and attributes, for a scene to ask for
 - **Layers** — listed and switched on and off from QML
 - **Real size** — one world unit is a metre, whatever unit the file is in; or any scale you set
-- **Nothing left out silently** — texts, blocks and whatever else is not read are counted by name
-- **Large files** — at most two draw calls per layer, however many shapes it holds
+- **Nothing left out silently** — texts and whatever else is not read are counted by name
+- **Large files** — read in the background while the scene goes on; at most two draw calls per layer, however many shapes it holds
 
 </div>
 <div class="feature-visual" markdown="1">

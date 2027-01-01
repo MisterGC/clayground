@@ -5,9 +5,10 @@
     \title Clayground CAD Module
     \brief Reads CAD files into a model a scene can draw.
 
-    The CAD module reads DXF files: meshes as triangles, and lines,
-    polylines, arcs and circles broken into straight pieces, each with its
-    layer and its colour. It draws nothing itself and needs no Qt Quick, so
+    The CAD module reads DXF files: meshes and solid bodies as triangles, and
+    lines, polylines, arcs and circles broken into straight pieces, each with
+    its layer and its colour. Blocks show wherever they are placed, and each
+    is a part with a name and attributes. It draws nothing itself and needs no Qt Quick, so
     an app that only reads a file stays clear of Qt Quick 3D, the module of
     Qt that is under the GPL.
 

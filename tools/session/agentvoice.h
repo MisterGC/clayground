@@ -18,8 +18,11 @@ class AgentVoice : public QObject
     Q_OBJECT
 
 public:
-    // It goes on pointing for a moment after the last word about a thing
-    static constexpr int kPointsOnMs = 2500;
+    // It goes on pointing for a moment after the last word about a thing. A short
+    // word is over while the character still looks at who listens (1.5 s), and then
+    // it turns there (1 s and more) and holds its arm out (1.5 s). With 2.5 s it did
+    // not point at all where pictures came slowly (#859).
+    static constexpr int kPointsOnMs = 4500;
 
     explicit AgentVoice(QObject* parent = nullptr);
 

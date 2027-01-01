@@ -22,6 +22,7 @@ QString HotReloadContainer::withoutReloadMarker(QString text) { return text; }
 void HotReloadContainer::setSource(const QUrl&) {}
 void HotReloadContainer::hotReload() {}
 void HotReloadContainer::resizeEvent(QResizeEvent*) {}
+bool HotReloadContainer::event(QEvent* event) { return QWidget::event(event); }
 void HotReloadContainer::finishLoad() {}
 void HotReloadContainer::onFadeInFinished() {}
 void HotReloadContainer::onQuickWidgetStatusChanged(QQuickWidget::Status) {}
