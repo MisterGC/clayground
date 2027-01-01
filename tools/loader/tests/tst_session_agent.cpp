@@ -552,7 +552,9 @@ void TestSessionAgent::askFromHeadset(int asks)
     QTest::qWait(400);
     m_headset->tell("_askPressed(false)");
     TRY(m_agent->heardOf("ask").size() == asks);
-    QVERIFY(!(*m_headset)["recording"].toBool());
+    // The question can be here before the headset's next line, which says that its
+    // microphone is closed (#854)
+    TRY(!(*m_headset)["recording"].toBool());
 }
 
 void TestSessionAgent::askedInAHeadsetAndHeardByAll()
@@ -1585,9 +1587,12 @@ void TestSessionAgent::theirHeadsetPutsItElsewhere()
     if ((*m_other)["mine"].toBool())
         std::swap(m_headset, m_other);
     const auto at = [](const QJsonValue& value) { return AgentPoses::place(value.toVariant()).value_or(QVector3D(0, -999, 0)); };
+    // Everybody has it where the host says it is, and not only near each other: each
+    // picture glides there by itself, and on the way they can be side by side (#854)
     const auto allAt = [&](const QVector3D& place, float off = 3) {
-        return (own->at() - place).length() < off && (at((*m_headset)["at"]) - own->at()).length() < 0.1f
-            && (at((*m_other)["at"]) - own->at()).length() < 0.1f;
+        const QVector3D said = own->pose().at;
+        return (said - place).length() < off && own->at() == said && at((*m_headset)["at"]) == said
+            && at((*m_other)["at"]) == said;
     };
     const QVector3D start(80, 0, 80), there(-150, 0, 0);
     TRY(allAt(start, 0.1f));
