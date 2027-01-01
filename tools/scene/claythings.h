@@ -1,6 +1,7 @@
 // (c) Clayground Contributors - MIT License, see "LICENSE" file
 #pragma once
 
+#include <QList>
 #include <QStringList>
 #include <QVector3D>
 #include <functional>
@@ -42,10 +43,25 @@ std::optional<QVector3D> middleOf(QObject* scene, const QQmlEngine* engine, cons
 // one in its scene, as Qt does. Null without one.
 QObject* cameraOf(QObject* view);
 
+// A model of a 3D scene that the ray through a pixel meets
+struct Met
+{
+    QObject* model = nullptr;
+    QVector3D at;
+    // As long as the model's scale makes it. Null where Qt knows only the box around
+    // the model and not its surface: until it was drawn once as a pickable one.
+    QVector3D normal;
+    bool drawn = false;     // it has a material, and can be seen through no more than 90 %
+};
+
+// All models in this pixel of the View3D, marked as pickable or not, the nearest
+// first. Left out is what is not visible, what `engine` did not make and, unless it
+// is marked, what is drawn as instances.
+QList<Met> metAt(QQuickItem* view, const QPointF& pixel, const QQmlEngine* engine);
+
 // Where the nearest thing is that is drawn in this pixel of the View3D (#763),
 // whether it is marked as pickable or not. pointedAt() says what somebody means
-// there, and takes what is marked first. Not seen are what `engine` did not make
-// and, as nothing can pick it, what is drawn as instances.
+// there. Not seen are what `engine` did not make and what is drawn as instances.
 std::optional<QVector3D> seenAt(QQuickItem* view, const QPointF& pixel, const QQmlEngine* engine);
 
 // The same for many pixels at once: the scene is gone through with the first one

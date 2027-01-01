@@ -454,7 +454,11 @@ that nothing is known of.
 | `normal` | The way the surface faces there, `[x, y, z]` of length 1 and towards who points: `[0, 1, 0]` is a floor, `[0, 0, 1]` a wall that faces +z, and anything between is a slope |
 
 `at` and `normal` are there in a 3D scene only, and are given in the coordinates of the whole scene. A file whose
-root is moved or turned has others inside. What a scene draws as instances, `DynamicVoxelMap` and `LineBatch3D` for
+root is moved or turned has others inside.
+
+At the window `pointsAt` is the nearest thing that is seen under the mouse, marked as `pickable` or not. From a
+headset it is what the beam of the pointer ends on, and the beam goes through whatever is not `pickable`.
+What a scene draws as instances, `DynamicVoxelMap` and `LineBatch3D` for
 instance, cannot be pointed at unless its model is `pickable`, and a surface that is seen from its back never can.
 Then `pointsAt` is what is behind it, or it is left out.
 
