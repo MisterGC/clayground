@@ -117,3 +117,7 @@ The reader and its model are a static library of Qt Core alone,
 view written in C++. `CadFile::drawing()` hands a view the model it read:
 each shape once, and a list of where the shapes stand
 (`plugins/clay_cad/src/drawing.h`).
+
+The library writes DXF too (`plugins/clay_cad/src/dxfwriter.h`): blocks of
+meshes, lines and texts, and a `Drawing` that was read. From QML a scene is
+saved with `CadWriter` of `Clayground.Cad3d`.

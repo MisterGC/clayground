@@ -120,6 +120,24 @@ Returns `errors` and `warnings` as objects — `{generation, ts, text, file, lin
 
 The buffers are cleared before every reload, so a bare `errors` request means "what has gone wrong with the current scene". `sinceGeneration: N` drops everything older than generation N. Diagnostics raised while a load is in flight are tagged with the generation being *attempted*, so a reload that failed leaves its errors at `status.generation + 1` — findable even though the generation itself never advanced.
 
+### saveCad — the scene as a CAD file
+
+```json
+{"action": "saveCad", "file": "/Users/me/house.dxf"}
+{"action": "saveCad", "file": "roof.dxf", "part": "Roof", "unit": "millimetres", "replace": true}
+```
+
+Writes what is in the 3D scene as a DXF, with each object as a named part.
+`part` is the `objectName` of the one thing to write, and has to be there once.
+`view` names a `View3D` when the scene has several. The options `replace`,
+`unit`, `metersPerWorldUnit`, `layer` and `textHeight` are those of
+[`CadWriter.save()`](../save-as-cad/#in-an-app). A relative path is below
+`.clay/inspect/`, like that of a screenshot. With a converter named in
+`CLAY_DWG_WRITER` a `.dwg` is written as well.
+
+Returns `ok`, `file`, `parts`, `triangles` and `notWritten`, a list of what is in
+the scene and not in the file. With `ok: false`, `error` says why.
+
 ### annotations / annotate — the user's remarks about the running scene
 
 ```json

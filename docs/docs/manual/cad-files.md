@@ -32,6 +32,8 @@ holds that the reader leaves out: here two texts. `pavilion.dxf` is written by
 the drawing, or point `CadFile.source` in `Sandbox.qml` at a file of your
 own.
 
+To write a CAD file, see [Saving a Scene as a CAD File](../save-as-cad/).
+
 To walk around a file in a VR headset, see
 [A CAD file in the headset](#a-cad-file-in-the-headset).
 

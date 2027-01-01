@@ -2,7 +2,8 @@
 
 The Clay CAD 3D plugin shows a CAD file in a 3D scene: its meshes as solid,
 lit shapes and its line work as lines, layer by layer. It draws what a
-`CadFile` from the CAD plugin has read.
+`CadFile` from the CAD plugin has read. It also writes a scene, or a part of it, as
+a CAD file.
 
 It is a module of its own because it needs Qt Quick 3D, the module of Qt that
 is under the GPL: an app that only reads a file imports `Clayground.Cad` and
@@ -22,6 +23,10 @@ import Clayground.Cad3d
   and off, and a camera framed to the whole file.
 - **CadMeshGeometry** - The mesh of one layer, with a normal and a colour at
   every corner; for a view of your own.
+- **CadWriter** - Saves a View3D, or one Node with all in it, as a DXF file:
+  each object as a part with its name, place and colour.
+- **CadPart** - Attached to an object of a scene, names the layer it is
+  written on.
 
 ## Usage Examples
 
@@ -64,6 +69,24 @@ housing.setLayerVisible("Hatching", false)
 
 A layer the file switches off or freezes is hidden until `setLayerVisible()`
 says otherwise; a choice made that way holds when the file is read again.
+
+### Saving a scene
+
+```qml
+Box3D {
+    objectName: "North wall"
+    CadPart.layer: "Walls"
+}
+
+// view is the View3D
+const saved = CadWriter.save(view, "/Users/me/house.dxf", { replace: true })
+if (!saved.ok)
+    console.warn(saved.error)
+for (const left of saved.notWritten)
+    console.log(left.name, "-", left.why)
+```
+
+The manual page "Saving a Scene as a CAD File" says what is written and how.
 
 ## Size, orientation and light
 

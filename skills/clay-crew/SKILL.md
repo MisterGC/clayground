@@ -410,6 +410,17 @@ a pixel metric that includes the background mostly measures the
 background: crop to the thing under test, and read `diff`'s
 `changedBounds` to see where the change actually landed.
 
+### saveCad — the 3D scene as a CAD file
+
+```json
+{"id": "c1", "action": "saveCad", "file": "/path/house.dxf", "part": "House"}
+```
+
+Writes the scene, or the one thing with that `objectName`, as a DXF. A file that
+is there is kept unless `"replace": true`. Read `notWritten` in the answer: it
+names what is in the scene and not in the file. Give things an `objectName`
+first, as that is what their parts are called.
+
 ### errors — QML errors and warnings since load
 
 ```json
