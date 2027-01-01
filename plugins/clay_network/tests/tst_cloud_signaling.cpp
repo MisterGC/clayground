@@ -17,6 +17,9 @@
 
 #include "claynetwork_native.h"
 #include "trustedcertificate.h"
+#ifdef Q_OS_WIN
+#include "failingwindowscall.h"
+#endif
 
 #include <rtc/rtc.hpp>
 #include <openssl/evp.h>
@@ -562,6 +565,39 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(!errors.isEmpty() || server.accepted() > 0, 10000);
         QCOMPARE(server.accepted(), accepted ? 1 : 0);
         QCOMPARE(errors.count(), accepted ? 0 : 1);
+    }
+
+    // Windows names no reason for some failures; that is no certificate it
+    // trusts (#860)
+    void aCheckWithoutResultRefusesTheServer_data()
+    {
+        QTest::addColumn<QByteArray>("function");
+        for (const char *function :
+             {"CertOpenStore", "CertGetCertificateChain", "CertVerifyCertificateChainPolicy"})
+            QTest::newRow(function) << QByteArray(function);
+    }
+
+    void aCheckWithoutResultRefusesTheServer()
+    {
+#ifdef Q_OS_WIN
+        QFETCH(QByteArray, function);
+        FakePeerJSServer server(tlsServer());
+        const FailingWindowsCall failing(function.constData());
+        QVERIFY(failing.installed());
+
+        ClayNetwork net;
+        net.setSignalingUrl(server.url());
+        QSignalSpy errors(&net, &ClayNetwork::errorOccurred);
+        QSignalSpy created(&net, &ClayNetwork::roomCreated);
+        net.createRoom();
+
+        QTRY_VERIFY_WITH_TIMEOUT(!errors.isEmpty() || !created.isEmpty(), 10000);
+        QVERIFY(failing.calls() > 0);
+        QCOMPARE(created.count(), 0);
+        QCOMPARE(net.status(), ClayNetwork::Error);
+#else
+        QSKIP("only Windows checks certificates through Windows");
+#endif
     }
 
     void closeBeforeOpenIsAnError()

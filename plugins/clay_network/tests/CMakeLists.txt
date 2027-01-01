@@ -232,6 +232,9 @@ target_link_libraries(tst_cloud_signaling PRIVATE
 )
 if(WIN32)
     target_link_libraries(tst_cloud_signaling PRIVATE crypt32)
+    target_sources(tst_cloud_signaling PRIVATE failingwindowscall.cpp failingwindowscall.h)
+    target_compile_definitions(tst_cloud_signaling PRIVATE
+        CLAY_DATACHANNEL_DLL="$<TARGET_FILE_NAME:LibDataChannel::LibDataChannel>")
 endif()
 
 if(CLAY_NETWORK_MBEDTLS)
