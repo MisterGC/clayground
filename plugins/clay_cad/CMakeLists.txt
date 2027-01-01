@@ -9,9 +9,16 @@ find_package(Qt6 REQUIRED COMPONENTS Core)
 # and position independent, so the shared plugin on desktop links it as well
 # as a static WASM/iOS build, and a 3D view links it as Clayground::CadModel.
 add_library(ClayCadModel STATIC
+    src/body.cpp
+    src/body.h
     src/drawing.h
     src/dxfreader.cpp
-    src/dxfreader.h)
+    src/dxfreader.h
+    src/sab.cpp
+    src/sab.h
+    src/triangulation.cpp
+    src/triangulation.h
+    src/vec3.h)
 add_library(Clayground::CadModel ALIAS ClayCadModel)
 target_include_directories(ClayCadModel PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
 target_link_libraries(ClayCadModel PUBLIC Qt6::Core)

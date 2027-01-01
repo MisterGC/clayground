@@ -122,6 +122,8 @@ Item {
             Label {
                 text: drawing.status === CadFile.Error
                       ? drawing.errorString
+                      : drawing.status === CadFile.Loading
+                      ? qsTr("Reading the drawing: %1 %").arg(Math.round(drawing.progress * 100))
                       : qsTr("%1 · %2 triangles · %3 line pieces")
                         .arg(drawing.unit).arg(drawing.triangleCount)
                         .arg(drawing.segmentCount)

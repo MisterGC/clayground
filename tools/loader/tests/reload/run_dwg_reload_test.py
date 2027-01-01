@@ -114,6 +114,20 @@ def copy(src, dst):
     shutil.copyfile(src, dst)
 
 
+def move_over(src, dst, seconds=5.0):
+    """Moves src over dst. Windows refuses that while anybody has dst open,
+    if only for the moment of a look at it, so it is tried again."""
+    end = time.monotonic() + seconds
+    while True:
+        try:
+            os.replace(src, dst)
+            return
+        except PermissionError:
+            if time.monotonic() > end:
+                raise
+            time.sleep(0.05)
+
+
 def report(ld):
     """What the sandbox's two CadFiles say, or None."""
     out = ld.ev("JSON.stringify({ status: drawing.status, error: drawing.errorString,"
@@ -275,7 +289,7 @@ def run(args, work, loaders):
     copy(meshes, reference)
     tmp = os.path.join(drawings, "part.dwg.saving")
     copy(meshes, tmp)
-    os.replace(tmp, dwg)
+    move_over(tmp, dwg)
     nxt = ld.wait_for_generation(gen)
     r = wait_report(ld, lambda r: shows(r) and r["triangles"] == MESHES_TRIANGLES)
     check("4. saving by moving a new file over the .dwg reloads and converts it",
@@ -288,7 +302,7 @@ def run(args, work, loaders):
     # ... and again, the watch outlives the move
     copy(other, reference)
     copy(other, tmp)
-    os.replace(tmp, dwg)
+    move_over(tmp, dwg)
     nxt = ld.wait_for_generation(gen)
     r = wait_report(ld, lambda r: shows(r) and r["triangles"] == SOURCE_TRIANGLES)
     check("4. ... and a second time: the watch outlives the move",
