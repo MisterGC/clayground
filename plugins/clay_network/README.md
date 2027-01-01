@@ -566,6 +566,10 @@ check, anyone on the path to the server can swap the session descriptions,
 and with them the keys the data channels are encrypted with. The browser
 checks the certificate itself.
 
+`errorOccurred` says why a native node refused a certificate: it is
+self-signed or from an authority the device does not trust, it is for another
+host, it has expired, or it is not valid yet.
+
 While its signaling connection is up, a native node sends the PeerJS
 `HEARTBEAT` every 5 s, so a host stays joinable past the server's idle
 timeout. If the connection drops anyway, `signalingLost()` fires and the node

@@ -176,7 +176,8 @@ Item {
 
         Default: true. A \c wss signaling server whose certificate does not
         verify - self-signed, expired, or issued for another host name - ends
-        the connection attempt in errorOccurred() and status Error.
+        the connection attempt in errorOccurred() and status Error; the
+        message says which of them it is.
 
         Set to false only for a server you control whose certificate cannot
         verify, such as clay-dev-server's self-signed one. Without the check,

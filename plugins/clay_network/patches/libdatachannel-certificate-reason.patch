@@ -1,0 +1,167 @@
+libdatachannel v0.21.2: a refused server certificate says why (#860)
+
+A WebSocket client said "TLS connection failed" for a certificate it
+refused, as for every other failure; the reason was only in the log. The
+error now is "TLS certificate refused: " and the reason, in the same words
+for OpenSSL, Mbed TLS and, with libdatachannel-windows-verify.patch before
+this one, Windows. Not fixed upstream as of v0.25.0.
+
+A server that hangs up when it hears of the refusal could end the TCP
+connection before the TLS transport had reported its failure, and then there
+was no error at all. The end of the TCP connection asks for the reason, too;
+it is known before the server hears of it.
+
+diff --git a/src/impl/tlstransport.hpp b/src/impl/tlstransport.hpp
+index 392bbc0..a8fb81d 100644
+--- a/src/impl/tlstransport.hpp
++++ b/src/impl/tlstransport.hpp
+@@ -40,6 +40,9 @@ public:
+ 
+ 	bool isClient() const { return mIsClient; }
+ 
++	// Why the certificate of the other side was refused, if that is what failed
++	virtual optional<string> refusedCertificate() { return nullopt; }
++
+ protected:
+ 	virtual void incoming(message_ptr message) override;
+ 	virtual bool outgoing(message_ptr message) override;
+diff --git a/src/impl/verifiedtlstransport.cpp b/src/impl/verifiedtlstransport.cpp
+index 63edeeb..fff4652 100644
+--- a/src/impl/verifiedtlstransport.cpp
++++ b/src/impl/verifiedtlstransport.cpp
+@@ -209,6 +209,60 @@ VerifiedTlsTransport::~VerifiedTlsTransport() {
+ #endif
+ }
+ 
++optional<string> VerifiedTlsTransport::refusedCertificate() {
++	static const string unknownIssuer =
++	    "it is self-signed or from an authority this device does not trust";
++	static const string expired = "it has expired";
++	static const string notYetValid = "it is not valid yet";
++	const string otherHost = "it is for another host than " + *mHost;
++
++#if USE_GNUTLS
++	return nullopt;
++#elif USE_MBEDTLS
++	uint32_t flags;
++	{
++		std::lock_guard lock(mSslMutex);
++		flags = mbedtls_ssl_get_verify_result(&mSsl);
++	}
++	if (flags == 0 || flags == 0xFFFFFFFF) // trusted, or not checked
++		return nullopt;
++	if (flags & MBEDTLS_X509_BADCERT_NOT_TRUSTED)
++		return unknownIssuer;
++	if (flags & MBEDTLS_X509_BADCERT_CN_MISMATCH)
++		return otherHost;
++	if (flags & MBEDTLS_X509_BADCERT_EXPIRED)
++		return expired;
++	if (flags & MBEDTLS_X509_BADCERT_FUTURE)
++		return notYetValid;
++	return "it did not pass the check";
++#else
++	long result;
++	{
++		std::lock_guard lock(mSslMutex);
++		result = SSL_get_verify_result(mSsl);
++	}
++	switch (result) {
++	case X509_V_OK: // or not checked
++		return nullopt;
++	case X509_V_ERR_DEPTH_ZERO_SELF_SIGNED_CERT:
++	case X509_V_ERR_SELF_SIGNED_CERT_IN_CHAIN:
++	case X509_V_ERR_UNABLE_TO_GET_ISSUER_CERT:
++	case X509_V_ERR_UNABLE_TO_GET_ISSUER_CERT_LOCALLY:
++	case X509_V_ERR_UNABLE_TO_VERIFY_LEAF_SIGNATURE:
++		return unknownIssuer;
++	case X509_V_ERR_HOSTNAME_MISMATCH:
++	case X509_V_ERR_IP_ADDRESS_MISMATCH:
++		return otherHost;
++	case X509_V_ERR_CERT_HAS_EXPIRED:
++		return expired;
++	case X509_V_ERR_CERT_NOT_YET_VALID:
++		return notYetValid;
++	default:
++		return string("it did not pass the check: ") + X509_verify_cert_error_string(result);
++	}
++#endif
++}
++
+ } // namespace rtc::impl
+ 
+ #endif
+diff --git a/src/impl/verifiedtlstransport.hpp b/src/impl/verifiedtlstransport.hpp
+index 0d38feb..ab01a2c 100644
+--- a/src/impl/verifiedtlstransport.hpp
++++ b/src/impl/verifiedtlstransport.hpp
+@@ -22,6 +22,8 @@ public:
+ 	                     optional<string> cacert);
+ 	~VerifiedTlsTransport();
+ 
++	optional<string> refusedCertificate() override;
++
+ private:
+ #if USE_MBEDTLS
+ 	mbedtls_x509_crt mCaCert;
+diff --git a/src/impl/websocket.cpp b/src/impl/websocket.cpp
+index ed97980..14d12a6 100644
+--- a/src/impl/websocket.cpp
++++ b/src/impl/websocket.cpp
+@@ -246,6 +246,10 @@ shared_ptr<TcpTransport> WebSocket::setTcpTransport(shared_ptr<TcpTransport> tra
+ 				remoteClose();
+ 				break;
+ 			case State::Disconnected:
++				// A server that hears its certificate was refused hangs up, which can
++				// get here before the TLS transport has said that it failed
++				if (auto refused = refusedCertificate())
++					triggerTlsError(std::move(*refused));
+ 				remoteClose();
+ 				break;
+ 			default:
+@@ -317,6 +321,21 @@ shared_ptr<HttpProxyTransport> WebSocket::initProxyTransport() {
+ 	}
+ }
+ 
++optional<string> WebSocket::refusedCertificate() {
++	if (auto transport = std::atomic_load(&mTlsTransport))
++		if (auto reason = transport->refusedCertificate())
++			return "TLS certificate refused: " + *reason;
++	return nullopt;
++}
++
++// Called by the TLS and by the TCP transport, whichever is first. The second
++// one waits, as it closes the connection afterwards.
++void WebSocket::triggerTlsError(string error) {
++	std::lock_guard lock(mTlsErrorMutex);
++	if (!std::exchange(mTlsErrorTriggered, true))
++		triggerError(std::move(error));
++}
++
+ shared_ptr<TlsTransport> WebSocket::initTlsTransport() {
+ 	PLOG_VERBOSE << "Starting TLS transport";
+ 	using State = TlsTransport::State;
+@@ -348,7 +367,7 @@ shared_ptr<TlsTransport> WebSocket::initTlsTransport() {
+ 				initWsTransport();
+ 				break;
+ 			case State::Failed:
+-				triggerError("TLS connection failed");
++				triggerTlsError(refusedCertificate().value_or("TLS connection failed"));
+ 				remoteClose();
+ 				break;
+ 			case State::Disconnected:
+diff --git a/src/impl/websocket.hpp b/src/impl/websocket.hpp
+index ef82068..434a375 100644
+--- a/src/impl/websocket.hpp
++++ b/src/impl/websocket.hpp
+@@ -69,6 +69,11 @@ struct WebSocket final : public Channel, public std::enable_shared_from_this<Web
+ private:
+ 	static certificate_ptr loadCertificate(const Configuration& config);
+ 
++	optional<string> refusedCertificate();
++	void triggerTlsError(string error);
++	std::mutex mTlsErrorMutex;
++	bool mTlsErrorTriggered = false;
++
+ 	void scheduleConnectionTimeout();
+ 
+ 	const init_token mInitToken = Init::Instance().token();

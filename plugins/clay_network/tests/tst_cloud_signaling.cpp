@@ -17,6 +17,9 @@
 
 #include "claynetwork_native.h"
 #include "trustedcertificate.h"
+#ifdef Q_OS_WIN
+#include "failingwindowscall.h"
+#endif
 
 #include <rtc/rtc.hpp>
 #include <openssl/evp.h>
@@ -29,6 +32,7 @@
 #include <QElapsedTimer>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QScopeGuard>
 #include <QSignalSpy>
 #include <QTcpServer>
 #include <QTcpSocket>
@@ -73,12 +77,15 @@ private:
     }
 };
 
+// A certificate is valid now, was until an hour ago, or will be from tomorrow on
+enum class Validity { Now, Over, NotYet };
+
 struct CertificateOptions {
     const char *subject = "localhost";
     const char *names = nullptr;       // the hosts it is for
     const Identity *issuer = nullptr;  // none: it signs itself
     bool authority = false;
-    bool expired = false;
+    Validity validity = Validity::Now;
 };
 
 Identity makeCertificate(const CertificateOptions &opt)
@@ -91,7 +98,9 @@ Identity makeCertificate(const CertificateOptions &opt)
     uint32_t serial = 0;
     RAND_bytes(reinterpret_cast<unsigned char *>(&serial), sizeof(serial));
     ASN1_INTEGER_set_uint64(X509_get_serialNumber(cert), serial);
-    const long end = opt.expired ? -3600 : 3600 * 24;
+    const long end = opt.validity == Validity::Over     ? -3600
+                     : opt.validity == Validity::NotYet ? 3600 * 49
+                                                        : 3600 * 24;
     X509_gmtime_adj(X509_getm_notBefore(cert), end - 3600 * 25);
     X509_gmtime_adj(X509_getm_notAfter(cert), end);
     X509_set_pubkey(cert, id.key.get());
@@ -129,7 +138,7 @@ public:
         // Signed by itself and otherwise valid, so the only reason for it to
         // fail verification is that nobody vouches for it
         const char *certificateNames = "DNS:localhost,IP:127.0.0.1";
-        bool certificateExpired = false;
+        Validity certificateValidity = Validity::Now;
         const char *tlsHost = "localhost";
     };
 
@@ -141,7 +150,7 @@ public:
         if (opt.tls) {
             CertificateOptions certificate;
             certificate.names = opt.certificateNames;
-            certificate.expired = opt.certificateExpired;
+            certificate.validity = opt.certificateValidity;
             const Identity id = makeCertificate(certificate);
             certificate_ = id.certPem();
             config.enableTls = true;
@@ -387,12 +396,17 @@ private:
                 return;
             const QByteArray in = socket->readAll();
             BIO_write(SSL_get_rbio(ssl.get()), in.constData(), int(in.size()));
-            if (SSL_do_handshake(ssl.get()) == 1)
+            const int result = SSL_do_handshake(ssl.get());
+            if (result == 1)
                 ++accepted_;
+            const bool failed = SSL_get_error(ssl.get(), result) == SSL_ERROR_SSL;
             char out[4096];
             int n = 0;
             while ((n = BIO_read(SSL_get_wbio(ssl.get()), out, sizeof(out))) > 0)
                 socket->write(out, n);
+            // The client has refused the certificate
+            if (failed)
+                socket->abort();
         });
     }
 
@@ -422,6 +436,18 @@ FakePeerJSServer::Options idleTimeout(int ms)
     return o;
 }
 
+const QString kUnknownIssuer =
+    QStringLiteral("it is self-signed or from an authority this device does not trust");
+
+// What a refused certificate reads like, and the way out for a server of
+// one's own (#860)
+QString refused(const QString &reason)
+{
+    return QStringLiteral("The signaling server's certificate was refused: %1. If the server is "
+                          "your own, verifySignalingCertificate: false allows it.")
+        .arg(reason);
+}
+
 int envInt(const char *name, int fallback)
 {
     bool ok = false;
@@ -449,7 +475,8 @@ private slots:
         QVERIFY(errors.wait(10000));
         QCOMPARE(net.status(), ClayNetwork::Error);
         QCOMPARE(created.count(), 0);
-        qInfo() << "error:" << errors.first().first().toString();
+        QCOMPARE(errors.count(), 1);
+        QCOMPARE(errors.first().first().toString(), refused(kUnknownIssuer));
     }
 
     void optOutAcceptsSelfSignedCertificate()
@@ -474,19 +501,24 @@ private slots:
     {
         QTest::addColumn<QByteArray>("host");
         QTest::addColumn<QByteArray>("names");
-        QTest::addColumn<bool>("expired");
-        QTest::addColumn<bool>("accepted");
+        QTest::addColumn<Validity>("validity");
+        QTest::addColumn<QString>("reason"); // none: it is accepted
         const QByteArray localhost("localhost");
         const QByteArray address("127.0.0.1");
         QTest::newRow("for this host")
-            << localhost << QByteArray("DNS:localhost") << false << true;
+            << localhost << QByteArray("DNS:localhost") << Validity::Now << QString();
         QTest::newRow("for another host")
-            << localhost << QByteArray("DNS:elsewhere.example") << false << false;
+            << localhost << QByteArray("DNS:elsewhere.example") << Validity::Now
+            << "it is for another host than localhost";
         QTest::newRow("for this address")
-            << address << QByteArray("IP:127.0.0.1") << false << true;
+            << address << QByteArray("IP:127.0.0.1") << Validity::Now << QString();
         QTest::newRow("for another address")
-            << address << QByteArray("IP:127.0.0.2") << false << false;
-        QTest::newRow("expired") << localhost << QByteArray("DNS:localhost") << true << false;
+            << address << QByteArray("IP:127.0.0.2") << Validity::Now
+            << "it is for another host than 127.0.0.1";
+        QTest::newRow("expired")
+            << localhost << QByteArray("DNS:localhost") << Validity::Over << "it has expired";
+        QTest::newRow("not valid yet")
+            << localhost << QByteArray("DNS:localhost") << Validity::NotYet << "it is not valid yet";
     }
 
     void trustedCertificateIsAccepted()
@@ -495,12 +527,13 @@ private slots:
             QSKIP("needs a certificate in the machine's root store: CLAY_TEST_MACHINE_CERT_STORE=1");
         QFETCH(QByteArray, host);
         QFETCH(QByteArray, names);
-        QFETCH(bool, expired);
-        QFETCH(bool, accepted);
+        QFETCH(Validity, validity);
+        QFETCH(QString, reason);
+        const bool accepted = reason.isEmpty();
         FakePeerJSServer::Options opt = tlsServer();
         opt.tlsHost = host.constData();
         opt.certificateNames = names.constData();
-        opt.certificateExpired = expired;
+        opt.certificateValidity = validity;
         FakePeerJSServer server(opt);
         const TrustedCertificate trusted(server.certificate());
         QVERIFY2(trusted.error().isEmpty(), qPrintable(trusted.error()));
@@ -514,6 +547,8 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(!errors.isEmpty() || !created.isEmpty(), 10000);
         QCOMPARE(created.count(), accepted ? 1 : 0);
         QCOMPARE(net.status(), accepted ? ClayNetwork::Connected : ClayNetwork::Error);
+        if (!accepted)
+            QCOMPARE(errors.first().first().toString(), refused(reason));
     }
 
     // A server on the internet has its certificate from an intermediate
@@ -562,6 +597,72 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(!errors.isEmpty() || server.accepted() > 0, 10000);
         QCOMPARE(server.accepted(), accepted ? 1 : 0);
         QCOMPARE(errors.count(), accepted ? 0 : 1);
+        if (!accepted)
+            QCOMPARE(errors.first().first().toString(), refused(kUnknownIssuer));
+    }
+
+    // A server hangs up as soon as it hears that its certificate was refused.
+    // That could get ahead of the reason, and the error read as if the server
+    // had closed the connection by itself (#860). The library logs the failure
+    // before it reports it; waiting there lets the server always be first.
+    void theReasonSurvivesAServerThatHangsUp()
+    {
+        static std::atomic<int> waits{0};
+        waits = 0;
+        rtc::InitLogger(rtc::LogLevel::Error, [](rtc::LogLevel, std::string message) {
+            if (message.find("Handshake failed") == std::string::npos)
+                return;
+            ++waits;
+            std::this_thread::sleep_for(std::chrono::milliseconds(300));
+        });
+        const auto quiet = qScopeGuard([]() { rtc::InitLogger(rtc::LogLevel::None); });
+        CertificateOptions opt;
+        opt.names = "DNS:localhost";
+        TlsChainServer server(makeCertificate(opt), nullptr);
+
+        ClayNetwork net;
+        net.setSignalingUrl(server.url());
+        QSignalSpy errors(&net, &ClayNetwork::errorOccurred);
+        net.createRoom();
+
+        QTRY_VERIFY_WITH_TIMEOUT(!errors.isEmpty(), 10000);
+        QCOMPARE(errors.first().first().toString(), refused(kUnknownIssuer));
+        QTest::qWait(600);
+        QVERIFY(waits > 0);
+        QCOMPARE(errors.count(), 1);
+    }
+
+    // Windows names no reason for some failures; that is no certificate it
+    // trusts (#860)
+    void aCheckWithoutResultRefusesTheServer_data()
+    {
+        QTest::addColumn<QByteArray>("function");
+        for (const char *function :
+             {"CertOpenStore", "CertGetCertificateChain", "CertVerifyCertificateChainPolicy"})
+            QTest::newRow(function) << QByteArray(function);
+    }
+
+    void aCheckWithoutResultRefusesTheServer()
+    {
+#ifdef Q_OS_WIN
+        QFETCH(QByteArray, function);
+        FakePeerJSServer server(tlsServer());
+        const FailingWindowsCall failing(function.constData());
+        QVERIFY(failing.installed());
+
+        ClayNetwork net;
+        net.setSignalingUrl(server.url());
+        QSignalSpy errors(&net, &ClayNetwork::errorOccurred);
+        QSignalSpy created(&net, &ClayNetwork::roomCreated);
+        net.createRoom();
+
+        QTRY_VERIFY_WITH_TIMEOUT(!errors.isEmpty() || !created.isEmpty(), 10000);
+        QVERIFY(failing.calls() > 0);
+        QCOMPARE(created.count(), 0);
+        QCOMPARE(net.status(), ClayNetwork::Error);
+#else
+        QSKIP("only Windows checks certificates through Windows");
+#endif
     }
 
     void closeBeforeOpenIsAnError()
