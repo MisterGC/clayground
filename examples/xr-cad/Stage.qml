@@ -60,6 +60,8 @@ Node {
     readonly property var info: {
         if (drawing.status === CadFile.Error)
             return ["No file shown", drawing.errorString];
+        if (drawing.status === CadFile.Loading)
+            return ["Reading the file", Math.round(drawing.progress * 100) + " %"];
         const s = cad.worldSize;
         const m = Math.max(s.x, s.y, s.z) >= 100;
         const n = (v) => m ? (v / 100).toFixed(2) : v.toFixed(1);
