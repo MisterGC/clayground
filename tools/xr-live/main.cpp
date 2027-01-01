@@ -44,11 +44,15 @@ int main(int argc, char* argv[])
                       "internet, in place of the usual one."), QStringLiteral("url")});
     parser.addOption({QStringLiteral("stun"), QStringLiteral("The STUN server for them, or none."),
                       QStringLiteral("address")});
+    parser.addOption({QStringLiteral("network-log"), QStringLiteral("Write what the connection library does "
+                      "into the log, with the addresses and keys of the connection (#869).")});
     parser.parse(app.arguments());
     if (parser.isSet(QStringLiteral("meeting")))
         qputenv("CLAY_SESSION_MEETING", parser.value(QStringLiteral("meeting")).toUtf8());
     if (parser.isSet(QStringLiteral("stun")))
         qputenv("CLAY_SESSION_STUN", parser.value(QStringLiteral("stun")).toUtf8());
+    if (parser.isSet(QStringLiteral("network-log")))
+        qputenv("CLAY_NETWORK_LOG", "1");
 
     QQmlEngine engine;
     engine.addImportPath(QStringLiteral(":/"));
