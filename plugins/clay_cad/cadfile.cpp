@@ -214,8 +214,8 @@ struct CadFile::Job
     A small file is read at once. A larger one is read in the background:
     \l status is \c CadFile.Loading meanwhile, \l progress says how far it
     is, and the scene goes on. A file that asks for more than a computer can
-    hold - over a gigabyte, 20 million triangles or a million parts - ends
-    with an \l errorString that says so.
+    hold - over a gigabyte, 20 million triangles, 20 million corners and points
+    of lines or a million parts - ends with an \l errorString that says so.
 
     Positions are in file units, in the file's own axes, relative to
     \l origin, the centre of the extents: a file in survey coordinates keeps

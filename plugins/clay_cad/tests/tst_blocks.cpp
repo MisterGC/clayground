@@ -131,10 +131,13 @@ private slots:
     void a_point_is_counted_and_not_missed();
     void a_face_that_is_not_read_says_why();
     void a_broken_body_costs_that_body();
+    void a_damaged_shape_marks_its_part();
     void bodies_without_their_shape();
     void far_from_zero_keeps_small_details();
     void limits_end_with_a_message_data();
     void limits_end_with_a_message();
+    void what_just_fits_is_read();
+    void a_body_of_too_many_values_is_not_read();
     void damaged_files_do_no_harm();
     void damaged_bodies_do_no_harm();
     void reading_can_be_ended();
@@ -347,6 +350,69 @@ void TstBlocks::a_broken_body_costs_that_body()
     QCOMPARE(triangles, 12 + 10);
 }
 
+void TstBlocks::a_damaged_shape_marks_its_part()
+{
+    const QByteArray face = pairs({{0, "3DFACE"}, {8, "0"}, {11, "1"}, {22, "1"}, {23, "1"}});
+    // Three corners, and a face that names a fourth
+    const QByteArray mesh = pairs({{0, "MESH"}, {5, "B7"}, {8, "0"}, {91, "0"}, {92, "3"},
+        {10, "0"}, {20, "0"}, {30, "0"}, {10, "1"}, {20, "0"}, {30, "0"}, {10, "0"}, {20, "1"},
+        {30, "0"}, {93, "4"}, {90, "3"}, {90, "0"}, {90, "1"}, {90, "3"}});
+    const QByteArray polyline = pairs({{0, "LWPOLYLINE"}, {8, "0"}, {10, "1"}, {20, "1"}});
+    const QByteArray circle = pairs({{0, "CIRCLE"}, {8, "0"}, {40, "-1"}});
+    const QByteArray polyface = pairs({{0, "POLYLINE"}, {5, "B8"}, {8, "0"}, {70, "64"},
+        {0, "VERTEX"}, {70, "192"}, {0, "VERTEX"}, {70, "128"}, {71, "1"}, {72, "2"}, {73, "3"},
+        {0, "SEQEND"}});
+    const std::pair<QString, QByteArray> damaged[] = {
+        {QStringLiteral("damaged MESH"), mesh}, {QStringLiteral("damaged LWPOLYLINE"), polyline},
+        {QStringLiteral("damaged CIRCLE"), circle}, {QStringLiteral("damaged POLYLINE"), polyface}};
+    QByteArray blocks = pairs({{0, "SECTION"}, {2, "BLOCKS"}});
+    QByteArray entities = pairs({{0, "SECTION"}, {2, "ENTITIES"}});
+    QByteArray all;
+    int n = 0;
+    auto add = [&](const QByteArray &content) {
+        const QByteArray name = "B" + QByteArray::number(n++);
+        blocks += pairs({{0, "BLOCK"}, {2, name}}) + face + content + pairs({{0, "ENDBLK"}});
+        entities += pairs({{0, "INSERT"}, {2, name}, {8, "0"}});
+    };
+    for (const auto &[what, content] : damaged) {
+        add(content);
+        all += content;
+    }
+    add(all);
+    const QByteArray end = pairs({{0, "ENDSEC"}});
+    const ReadResult r = readDxf(blocks + end + entities + mesh + polyface + circle + end
+                                 + pairs({{0, "EOF"}}));
+    QVERIFY(r.ok);
+    const Drawing &d = r.drawing;
+    // The two meshes by themselves are parts as a solid body is; the circle
+    // belongs to none
+    QCOMPARE(d.parts.size(), size_t(7));
+    QMap<QString, int> lacks;
+    QStringList alone;
+    int placed = 0;
+    for (const Part &p : d.parts) {
+        QVERIFY2(!p.complete(), qPrintable(p.name));
+        if (p.entityType != QLatin1String("INSERT")) {
+            alone << p.name + QLatin1Char(' ') + p.handle + QLatin1Char(' ') + p.missing.firstKey();
+            QVERIFY(!p.hasExtents);
+            continue;
+        }
+        QCOMPARE(p.extentsMax.x, 1.0);
+        if (placed < 4)
+            QCOMPARE(p.missing, (QMap<QString, int>{{damaged[placed].first, 1}}));
+        else
+            lacks = p.missing;
+        ++placed;
+    }
+    QCOMPARE(alone, (QStringList{QStringLiteral("MESH B7 damaged MESH"),
+                                 QStringLiteral("POLYLINE B8 damaged POLYLINE")}));
+    QCOMPARE(lacks.size(), 4);
+    // The good face of every block shows
+    QCOMPARE(d.triangleCount(), 5);
+    QVERIFY(d.warnings.join(QLatin1Char(' ')).contains(
+        QLatin1String("malformed entities or faces, not read: 11")));
+}
+
 QStringList faceNotes;
 
 void TstBlocks::a_face_that_is_not_read_says_why()
@@ -418,6 +484,28 @@ QByteArray tenfold(int depth)
                         {0, "EOF"}});
 }
 
+// A block with this content, placed in a hundred columns and as many rows
+QByteArray inRows(const QByteArray &content, int rows)
+{
+    return pairs({{0, "SECTION"}, {2, "BLOCKS"}, {0, "BLOCK"}, {2, "B"}}) + content
+           + pairs({{0, "ENDBLK"}, {0, "ENDSEC"}, {0, "SECTION"}, {2, "ENTITIES"}, {0, "INSERT"},
+                    {2, "B"}, {8, "0"}, {70, "100"}, {71, QByteArray::number(rows)}, {44, "1"},
+                    {45, "1"}, {0, "ENDSEC"}, {0, "EOF"}});
+}
+
+QByteArray lines(int count)
+{
+    return pairs({{0, "LINE"}, {8, "0"}, {11, "1"}}).repeated(count);
+}
+
+// Many points, of which three are used
+QByteArray sparseMesh(int points)
+{
+    return pairs({{0, "MESH"}, {8, "0"}, {91, "0"}, {92, QByteArray::number(points)}})
+           + pairs({{10, "1"}, {20, "2"}, {30, "3"}}).repeated(points)
+           + pairs({{93, "4"}, {90, "3"}, {90, "0"}, {90, "1"}, {90, "2"}});
+}
+
 void TstBlocks::limits_end_with_a_message_data()
 {
     QTest::addColumn<QByteArray>("dxf");
@@ -435,6 +523,35 @@ void TstBlocks::limits_end_with_a_message_data()
     QTest::newRow("rows without end")
         << tenfold(0).replace("INSERT\n", "INSERT\n70\n2000000000\n71\n2000000000\n") << usual
         << QStringLiteral("more than 1000000 parts");
+    const QString points = QStringLiteral("more than 20000000 corners and points of lines");
+    QTest::newRow("many lines in rows") << inRows(lines(2000), 200) << usual << points;
+    QTest::newRow("many lines in rows without end")
+        << inRows(lines(2000), 2000000000) << usual << QStringLiteral("more than 1000000 parts");
+    QTest::newRow("a mesh of many points in rows")
+        << inRows(sparseMesh(5000), 100) << usual << points;
+    QTest::newRow("many lines, block in block")
+        << tenfold(5).replace("ENDBLK\n0\nBLOCK\n2\nB1\n",
+                              lines(2000).mid(2) + "0\nENDBLK\n0\nBLOCK\n2\nB1\n")
+        << usual << points;
+    // What one entity is broken into, outside any block
+    ReadOptions fine = usual;
+    fine.tolerance = 1e-6;
+    fine.maxPoints = 1000000;
+    QTest::newRow("huge circles finely drawn")
+        << pairs({{0, "SECTION"}, {2, "ENTITIES"}})
+               + pairs({{0, "CIRCLE"}, {8, "0"}, {40, "1000000"}}).repeated(1000)
+               + pairs({{0, "ENDSEC"}, {0, "EOF"}})
+        << fine << QStringLiteral("more than 1000000 corners");
+    QTest::newRow("one polyline of huge arcs finely drawn")
+        << pairs({{0, "SECTION"}, {2, "ENTITIES"}, {0, "LWPOLYLINE"}, {8, "0"}})
+               + pairs({{10, "0"}, {20, "0"}, {42, "1"}, {10, "1000000"}, {20, "0"}, {42, "1"}})
+                     .repeated(1000)
+               + pairs({{0, "ENDSEC"}, {0, "EOF"}})
+        << fine << QStringLiteral("more than 1000000 corners");
+    ReadOptions values = usual;
+    values.maxValues = 1000;
+    QTest::newRow("too many values") << inRows(lines(1000), 1) << values
+                                     << QStringLiteral("more than 1000 values");
     ReadOptions small = usual;
     small.maxBytes = 100;
     QTest::newRow("too many bytes") << tenfold(1) << small << QStringLiteral("too large");
@@ -452,6 +569,54 @@ void TstBlocks::limits_end_with_a_message()
     QVERIFY(!r.interrupted);
     QVERIFY2(r.error.contains(says), qPrintable(r.error));
     QVERIFY2(clock.elapsed() < 20000, qPrintable(QString::number(clock.elapsed())));
+    // The result of a file that is not read holds nothing of it
+    QVERIFY(r.drawing.placed.empty());
+}
+
+void TstBlocks::what_just_fits_is_read()
+{
+    // The same kinds a step below the limits
+    ReadResult r = readDxf(inRows(lines(200), 20));
+    QVERIFY2(r.ok, qPrintable(r.error));
+    QCOMPARE(r.drawing.polylineCount(), 400000);
+    QCOMPARE(r.drawing.parts.size(), size_t(2000));
+    ReadOptions exact;
+    exact.maxPoints = 800000;
+    QVERIFY(readDxf(inRows(lines(200), 20), exact).ok);
+    exact.maxPoints -= 1;
+    QVERIFY(!readDxf(inRows(lines(200), 20), exact).ok);
+    // An arc is counted once: a half circle of 1 % is 12 pieces, 13 points
+    const QByteArray arcs = pairs({{0, "SECTION"}, {2, "ENTITIES"}, {0, "LWPOLYLINE"}, {8, "0"},
+                                   {10, "0"}, {20, "0"}, {42, "1"}, {10, "2"}, {20, "0"},
+                                   {0, "ENDSEC"}, {0, "EOF"}});
+    QCOMPARE(readDxf(arcs).drawing.segmentCount(), 12);
+    exact.maxPoints = 13;
+    QVERIFY(readDxf(arcs, exact).ok);
+}
+
+void TstBlocks::a_body_of_too_many_values_is_not_read()
+{
+    QFile f(data("solids.dxf"));
+    QVERIFY(f.open(QIODevice::ReadOnly));
+    QByteArray sab;
+    bool inBody = false;
+    while (!f.atEnd()) {
+        const QByteArray line = f.readLine().trimmed();
+        if (inBody && line.size() > 30)
+            sab += QByteArray::fromHex(line);
+        else if (line == "ACDSRECORD" && !sab.isEmpty())
+            break;
+        inBody = inBody || line == "ASM_Data";
+    }
+    QCOMPARE(readBody(sab).faces, 6);
+    // One more record in front of its end, of nothing but yes
+    const QByteArray end = sab.right(20);
+    QVERIFY(end.startsWith("\x0e\x03" "End"));
+    sab.chop(20);
+    sab += QByteArray("\x0d\x04more", 6) + QByteArray(5500000, '\x0a') + '\x11' + end;
+    const BodyMesh m = readBody(sab);
+    QCOMPARE(m.faces, 0);
+    QCOMPARE(m.missing.firstKey(), QStringLiteral("a solid body with too many values"));
 }
 
 // The same numbers every time, so a file that fails can be looked at

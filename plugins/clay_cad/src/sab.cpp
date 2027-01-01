@@ -3,12 +3,16 @@
 
 #include <QtEndian>
 
+#include <algorithm>
 #include <cmath>
 #include <cstring>
 
 namespace Clayground::Cad {
 
 namespace {
+
+// A value takes many times the room in memory that it has in the file
+constexpr qsizetype kMostValues = 5000000;
 
 // Every read is checked against what is left, so a length of the file can
 // never lead past its end.
@@ -80,7 +84,7 @@ bool readSab(const QByteArray &data, SabFile *file, QString *error)
         return false;
     }
     file->version = version;
-    file->tokens.reserve(size_t(data.size() / 6));
+    file->tokens.reserve(size_t(std::min<qsizetype>(data.size() / 6, kMostValues)));
 
     // The head goes on with three texts and three numbers, which read like
     // the values of a record but belong to none
@@ -175,6 +179,10 @@ bool readSab(const QByteArray &data, SabFile *file, QString *error)
         if (keep) {
             if (!typed) {
                 *error = QStringLiteral("a solid body with a value outside its records");
+                return false;
+            }
+            if (qsizetype(file->tokens.size()) >= kMostValues) {
+                *error = QStringLiteral("a solid body with too many values");
                 return false;
             }
             file->tokens.push_back(t);

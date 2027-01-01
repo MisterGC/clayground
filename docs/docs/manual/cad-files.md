@@ -139,7 +139,8 @@ long list: ask `parts()` for a name rather than for all.
 ### What is missing
 
 Nothing is left out silently. `unknownEntities` and `warnings` count what was
-not read, and `incompletePartCount` says how many parts lack something. A
+not read, and `incompletePartCount` says how many parts lack something. A mesh
+or a line that is damaged marks its part too, as `{"damaged MESH": 1}`. A
 point is counted and does not make a part incomplete, as it has no shape one
 could miss. A body that is damaged costs that body, and a block that contains
 itself is placed once and not again inside itself.
@@ -164,7 +165,8 @@ Text {
 
 A file that asks for more than a computer can hold ends with
 `CadFile.Error` and an `errorString` that says which limit it met: more than a
-gigabyte, 20 million triangles, a million parts, or blocks more than 64 deep
+gigabyte or 100 million values, 20 million triangles, 20 million corners of
+meshes and points of lines, a million parts, or blocks more than 64 deep
 inside each other. A few lines can ask for that, as blocks within blocks
 multiply.
 

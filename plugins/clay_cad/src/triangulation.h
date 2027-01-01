@@ -64,7 +64,8 @@ public:
     int insertInside(Point p, double clearance);
 
     // Makes the straight piece from a to b an edge, with the wanted area on
-    // its left. False when it crosses an outline that is there already.
+    // its left. False when it crosses an outline that is there already, or
+    // when the outlines together take far more steps than any drawn one does.
     bool constrain(const Corner &a, const Corner &b);
 
     enum class Rule {
@@ -139,6 +140,7 @@ private:
     std::vector<Tri> tris_;
     std::vector<int> touched_;
     int last_ = 0;
+    qint64 steps_ = 0;              // along pieces of outlines, all together
     bool backwards_ = false;
 };
 

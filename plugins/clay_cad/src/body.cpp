@@ -310,6 +310,18 @@ private:
             stopped_ = !opt_.goOn();
         return stopped_;
     }
+    // Asked at once, before work that takes long by itself
+    bool stoppedNow()
+    {
+        if (!stopped_ && opt_.goOn)
+            stopped_ = !opt_.goOn();
+        return stopped_;
+    }
+    // Edges have points before there is any triangle
+    bool tooManyPoints() const
+    {
+        return out_.positions.size() / 3 > 2 * size_t(opt_.maxTriangles);
+    }
     double tolerance() const { return opt_.tolerance > 0 ? opt_.tolerance * fineness_ : 0; }
     // The tolerance for one curve or surface of this radius
     double toleranceFor(double radius) const
@@ -822,6 +834,10 @@ Failure BodyReader::readLoops(const SabRecord &face, std::vector<Loop> *loops)
             if (edgeAt < 3 || ++m > most)
                 return {kOutline, false, QStringLiteral("an outline without an end")};
             const SabToken *t = f_.begin(c);
+            if (stoppedNow())
+                return {kUncut};
+            if (tooManyPoints())
+                return {kTooFine};
             std::vector<int> piece = edge(int(t[edgeAt].i));
             if (piece.empty())
                 return {kOutline, false, edges_.value(int(t[edgeAt].i)).why};
@@ -957,7 +973,7 @@ Failure BodyReader::cutPlane(const Surface &s, const std::vector<Loop> &loops)
     }
     for (const auto &o : outlines)
         for (size_t k = 0; k < o.size(); ++k)
-            if (!cut.constrain(o[k], o[(k + 1) % o.size()]))
+            if (stopped() || !cut.constrain(o[k], o[(k + 1) % o.size()]))
                 return {kUncut, true, QStringLiteral("outlines that cross")};
     if (!cut.classify(Triangulation::Rule::FromBorder))
         return {kUncut, false, QStringLiteral("nothing within the outlines")};
@@ -1287,7 +1303,7 @@ Failure BodyReader::cutRound(Surface s, std::vector<Loop> loops, bool reversed)
     }
     for (const auto &o : outlines)
         for (size_t k = 0; k + 1 < o.size(); ++k)
-            if (!cut.constrain(o[k], o[k + 1]))
+            if (stopped() || !cut.constrain(o[k], o[k + 1]))
                 return {kUncut, true, QStringLiteral("outlines that cross")};
     if (!cut.classify(cone ? Triangulation::Rule::FromBorder
                            : Triangulation::Rule::LeftOfOutlines))

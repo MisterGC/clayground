@@ -11,6 +11,9 @@ namespace {
 constexpr int kNext[3] = {1, 2, 0};
 constexpr int kPrevious[3] = {2, 0, 1};
 
+// Steps along the pieces of all outlines; some seconds of them at most
+constexpr qint64 kMostSteps = 100000000;
+
 qint64 floorDiv(qint64 a, qint64 b)
 {
     const qint64 q = a / b;
@@ -536,6 +539,8 @@ bool Triangulation::constrain(const Corner &a, const Corner &b)
         crossings.clear();
         int c = begin, n = 0;
         do {
+            if (++steps_ > kMostSteps)
+                return false;
             const int t = c / 3, i = c % 3;
             const Corner &here = tri(t).c[i];
             const int dx = here.sx - cur.sx, dy = here.sy - cur.sy;
@@ -590,6 +595,8 @@ bool Triangulation::constrain(const Corner &a, const Corner &b)
         int flipAt = -1;
         std::vector<int> others;
         for (size_t k = 0; k < crossings.size(); ++k) {
+            if (++steps_ > kMostSteps)
+                return false;
             const Crossing cr = crossings[k];
             const int t = cr.he / 3, i = cr.he % 3, other = tri(t).twin[i];
             if (tri(t).fixed[i] || other < 0)

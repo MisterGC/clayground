@@ -281,7 +281,8 @@ struct Content
     std::vector<RawPolyline> polylines;
     std::vector<Insert> inserts;
     QMap<QString, int> unread;      // entity types that are not read
-    QMap<QString, int> missing;     // what its solid bodies lack
+    QMap<QString, int> missing;     // what its solid bodies lack, and damage
+    std::vector<RawMesh> lost;      // parts of model space that are damaged
 };
 
 struct Block
@@ -350,6 +351,9 @@ private:
     void keepShapes(Block &block, bool mirrored);
     void finish();
     bool goOn(double done);
+    bool keeps(qint64 triangles, qint64 points);
+    bool fits(double triangles, double points, double parts);
+    void noteDamage(const QString &type, int before, size_t b, size_t e, const Common &c);
     void fail(const QString &why);
 
     Common common(size_t b, size_t e) const;
@@ -374,7 +378,7 @@ private:
     void appendArc(std::vector<double> &out, const Ocs &ocs, double cx, double cy,
                    double z, double r, double a0, double sweep, bool withFirst) const;
     std::vector<double> bulgePolyline(const std::vector<Vertex2d> &v, bool closed,
-                                      double elevation, const Ocs &ocs) const;
+                                      double elevation, const Ocs &ocs);
     void addFace(RawMesh &mesh, const std::vector<quint32> &corners);
 
     ReadOptions opt_;
@@ -392,7 +396,10 @@ private:
     QString error_;
     bool interrupted_ = false;
     size_t pairsRead_ = 0;
-    qint64 triangles_ = 0;
+    // Kept while reading, and drawn once everything is placed
+    qint64 keptTriangles_ = 0, keptPoints_ = 0;
+    qint64 triangles_ = 0, points_ = 0;
+    qint64 placedSince_ = 0;        // since goOn() was last asked
 
     int external_ = 0;
     int recursive_ = 0;
@@ -413,7 +420,7 @@ private:
 bool Reader::tokenize(const QByteArray &content, QString *error)
 {
     pairs_.clear();
-    pairs_.reserve(size_t(content.count('\n') / 2 + 1));
+    pairs_.reserve(size_t(std::min<qint64>(content.count('\n') / 2 + 1, opt_.maxValues)));
     const char *data = content.constData();
     const qsizetype n = content.size();
     qsizetype pos = 0;
@@ -445,6 +452,11 @@ bool Reader::tokenize(const QByteArray &content, QString *error)
         }
         if (!nextLine(&valueLine)) {
             *error = QStringLiteral("line %1: group code %2 has no value").arg(lineNo).arg(code);
+            return false;
+        }
+        if (qint64(pairs_.size()) >= opt_.maxValues) {
+            *error = QStringLiteral("the file is too large: more than %1 values")
+                         .arg(opt_.maxValues);
             return false;
         }
         pairs_.push_back({code, valueLine});
@@ -558,6 +570,29 @@ bool Reader::goOn(double done)
     if (opt_.progress)
         opt_.progress(std::clamp(done, 0.0, 1.0));
     return true;
+}
+
+// Counts what is kept of the file, before much more of it is made
+bool Reader::keeps(qint64 triangles, qint64 points)
+{
+    keptTriangles_ += triangles;
+    keptPoints_ += points;
+    return fits(double(keptTriangles_), double(keptPoints_), 0);
+}
+
+// Whether a drawing of this size is read, with a message when it is not. In
+// double, as the numbers of a file multiply past 64 bits.
+bool Reader::fits(double triangles, double points, double parts)
+{
+    if (parts > opt_.maxParts)
+        fail(QStringLiteral("the file is too large: more than %1 parts").arg(opt_.maxParts));
+    else if (triangles > double(opt_.maxTriangles))
+        fail(QStringLiteral("the file is too large: more than %1 triangles")
+                 .arg(opt_.maxTriangles));
+    else if (points > double(opt_.maxPoints))
+        fail(QStringLiteral("the file is too large: more than %1 corners and points of lines")
+                 .arg(opt_.maxPoints));
+    return error_.isEmpty();
 }
 
 void Reader::readHeader(size_t b, size_t e)
@@ -767,6 +802,8 @@ void Reader::readEntities(size_t b, size_t e)
         }
 
         const Common c = common(rb, re);
+        const int malformed = malformed_;
+        const size_t meshes = into_->meshes.size(), polylines = into_->polylines.size();
         if (c.paperSpace) {
             ++paperSpace_;
         } else if (c.invisible) {
@@ -804,8 +841,35 @@ void Reader::readEntities(size_t b, size_t e)
         } else {
             into_->unread[type] += 1;
         }
+        noteDamage(type, malformed, rb, re, c);
+        qint64 triangles = 0, points = 0;
+        for (size_t i = meshes; i < into_->meshes.size(); ++i) {
+            triangles += qint64(into_->meshes[i].indices.size() / 3);
+            points += qint64(into_->meshes[i].positions.size() / 3);
+        }
+        for (size_t i = polylines; i < into_->polylines.size(); ++i)
+            points += qint64(into_->polylines[i].points.size() / 3);
+        if (!keeps(triangles, points))
+            return;
         r = last;
     }
+}
+
+// What was given up on while reading an entity is missing in what holds it. A
+// mesh outside any block is a part, so it is one that lacks everything.
+void Reader::noteDamage(const QString &type, int before, size_t b, size_t e, const Common &c)
+{
+    if (malformed_ == before)
+        return;
+    const QString what = QStringLiteral("damaged ") + type;
+    into_->missing[what] += malformed_ - before;
+    bool mesh = type == QLatin1String("MESH");
+    if (type == QLatin1String("POLYLINE"))
+        for (size_t i = b + 1; i < e; ++i)
+            if (pairs_[i].code == 70)
+                mesh = toInt(pairs_[i].value) & (16 | 64);
+    if (mesh && !inBlock_)
+        into_->lost.push_back({shapeFor(type, c), {}, {}, c.handle, true, {{what, 1}}});
 }
 
 void Reader::appendArc(std::vector<double> &out, const Ocs &ocs, double cx, double cy,
@@ -879,7 +943,7 @@ void Reader::readCircle(size_t b, size_t e, const Shape &s, const Common &c, boo
 }
 
 std::vector<double> Reader::bulgePolyline(const std::vector<Vertex2d> &v, bool closed,
-                                          double elevation, const Ocs &ocs) const
+                                          double elevation, const Ocs &ocs)
 {
     std::vector<double> out;
     if (v.empty())
@@ -908,6 +972,10 @@ std::vector<double> Reader::bulgePolyline(const std::vector<Vertex2d> &v, bool c
             // the segment is then drawn straight
             const int n = std::isfinite(cx) && std::isfinite(cy) && std::isfinite(a0)
                               ? segments(r, angle) : 1;
+            // One polyline can hold any number of arcs: asked here, counted
+            // when it is done
+            if (!fits(double(keptTriangles_), double(keptPoints_) + double(out.size() / 3) + n, 0))
+                return out;
             for (int k = 1; k < n; ++k) {
                 const double t = a0 + angle * k / n;
                 put(cx + r * std::cos(t), cy + r * std::sin(t));
@@ -1621,17 +1689,27 @@ void Reader::placeContent(const Content &content, const Block *block, const Plac
         if (m.indices.empty())
             continue;
         p.mesh = firstMesh + int(i);
-        triangles_ += qint64(m.indices.size() / 3);
         d_.placed.push_back(p);
+    }
+    for (const RawMesh &m : content.lost) {
+        Part part;
+        part.name = part.entityType = m.shape.entityType;
+        part.handle = m.handle;
+        part.layer = m.shape.layer;
+        part.color = m.shape.color;
+        part.missing = m.missing;
+        d_.parts.push_back(std::move(part));
     }
     for (size_t i = 0; i < content.polylines.size(); ++i) {
         Placed p = placed(content.polylines[i].shape);
         p.polyline = firstPolyline + int(i);
         d_.placed.push_back(p);
     }
-    if (triangles_ > opt_.maxTriangles)
-        fail(QStringLiteral("the file is too large: more than %1 triangles")
-                 .arg(opt_.maxTriangles));
+    placedSince_ += qint64(content.meshes.size() + content.polylines.size());
+    if (placedSince_ > 0xffff) {
+        placedSince_ = 0;
+        goOn(0.9);
+    }
     for (const Insert &insert : content.inserts) {
         if (!error_.isEmpty())
             return;
@@ -1682,6 +1760,22 @@ void Reader::placeInsert(const Insert &insert, const Place &at, int depth)
         part.missing = missedOf(block->content);
     }
     const bool empty = !block || external || recursive || flat;
+    // All of its rows at once, before the first of them is placed
+    const double copies = double(insert.rows) * double(insert.columns);
+    double triangles = 0, points = 0;
+    if (!empty) {
+        for (const RawMesh &m : block->content.meshes) {
+            triangles += double(m.indices.size() / 3);
+            points += m.indices.empty() ? 0.0 : double(m.positions.size() / 3);
+        }
+        for (const RawPolyline &p : block->content.polylines)
+            points += double(p.points.size() / 3);
+    }
+    if (!fits(double(triangles_) + triangles * copies, double(points_) + points * copies,
+              double(d_.parts.size()) + copies))
+        return;
+    triangles_ += qint64(triangles * copies);
+    points_ += qint64(points * copies);
     const bool mirrored = size < 0;
     if (!empty) {
         keepShapes(*block, mirrored);
@@ -1689,11 +1783,6 @@ void Reader::placeInsert(const Insert &insert, const Place &at, int depth)
     }
     for (int row = 0; row < insert.rows && error_.isEmpty(); ++row) {
         for (int column = 0; column < insert.columns && error_.isEmpty(); ++column) {
-            if (int(d_.parts.size()) >= opt_.maxParts) {
-                fail(QStringLiteral("the file is too large: more than %1 parts")
-                         .arg(opt_.maxParts));
-                break;
-            }
             if ((d_.parts.size() & 0xfff) == 0 && !goOn(0.9))
                 break;
             Affine own = insert.place;
@@ -1737,6 +1826,14 @@ void Reader::placeAll()
     d_.polylines.resize(model_.polylines.size());
     for (auto it = model_.unread.cbegin(); it != model_.unread.cend(); ++it)
         d_.unknownEntities[it.key()] += it.value();
+    triangles_ = keptTriangles_ = 0;
+    points_ = keptPoints_ = 0;
+    for (const RawMesh &m : model_.meshes) {
+        triangles_ += qint64(m.indices.size() / 3);
+        points_ += qint64(m.positions.size() / 3);
+    }
+    for (const RawPolyline &p : model_.polylines)
+        points_ += qint64(p.points.size() / 3);
     Place world;
     world.color = aciColor(7);
     placeContent(model_, nullptr, world, 0);

@@ -220,9 +220,12 @@ struct ReadOptions
     // than any computer has: blocks within blocks multiply. Past one of these
     // limits it is not read, and the error says which.
     qint64 maxBytes = qint64(1) << 30;
+    qint64 maxValues = 100000000;       // lines of the file, two to a value
     int maxDepth = 64;                  // blocks inside each other
     int maxParts = 1000000;
     qint64 maxTriangles = 20000000;     // as drawn
+    // Corners of meshes and points of line work, as kept and as drawn
+    qint64 maxPoints = 20000000;
     int maxBodyTriangles = 2000000;     // of one solid body
     double maxSeconds = 600;            // 0 for no limit
 
