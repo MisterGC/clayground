@@ -9,6 +9,9 @@
 #include <functional>
 #include <optional>
 
+// From somebody's hand, or from the camera through the mouse. The way can have any length.
+struct AgentRay { QVector3D from, way; };
+
 // Where the character of the agent stands (#763).
 //
 // For somebody in a headset it is a person, though a small one: 125 cm high, beside
@@ -71,6 +74,15 @@ struct AgentPlace
     // Whether whoever looks has it before them: its head is in the picture and
     // nothing is in front of it. Close by, its feet are not.
     bool isInView(const Scene& scene) const;
+    // Whether it fits where it stands: nothing that is marked reaches into it, from
+    // its ankles to the top of its head. What is smaller than a hand can be missed.
+    bool hasRoom(const Scene& scene) const;
+    // Where it stands when somebody who has hold of it points there (#810): on the
+    // ground or on what is on it, before a wall, and as high as it is now where
+    // nothing says how high the ground is. Nothing where it has no room, where there
+    // is no ground, and farther along than `far`. `drawn` is that they point through
+    // the picture of this scene: what is seen in it counts then, marked or not.
+    std::optional<AgentPlace> pointedAt(const AgentRay& ray, float far, const Scene& scene, bool drawn) const;
     // At the edge of what is seen now, and clear of what lies over it. Nothing
     // without a picture.
     static std::optional<AgentPlace> inThePicture(const QVector3D& eye, const Scene& scene);

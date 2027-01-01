@@ -175,6 +175,11 @@ runtime. `labs/CMakeLists.txt` exists only to register the kits' node suites.
 - `claydojo --share --sbx path/Sandbox.qml` opens a session on the Wi-Fi and
   `claydojo --join` shows it at another computer, with every save that loads;
   `xr_live` joins one from the Quest (`tools/session`, `tools/loader/sessionmode`).
+  With `--internet` it is found at a PeerJS server instead of on the Wi-Fi; tests use
+  the one in `tools/session/tests/meetingserver.*`, never the public one.
+  `--relay file` adds a relay server for networks that block direct connections; only
+  the host has its login. `tools/session/tests/relayserver.*` is one, and the NAT
+  without which two on one computer always find the direct way.
   It runs one person's code on another's device: what goes, who gets an answer
   and the question before it are held by `ctest -R session`. An app that links
   `claysession` has to be `DEVELOPMENT`. Manual: `docs/docs/manual/session.md`.
@@ -182,7 +187,9 @@ runtime. `labs/CMakeLists.txt` exists only to register the kits' node suites.
   ask an agent by voice (`tools/agent`, `tools/loader/agentmode`): hold Option, speak,
   let go. The agent's service and the speech service are programs of the user's own;
   `ctest -R agent` runs the whole way against scripted ones, without a microphone, a
-  sound or a model. Manual: `docs/docs/manual/agent.md`.
+  sound or a model. Manual: `docs/docs/manual/agent.md`. What the agent can look up about
+  Clayground is `tools/agent/reference/*.md`: change the page with the type it describes;
+  `ctest -R agent_reference` loads every example in them.
 - `tools/quest-run/quest-upload <app> --dry-run` signs a Quest app with the
   owner's release key and checks it against Meta's packaging rules; exit 6 =
   Meta would refuse it. Without `--dry-run` it uploads to Meta: only when the

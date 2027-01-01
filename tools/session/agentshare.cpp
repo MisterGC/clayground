@@ -7,12 +7,15 @@
 #include <QDebug>
 #include <QJsonObject>
 #include <algorithm>
+#include <utility>
 
 namespace {
 constexpr int kMostQuestion = 1000;
 constexpr int kMostAnswer = 3000;
 constexpr int kMostLine = 300;
 constexpr int kMostLanguage = 40;
+// No screen draws more
+constexpr int kMostRate = 1000;
 // An answer grows with every few letters, and nobody reads that fast
 constexpr int kSoonMs = 100;
 
@@ -29,7 +32,7 @@ QJsonValue thingIn(const QVariant& from)
             out.insert(QLatin1String(part), text);
     }
     if (const auto at = AgentPoses::place(map.value("at")))
-        return ClayScene::withPlace(out, *at);
+        return ClayScene::withPlace(out, *at, AgentPoses::place(map.value("normal")).value_or(QVector3D()).normalized());
     return out;
 }
 } // namespace
@@ -54,6 +57,17 @@ AgentWords AgentWords::fromMap(const QVariantMap& map)
     };
     return {text("doing", kMostLine), text("question", kMostQuestion), text("answer", kMostAnswer),
             text("notice", kMostLine), map.value("over").toBool()};
+}
+
+void ClosedWords::hear(const AgentWords& now)
+{
+    const bool asked = (!m_last.question.isEmpty() && now.question != m_last.question)
+        || (m_last.over && !now.over && now.answer.isEmpty());
+    const bool answered = m_last.answer.isEmpty() && !now.answer.isEmpty();
+    const bool told = !now.notice.isEmpty() && now.notice != m_last.notice;
+    if (asked || answered || told)
+        m_closed = false;
+    m_last = now;
 }
 
 // ---------------------------------------------------------------------------
@@ -100,11 +114,15 @@ AgentShare::AgentShare(QObject* parent)
 {
     m_soon.setSingleShot(true);
     m_soon.setInterval(kSoonMs);
-    connect(&m_soon, &QTimer::timeout, this, [this] {
-        QVariantMap message = m_card.toMap();
-        message.insert("agent", "card");
-        toAll(message);
-    });
+    connect(&m_soon, &QTimer::timeout, this, &AgentShare::sendCard);
+}
+
+void AgentShare::sendCard()
+{
+    m_soon.stop();
+    QVariantMap message = m_card.toMap();
+    message.insert("agent", "card");
+    toAll(message);
 }
 
 void AgentShare::setAgent(bool on, const QString& why)
@@ -122,8 +140,13 @@ void AgentShare::show(const AgentWords& card)
 {
     if (m_card == card)
         return;
+    // An answer grows and can wait. That a question or a notice went and the same
+    // came again has to be heard: it opens a text that was closed (#811).
+    const bool other = m_card.question != card.question || m_card.notice != card.notice;
     m_card = card;
-    if (!m_soon.isActive())
+    if (other)
+        sendCard();
+    else if (!m_soon.isActive())
         m_soon.start();
 }
 
@@ -154,6 +177,14 @@ void AgentShare::play(const QByteArray& sound, const std::optional<QVector3D>& p
 void AgentShare::hush()
 {
     toAll({{"agent", "hush"}});
+}
+
+void AgentShare::count(const QString& version)
+{
+    const QString node = mine();
+    m_isCounting = !node.isEmpty();
+    if (m_isCounting)
+        emit say(node, {{"agent", "count"}, {"id", ++m_counts}, {"v", version}});
 }
 
 QString AgentShare::mine() const
@@ -188,8 +219,10 @@ void AgentShare::setMine(const QString& node)
     if (who == m_mine)
         return;
     m_mine = who;
+    m_whyNotShown.clear();
     m_voice.clear();
     setAsks(Nothing);
+    endCarry();
     qInfo().noquote() << "Session:" << (who.isEmpty() ? QStringLiteral("no headset is the host's")
                                                       : guest->name + QStringLiteral(" is the host's headset"));
     for (const Guest& one : std::as_const(m_guests))
@@ -216,11 +249,19 @@ void AgentShare::come(const QString& node, const QString& name, const QString& w
     emit headsetsChanged();
 }
 
+void AgentShare::away(const QString& node)
+{
+    if (mine() == node)
+        endCarry();
+}
+
 void AgentShare::go(const QString& node)
 {
     if (mine() == node) {
+        m_whyNotShown.clear();
         m_voice.clear();
         setAsks(Nothing);
+        endCarry();
     }
     if (m_guests.removeIf([&](const Guest& one) { return one.node == node; }))
         emit headsetsChanged();
@@ -230,8 +271,10 @@ void AgentShare::close()
 {
     m_guests.clear();
     m_mine.clear();
+    m_whyNotShown.clear();
     m_voice.clear();
     setAsks(Nothing);
+    endCarry();
     m_soon.stop();
     emit headsetsChanged();
 }
@@ -242,6 +285,12 @@ void AgentShare::setAsks(Asks asks)
         return;
     m_asks = asks;
     emit asksChanged();
+}
+
+void AgentShare::endCarry()
+{
+    if (std::exchange(m_carries, false))
+        emit putDown();
 }
 
 void AgentShare::tell(const Guest& guest)
@@ -294,6 +343,31 @@ void AgentShare::hear(const QString& node, const QVariantMap& message)
     if (what == QLatin1String("scene")) {
         if (node == mine())
             emit sceneSaid(NoteTalk::words(message.value("l").toString(), kMostLanguage), message.value("s").toBool());
+        return;
+    }
+    if (what == QLatin1String("move")) {
+        if (node != mine())
+            return;
+        const auto from = AgentPoses::place(message.value("from")), way = AgentPoses::place(message.value("way"));
+        if (from && way && !way->normalized().isNull()) {
+            m_carries = true;
+            emit carried(*from, way->normalized());
+        } else {
+            endCarry();
+        }
+        return;
+    }
+    if (what == QLatin1String("shows")) {
+        if (node == mine())
+            m_whyNotShown = NoteTalk::words(message.value("why").toString(), kMostLine);
+        return;
+    }
+    if (what == QLatin1String("drawn")) {
+        if (node != mine() || !m_isCounting || message.value("id").toInt() != m_counts)
+            return;
+        m_isCounting = false;
+        emit drawn(qBound(0, message.value("rate").toInt(), kMostRate),
+                   NoteTalk::words(message.value("why").toString(), kMostLine));
         return;
     }
     if (what != QLatin1String("voice") && what != QLatin1String("tap"))

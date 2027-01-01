@@ -38,11 +38,40 @@ AgentMode::AgentMode(const AgentSettings& settings, ClayLiveLoader* loader, HotR
     connect(m_presence, &AgentPresence::placed, this, &AgentMode::tell);
     connect(m_presence, &AgentPresence::moved, this, &AgentMode::tellFigure);
     m_presence->setAsker([this] { return asker(); });
+    m_mouse = new AgentMouse(m_presence, container, this);
+    if (m_host) {
+        // A click is for a note while some are taken, and others see where it points
+        m_mouse->setBusy([this] { return m_host->noting(); });
+        connect(m_mouse, &AgentMouse::at, m_host, &Session::mouseAt);
+    }
+    // In the headset of --xr
+    m_figure.setMovable(true);
+    connect(&m_figure, &AgentFigure::carried, this, [this](const QVector3D& from, const QVector3D& way) {
+        if (m_figure.pose().shown)
+            m_presence->carry(AgentPresence::Stage, {from, way});
+    });
+    connect(&m_figure, &AgentFigure::letGo, this, [this] { m_presence->putDown(AgentPresence::Stage); });
     connect(&m_figure, &AgentFigure::heardFrom, &m_sound, &AgentSound::setPlace);
     connect(&m_figure, &AgentFigure::showsWordsChanged, this, [this] {
         if (m_host)
             m_host->setWordsAtFigure(m_figure.showsWords());
     });
+    m_pictures = new AgentPictures(container, xr, m_presence, this);
+    m_pictures->setAsker([this] { return asker(); });
+    connect(&m_talk, &AgentTalk::fileChanged, m_pictures, &AgentPictures::expectReload);
+    connect(&m_talk, &AgentTalk::pictureWanted, this, [this](const QString& request, const QJsonObject& wish) {
+        m_pictures->take(wish, m_asked, [this, request](const QJsonObject& reply) { m_talk.givePicture(request, reply); });
+    });
+    m_outcomes = new AgentOutcomes(container, xr, host, this);
+    connect(&m_talk, &AgentTalk::fileChanged, this, [this](const QString& id, const QString& path) {
+        // Else the window would be drawn for nobody
+        if (m_talk.hearsOutcomes())
+            m_outcomes->changed(id, path);
+    });
+    connect(m_outcomes, &AgentOutcomes::told, &m_talk, &AgentTalk::tellOutcome);
+    m_taken.setSingleShot(true);
+    m_taken.setInterval(3000);
+    connect(&m_taken, &QTimer::timeout, this, &AgentMode::tell);
     m_watches.setInterval(250);
     connect(&m_watches, &QTimer::timeout, this, &AgentMode::tellFigure);
 
@@ -74,19 +103,20 @@ AgentMode::AgentMode(const AgentSettings& settings, ClayLiveLoader* loader, HotR
 
     connect(&m_sound, &AgentSound::changed, this, &AgentMode::tell);
     connect(&m_sound, &AgentSound::failed, this, [this](const QString& why) {
-        m_talk.tell(QString(why.left(1).toUpper() + why.mid(1)));
+        complain(why.left(1).toUpper() + why.mid(1));
     });
     m_stays.setSingleShot(true);
     m_stays.setInterval(AgentListener::kStaysMs);
-    connect(&m_stays, &QTimer::timeout, this, [this] {
-        m_figure.setWords({});
-        if (m_host)
-            m_host->setAgentWords({});
-    });
+    connect(&m_stays, &QTimer::timeout, this, [this] { showWords({}); });
+    connect(m_card, &AgentCard::closed, this, &AgentMode::closeWords);
+    connect(&m_figure, &AgentFigure::wordsClosed, this, &AgentMode::closeWords, Qt::QueuedConnection);
+    if (m_host)
+        connect(m_host, &Session::wordsClosed, this, &AgentMode::closeWords, Qt::QueuedConnection);
     m_elsewhere.setSingleShot(true);
     connect(&m_elsewhere, &QTimer::timeout, this, &AgentMode::tell);
     connect(&m_talk, &AgentTalk::sound, this, &AgentMode::hear);
     connect(&m_talk, &AgentTalk::hushed, this, [this] {
+        m_pictures->drop();
         m_elsewhere.stop();
         m_figure.hush();
         m_sound.hush();
@@ -97,6 +127,7 @@ AgentMode::AgentMode(const AgentSettings& settings, ClayLiveLoader* loader, HotR
 
     connect(m_bar, &AgentBar::mayChangeAsked, &m_talk, &AgentTalk::setMayChangeFiles);
     connect(m_bar, &AgentBar::maySearchAsked, &m_talk, &AgentTalk::setMaySearchWeb);
+    connect(m_bar, &AgentBar::mayPictureAsked, &m_talk, &AgentTalk::setMayTakePictures);
     connect(m_bar, &AgentBar::pressed, this, &AgentMode::end);
 
     connect(m_bar, &AgentBar::languagesOpened, &m_talk, &AgentTalk::readVoices);
@@ -157,9 +188,14 @@ void AgentMode::share()
         if (missing.isEmpty())
             ask(wav, pointsAt);
         else
-            m_talk.tell(missing);
+            complain(missing);
     });
     connect(&agent, &AgentShare::tapped, this, &AgentMode::end);
+    connect(&agent, &AgentShare::carried, this, [this](const QVector3D& from, const QVector3D& way) {
+        if (m_figure.pose().shown)
+            m_presence->carry(AgentPresence::Headset, {from, way});
+    });
+    connect(&agent, &AgentShare::putDown, this, [this] { m_presence->putDown(AgentPresence::Headset); });
 }
 
 // Whoever shares the scene, wherever they asked
@@ -167,12 +203,12 @@ void AgentMode::ask(const QByteArray& wav, const QJsonValue& pointsAt)
 {
     const QString name = m_loader->sessionName();
     m_heard = false;
-    // The place is for the character and not for the service
-    QJsonValue thing = pointsAt;
-    m_asked = ClayScene::takePlace(thing);
-    m_askedName = thing["name"].toString();
+    m_asked = ClayScene::placeOf(pointsAt);
+    m_askedName = pointsAt["name"].toString();
     m_talk.setThings(m_presence->things());
-    m_talk.ask(wav, name.isEmpty() ? Session::ownName() : name, thing);
+    const auto look = asker().look;
+    m_talk.ask(wav, name.isEmpty() ? Session::ownName() : name, pointsAt,
+               look ? ClayScene::placeList(look->eyes) : QJsonValue());
 }
 
 void AgentMode::hear(const QByteArray& wav, const QString& pointsTo)
@@ -259,6 +295,8 @@ void AgentMode::tellFigure()
     m_figure.show(pose);
     if (m_host)
         m_host->agent().showFigure(pose);
+    if (!pose.shown)
+        m_presence->putDown();
 }
 
 // They hear it where they are: in their headset once one is marked
@@ -276,7 +314,8 @@ QJsonValue AgentMode::pointsAt() const
     auto* scene = qobject_cast<QQuickWidget*>(QApplication::widgetAt(place));
     if (!scene || !scene->rootObject() || scene->rootObject() != m_container->rootObject())
         return {};
-    return ClayScene::pointedAt(scene->rootObject(), scene->mapFromGlobal(QPointF(place)));
+    return ClayScene::pointedAt(scene->rootObject(), scene->mapFromGlobal(QPointF(place)),
+                                [scene] { scene->grabFramebuffer(); });
 }
 
 bool AgentMode::answers() const
@@ -293,12 +332,44 @@ void AgentMode::end()
         m_talk.forget();
 }
 
+void AgentMode::showWords(const AgentWords& words)
+{
+    m_figure.setWords(words);
+    if (m_host)
+        m_host->setAgentWords(words);
+}
+
+void AgentMode::closeWords()
+{
+    m_closed.close();
+    tell();
+}
+
+void AgentMode::complain(const QString& notice)
+{
+    m_closed.open();
+    m_talk.tell(notice);
+    tell();
+}
+
 void AgentMode::tell()
 {
     const QString missing = m_talk.missing();
+    const int pictures = m_talk.pictures();
+    if (pictures > m_pictureCount)
+        m_taken.start();
+    else if (!pictures)
+        m_taken.stop();
+    m_pictureCount = pictures;
+    // Of the last question, for whoever looked away when it was taken
+    const QString taken = pictures == 0 ? QString()
+        : pictures == 1 ? QStringLiteral(". It took a picture of the scene")
+                        : QStringLiteral(". It took %1 pictures of the scene").arg(pictures);
     // For everybody, wherever they read it
     QString doing;
-    if (m_talk.phase() == AgentTalk::Hearing)
+    if (m_taken.isActive() && m_talk.phase() != AgentTalk::Resting)
+        doing = QStringLiteral("The agent took a picture of the scene ...");
+    else if (m_talk.phase() == AgentTalk::Hearing)
         doing = QStringLiteral("Turning what was said into text ...");
     else if (m_talk.phase() == AgentTalk::Thinking)
         doing = QStringLiteral("The agent thinks ...");
@@ -314,27 +385,36 @@ void AgentMode::tell()
     else if (!doing.isEmpty())
         m_bar->say(doing, AgentBar::Plain);
     else if (answers())
-        m_bar->say(QStringLiteral("The agent answers. Tap %1 to stop it").arg(TalkKey::name()), AgentBar::Plain);
+        m_bar->say(QStringLiteral("The agent answers. Tap %1 to stop it").arg(TalkKey::name()) + taken, AgentBar::Plain);
     else if (own)
-        m_bar->say(QStringLiteral("Ask the agent from your headset, or hold %1 here").arg(TalkKey::name()), AgentBar::Plain);
+        m_bar->say(QStringLiteral("Ask the agent from your headset, or hold %1 here").arg(TalkKey::name()) + taken, AgentBar::Plain);
     else
-        m_bar->say(QStringLiteral("Hold %1 and ask the agent something").arg(TalkKey::name()), AgentBar::Plain);
+        m_bar->say(QStringLiteral("Hold %1 and ask the agent something").arg(TalkKey::name()) + taken, AgentBar::Plain);
     m_bar->showMayChange(m_talk.mayChangeFiles());
     m_bar->showMaySearch(m_talk.canSearchWeb(), m_talk.maySearchWeb());
+    m_bar->showMayPicture(m_talk.canTakePictures(), m_talk.mayTakePictures());
     m_bar->offerLanguages(m_talk.languages(), m_talk.language());
 
     // What concerns the settings is for whoever sits here
     QStringList notices{m_talk.notice(), m_talk.settingsNotice()};
     notices.removeAll({});
-    const bool text = !m_talk.question().isEmpty() || !notices.isEmpty();
-    m_bar->offer(answers() ? QStringLiteral("Stop") : text ? QStringLiteral("Hide text") : QString());
-    m_card->show(m_talk.question(), m_talk.answer(), notices.join(u'\n'));
-    tellFigure();
     const AgentWords words{doing, m_talk.question(), m_talk.answer().trimmed(), m_talk.notice(), !answers()};
+    AgentWords here = words;
+    here.notice = notices.join(u'\n');
+    m_closed.hear(here);
+    const bool closed = m_closed.isClosed();
+    const bool text = !closed && (!here.question.isEmpty() || !here.notice.isEmpty());
+    m_bar->offer(answers() ? QStringLiteral("Stop") : text ? QStringLiteral("Hide text") : QString());
+    if (closed)
+        m_card->show({}, {}, {});
+    else
+        m_card->show(here.question, here.answer, here.notice);
+    tellFigure();
     const bool news = !(words == m_words);
     m_words = words;
-    if (news) {
-        m_figure.setWords(words);
+    const bool turned = closed != std::exchange(m_wasClosed, closed);
+    if (news || turned) {
+        showWords(closed ? AgentWords() : words);
         if (words.over)
             m_stays.start();
         else
@@ -345,8 +425,6 @@ void AgentMode::tell()
     AgentShare& agent = m_host->agent();
     // Nobody marks one for an agent that is not there
     m_bar->offerHeadsets(missing.isEmpty() || own ? agent.headsets() : QList<AgentShare::Headset>());
-    if (news)
-        m_host->setAgentWords(words);
     agent.show(words);
     agent.setAgent(missing.isEmpty(), missing);
 }

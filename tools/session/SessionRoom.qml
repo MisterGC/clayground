@@ -49,32 +49,59 @@ QtObject {
 
     property Network _network: Network {
         id: network
-        signalingMode: Network.SignalingMode.Local
+        // Over the internet only where the session is one (#796). Somebody who
+        // joins on the Wi-Fi never gets another code than a LAN's from LanRooms.
+        signalingMode: room.session.overInternet ? Network.SignalingMode.Cloud : Network.SignalingMode.Local
+        signalingUrl: room.session.meetingServer
         // Says the same in every version, or two of them would never find
         // out that they do not fit together
         appId: "org.clayground.session"
         maxNodes: 8
         password: room.session.door
-        // Nobody outside the Wi-Fi is asked for the way: empty would be the
-        // default servers, and one without an address is none
-        iceServers: [{ urls: "" }]
+        iceServers: room.session.iceServers
+        holdTime: room.session.holdMs
 
         onNodeJoined: (node) => {
             if (!isHost) return;
             // It has the door and has proven nothing yet
             _holdNode(node);
             room.session.nodeCame(node, connectionFingerprints(node));
+            delete room._routes[node];
+            room._route(node);
         }
         onNodeLeft: (node) => {
             room._takeOut(node);
+            delete room._pongs[node];
+            delete room._routes[node];
             if (isHost) room.session.nodeWent(node);
         }
+        // Whoever is away stays where they are (#325), see Person.away
+        onNodeAway: (node) => room.session.nodeAway(node)
+        onNodeBack: (node) => {
+            room.session.nodeBack(node);
+            // It is another connection, and may go another way
+            delete room._pongs[node];
+            delete room._routes[node];
+            room._route(node);
+        }
         onConnectedChanged: {
-            if (connected && !isHost)
+            if (connected && !isHost) {
                 room.session.nodeCame(hostId, connectionFingerprints(hostId));
+                room._route(hostId);
+            }
             if (!connected) room._takeAllOut();
         }
         onMessageReceived: (from, data) => room.session.heard(from, data)
+        on_AttemptFailed: (reason, message) => {
+            if (connected) return;
+            room.session.failed(reason, message);
+            // What is left of this try would be in the way of the next one
+            if (room.session.overInternet) leave();
+        }
+        on_JoinerFailed: room.session.missed()
+        on_RelayAnswered: (answers) => room.session.relayAnswered(answers)
+        onAcceptingJoinsChanged: if (room.session.overInternet && room.session.hosting) room.session.reachable(acceptingJoins)
+        onPeerStatsChanged: room._measure()
         // What refused and what broke off are said here, too, a moment later
         onJoinRefused: (reason, message) => room.session.failed(reason, message)
         onHostLost: (reason, message) => room.session.failed(reason, message)
@@ -85,7 +112,7 @@ QtObject {
     property LanRooms _lanRooms: LanRooms {
         id: lanRooms
         appId: network.appId
-        open: room.session.hosting && network.isHost && network.connected
+        open: room.session.hosting && !room.session.overInternet && network.isHost && network.connected
         code: network.networkId
         // Read by whoever is on the Wi-Fi: no name of a person or a file
         name: room.session.tag
@@ -104,6 +131,7 @@ QtObject {
         function onSay(node, message) { network.sendTo(node, message); }
         function onKnock(code) { network.join(code); }
         function onAskNumber(number) { lanRooms.ask(String(number)); }
+        function onHostAgain() { network.leave(); room._host(); }
         function onHangUp() { network.leave(); }
         function onSceneChanged() { room._openBook(); }
         function onNotesTaken(scene, notes) { room._takeNotes(scene, notes); }
@@ -117,7 +145,34 @@ QtObject {
         if (session.port > 0) lanRooms.port = session.port;
         _portSet = true;
         session.ownNumberIs(lanRooms.ownNumber);
-        if (session.hosting) network.host();
+        if (session.hosting) _host();
+    }
+    function _host() {
+        if (session.overInternet) network._hostAs(session.meetingName);
+        else network.host();
+    }
+
+    // How each connection goes, once: at the third answer to a ping, as the
+    // first ones are held up by all there is to do then
+    property var _pongs: ({})
+    function _measure() {
+        const stats = network.peerStats;
+        for (const node of Object.keys(stats)) {
+            _route(node);
+            if (stats[node].latency < 0) continue;
+            _pongs[node] = (_pongs[node] || 0) + 1;
+            if (_pongs[node] === 3) session.measured(node, network._routeTo(node), stats[node].latency);
+        }
+    }
+
+    // Which way each goes. In the first seconds it can still change, from
+    // through a relay server to direct (#797).
+    property var _routes: ({})
+    function _route(node) {
+        const route = network._routeTo(node);
+        if (!route || route === _routes[node]) return;
+        _routes[node] = route;
+        session.routed(node, route);
     }
 
     // --------------------------------------------------------------- the notes
@@ -281,6 +336,9 @@ QtObject {
             active: room._wordsShow
             sourceComponent: AgentBoard {
                 words: room.session.agentWords
+                stage: room.stage
+                shown: room._boardStands
+                onClosed: room.session.closeWords()
                 // Clear of what the app itself has to say
                 lower: !!room.stage && !!room.stage.message
             }
@@ -322,7 +380,7 @@ QtObject {
             Beam {
                 // Nobody is shown to point who has not been heard of for a
                 // second: they may be gone
-                body: one.quiet ? null : one.body
+                body: one.quiet || one.away ? null : one.body
                 tint: one.color
                 encodes: room.stage !== null && room.stage.encodesColors === true
                 eye: room._eye
@@ -336,11 +394,16 @@ QtObject {
         if (!one) {
             one = _shape.createObject(people, {
                 nodeId: node, network: network, eyes: Qt.binding(() => room._eyes),
-                color: _freeColor() });
+                color: _freeColor(), away: Qt.binding(() => room._isAway(node)) });
             _shapes[node] = one;
         }
         one.atWindow = data.window === 1;
         one.take(data, sentAt);
+    }
+    // A guest hears of everybody through the host, so without it all are away
+    function _isAway(node) {
+        const away = network.awayNodes;
+        return away.includes(node) || (!network.isHost && away.includes(network.hostId));
     }
     // One for each of the seven others there can be. The two that are near the
     // red of one's own beam come last.
@@ -365,6 +428,8 @@ QtObject {
         one.destroy();
     }
     function _takeAllOut() {
+        _pongs = {};
+        _routes = {};
         for (const node of Object.keys(_shapes)) _takeOut(node);
         _sent = null;
     }

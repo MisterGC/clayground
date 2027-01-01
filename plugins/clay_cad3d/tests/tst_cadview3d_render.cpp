@@ -267,9 +267,12 @@ QObject *TestCadViewRender::drawing() const
 
 quint64 TestCadViewRender::drawCalls()
 {
-    // The count is the last frame's; let a few frames pass after a change.
+    // The count is the last frame's; let a few frames pass after a change. Grabbed,
+    // as each is drawn then: one that is only asked for with update() does not come
+    // in time on a busy machine. Qt says the count a moment later, so ask for it with
+    // QTRY_COMPARE (#811).
     for (int i = 0; i < 4; ++i) {
-        m_view->update();
+        m_view->grabWindow();
         QTest::qWait(30);
     }
     return m_view->rootObject()->property("stats").value<QObject *>()->property("drawCallCount")
@@ -387,13 +390,13 @@ void TestCadViewRender::oneDrawCallPerLayerAndKind()
         "source", QUrl::fromLocalFile(QStringLiteral(CLAY_CAD3D_TEST_DATA "/scene.dxf")));
     QTRY_VERIFY(m_view->rootObject()->property("framed").toBool());
     // Housing, Tower and Roof are meshes, Outline is line work, Cover is off.
-    QCOMPARE(drawCalls(), quint64(4));
+    QTRY_COMPARE(drawCalls(), quint64(4));
     QMetaObject::invokeMethod(drawing(), "setLayerVisible", Q_ARG(QVariant, QStringLiteral("Housing")),
                               Q_ARG(QVariant, false));
-    QCOMPARE(drawCalls(), quint64(3));
+    QTRY_COMPARE(drawCalls(), quint64(3));
     QMetaObject::invokeMethod(drawing(), "setLayerVisible", Q_ARG(QVariant, QStringLiteral("Cover")),
                               Q_ARG(QVariant, true));
-    QCOMPARE(drawCalls(), quint64(4));
+    QTRY_COMPARE(drawCalls(), quint64(4));
 }
 
 void TestCadViewRender::meshAndLinesShowTheSameColour()

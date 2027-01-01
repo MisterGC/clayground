@@ -34,10 +34,16 @@ Give the root of a part and everything in it that people may talk about an `obje
 the language they speak: `objectName: "Red ball"`. That is how you are told what they point at
 and how you point at it. Without one, the root is called like its file.
 
+- **The exact place they point at** comes with the question, with `x`, `y` and `z` as in "Where things are"
+  below, and with the way the surface faces there. "Put it there" means that place, on whatever it is: the
+  floor, a table, a wall, a slope, also a thing without a name. Take these numbers as they are and do not
+  guess from the size of the thing. "Onto a surface" below says how something is put there.
+- **Where their eyes are** comes as well. What has a front looks towards them, unless they say otherwise.
 - **"Floor at x 120, z -40, asked from x 0, z 300"** is the floor, at the place they point at, and
-  where they stand. "Put it there" means that place.
+  where they stand. It says the same as the place above, rounded, for when that does not come.
 - **"Mistake in RedBall: ..."** in the names of the scene is a part that was left out, and why. Say so,
-  and repair that file when you change something the next time. The number is the line.
+  and repair that file when you change something the next time. The number is the line. When it is your own
+  change that did it, repair it at once.
 
 ## Where things are
 
@@ -53,11 +59,15 @@ and how you point at it. Without one, the root is called like its file.
 
 ## Rules for every part
 
-- `pickable: true` on every `Model` and `Box3D`. What is not pickable cannot be pointed at, and people
+- `pickable: true` on every `Model`, `Box3D`, `Limb3D` and `StaticVoxelMap`. What is not pickable cannot be pointed at, and people
   walk through it.
 - Light and shadow are there. Add a light only when it is a lamp, a `PointLight` with
   `brightness` of 1 to 5 and no shadow, and only a few.
-- Use only what these examples import. There is no network, no file and no camera in a part.
+- Use what these examples import, and what a page about Clayground shows, when you can look one up: voxels,
+  characters or many lines at once are there. An example there whose root is a `Node` works as a part as it is. The
+  room itself has the view, the camera and the `PhysicsWorld`: never put one of them into a part.
+- There is no network and no file in a part.
+- No sound but by `Sound3D`: anything else is heard from everywhere and from nowhere.
 - Colours by name or as `"#e0483d"`. The room is light, so take full colours and no white.
 - A headset draws the scene 72 times a second: stay below some 200 models in all. For many
   equal things use one `Repeater3D`.
@@ -66,7 +76,8 @@ and how you point at it. Without one, the root is called like its file.
 
 Qt's shapes are 100 large, so `scale` 0.3 is 30 cm. `#Cube`, `#Sphere` and `#Cylinder` have their
 place in their middle, `#Cone` in the middle of its foot. `#Rectangle` stands upright and is seen from
-the front only. `Box3D` is as large as you say, and its place is the middle of its foot.
+the front only. `Box3D` is as large as you say, and its place is the middle of its foot. For an animal or a
+plant see "Living things", for hills or a shell "Computed surfaces", both below.
 
 ```qml
 import QtQuick
@@ -136,6 +147,40 @@ Node {
         color: "#ffcc33"
         useToonShading: true
         pickable: true
+    }
+}
+```
+
+## Onto a surface
+
+The way a surface faces, from the question, is a direction of length 1: `(0, 1, 0)` is a floor or a table
+top, `(1, 0, 0)` a wall that faces `+x`, and anything between is a slope.
+
+- **What stands stays upright**, a house or a tree, also on a slope: its foot is at the place, there some 5
+  lower, so that no gap shows below it.
+- **What lies flat**, a pond or a path, takes the slope: turn `y` to the way the surface faces, as below.
+- **What hangs on a wall** turns its front there: `eulerRotation.y: Math.atan2(n.x, n.z) * 180 / Math.PI`,
+  with `n` for the way the wall faces.
+- Move it out by half its thickness and a little more, or the two surfaces flicker.
+- When it is to move with the thing below it, it is a part of that one. Then its place is counted from there.
+
+```qml
+import QtQuick
+import QtQuick3D
+
+// A pond on a slope at x 120, y 43, z -40
+Node {
+    objectName: "Pond"
+    readonly property vector3d n: Qt.vector3d(0, 0.89443, 0.44721)
+    position: Qt.vector3d(120, 43, -40).plus(n.times(1.5))
+    rotation: Math.abs(n.y) > 0.9999 ? Qt.quaternion(1, 0, 0, 0)
+        : Quaternion.fromAxisAndAngle(Qt.vector3d(0, 1, 0).crossProduct(n).normalized(), Math.acos(n.y) * 180 / Math.PI)
+    Model {
+        objectName: "Water"
+        source: "#Cylinder"
+        scale: Qt.vector3d(1.2, 0.02, 0.8)
+        pickable: true
+        materials: PrincipledMaterial { baseColor: "#3f8fd0"; roughness: 0.1 }
     }
 }
 ```
@@ -223,6 +268,203 @@ Node {
 
 What follows a law is worked out in a `FrameAnimation`, from `frameTime`, the seconds since the
 picture before. The pendulum below does it.
+
+## Living things
+
+An animal, a person, a plant is made of `Limb3D`s and not of balls and cylinders: one smooth skin along a line
+that is thick here and thin there, and that bends.
+
+| It has | |
+|---|---|
+| `points` | the line at rest, `[Qt.vector3d(...), ...]`. One point wherever it is to bend: hip, knee, ankle, sole |
+| `radii` | how thick it is at each point, from the middle to the skin: as many numbers as points |
+| `bend` | what moves it: for each point how far everything after it is turned there, in degrees, as `eulerRotation`. The turns add up |
+| `flatEnd`, `flatStart` | cut off at the point, for a sole on the floor. Without it an end is round and reaches beyond its point by its radius |
+| `color` | its colour |
+| `joints[i]`, `turns[i]` | where point `i` is now and how it is turned: `position` and `rotation` for what sits there, as a child of the limb |
+
+- **Think of the real animal first**: how high its back is, how long its legs, neck and head are, what is thick and
+  what is thin. Then choose the points.
+- **One limb from the chest to the hips**, and one for neck, head and nose, or neck, head and trunk, down to the tip:
+  what goes on in one line is one limb. Legs, tail and neck begin inside the body, by as much as they are thick, and
+  have its colour: then all of it looks like one piece.
+- A leg is thick at the top and has its foot in the same limb: ankle and sole are its last two points, with
+  `flatEnd: true`. The sole is as thick as the ankle or a tenth more, or the foot looks like a trumpet, and a paw or
+  a foot with toes has its sole a little to the front. Do not put cylinders below it.
+- An ear or a fin is a limb with a `scale`, `scale.z: 0.3`. Eyes, tusks and claws are small things of their own.
+- **Move it with `bend` alone**, never by other `points`: then nothing gets longer and nothing goes through itself.
+  A `bend` below 0 in `x` lifts what hangs down or points to `+z` to the front, one above 0 bends a knee. Not
+  more than 90 at one point; for a trunk that is rolled up spread it over five or six points.
+- The sole stays level when the ankle takes back what hip and knee turn: `-(hip + knee)`.
+- An animal has 10 to 15 limbs. Leave `corners` and `rings` alone, and let no more than three animals move at a
+  time: a skin that bends is worked out anew for every picture. Those that stand still cost little.
+
+A dog that walks in a circle and wags its tail. Two legs across from each other swing at the same time, and it
+goes as far as its feet push:
+
+```qml
+import QtQuick
+import QtQuick3D
+import Clayground.Canvas3D
+
+Node {
+    id: dog
+    objectName: "Dog"
+
+    readonly property color fur: "#b5763f"
+    readonly property real leg: 57       // from the hip to the ankle, which is 7 high
+    readonly property real swing: 18     // how far a leg swings to the front and to the back, in degrees
+    readonly property real around: 140   // the radius of its circle
+    property real phase: 0               // two steps are 2 * Math.PI
+    // How far it has gone: a step is as long as a leg on the floor swings
+    readonly property real gone: phase / Math.PI * 2 * leg * Math.sin(swing * Math.PI / 180)
+    FrameAnimation { running: true; onTriggered: dog.phase += frameTime * 6 }
+
+    component Leg: Limb3D {
+        property real at: dog.phase
+        readonly property real hip: -dog.swing * Math.sin(at)
+        // Bent only while it goes to the front
+        readonly property real knee: 45 * Math.max(0, Math.cos(at))
+        points: [Qt.vector3d(0, dog.leg + 7, 0), Qt.vector3d(0, 34, 2), Qt.vector3d(0, 7, 0), Qt.vector3d(0, 0, 3)]
+        radii: [15, 9, 7, 8]
+        flatEnd: true
+        bend: [Qt.vector3d(hip, 0, 0), Qt.vector3d(knee, 0, 0), Qt.vector3d(-hip - knee, 0, 0)]
+        color: dog.fur
+        pickable: true
+    }
+
+    Node {
+        eulerRotation.y: -dog.gone / dog.around * 180 / Math.PI
+        Node {
+            x: dog.around
+            // A leg that is slanted is less high
+            y: -dog.leg * (1 - Math.cos(dog.swing * Math.sin(dog.phase) * Math.PI / 180))
+
+            Limb3D {
+                objectName: "Body"
+                points: [Qt.vector3d(0, 72, -48), Qt.vector3d(0, 76, -25), Qt.vector3d(0, 74, 15), Qt.vector3d(0, 78, 42)]
+                radii: [16, 21, 24, 19]
+                color: dog.fur
+                pickable: true
+            }
+            Limb3D {
+                id: head
+                objectName: "Head"
+                points: [Qt.vector3d(0, 82, 40), Qt.vector3d(0, 104, 60), Qt.vector3d(0, 122, 74), Qt.vector3d(0, 118, 92), Qt.vector3d(0, 112, 108)]
+                radii: [17, 12, 16, 10, 7]
+                bend: [Qt.vector3d(3 * Math.sin(dog.phase * 2), 0, 0), Qt.vector3d(-3 * Math.sin(dog.phase * 2), 0, 0)]
+                color: dog.fur
+                pickable: true
+                Node {
+                    position: head.joints[2]
+                    rotation: head.turns[2]
+                    Repeater3D {
+                        model: [-1, 1]
+                        Node {
+                            id: side
+                            required property int modelData
+                            Model {
+                                objectName: "Eye"
+                                source: "#Sphere"
+                                position: Qt.vector3d(side.modelData * 10, 8, 10)
+                                scale: Qt.vector3d(0.05, 0.05, 0.05)
+                                pickable: true
+                                materials: PrincipledMaterial { baseColor: "#1c1c1c"; roughness: 0.3 }
+                            }
+                            Limb3D {
+                                objectName: "Ear"
+                                x: side.modelData * 13
+                                points: [Qt.vector3d(0, 11, -5), Qt.vector3d(0, 6, -10), Qt.vector3d(0, -8, -11)]
+                                radii: [4, 8, 6]
+                                scale.x: 0.5
+                                color: "#7d4f28"
+                                pickable: true
+                            }
+                        }
+                    }
+                }
+                Model {
+                    objectName: "Nose"
+                    source: "#Sphere"
+                    position: head.joints[4].plus(Qt.vector3d(0, 3, 5))
+                    scale: Qt.vector3d(0.06, 0.05, 0.05)
+                    pickable: true
+                    materials: PrincipledMaterial { baseColor: "#1c1c1c"; roughness: 0.3 }
+                }
+            }
+            Limb3D {
+                objectName: "Tail"
+                readonly property vector3d wag: Qt.vector3d(0, 0, 18 * Math.sin(dog.phase * 1.7))
+                points: [Qt.vector3d(0, 80, -56), Qt.vector3d(0, 95, -78), Qt.vector3d(0, 116, -92), Qt.vector3d(0, 138, -94)]
+                radii: [7, 6, 5, 3]
+                bend: [wag, wag, wag]
+                color: dog.fur
+                pickable: true
+            }
+            Leg { objectName: "Left front leg"; x: 13; z: 36 }
+            Leg { objectName: "Right front leg"; x: -13; z: 36; at: dog.phase + Math.PI }
+            Leg { objectName: "Left hind leg"; x: 13; z: -42; at: dog.phase + Math.PI }
+            Leg { objectName: "Right hind leg"; x: -13; z: -42 }
+        }
+    }
+}
+```
+
+## Computed surfaces
+
+What has a shape of its own and stands still, hills, a crater, a shell, a vase, a sail, is a `ProceduralMesh`: a
+net of points that you work out. Write one function that says where the point at `u` and `v` is, both from 0 to 1,
+and keep the rest as it is here.
+
+- `u` runs to the right and `v` upwards when somebody looks at the front of the surface. From behind it is not
+  seen: exchange `u` and `v` when it shows its wrong side, or give the material `cullMode: Material.NoCulling` when
+  both sides are to be seen.
+- 40 by 40 is smooth, more than 100 by 100 takes long to load. It is worked out once: do not let `point` depend on
+  something that moves. Move the `Model`, or take a `Limb3D` for what bends.
+- Nothing lands on it: what falls goes through to the floor.
+
+```qml
+import QtQuick
+import QtQuick3D
+import QtQuick3D.Helpers
+
+Node {
+    objectName: "Hills"
+    position: Qt.vector3d(0, 0, -300)
+
+    Model {
+        objectName: "Hillside"
+        pickable: true
+        materials: PrincipledMaterial { baseColor: "#6fae5a"; roughness: 0.9 }
+        geometry: ProceduralMesh {
+            // From -250 to 250 to the right, from the front to the back, and 0 high at the edge
+            function point(u, v) {
+                const edge = Math.sin(u * Math.PI) * Math.sin(v * Math.PI);
+                return Qt.vector3d(u * 500 - 250, edge * (70 + 45 * Math.sin(u * 9) * Math.cos(v * 7)), 200 - v * 400);
+            }
+            readonly property var mesh: {
+                const across = 40, up = 40, positions = [], normals = [], indexes = [];
+                for (let j = 0; j <= up; ++j) {
+                    for (let i = 0; i <= across; ++i) {
+                        const u = i / across, v = j / up, d = 0.001;
+                        positions.push(point(u, v));
+                        normals.push(point(u + d, v).minus(point(u - d, v))
+                                     .crossProduct(point(u, v + d).minus(point(u, v - d))).normalized());
+                        if (i < across && j < up) {
+                            const a = j * (across + 1) + i, b = a + across + 1;
+                            indexes.push(a, a + 1, b + 1, a, b + 1, b);
+                        }
+                    }
+                }
+                return { positions: positions, normals: normals, indexes: indexes };
+            }
+            positions: mesh.positions
+            normals: mesh.normals
+            indexes: mesh.indexes
+        }
+    }
+}
+```
 
 ## Things that fall
 
@@ -354,6 +596,213 @@ Node {
             materials: PrincipledMaterial { baseColor: "#2f9e62"; roughness: 0.5 }
         }
     }
+}
+```
+
+## Sounds
+
+A `Sound3D` from `import "../kit"` sounds from where it stands: put it into the thing, where the sound
+comes out, a mouth or a crater. It is heard from that side and gets louder the nearer somebody comes.
+
+| It has | |
+|---|---|
+| `recipe` | what it sounds like, see below |
+| `play()` | plays it once, for instance in the `onClicked` of a `PushButton` |
+| `on` | while `true` it goes on and on: `true` for a sea, `power.on` for a machine with a `Toggle` |
+| `reach` | how far off it can still be heard, 1000: a frog 800, a dinosaur 2000, a volcano 4000 |
+| `volume` | 0 to 1, for a sound that is too loud |
+
+- Take one `Sound3D` for each sound. For a sound now and then take a `Timer` that calls `play()`.
+- Give a sound to what people expect one from, or when they ask for one. Only one or two may go on
+  and on in the whole room, and quietly.
+- **"Mistake in Volcano: sound: ..."** in the names of the scene is a thing that stands there and is silent,
+  as there is a mistake in a `recipe`.
+
+A `recipe` is a stack of `layers` that sound together: `recipe: ({ layers: [ ... ] })`, with the round
+brackets. There are no sound files: make every sound of these.
+
+| Field of a layer | Meaning |
+|---|---|
+| `source` | `"sine"`, `"triangle"`, `"square"`, `"sawtooth"` for a tone, `"noise"` for wind, water, fire, breath |
+| `length`, `offset` | how long it lasts, and when it begins, in ms, up to 10000 |
+| `freq` | the tone in Hz |
+| `gain` | loudness in dB, 0 or less: -6 is half |
+| `envelope` | `attack`, `decay`, `release` in ms, `sustain` 0 to 1. A blow has `decay` and `sustain: 0`; what goes on and on has `attack` and `release` of the same length, so that nothing is heard where it begins again |
+| `pitch` | a tone that slides: `start` and `end` in semitones, `time` in ms |
+| `filter` | `type` `"lowpass"` (dull), `"highpass"` or `"bandpass"`, `cutoff` in Hz, `amount` in octaves by which its own `attack`, `decay` and `sustain` open it |
+| `lfo` | trembling: `target` `"pitch"`, `"volume"` or `"cutoff"`, `shape` `"sine"` or `"smooth_random"`, `rate` in Hz, `depth` |
+| `burst` | crackling, croaking, rattling: the layer many times, `count` within `duration`, with a `jitter` |
+| `fm` | metal and bells: `ratio: 2.76`, `index: 4`, `decay`, `sustain: 0` |
+| `drive` | rough and distorted, in dB, 10 to 20 |
+| `vary` | a little different each time: `({ detune: [-2, 2] })` |
+
+Small loudspeakers play next to nothing below 200 Hz, so a deep sound needs something above that, too.
+Any other field is a mistake.
+
+A volcano that rumbles by itself and erupts when a button is pressed:
+
+```qml
+import QtQuick
+import QtQuick3D
+import Clayground.Canvas3D
+import "../kit"
+
+Node {
+    objectName: "Volcano"
+    position: Qt.vector3d(0, 0, -150)
+
+    Model {
+        objectName: "Mountain"
+        source: "#Cone"
+        scale: Qt.vector3d(3, 1.8, 3)
+        pickable: true
+        materials: PrincipledMaterial { baseColor: "#6b4a3a"; roughness: 0.9 }
+    }
+    Model {
+        id: lava
+        objectName: "Lava"
+        property real glow: 0.6
+        source: "#Sphere"
+        y: 172
+        scale: Qt.vector3d(0.4, 0.25, 0.4)
+        pickable: true
+        materials: PrincipledMaterial { baseColor: "#e0483d"; emissiveFactor: Qt.vector3d(lava.glow, lava.glow * 0.3, 0) }
+        SequentialAnimation on glow {
+            id: flash
+            running: false
+            NumberAnimation { to: 3; duration: 80 }
+            NumberAnimation { to: 0.6; duration: 3000 }
+        }
+    }
+
+    Sound3D {
+        y: 172
+        reach: 4000
+        on: true
+        recipe: ({ layers: [
+            { source: "noise", length: 6000, gain: 3, envelope: { attack: 1500, release: 1500 },
+              filter: { type: "lowpass", cutoff: 250 },
+              lfo: { target: "cutoff", shape: "smooth_random", rate: 3, depth: 0.8 } },
+            { source: "noise", length: 20, gain: -4, envelope: { decay: 20, sustain: 0 },
+              filter: { type: "bandpass", cutoff: 1200 },
+              burst: { count: 40, duration: 4400, jitter: { time: 1, gain: 6, cutoff: 1 } } }
+        ] })
+    }
+    Sound3D {
+        id: eruption
+        y: 172
+        reach: 6000
+        recipe: ({ layers: [
+            { source: "noise", length: 3500, gain: -8, drive: 10,
+              envelope: { attack: 20, decay: 3400, sustain: 0, decayCurve: 0.4 },
+              filter: { type: "lowpass", cutoff: 400, amount: 3, decay: 2500, sustain: 0 } },
+            { source: "sine", freq: 110, length: 900, gain: -10, envelope: { attack: 5, decay: 890, sustain: 0 },
+              pitch: { start: 14, end: -7, time: 700 } },
+            { source: "noise", offset: 300, length: 30, gain: -9, envelope: { decay: 30, sustain: 0 },
+              filter: { type: "bandpass", cutoff: 1300 },
+              burst: { count: 50, duration: 3000, density: 0.2, jitter: { time: 1, gain: 9, cutoff: 1.2 } } }
+        ] })
+    }
+
+    Box3D {
+        objectName: "Post"
+        position: Qt.vector3d(0, 0, 220)
+        width: 20; height: 95; depth: 20
+        color: "#8a94a1"
+        useToonShading: true
+        pickable: true
+    }
+    PushButton {
+        objectName: "Eruption button"
+        position: Qt.vector3d(0, 95, 220)
+        text: "Erupt"
+        onClicked: { eruption.play(); flash.restart(); }
+    }
+}
+```
+
+A sea with a switch, a frog that croaks now and then, and a monster that roars:
+
+```qml
+import QtQuick
+import QtQuick3D
+import Clayground.Canvas3D
+import "../kit"
+
+Node {
+    objectName: "Shore"
+
+    Box3D {
+        objectName: "Sea"
+        position: Qt.vector3d(0, 0, -400)
+        width: 800; height: 2; depth: 400
+        color: "#3d7bd9"
+        pickable: true
+        Sound3D {
+            y: 20
+            reach: 4000
+            on: waves.on
+            recipe: ({ layers: [
+                { source: "noise", length: 8000, gain: -1, envelope: { attack: 3000, release: 3000 },
+                  filter: { type: "lowpass", cutoff: 350, amount: 2, attack: 3000, decay: 3500, sustain: 0 } }
+            ] })
+        }
+    }
+
+    Model {
+        objectName: "Frog"
+        source: "#Sphere"
+        position: Qt.vector3d(120, 8, -180)
+        scale: Qt.vector3d(0.2, 0.15, 0.2)
+        pickable: true
+        materials: PrincipledMaterial { baseColor: "#2f9e62"; roughness: 0.5 }
+    }
+    Sound3D {
+        id: croak
+        position: Qt.vector3d(120, 12, -170)
+        reach: 800
+        recipe: ({ variation: { pool: 5 }, layers: [
+            { source: "sawtooth", freq: 420, length: 22, envelope: { attack: 1, decay: 21, sustain: 0 },
+              filter: { type: "bandpass", cutoff: 950, resonance: 0.5 },
+              burst: { count: 14, duration: 340, density: 1.3, jitter: { gain: 2, freq: 0.5 } },
+              vary: { detune: [-2, 2] } }
+        ] })
+    }
+    Timer { interval: 4000; repeat: true; running: true; onTriggered: croak.play() }
+
+    Box3D {
+        objectName: "Monster"
+        position: Qt.vector3d(-200, 0, -200)
+        width: 60; height: 150; depth: 60
+        color: "#7a5bb0"
+        useToonShading: true
+        pickable: true
+        Sound3D {
+            id: roar
+            position: Qt.vector3d(0, 130, 30)
+            reach: 2000
+            recipe: ({ variation: { pool: 4 }, layers: [
+                { source: "sawtooth", freq: 140, length: 1900, gain: -8, drive: 14,
+                  envelope: { attack: 180, release: 900 }, pitch: { start: 5, end: -6, time: 1700 },
+                  filter: { type: "bandpass", cutoff: 600, amount: 1.2, attack: 400, decay: 1400, sustain: 0 },
+                  lfo: { target: "pitch", shape: "smooth_random", rate: 32, depth: 3 }, vary: { detune: [-2, 2] } },
+                { source: "noise", length: 1900, gain: -6, envelope: { attack: 250, release: 1000 },
+                  filter: { type: "bandpass", cutoff: 1100 },
+                  lfo: { target: "volume", shape: "smooth_random", rate: 28, depth: 0.9 } }
+            ] })
+        }
+    }
+
+    Box3D {
+        objectName: "Post"
+        position: Qt.vector3d(0, 0, 60)
+        width: 70; height: 95; depth: 20
+        color: "#8a94a1"
+        useToonShading: true
+        pickable: true
+    }
+    Toggle { id: waves; objectName: "Switch of the sea"; position: Qt.vector3d(-20, 95, 60); text: "Sea"; on: true }
+    PushButton { objectName: "Roar button"; position: Qt.vector3d(20, 95, 60); text: "Roar"; onClicked: roar.play() }
 }
 ```
 

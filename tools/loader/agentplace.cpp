@@ -293,6 +293,123 @@ bool AgentPlace::isInView(const Scene& scene) const
     return pixelOf(scene, at + kUp * size * 0.95f) && !hiddenParts(scene, *this, {0.5f, 0.95f});
 }
 
+bool AgentPlace::hasRoom(const Scene& scene) const
+{
+    if (!scene.meets)
+        return true;
+    // Each ray begins where the ones before it found nothing: from within a thing
+    // nothing is met
+    const float wide = size * kWide, low = size * 0.1f, high = size * 0.98f;
+    if (scene.meets(at + kUp * size * 0.02f, kUp, high))
+        return false;
+    // Outwards and from there to the next one, or a corner would be in between; and
+    // down, as a board is between those heights
+    constexpr int kSides = 6;
+    const auto side = [&](float i) {
+        const float angle = i * float(2 * M_PI / kSides);
+        return QVector3D(std::cos(angle), 0, std::sin(angle)) * wide;
+    };
+    const auto isUnder = [&](const QVector3D& out) { return scene.meets(at + out + kUp * high, -kUp, high - low).has_value(); };
+    for (int i = 0; i < kSides; ++i) {
+        const QVector3D out = side(i), on = side(i + 1) - out;
+        for (const float up : {low, size * 0.4f, size * 0.7f, high})
+            if (scene.meets(at + kUp * up, out.normalized(), wide) || scene.meets(at + kUp * up + out, on.normalized(), on.length()))
+                return false;
+        // So close together that no corner gets far in between two of them
+        for (const float part : {0.f, 0.25f, 0.5f, 0.75f})
+            if (isUnder(side(i + part)))
+                return false;
+        if (isUnder(out / 2))
+            return false;
+    }
+    return true;
+}
+
+namespace {
+// Whether something that is seen, marked or not, touches it. What hides it is in
+// front of it and need not.
+bool touchesWhatIsSeen(const AgentPlace::Scene& scene, const AgentPlace& place, const QVector3D& way)
+{
+    QVector3D across = QVector3D::crossProduct(way, kUp).normalized();
+    if (across.isNull())
+        across = {1, 0, 0};
+    for (const float up : {0.15f, 0.5f, 0.9f})
+        for (const float side : {0.f, -1.f, 1.f}) {
+            const QVector3D part = place.at + kUp * place.size * up + across * side * place.size * kWide;
+            const auto pixel = pixelOf(scene, part);
+            const auto seen = pixel ? scene.seen(*pixel) : std::nullopt;
+            if (seen && (*seen - part).length() < place.size * kWide && std::abs(seen->y() - place.at.y()) > place.size * 0.08f)
+                return true;
+        }
+    return false;
+}
+} // namespace
+
+std::optional<AgentPlace> AgentPlace::pointedAt(const AgentRay& ray, float far, const Scene& scene, bool drawn) const
+{
+    const QVector3D way = ray.way.normalized();
+    if (way.isNull())
+        return std::nullopt;
+    const bool looks = drawn && scene.seen && scene.toPicture;
+    const auto farOff = [&](const QVector3D& place) { return (place - ray.from).length(); };
+    auto met = scene.meets ? scene.meets(ray.from, way, far) : std::nullopt;
+    if (looks) {
+        const auto pixel = pixelOf(scene, ray.from + way * size);
+        const auto seen = pixel ? scene.seen(*pixel) : std::nullopt;
+        if (seen && farOff(*seen) <= far && (!met || farOff(*seen) < farOff(*met)))
+            met = seen;
+    }
+    // Where it stands on something, nothing is a hole and no ground that is not marked
+    const auto isOnGround = [&] {
+        return (scene.meets && scene.meets(at + kUp * size * kStep, -kUp, size * kStep * 2))
+            || (looks && floorUnder(scene, at, size));
+    };
+    AgentPlace out = *this;
+    const auto fits = [&] {
+        out.yaw = toward(out.at, ray.from);
+        return out.hasRoom(scene) && !(looks && touchesWhatIsSeen(scene, out, way));
+    };
+    if (!met) {
+        const float along = way.y() < -0.02f ? (at.y() - ray.from.y()) / way.y() : 0;
+        if (along <= 0 || along > far || isOnGround())
+            return std::nullopt;
+        out.at = ray.from + way * along;
+        return fits() ? std::optional(out) : std::nullopt;
+    }
+
+    // What is under this place, which is in the open
+    const auto land = [&](const QVector3D& over) {
+        const auto under = scene.meets ? scene.meets(over, -kUp, kFar) : std::nullopt;
+        out.at = QVector3D(over.x(), under ? under->y() : at.y(), over.z());
+        if (looks) {
+            auto floor = floorUnder(scene, out.at, size);
+            // Before a wall the picture shows that at first, and the floor farther down
+            for (const float down : {0.f, 0.5f, 1.f, 2.f, 4.f})
+                if (!floor && !under)
+                    floor = floorUnder(scene, over - kUp * size * down, size);
+            if (floor && *floor < over.y() + size * 0.05f) {
+                out.at.setY(*floor);
+                return true;
+            }
+            // Something that is no floor is there
+            const auto pixel = pixelOf(scene, out.at);
+            const auto seen = pixel ? scene.seen(*pixel) : std::nullopt;
+            if (seen && scene.toPicture(*seen).z() < scene.toPicture(out.at).z() + size * 0.1f)
+                return false;
+        }
+        return under || (over.y() > at.y() - size * 0.05f && !isOnGround());
+    };
+    // Right there, and nearer, as before a wall: farther when that is seen from the side
+    const float level = float(std::hypot(way.x(), way.z())), wide = level > 0.1f ? size * kWide / level : 0;
+    for (const float back : {size * 0.02f, wide * 1.25f, wide * 2.5f}) {
+        if (back <= 0 || back >= farOff(*met))
+            break;
+        if (land(*met - way * back) && fits())
+            return out;
+    }
+    return std::nullopt;
+}
+
 std::optional<AgentPlace> AgentPlace::inThePicture(const QVector3D& eye, const Scene& scene)
 {
     if (!scene.toPicture || !scene.fromPicture || scene.picture.isEmpty())

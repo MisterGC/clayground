@@ -5,10 +5,12 @@
 #include <languagechoice.h>
 
 #include <QActionGroup>
+#include <QApplication>
 #include <QEvent>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QMenu>
+#include <QMouseEvent>
 #include <QPushButton>
 #include <QScrollArea>
 #include <QScrollBar>
@@ -35,6 +37,7 @@ AgentBar::AgentBar(QWidget* parent)
     , m_line(plainLabel("agentLine", this))
     , m_may(new QPushButton(QStringLiteral("May change files"), this))
     , m_search(new QPushButton(QStringLiteral("May search the web"), this))
+    , m_picture(new QPushButton(QStringLiteral("May take pictures"), this))
     , m_language(new QPushButton(this))
     , m_languages(new QMenu(m_language))
     , m_oneLanguage(new QActionGroup(this))
@@ -52,7 +55,7 @@ AgentBar::AgentBar(QWidget* parent)
                   "QPushButton { color: white; background-color: #2a3f6f; padding: 4px 12px;"
                   " border: 1px solid #53617e; border-radius: 4px; }"
                   "#agentSoundHere:checked { background-color: #3d7bd9; }"
-                  "#agentMayChange:checked, #agentMaySearch:checked { background-color: #ffb020; color: #101420; }");
+                  "#agentMayChange:checked, #agentMaySearch:checked, #agentMayPicture:checked { background-color: #ffb020; color: #101420; }");
     // A long line does not make the window wider
     m_line->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
     m_may->setObjectName("agentMayChange");
@@ -61,6 +64,11 @@ AgentBar::AgentBar(QWidget* parent)
     m_search->setCheckable(true);
     m_search->setFocusPolicy(Qt::NoFocus);
     m_search->hide();
+    m_picture->setObjectName("agentMayPicture");
+    m_picture->setCheckable(true);
+    m_picture->setFocusPolicy(Qt::NoFocus);
+    m_picture->setToolTip(QStringLiteral("Of the scene. They go to the agent's service, and from there to its model"));
+    m_picture->hide();
     m_language->setObjectName("agentLanguage");
     m_language->setFocusPolicy(Qt::NoFocus);
     m_language->setMenu(m_languages);
@@ -88,6 +96,7 @@ AgentBar::AgentBar(QWidget* parent)
     row->addWidget(m_headset);
     row->addWidget(m_here);
     row->addStretch(1);
+    row->addWidget(m_picture);
     row->addWidget(m_search);
     row->addWidget(m_may);
     rows->addLayout(row);
@@ -100,6 +109,7 @@ AgentBar::AgentBar(QWidget* parent)
     m_button->hide();
     connect(m_may, &QPushButton::toggled, this, &AgentBar::mayChangeAsked);
     connect(m_search, &QPushButton::toggled, this, &AgentBar::maySearchAsked);
+    connect(m_picture, &QPushButton::toggled, this, &AgentBar::mayPictureAsked);
     connect(m_languages, &QMenu::aboutToShow, this, &AgentBar::languagesOpened);
     connect(m_button, &QPushButton::clicked, this, &AgentBar::pressed);
     connect(m_here, &QPushButton::toggled, this, &AgentBar::soundHereAsked);
@@ -183,6 +193,12 @@ void AgentBar::showMaySearch(bool offered, bool may)
     m_search->setVisible(offered);
 }
 
+void AgentBar::showMayPicture(bool offered, bool may)
+{
+    m_picture->setChecked(may);
+    m_picture->setVisible(offered);
+}
+
 void AgentBar::offerLanguages(const QStringList& languages, const QString& chosen)
 {
     if (languages == m_offeredLanguages && chosen == m_chosen && !m_languages->isEmpty())
@@ -247,8 +263,13 @@ AgentCard::AgentCard(QWidget* over)
     all->setContentsMargins(kMargin, 10, kMargin, 10);
     all->addWidget(m_scroll);
     over->installEventFilter(this);
+    // The mouse is told to whatever is under the text, and that is another one
+    // after each load
+    qApp->installEventFilter(this);
     hide();
 }
+
+AgentCard::~AgentCard() = default;
 
 void AgentCard::show(const QString& question, const QString& answer, const QString& notice)
 {
@@ -332,5 +353,75 @@ bool AgentCard::eventFilter(QObject* watched, QEvent* event)
 {
     if (watched == parent() && event->type() == QEvent::Resize && isVisible())
         put();
+    switch (event->type()) {
+    case QEvent::MouseButtonPress:
+    case QEvent::MouseButtonDblClick:
+    case QEvent::MouseMove:
+    case QEvent::MouseButtonRelease:
+        if (auto* on = m_givesBack ? nullptr : qobject_cast<QWidget*>(watched))
+            return takeClick(on, static_cast<QMouseEvent*>(event));
+        break;
+    default:
+        break;
+    }
     return QWidget::eventFilter(watched, event);
+}
+
+// Whether the text is what somebody sees there: it lets the mouse through, so
+// the scene under it is told, and it can be under something else itself
+bool AgentCard::isUnderMouse(const QWidget* on, const QPointF& place) const
+{
+    if (!isVisible() || !rect().contains(mapFromGlobal(place).toPoint()))
+        return false;
+    if (on == this || isAncestorOf(on))
+        return !qobject_cast<const QScrollBar*>(on);
+    const QWidget* beside = on;
+    while (beside && beside->parentWidget() != parentWidget())
+        beside = beside->parentWidget();
+    const auto& all = parentWidget()->children();
+    return beside && all.indexOf(beside) < all.indexOf(this);
+}
+
+// Let go where it was pressed it is a click, and the scene hears nothing of it.
+// Anything else is the scene's, with the press before it.
+bool AgentCard::takeClick(QWidget* on, QMouseEvent* event)
+{
+    const auto type = event->type();
+    if (type == QEvent::MouseButtonPress)
+        m_doubleClick = Nothing;
+    else if (type == QEvent::MouseButtonDblClick && m_doubleClick == Closed)
+        m_doubleClick = SecondPress;
+    if (m_doubleClick == SecondPress) {
+        if (type == QEvent::MouseButtonRelease)
+            m_doubleClick = Nothing;
+        return true;
+    }
+    if (type == QEvent::MouseButtonPress || type == QEvent::MouseButtonDblClick) {
+        m_press.reset();
+        if (event->button() != Qt::LeftButton || event->buttons() != Qt::LeftButton
+            || !isUnderMouse(on, event->globalPosition()))
+            return false;
+        m_press.reset(event->clone());
+        m_pressOn = on;
+        return true;
+    }
+    if (!m_press || on != m_pressOn)
+        return false;
+    if (type == QEvent::MouseButtonRelease && event->button() == Qt::LeftButton) {
+        m_press.reset();
+        m_doubleClick = Closed;
+        emit closed();
+        return true;
+    }
+    if (type == QEvent::MouseMove && (event->globalPosition() - m_press->globalPosition()).manhattanLength()
+                                         < QApplication::startDragDistance())
+        return true;
+    const auto press = std::move(m_press);
+    // On the text itself a drag is nothing
+    if (on == this || isAncestorOf(on))
+        return true;
+    m_givesBack = true;
+    QCoreApplication::sendEvent(on, press.get());
+    m_givesBack = false;
+    return false;
 }

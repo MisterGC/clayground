@@ -11,9 +11,12 @@
 #include <QDebug>
 #include <QFile>
 #include <QFileInfo>
+#include <QJSValue>
+#include <QJsonDocument>
 #include <QNetworkAccessManager>
 #include <QNetworkReply>
 #include <QNetworkRequest>
+#include <QQmlContext>
 
 #include <algorithm>
 
@@ -40,12 +43,15 @@ SfxPlayer::SfxPlayer(QObject *parent)
     });
     loopTimer_.setInterval(kLoopTopUpMs);
     connect(&loopTimer_, &QTimer::timeout, this, &SfxPlayer::scheduleLoopPasses);
+    connect(&cs::AudioOutput::instance(), &cs::AudioOutput::afterPull, this, &SfxPlayer::lookForTheEnd);
 }
 
 SfxPlayer::~SfxPlayer()
 {
     cancelFetches();
-    voices_.detach(cs::AudioOutput::instance().engine());
+    auto &eng = cs::AudioOutput::instance().engine();
+    voices_.detach(eng);
+    eng.removePlace(place_);
 }
 
 void SfxPlayer::setSource(const QUrl &url)
@@ -53,7 +59,20 @@ void SfxPlayer::setSource(const QUrl &url)
     if (source_ == url) return;
     source_ = url;
     emit sourceChanged();
-    load(/*hot=*/false);
+    if (!written_.isValid()) load(/*hot=*/false);
+}
+
+void SfxPlayer::setRecipe(const QVariant &recipe)
+{
+    QVariant written = recipe.metaType() == QMetaType::fromType<QJSValue>()
+        ? recipe.value<QJSValue>().toVariant() : recipe;
+    const bool object = written.metaType() == QMetaType::fromType<QVariantMap>();
+    if (written.isNull() || (object && written.toMap().isEmpty()))
+        written = {};
+    if (written_ == written) return;
+    const bool hot = loaded_ && written_.isValid() && written.isValid();
+    written_ = written;
+    load(hot);
 }
 
 void SfxPlayer::setVolume(qreal v)
@@ -61,7 +80,7 @@ void SfxPlayer::setVolume(qreal v)
     v = std::clamp(v, 0.0, 1.0);
     if (volume_ == v) return;
     volume_ = v;
-    voices_.setGain(static_cast<float>(v));
+    applyPlace();
     emit volumeChanged();
 }
 
@@ -70,8 +89,44 @@ void SfxPlayer::setPan(qreal v)
     v = std::clamp(v, -1.0, 1.0);
     if (pan_ == v) return;
     pan_ = v;
-    voices_.setPan(static_cast<float>(v));
+    applyPlace();
     emit panChanged();
+}
+
+void SfxPlayer::setPlaced(bool placed)
+{
+    if (placed_ == placed) return;
+    placed_ = placed;
+    if (placed_ && place_ < 0)
+        place_ = cs::AudioOutput::instance().engine().addPlace();
+    applyPlace();
+    emit placedChanged();
+}
+
+// Where it is heard from: the place says it for notes that have one, and
+// follows without a click; the instruments say it for all others.
+void SfxPlayer::applyPlace()
+{
+    const auto volume = static_cast<float>(volume_), pan = static_cast<float>(pan_);
+    if (cs::Place *place = cs::AudioOutput::instance().engine().place(place_)) {
+        place->setVolume(volume);
+        place->setPan(pan);
+    }
+    voices_.setGain(placed_ ? 1.0f : volume);
+    voices_.setPan(placed_ ? 0.0f : pan);
+}
+
+void SfxPlayer::setPlaying(bool on)
+{
+    if (playing_ == on) return;
+    playing_ = on;
+    emit playingChanged();
+}
+
+void SfxPlayer::lookForTheEnd()
+{
+    if (playing_ && !looping_ && cs::AudioOutput::instance().engine().currentFrame() >= end_)
+        setPlaying(false);
 }
 
 QString SfxPlayer::bus() const
@@ -120,7 +175,8 @@ bool SfxPlayer::playSeed(int seed, qreal velocity, qreal detune)
     auto notes = cs::realizeSfx(recipe_, static_cast<uint32_t>(seed), detune);
     const float v = static_cast<float>(std::clamp(velocity, 0.0, 1.0));
     const int64_t at = eng.currentFrame();
-    const auto span = voices_.play(eng, notes, at, v, output.triggerGainStage());
+    const auto span = voices_.play(eng, notes, at, v, output.triggerGainStage(), placed_ ? place_ : -1);
+    end_ = std::max(playing_ ? end_ : 0, at + span.end);
     if (loop_ && span.period > 0) {
         looping_ = true;
         loopNotes_ = std::move(notes);
@@ -132,6 +188,7 @@ bool SfxPlayer::playSeed(int seed, qreal velocity, qreal detune)
         scheduleLoopPasses();
         loopTimer_.start();
     }
+    setPlaying(true);
     if (lastSeed_ != seed) {
         lastSeed_ = seed;
         emit lastSeedChanged();
@@ -143,6 +200,7 @@ void SfxPlayer::stop()
 {
     endLoop();
     voices_.stop(cs::AudioOutput::instance().engine());
+    setPlaying(false);
 }
 
 void SfxPlayer::endLoop()
@@ -163,7 +221,7 @@ void SfxPlayer::scheduleLoopPasses()
     if (loopNext_ < now)
         loopNext_ += (now - loopNext_ + loopPeriod_ - 1) / loopPeriod_ * loopPeriod_;
     for (; loopNext_ <= ahead; loopNext_ += loopPeriod_)
-        voices_.play(eng, loopNotes_, loopNext_, loopVelocity_, loopGainStage_);
+        voices_.play(eng, loopNotes_, loopNext_, loopVelocity_, loopGainStage_, placed_ ? place_ : -1);
 }
 
 int SfxPlayer::variationSeed(int index) const
@@ -176,7 +234,8 @@ QVector<float> SfxPlayer::renderOffline(int seed, qreal velocity, qreal detune, 
     if (!loaded_) return {};
     const auto samples = cs::renderRecipe(recipe_, samples_, static_cast<uint32_t>(seed),
                                           static_cast<float>(std::clamp(velocity, 0.0, 1.0)),
-                                          static_cast<float>(volume_), static_cast<float>(pan_),
+                                          static_cast<float>(volume_),
+                                          placed_ ? 0.0f : static_cast<float>(pan_),
                                           cs::AudioOutput::instance().sampleRate(), /*stereo=*/false,
                                           /*seconds=*/0.0, detune,
                                           loop_ ? std::max(1, passes) : 0);
@@ -191,9 +250,22 @@ void SfxPlayer::load(bool hot)
     const int generation = ++generation_;
     pending_ = {};
 
+    if (written_.isValid()) {
+        updateWatchedFile({});
+        if (written_.metaType() != QMetaType::fromType<QVariantMap>()) {
+            failLoad(QStringLiteral("a recipe is an object in round brackets: ({ layers: [...] })"), hot, {});
+            return;
+        }
+        const QQmlContext *context = qmlContext(this);
+        onRecipeBytes(QJsonDocument::fromVariant(written_.toMap()).toJson(QJsonDocument::Compact),
+                      context ? context->baseUrl() : QUrl(), {}, hot);
+        return;
+    }
+
     const QUrl url = cs::resolveSourceUrl(this, source_);
     if (url.isEmpty()) {
         endLoop();
+        setPlaying(false);
         voices_.detach(cs::AudioOutput::instance().engine());
         recipe_ = {};
         samples_.clear();
@@ -312,14 +384,16 @@ void SfxPlayer::finishLoad()
     recipe_ = done.recipe;
     samples_ = done.samples;
     voices_.attach(eng, recipe_, samples_);
-    voices_.setGain(static_cast<float>(volume_));
-    voices_.setPan(static_cast<float>(pan_));
+    applyPlace();
     voices_.setBus(bus_);
     if (!done.hot) {
         plays_ = 0;
         updateWatchedFile(done.watchPath);
     }
 
+    // The notes of the recipe before are gone. Said before the rest, as a
+    // handler of what follows may play the new one.
+    if (!(relooping && loop_)) setPlaying(false);
     setError({});
     emit recipeChanged();
     if (!loaded_) {
@@ -341,6 +415,7 @@ void SfxPlayer::failLoad(const QString &message, bool hot, const QString &watchP
     if (!hot) {
         updateWatchedFile(watchPath);
         endLoop();
+        setPlaying(false);
         voices_.detach(cs::AudioOutput::instance().engine());
         recipe_ = {};
         samples_.clear();

@@ -62,6 +62,11 @@ if(BUILD_TESTING AND NOT ANDROID)
     target_include_directories(tst_xr_live PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     target_link_libraries(tst_xr_live PRIVATE
         clayscene claysession Qt6::Core Qt6::Gui Qt6::Network Qt6::Qml Qt6::Quick Qt6::Test)
+    # A session over the internet (#796) meets at one of the test's own
+    if(TARGET claysession_meeting)
+        target_link_libraries(tst_xr_live PRIVATE claysession_meeting)
+        target_compile_definitions(tst_xr_live PRIVATE CLAY_MEETING_SERVER)
+    endif()
     add_dependencies(tst_xr_live clay_qml_modules)
     add_test(NAME xr_live COMMAND tst_xr_live)
     set_tests_properties(xr_live PROPERTIES

@@ -217,7 +217,7 @@ void SfxVoices::setBus(Bus b)
 }
 
 SfxVoices::Span SfxVoices::play(Engine &engine, const std::vector<SfxNote> &notes, int64_t at,
-                                float velocity, int gainStage) const
+                                float velocity, int gainStage, int place) const
 {
     if (!osc_) return {};
     const int rate = engine.sampleRate();
@@ -237,6 +237,7 @@ SfxVoices::Span SfxVoices::play(Engine &engine, const std::vector<SfxNote> &note
         ev.velocity   = static_cast<float>(std::pow(10.0, n.get(P::Gain) / 20.0) * velocity);
         ev.pan        = static_cast<float>(n.get(P::Pan));
         ev.gainStage  = gainStage;
+        ev.place      = place;
         const double detune = std::pow(2.0, n.get(P::Detune) / 12.0);
 
         if (layer.source == SfxSource::Sample) {

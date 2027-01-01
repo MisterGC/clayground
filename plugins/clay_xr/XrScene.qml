@@ -234,7 +234,8 @@ XrView {
         \qmlsignal XrScene::triggerPressed(string hand)
         \brief The trigger of \a hand, \c "left" or \c "right", was pulled, and
         nothing of \c XrScene itself has a use for it: no page is open, no notes
-        are taken, and \l pointing is off.
+        are taken, and \l pointing is off. In the Dojo and in Clayground Live
+        Preview the text of the agent takes a pull that is aimed at it.
 
         For what a hand does in the scene, such as pressing a button of the
         scene or carrying something: a ray from \l leftHand or \l rightHand says
@@ -817,13 +818,68 @@ XrView {
     property var _pulls: []
     function _tellPull(hand, pressed) {
         const told = _pulls.indexOf(hand) >= 0;
-        if (pressed && !told && !_pointerOn && !sceneNotes.active && _tracking) {
+        if (pressed && !told && !_taken[hand] && !_pointerOn && !sceneNotes.active && _tracking) {
+            const taker = _takerAt(hand);
+            if (taker) {
+                _taken[hand] = taker;
+                taker.pulled(hand);
+                return;
+            }
             _pulls.push(hand);
             triggerPressed(hand);
         } else if (!pressed && told) {
             _pulls.splice(_pulls.indexOf(hand), 1);
             triggerReleased(hand);
+        } else if (!pressed && hand in _taken) {
+            const taker = _taken[hand];
+            delete _taken[hand];
+            taker.letGo(hand);
         }
+    }
+
+    // What a tool puts beside the scene and a hand can use, such as the agent's
+    // text (#811). It is asked before the scene hears of a pull, and has:
+    //   meets(from, direction)   how far along a ray it is met, or -1. The
+    //                            direction is 1 long, and both are in the scene
+    //   pulled(hand)             this pull was for it
+    //   letGo(hand)              and is over
+    // Before it is destroyed it says _askNoMore(): one that is gone is still true
+    // in here, and it may be gone before the hand lets go.
+    property var _takers: []
+    property var _taken: ({})       // by hand, those that have its pull now
+    function _askFirst(taker) { _takers = _takers.filter(t => t && t !== taker).concat(taker); }
+    function _askNoMore(taker) {
+        _takers = _takers.filter(t => t && t !== taker);
+        for (const hand of Object.keys(_taken))
+            if (_taken[hand] === taker) delete _taken[hand];
+    }
+    // Where a hand is aimed, as meets() is asked it, also for one that has a pull
+    // and follows the hand. As with the laser, on the still screen it is what the
+    // picture shows there, and null on its frame. Copies: what a controller answers
+    // goes on with it, also when it was kept from before.
+    function _aimOf(hand) {
+        const controller = hand === "left" ? leftController : rightController;
+        const copy = v => Qt.vector3d(v.x, v.y, v.z);
+        const from = copy(controller.scenePosition), ahead = copy(controller.forward);
+        const monitor = still.along(from, ahead);
+        if (monitor) return monitor.onPicture ? monitor : null;
+        return { from: from, direction: ahead };
+    }
+    // The one that a hand is aimed at, unless something of the scene is nearer
+    function _takerAt(hand) {
+        const line = _takers.length > 0 ? _aimOf(hand) : null;
+        if (!line) return null;
+        let nearest = null, reach = Infinity;
+        for (const taker of _takers) {
+            const far = taker ? taker.meets(line.from, line.direction) : -1;
+            if (far >= 0 && far < reach) {
+                nearest = taker;
+                reach = far;
+            }
+        }
+        if (!nearest) return null;
+        const hit = _pick(line.from, line.direction);
+        return hit && hit.hitType !== PickResult.Null && hit.distance < reach ? null : nearest;
     }
 
     // Where the ray of a hand meets the open page, in its own space, and how

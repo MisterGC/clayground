@@ -28,12 +28,18 @@ add_library (${PROJECT_NAME} STATIC
     carrier.cpp
     carrier.h
     commit.cpp
+    cpace.cpp
+    cpace.h
     livesource.cpp
     livesource.h
     notetalk.cpp
     notetalk.h
+    picturerate.cpp
+    picturerate.h
     pushtotalk.cpp
     pushtotalk.h
+    relaysettings.cpp
+    relaysettings.h
     sandboxshare.cpp
     sandboxshare.h
     scenelanguage.cpp
@@ -108,6 +114,53 @@ if(BUILD_TESTING AND NOT (ANDROID OR IOS OR EMSCRIPTEN))
         LABELS "tools"
         ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
         TIMEOUT 120)
+
+    # Over the internet (#796), through a meeting server of the test's own. It
+    # needs Qt WebSockets, as the scripted agent does (tools/agent).
+    find_package(Qt6 QUIET OPTIONAL_COMPONENTS WebSockets)
+    if(TARGET Qt6::WebSockets)
+        add_library(claysession_meeting STATIC EXCLUDE_FROM_ALL
+            tests/meetingserver.cpp tests/meetingserver.h
+            tests/relayserver.cpp tests/relayserver.h)
+        target_include_directories(claysession_meeting PUBLIC tests)
+        target_link_libraries(claysession_meeting PUBLIC Qt6::Core Qt6::Network Qt6::WebSockets)
+
+        # Beside the modules, as the loader's tests are (#787)
+        add_executable(tst_session_internet tests/tst_session_internet.cpp)
+        target_link_libraries(tst_session_internet PRIVATE claysession claysession_meeting Qt6::Test)
+        add_dependencies(tst_session_internet clay_qml_modules)
+        # Four, so that none is long: the way in, who cheats, no way in, and a
+        # server that goes on talking
+        add_test(NAME session_internet COMMAND tst_session_internet
+            aSessionComesAbout anotherCodeOpensNothing theWiFiAsksNobodyOutside settingsThatAreNone)
+        add_test(NAME session_internet_cheated COMMAND tst_session_internet
+            oneTryOnEachConnection manyCodesInARow somebodyElseAnswersInItsPlace somebodyInBetweenGetsNothing
+            aChangedConnectionIsNone)
+        add_test(NAME session_internet_trouble COMMAND tst_session_internet
+            theServerIsGoneAndBack theSessionGoesOnWithoutTheServer nobodyIsThereYet theDigitsAreTaken)
+        add_test(NAME session_internet_later COMMAND tst_session_internet whatTheServerSaysLaterChangesNothing)
+        # What is no offer, no answer and no candidate, and who hangs up (#833)
+        add_test(NAME session_internet_broken COMMAND tst_session_internet aBrokenMessageChangesNothing)
+        add_test(NAME session_internet_broken_way COMMAND tst_session_internet
+            brokenOffersTakeNoPlaces aBrokenMessageOnTheWay whoHangsUpOnTheWiFiEndsNothing)
+        add_test(NAME session_internet_broken_back COMMAND tst_session_internet aBrokenMessageOnTheWayBack)
+        # And through a relay server, which is on this computer as well (#797)
+        add_test(NAME session_internet_relay COMMAND tst_session_internet
+            aRelayGetsThemThrough theLoginStaysWithTheHost)
+        add_test(NAME session_internet_relay_other COMMAND tst_session_internet
+            aRelayThatGetsThroughFirst nobodyGoesThroughARelayWithoutNeed aRelayThatDoesNotAnswer theFileOfARelay)
+        # A connection that is gone for a while, both ways (#325)
+        add_test(NAME session_internet_away COMMAND tst_session_internet whoDropsOutComesBack)
+        set_tests_properties(session_internet session_internet_cheated session_internet_trouble session_internet_later
+                             session_internet_broken session_internet_broken_way session_internet_broken_back
+                             session_internet_relay session_internet_relay_other
+                             session_internet_away PROPERTIES
+            LABELS "network;integration;tools;plugins/clay_network"
+            ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software;QT_FORCE_STDERR_LOGGING=1"
+            TIMEOUT 180)
+    else()
+        message(STATUS "Qt WebSockets not found: sessions over the internet are not tested")
+    endif()
 
     find_package(Python3 COMPONENTS Interpreter)
     if(Python3_Interpreter_FOUND AND GIT_EXECUTABLE)

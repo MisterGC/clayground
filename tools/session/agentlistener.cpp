@@ -25,6 +25,11 @@ AgentListener::AgentListener(GuestSession* guest, QObject* parent)
     m_foreseen.setSingleShot(true);
     m_foreseen.setInterval(kForeseenMs);
     connect(&m_foreseen, &QTimer::timeout, this, [this] { m_figure.foresee({}); });
+    m_settles.setSingleShot(true);
+    m_settles.setInterval(kSettleMs);
+    connect(&m_settles, &QTimer::timeout, this, [this] {
+        m_rate.ofHeadset(m_engine, [this](int rate) { sayDrawn(rate, {}); });
+    });
     connect(&m_figure, &AgentFigure::heardFrom, this, [this](qreal pan, qreal volume) {
         if (m_sound)
             m_sound->setPlace(pan, volume);
@@ -32,6 +37,15 @@ AgentListener::AgentListener(GuestSession* guest, QObject* parent)
     connect(&m_figure, &AgentFigure::showsWordsChanged, this, [this] {
         m_guest->setWordsAtFigure(m_figure.showsWords());
     });
+    connect(&m_figure, &AgentFigure::wordsClosed, this, &AgentListener::closeWords, Qt::QueuedConnection);
+    connect(&m_figure, &AgentFigure::carried, this, &AgentListener::carry);
+    connect(&m_figure, &AgentFigure::letGo, this, [this] {
+        // The last place is where it stays
+        sayCarry();
+        m_carried.invalidate();
+        m_guest->sayAgent({{"agent", "move"}});
+    });
+    connect(m_guest, &Session::wordsClosed, this, &AgentListener::closeWords, Qt::QueuedConnection);
     connect(m_guest, &GuestSession::agentSaid, this, &AgentListener::hear);
     connect(m_guest, &Session::changed, this, [this] {
         if (m_guest->phase() == GuestSession::Inside)
@@ -86,14 +100,33 @@ void AgentListener::setAgent(bool on, bool mine, const QString& why)
     m_on = on;
     m_mine = mine;
     m_why = why;
+    // Decided by the host as well; for everybody else a pull goes through it
+    m_figure.setMovable(mine);
     if (m_talk && (!on || !mine) && m_sound->recording())
         breakOff();
     if (isNew) {
         tellHere(QStringLiteral("This is %1's headset now. Hold %2, speak and let go to ask the agent. What you say "
                                 "goes to %1's computer.").arg(m_guest->hostName(), m_button));
         sceneSays(m_language, false);
+        sayShows();
     }
     emit changed();
+}
+
+void AgentListener::carry(const QVector3D& from, const QVector3D& way)
+{
+    m_carry = {{"agent", "move"}, {"from", AgentPoses::list(from)}, {"way", AgentPoses::list(way)}};
+    if (!m_carried.isValid() || m_carried.elapsed() >= kCarriesMs)
+        sayCarry();
+}
+
+void AgentListener::sayCarry()
+{
+    if (m_carry.isEmpty())
+        return;
+    m_guest->sayAgent(m_carry);
+    m_carry.clear();
+    m_carried.start();
 }
 
 void AgentListener::sceneSays(const QString& language, bool switched)
@@ -103,9 +136,51 @@ void AgentListener::sceneSays(const QString& language, bool switched)
         m_guest->sayAgent({{"agent", "scene"}, {"l", language}, {"s", switched}});
 }
 
+void AgentListener::sceneCame(const QString& version, const QString& why)
+{
+    m_version = version;
+    m_whyNot = why;
+    sayShows();
+    count();
+}
+
+void AgentListener::sayShows()
+{
+    if (m_mine)
+        m_guest->sayAgent({{"agent", "shows"}, {"why", m_whyNot}});
+}
+
+// Once it is the version the host asks about. When it never comes here, the host
+// does not wait for ever.
+void AgentListener::count()
+{
+    m_settles.stop();
+    m_rate.stop();
+    if (!m_countId || m_version != m_countOf)
+        return;
+    if (m_whyNot.isEmpty())
+        m_settles.start();
+    else
+        sayDrawn(0, m_whyNot);
+}
+
+void AgentListener::sayDrawn(int rate, const QString& why)
+{
+    if (const int id = std::exchange(m_countId, 0))
+        m_guest->sayAgent({{"agent", "drawn"}, {"id", id}, {"rate", rate}, {"why", why}});
+}
+
 void AgentListener::hear(const QVariantMap& message)
 {
     const QString what = message.value("agent").toString();
+    if (what == QLatin1String("count")) {
+        if (!m_mine)
+            return;
+        m_countId = message.value("id").toInt();
+        m_countOf = message.value("v").toString();
+        count();
+        return;
+    }
     if (what == QLatin1String("is")) {
         setAgent(message.value("on").toBool(), message.value("mine").toBool(),
                  NoteTalk::words(message.value("why").toString(), 300));
@@ -126,6 +201,7 @@ void AgentListener::hear(const QVariantMap& message)
         return;
     if (what == QLatin1String("card")) {
         m_card = AgentWords::fromMap(message);
+        m_closed.hear(m_card);
         m_away = false;
         m_stays.stop();
         show();
@@ -223,9 +299,16 @@ void AgentListener::tellHere(const QString& notice)
     show();
 }
 
+void AgentListener::closeWords()
+{
+    m_closed.close();
+    // What was said here goes with it
+    tellHere({});
+}
+
 void AgentListener::show()
 {
-    AgentWords card = m_away ? AgentWords() : m_card;
+    AgentWords card = m_away || m_closed.isClosed() ? AgentWords() : m_card;
     if (!m_notice.isEmpty())
         card.notice = m_notice;
     m_figure.setWords(card);
@@ -240,6 +323,7 @@ void AgentListener::show()
 void AgentListener::forget()
 {
     m_card = {};
+    m_closed = {};
     m_notice.clear();
     m_noticeStays.stop();
     m_piece.clear();
@@ -261,5 +345,6 @@ QJsonValue pointedByLaser(const QObject* stage)
         thing = laser->property("item").value<QObject*>();
     // It meets something, whatever it is
     return ClayScene::withPlace(thing ? ClayScene::pointedAt(thing) : QJsonValue(QJsonObject()),
-                                laser->property("position").value<QVector3D>());
+                                laser->property("position").value<QVector3D>(),
+                                laser->property("normal").value<QVector3D>());
 }

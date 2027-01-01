@@ -46,6 +46,28 @@ set_tests_properties(network_link_conditioner PROPERTIES LABELS "network;unit")
 clay_add_node_test(network_link_conditioner
     SCRIPT ${CMAKE_CURRENT_SOURCE_DIR}/link_conditioner.test.js)
 
+# Coming back after a dropout (#325): the count of the reliable messages and
+# the proof of whose place it is. Header only, Qt Core.
+add_executable(tst_resume
+    tst_resume.cpp
+)
+
+set_target_properties(tst_resume PROPERTIES AUTOMOC ON)
+
+target_include_directories(tst_resume PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/..)
+
+target_link_libraries(tst_resume PRIVATE
+    Qt6::Core
+    Qt6::Test
+)
+
+add_test(NAME network_resume COMMAND tst_resume)
+set_tests_properties(network_resume PROPERTIES LABELS "network;unit")
+
+# The browser's twin of the count, delivery.js, against the same cases
+clay_add_node_test(network_delivery
+    SCRIPT ${CMAKE_CURRENT_SOURCE_DIR}/delivery.test.js)
+
 # Session clock (#304): a joiner's offset to the host from ping round
 # trips, how close two joiners get under jitter, the per-sender transit.
 # Header only, Qt Core.
@@ -304,6 +326,47 @@ add_test(NAME network_peer_liveness COMMAND tst_peer_liveness)
 set_tests_properties(network_peer_liveness PROPERTIES
     LABELS "network;integration"
     TIMEOUT 120
+)
+
+# Coming back (#325): a joiner whose connection drops is away and then the node
+# it was, with its objects and all messages; after the hold time it has left.
+# Up to four backends in one process over Local signaling.
+add_executable(tst_comeback
+    tst_comeback.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/../claynetwork_native.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/../link_conditioner.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/../signaling_peerjs.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/../signaling_local.cpp
+)
+
+set_target_properties(tst_comeback PROPERTIES AUTOMOC ON)
+
+target_include_directories(tst_comeback PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/..)
+
+target_link_libraries(tst_comeback PRIVATE
+    Qt6::Core
+    Qt6::Network
+    Qt6::Qml
+    Qt6::Test
+    LibDataChannel::LibDataChannel
+)
+
+# Three beside each other, as each waits for real seconds: the way back, what
+# was missed meanwhile, and who has no place or not that one
+add_test(NAME network_comeback COMMAND tst_comeback -maxwarnings 0
+    aDropoutWithTheDefaults itComesBackAsItself theHostNoticesFirst theHostDropsOut itDropsOutAgain
+    aFullNetworkTakesItBack anotherVersionIsRefused)
+add_test(NAME network_comeback_missed COMMAND tst_comeback -maxwarnings 0
+    nothingReliableIsLostOrComesTwice itsObjectsStay whatHappenedToObjectsMeanwhile theNewestStateIsSentAgain
+    whoeverJoinsMeanwhileHearsWhoIsAway theProgramOfTheHostHasEnded aGoodbyeIsForGood
+    whoHasMissedTooMuchHasLeft)
+add_test(NAME network_comeback_place COMMAND tst_comeback -maxwarnings 0
+    afterTheHoldTimeItHasLeft aJoinerGivesUpAfterTheHoldTime withoutAHoldTimeItLeavesAtOnce
+    whoeverIsPutOutDoesNotComeBack somebodyHeldApartHasNoPlace itsPlaceIsNobodyElses nobodyElseTakesThePlace
+    theSameClientTokenIsNotEnough itLeavesWhileItIsAway nobodyIsCalledLikeATry)
+set_tests_properties(network_comeback network_comeback_missed network_comeback_place PROPERTIES
+    LABELS "network;integration"
+    TIMEOUT 180
 )
 
 # A close that libdatachannel reports after its object is gone (#357, #359):

@@ -15,6 +15,7 @@
 #include "linesin.h"
 #include "livescene.h"
 #include "mainwindow.h"
+#include "meetingserver.h"
 #include "scriptedservices.h"
 #include "sessionmode.h"
 
@@ -28,6 +29,7 @@
 #include <QElapsedTimer>
 #include <QFile>
 #include <QFileInfo>
+#include <QImage>
 #include <QJSValue>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -44,6 +46,7 @@
 #include <QQuickWidget>
 #include <QRandomGenerator>
 #include <QRegularExpression>
+#include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QTest>
 #include <QTimer>
@@ -53,7 +56,12 @@
 #include <memory>
 
 namespace {
-const char* kCode = "482913706155";
+// As in tst_session.cpp: over the internet with CLAY_SESSION_TEST_OVER=internet
+bool overInternet()
+{
+    return qEnvironmentVariable("CLAY_SESSION_TEST_OVER") == QLatin1String("internet");
+}
+QByteArray code() { return overInternet() ? "042517482913706155" : "482913706155"; }
 
 // A scene that can be switched, as the manual has it
 const char* kLanguages = "property bool german: true\n"
@@ -84,6 +92,24 @@ LiveStage {
     id: stage
     property Model target: null
     property bool beam: false
+    property int pulls: 0
+    onTriggerPressed: ++pulls
+    // The right hand at the agent's text, wherever that stands
+    function pullAtText() {
+        const text = _takers.find(one => one.words !== undefined);
+        aimAt(text.mapPositionToScene(Qt.vector3d(0, text.above ? 40 : text.lower ? -520 : -190, 0)));
+        _rightTrigger.read(1);
+    }
+    function aimAt(place, hand) {
+        const one = hand || rightHand;
+        one.rotation = locomotion.origin.sceneRotation.inverted().times(Quaternion.lookAt(one.scenePosition, place));
+    }
+    // And at the agent's character, at its chest
+    function chest() {
+        const figure = _takers.find(one => one.figure !== undefined).figure;
+        return figure.at.plus(Qt.vector3d(0, figure.size * 0.6, 0));
+    }
+    function pullAtCharacter() { aimAt(chest()); _rightTrigger.read(1); }
     comfort.storeName: ""
     askAtFirstStart: false
     locomotion.castRay: () => ({ hit: false })
@@ -223,6 +249,7 @@ int headset(int argc, char** argv)
         const auto* board = room() ? room()->property("agentBoard").value<QObject*>() : nullptr;
         now["board"] = board && board->property("visible").toBool();
         now["boardX"] = board ? qRound(board->property("scenePosition").value<QVector3D>().x()) : 0;
+        now["pulls"] = stage->property("pulls").toInt();
         now["page"] = stage->property("page").toString();
         now["message"] = stage->property("message").toString();
         return now;
@@ -284,6 +311,9 @@ int window(int argc, char** argv)
             button()->click();
         } else if (line == "yes") {
             button()->click();
+        } else if (line == "click the text") {
+            const auto* card = window.findChild<AgentCard*>("agentCard");
+            QTest::mouseClick(window.windowHandle(), Qt::LeftButton, {}, card->mapTo(&window, card->rect().center()));
         } else if (line == "hold") {
             QTest::keyPress(window.windowHandle(), Qt::Key(TalkKey::kKey));
             QTimer::singleShot(400, &window, [&] {
@@ -325,6 +355,8 @@ public:
         }
     }
 
+    // As when its battery is empty
+    void kill() { m_process.kill(); }
     void tell(const QByteArray& line) { m_process.write(line + '\n'); }
     QByteArray log()
     {
@@ -371,11 +403,19 @@ private slots:
     void aRefusalCanBeReadWhileTheAnswerGrows();
     void theTextComesAlong();
     void theTextGoesByItself();
+    void eachClosesTheirOwnText();
+    void theSameErrorIsReadAgain();
     void theMarkStaysWithTheHeadset();
     void theAgentGoesAndTheSessionStays();
     void everybodySeesOneCharacter();
+    void aPictureOfWhatTheHeadsetSees();
+    void whatCameOfAChangeInTheHeadset();
+    void whatTheHeadsetCouldNotShowBefore();
     void itComesAlongWithWhoAsks();
     void itComesAlongWhileTheAnswerGoesOn();
+    void theHandOfAHeadsetHasIt();
+    void theirHeadsetPutsItElsewhere();
+    void itIsPutDownWhenTheHeadsetGoes();
     void theyLookAroundWhereTheyArrive();
     void theyTurnRoundBeforeAWall();
     void theyLookAtAMachineOnAWall_data();
@@ -401,6 +441,7 @@ private:
     QPushButton* button(const char* name) { return m_window->findChild<QPushButton*>(name); }
     QString line() { return m_window->findChild<QLabel*>("agentLine")->text(); }
     AgentSound* sound() { return m_window->agent()->sound(); }
+    HostSession* sharing() { return m_window->session()->host(); }
     int version() { return m_window->findChild<HotReloadContainer*>()->rootObject()->property("version").toInt(); }
     // `more` of its root's properties
     void save(int version, const QByteArray& more = {})
@@ -415,6 +456,7 @@ private:
     std::unique_ptr<MainWindow> m_window;
     std::unique_ptr<Guest> m_headset;
     std::unique_ptr<Guest> m_other;
+    std::unique_ptr<MeetingServer> m_server;
 };
 
 void TestSessionAgent::init()
@@ -422,7 +464,9 @@ void TestSessionAgent::init()
     m_dir = std::make_unique<QTemporaryDir>();
     // Tests run beside each other, and beside a session somebody has open
     qputenv("CLAY_SESSION_PORT", QByteArray::number(20000 + QRandomGenerator::global()->bounded(20000)));
-    qputenv("CLAY_SESSION_CODE", kCode);
+    qputenv("CLAY_SESSION_CODE", code());
+    m_server = std::make_unique<MeetingServer>();
+    m_server->use();
     qputenv("CLAY_STORAGE_DIR", m_dir->filePath("host-store").toUtf8());
     write(m_dir->filePath("host.wav"), voice(1));
     qputenv("CLAY_MICROPHONE_FILE", m_dir->filePath("host.wav").toUtf8());
@@ -444,6 +488,11 @@ void TestSessionAgent::cleanup()
     m_loader.reset();
     m_agent.reset();
     m_speech.reset();
+    if (overInternet())
+        QVERIFY2(!m_server->knows(QString::fromLatin1(code().right(12))), "the meeting server was told the secret digits");
+    else
+        QVERIFY2(m_server->asked() == 0, "somebody outside the Wi-Fi was asked");
+    m_server.reset();
     QVERIFY2(!logs.contains("cannot do"), logs.right(3000).constData());
 }
 
@@ -453,6 +502,7 @@ void TestSessionAgent::host(Agent agent)
     m_loader->addSandboxes({m_dir->filePath("room/Sandbox.qml")});
     m_loader->setSbxIndex(0);
     m_loader->setShares(true);
+    m_loader->setSharesOverInternet(overInternet());
     m_loader->setSessionName("Anna");
     if (agent == WithAgent) {
         QVERIFY(m_agent->listen());
@@ -473,8 +523,8 @@ void TestSessionAgent::join(const QString& other)
 {
     m_headset = std::make_unique<Guest>("headset", m_dir->filePath("one"), 2);
     m_other = std::make_unique<Guest>(other, m_dir->filePath("two"), 3);
-    m_headset->tell("codeEntered('" + QByteArray(kCode) + "')");
-    m_other->tell(other == "window" ? "code " + QByteArray(kCode) : "codeEntered('" + QByteArray(kCode) + "')");
+    m_headset->tell("codeEntered('" + code() + "')");
+    m_other->tell(other == "window" ? "code " + code() : "codeEntered('" + code() + "')");
     TRY((*m_headset)["asked"].toBool() && (*m_other)["asked"].toBool());
     m_headset->tell("agreed()");
     m_other->tell(other == "window" ? "yes" : "agreed()");
@@ -583,13 +633,26 @@ void TestSessionAgent::theQuestionSaysWhatTheHeadsetPointsAt()
     // One without a name
     m_headset->tell("point wall");
     askFromHeadset(2);
-    QCOMPARE(told(), QJsonValue(QJsonObject{{"kind", "Model"}, {"source", "Sandbox.qml"}}));
+    QCOMPARE(told()["kind"].toString(), "Model");
+    QCOMPARE(told()["source"].toString(), "Sandbox.qml");
+    QVERIFY(!told().toObject().contains("name"));
+    // Where on it, 200 from their hand, which way it faces, and where their eyes are (#800)
+    const auto place = [](const QJsonValue& from) { return AgentPoses::place(from.toVariant()).value_or(QVector3D()); };
+    const auto theirs = [&] { return place(m_agent->heardOf("ask").last().value("from")); };
+    const auto isExact = [&] {
+        const QVector3D way = place(told()["at"]) - theirs();
+        return told()["normal"] == QJsonValue(QJsonArray{0, 0, 1}) && qAbs(theirs().y() - 160) < 1
+            && way.length() > 150 && way.length() < 280;
+    };
+    QVERIFY2(isExact(), QJsonDocument(m_agent->heardOf("ask").last()).toJson());
     m_headset->tell("point something");
     askFromHeadset(3);
-    QCOMPARE(told(), QJsonValue(QJsonObject()));
+    QCOMPARE(told().toObject().keys(), QStringList({"at", "normal"}));
+    QVERIFY2(isExact(), QJsonDocument(m_agent->heardOf("ask").last()).toJson());
     m_headset->tell("point nowhere");
     askFromHeadset(4);
     QVERIFY(told().isUndefined());
+    QVERIFY(qAbs(theirs().y() - 160) < 1);
 
     // At the window of the host, in a session as without one
     auto* scene = m_window->findChild<HotReloadContainer*>()->findChild<QQuickWidget*>();
@@ -932,6 +995,90 @@ void TestSessionAgent::theTextGoesByItself()
     QVERIFY(m_window->findChild<QLabel*>("agentAnswer")->isVisible());
 }
 
+// With the trigger or a click (#811), and nobody else notices
+void TestSessionAgent::eachClosesTheirOwnText()
+{
+    host(WithAgent);
+    join("window");
+    mark("Quest 3");
+    TRY((*m_headset)["mine"].toBool());
+    m_speech->toneMs = 3000;
+    askFromHeadset(1);
+    m_agent->state("writing");
+    m_agent->sentence("That is a pump.");
+    TRY((*m_headset)["wordsAtFigure"].toBool() && (*m_headset)["playing"].toBool());
+    TRY(m_headset->said("answer") == "That is a pump.");
+    const auto isGone = [&] {
+        return (*m_headset)["words"].toObject().isEmpty() && !(*m_headset)["wordsAtFigure"].toBool()
+            && !(*m_headset)["board"].toBool();
+    };
+    auto* card = m_window->findChild<AgentCard*>("agentCard");
+
+    // Over the character's head
+    m_headset->tell("pullAtText()");
+    TRY(isGone());
+    // The text has gone by the time a finger lets go
+    m_headset->tell("_rightTrigger.read(0)");
+    QVERIFY((*m_headset)["playing"].toBool());
+    m_agent->sentence("It is off.");
+    TRY((*m_other)["read"][1].toString() == "That is a pump. It is off.");
+    QVERIFY(isGone() && card->isVisible());
+
+    // At the window of the other one
+    m_other->tell("click the text");
+    TRY((*m_other)["words"].toObject().isEmpty() && (*m_other)["read"][1].toString().isEmpty());
+    QVERIFY(card->isVisible());
+    m_agent->end();
+    TRY(m_headset->played() == 2 && m_other->played() == 2);
+    QVERIFY(isGone() && (*m_other)["words"].toObject().isEmpty());
+    QVERIFY(m_agent->heardOf("stop").isEmpty());
+    QCOMPARE((*m_headset)["pulls"].toInt(), 0);
+
+    // The next question is there for both, and in front of who is far off
+    m_headset->tell("locomotion.headPosition = Qt.vector3d(3000, 160, 0)");
+    askFromHeadset(2);
+    TRY((*m_headset)["board"].toBool() && m_headset->said("question") == "What is this?");
+    TRY((*m_other)["read"][0].toString() == "What is this?");
+    m_headset->tell("rightHand.position = Qt.vector3d(3020, 120, -30)");
+    m_headset->tell("pullAtText()");
+    TRY(isGone());
+    m_headset->tell("_rightTrigger.read(0)");
+    QCOMPARE((*m_headset)["pulls"].toInt(), 0);
+    // Without a text the pull is the scene's
+    m_headset->tell("_rightTrigger.read(1)");
+    m_headset->tell("_rightTrigger.read(0)");
+    TRY((*m_headset)["pulls"].toInt() == 1);
+    // It is back with the first words
+    m_agent->sentence("A valve.");
+    TRY(m_headset->said("answer") == "A valve." && (*m_headset)["board"].toBool());
+    QVERIFY2(!m_headset->log().contains("TypeError"), qPrintable(trouble()));
+}
+
+void TestSessionAgent::theSameErrorIsReadAgain()
+{
+    // At once, as a service on the same computer does it
+    m_speech->refuse["/v1/audio/transcriptions"] = 500;
+    host(WithAgent);
+    join("window");
+    mark("Quest 3");
+    TRY((*m_headset)["mine"].toBool());
+    for (int i = 1; i <= 3; ++i) {
+        m_headset->tell("_askPressed(true)");
+        TRY((*m_headset)["recording"].toBool());
+        QTest::qWait(400);
+        m_headset->tell("_askPressed(false)");
+        QTRY_COMPARE(m_speech->recordings.size(), i);
+        TRY(m_headset->said("notice").contains("did not understand")
+            && (*m_other)["read"][2].toString().contains("did not understand"));
+        TRY((*m_headset)["board"].toBool() || (*m_headset)["wordsAtFigure"].toBool());
+        TRY(m_headset->now()["doing"].toInt() == AgentPose::Resting);
+        m_headset->tell("pullAtText()");
+        m_other->tell("click the text");
+        TRY((*m_headset)["words"].toObject().isEmpty() && (*m_other)["words"].toObject().isEmpty());
+        m_headset->tell("_rightTrigger.read(0)");
+    }
+}
+
 void TestSessionAgent::theMarkStaysWithTheHeadset()
 {
     host(WithAgent);
@@ -947,7 +1094,7 @@ void TestSessionAgent::theMarkStaysWithTheHeadset()
     m_headset->tell("leaveAsked()");
     TRY(!(*m_headset)["inside"].toBool() && !(*m_headset)["agent"].toBool());
     QTRY_VERIFY(!button("agentHeadset")->isVisible());
-    m_headset->tell("codeEntered('" + QByteArray(kCode) + "')");
+    m_headset->tell("codeEntered('" + code() + "')");
     TRY((*m_headset)["asked"].toBool());
     m_headset->tell("agreed()");
     TRY((*m_headset)["inside"].toBool() && (*m_headset)["agent"].toBool());
@@ -1071,6 +1218,170 @@ void TestSessionAgent::everybodySeesOneCharacter()
     TRY(!(*m_headset)["character"].toBool() && !(*m_other)["character"].toBool() && !own->character());
 }
 
+// Drawn by the host, from where the headset says its head is (#798). Without a
+// screen the place alone is looked at.
+void TestSessionAgent::whatCameOfAChangeInTheHeadset()
+{
+    m_agent->hearsOutcomes = true;
+    host(WithAgent);
+    join("window");
+    m_window->agent()->askAbout(toneWav(400), {});
+    TRY(m_agent->heardOf("ask").size() == 1);
+    const auto change = [&](int version, const QByteArray& more = {}) {
+        save(version, more);
+        const auto had = m_agent->heardOf("outcome").size();
+        m_agent->changed("Sandbox.qml");
+        [[maybe_unused]] const bool came = QTest::qWaitFor([&] { return m_agent->heardOf("outcome").size() > had; }, 20000);
+        return m_agent->heardOf("outcome").value(had);
+    };
+    const auto rate = [](const QJsonObject& outcome, const char* where) {
+        return outcome["rate"].toObject()[QLatin1String(where)].toInt();
+    };
+    // Nobody has said that one of them is the host's
+    auto one = change(2);
+    QCOMPARE(one["result"], QJsonValue("loaded"));
+    QVERIFY(rate(one, "window") > 0);
+    QVERIFY(!one["rate"].toObject().contains("headset"));
+
+    mark("Quest 3");
+    TRY((*m_headset)["mine"].toBool());
+    one = change(3);
+    QCOMPARE(one["result"], QJsonValue("loaded"));
+    QVERIFY(rate(one, "window") > 0);
+    QVERIFY2(rate(one, "headset") > 10, qPrintable(trouble()));
+    // Counted in the new scene, and by the host's headset alone
+    QCOMPARE((*m_headset)["version"].toInt(), 3);
+
+    // It shows in the window, and there is nothing in it for a headset
+    write(m_dir->filePath("room/Sandbox.qml"), "import QtQuick\nItem { property int version: 4 }\n");
+    m_agent->changed("Sandbox.qml");
+    TRY(m_agent->heardOf("outcome").size() == 3);
+    one = m_agent->heardOf("outcome").last();
+    QCOMPARE(one["result"], QJsonValue("loaded"));
+    QVERIFY(rate(one, "window") > 0);
+    QVERIFY(!one["rate"].toObject().contains("headset"));
+    QCOMPARE(one["mistakes"].toArray().size(), 1);
+    const auto mistake = one["mistakes"].toArray().first().toObject();
+    QCOMPARE(mistake["where"], QJsonValue("headset"));
+    QVERIFY2(mistake["text"].toString().contains("no View3D"), qPrintable(mistake["text"].toString()));
+}
+
+void TestSessionAgent::whatTheHeadsetCouldNotShowBefore()
+{
+    m_agent->hearsOutcomes = true;
+    host(WithAgent);
+    join("window");
+    const auto flat = [&](int version) {
+        write(m_dir->filePath("room/Sandbox.qml"),
+              "import QtQuick\nItem { property int version: " + QByteArray::number(version) + " }\n");
+    };
+    // The person did that, before the headset was theirs
+    flat(2);
+    TRY((*m_headset)["message"].toString().contains("no View3D"));
+    mark("Quest 3");
+    TRY((*m_headset)["mine"].toBool());
+    m_window->agent()->askAbout(toneWav(400), {});
+    TRY(m_agent->heardOf("ask").size() == 1);
+    const auto outcome = [&] {
+        const auto had = m_agent->heardOf("outcome").size();
+        m_agent->changed("Sandbox.qml");
+        [[maybe_unused]] const bool came = QTest::qWaitFor([&] { return m_agent->heardOf("outcome").size() > had; }, 20000);
+        const auto all = m_agent->heardOf("outcome").value(had)["mistakes"].toArray();
+        QList<QJsonObject> out;
+        for (const auto& one : all)
+            if (one.toObject()["where"] == QJsonValue("headset"))
+                out << one.toObject();
+        return out;
+    };
+    flat(3);
+    auto said = outcome();
+    QCOMPARE(said.size(), 1);
+    QCOMPARE(said[0]["old"], QJsonValue(true));
+    save(4);
+    QCOMPARE(outcome().size(), 0);
+    // This time the change did it
+    flat(5);
+    said = outcome();
+    QCOMPARE(said.size(), 1);
+    QVERIFY(!said[0].contains("old"));
+    flat(6);
+    said = outcome();
+    QCOMPARE(said.size(), 1);
+    QCOMPARE(said[0]["old"], QJsonValue(true));
+}
+
+void TestSessionAgent::aPictureOfWhatTheHeadsetSees()
+{
+    // Before them red, behind them blue, and nothing else is these colours
+    write(m_dir->filePath("room/Sandbox.qml"), R"(import QtQuick
+import QtQuick3D
+Item {
+    property int version: 1
+    component Wall: Model {
+        property color tint
+        source: "#Rectangle"; y: 160; scale: Qt.vector3d(12, 12, 1)
+        materials: PrincipledMaterial { baseColor: tint; lighting: PrincipledMaterial.NoLighting }
+    }
+    View3D {
+        anchors.fill: parent
+        camera: PerspectiveCamera { y: 150; z: 300 }
+        Wall { z: -400; tint: "#ff0000"; objectName: "front" }
+        Wall { z: 600; eulerRotation.y: 180; tint: "#0000ff"; objectName: "back" }
+    }
+}
+)");
+    m_agent->canTakePictures = true;
+    host(WithAgent);
+    join("window");
+    mark("Quest 3");
+    TRY((*m_headset)["mine"].toBool());
+    button("agentMayPicture")->click();
+    m_headset->tell("locomotion.headPosition = Qt.vector3d(30, 170, -50)");
+    askFromHeadset(1);
+
+    const auto isAt = [](const QJsonValue& value, const QVector3D& place) {
+        const auto is = AgentPoses::place(value.toVariant());
+        return is && (*is - place).length() < 1;
+    };
+    int count = 0;
+    const auto picture = [&](const QJsonObject& wish) {
+        const QString name = QStringLiteral("r%1").arg(++count);
+        m_agent->request(name, "picture", wish);
+        [[maybe_unused]] const bool came = QTest::qWaitFor([&] { return !m_agent->replyTo(name).isEmpty(); }, 10000);
+        return m_agent->replyTo(name);
+    };
+    const bool drawn = QGuiApplication::platformName() != "offscreen" && QGuiApplication::platformName() != "minimal";
+    const auto isAll = [&](const QJsonObject& reply, const QColor& color) {
+        const QImage image = QImage::fromData(QByteArray::fromBase64(reply["data"].toString().toLatin1()));
+        // Their own shape is around where the picture is taken, and not in it
+        for (const QPoint at : {QPoint(512, 384), QPoint(400, 300), QPoint(620, 300), QPoint(400, 460), QPoint(620, 460)}) {
+            const QColor seen = image.pixelColor(at);
+            if (qAbs(seen.red() - color.red()) + qAbs(seen.green() - color.green()) + qAbs(seen.blue() - color.blue()) > 40)
+                return false;
+        }
+        return true;
+    };
+    // They stand under the scene's camera, at 300, and it takes a moment until the
+    // others see them walk
+    const QVector3D eyes(30, 170, 250);
+    TRY(m_window->agent()->figure()->pose().sees && (*m_window->agent()->figure()->pose().sees - eyes).length() < 1);
+    QJsonObject reply = picture({});
+    QVERIFY2(isAt(reply["from"], eyes), qPrintable(trouble()));
+    QVERIFY(isAt(QJsonArray{reply["way"][0].toDouble() * 100, reply["way"][1].toDouble() * 100, reply["way"][2].toDouble() * 100},
+                 {0, 0, -100}));
+    QVERIFY(reply.contains("data"));
+    if (drawn)
+        QVERIFY(isAll(reply, "#ff0000"));
+    // From there to a thing that is behind them
+    reply = picture({{"at", "back"}});
+    QVERIFY(isAt(reply["from"], eyes) && reply["way"][2].toDouble() > 0.9);
+    if (drawn)
+        QVERIFY(isAll(reply, "#0000ff"));
+    // Everybody reads it, and nothing of the picture goes to them
+    TRY(m_headset->said("doing").contains("took a picture") && m_other->said("doing").contains("took a picture"));
+    QVERIFY(line().contains("took a picture"));
+}
+
 void TestSessionAgent::itComesAlongWithWhoAsks()
 {
     host(WithAgent);
@@ -1153,6 +1464,231 @@ void TestSessionAgent::itComesAlongWithWhoAsks()
     m_headset->tell("locomotion.headPosition = Qt.vector3d(0, 160, -500)");
     const auto isThere = [&](const QVector3D& place) { return (place - QVector3D(80, 0, 20)).length() < 2; };
     TRY(isThere(own->at()) && isThere(at((*m_headset)["at"])) && isThere(at((*m_other)["at"])));
+}
+
+// A floor, and a wall across everything
+static AgentPresence::Meets aWallAt(float z)
+{
+    return [z](const QVector3D& from, const QVector3D& way, float length) -> std::optional<QVector3D> {
+        std::optional<QVector3D> out;
+        for (const float far : {way.y() < 0 && from.y() > 0 ? -from.y() / way.y() : -1, way.z() < 0 && from.z() > z ? (z - from.z()) / way.z() : -1})
+            if (far > 0 && far <= length) {
+                length = far;
+                out = from + way * far;
+            }
+        return out;
+    };
+}
+
+// What the trigger does to it on the real stage, with a made-up hand (#810)
+void TestSessionAgent::theHandOfAHeadsetHasIt()
+{
+    // No headset and no simulator is asked
+    qputenv("XR_RUNTIME_JSON", m_dir->filePath("no-runtime.json").toUtf8());
+    qputenv("XR_LOADER_DEBUG", "none");
+    QQmlEngine engine;
+    engine.addImportPath(QCoreApplication::applicationDirPath() + "/qml");
+    QQmlComponent component(&engine);
+    component.setData(kStage, QUrl::fromLocalFile(QStringLiteral(XR_LIVE_DIR "/Test.qml")));
+    std::unique_ptr<QObject> stage(component.create());
+    QVERIFY2(stage, qPrintable(component.errorString()));
+    AgentFigure figure;
+    QSignalSpy carried(&figure, &AgentFigure::carried), letGo(&figure, &AgentFigure::letGo);
+    AgentPose pose;
+    pose.shown = true;
+    pose.at = {0, 0, -250};
+    figure.enterStage(&engine, stage.get());
+    figure.show(pose);
+    QVERIFY(figure.character());
+    const auto does = [&](const QString& line) { evaluate(stage.get(), line); };
+    const auto pulls = [&] { return stage->property("pulls").toInt(); };
+    const auto lets = [&] { does("_rightTrigger.read(0); _leftTrigger.read(0)"); };
+
+    // Not theirs to move: it is the scene's
+    does("pullAtCharacter()");
+    lets();
+    QCOMPARE(pulls(), 1);
+    figure.setMovable(true);
+
+    // A short pull, and one that trembles for a while
+    does("pullAtCharacter()");
+    lets();
+    does("pullAtCharacter()");
+    for (int i = 0; i < 20; ++i) {
+        does(QStringLiteral("aimAt(chest().plus(Qt.vector3d(%1, 3, 0)))").arg(i % 2 ? 6 : -6));
+        QTest::qWait(16);
+    }
+    lets();
+    QTest::qWait(50);
+    QCOMPARE(carried.size() + letGo.size(), 0);
+    QCOMPARE(pulls(), 1);
+
+    // It is moved, and the first way is the one of the pull
+    does("pullAtCharacter()");
+    does("aimAt(Qt.vector3d(-150, 0, -200))");
+    QTRY_VERIFY(carried.size() >= 3);
+    const auto way = [&](qsizetype i) { return carried[i][1].value<QVector3D>(); };
+    const QVector3D hand = carried[0][0].value<QVector3D>();
+    QVERIFY(QVector3D::dotProduct(way(0), (QVector3D(0, 75, -250) - hand).normalized()) > 0.9999f);
+    QVERIFY(QVector3D::dotProduct(way(carried.size() - 1), (QVector3D(-150, 0, -200) - hand).normalized()) > 0.9999f);
+    // The other hand on it does nothing, and does not let go of it either
+    does("leftHand.position = Qt.vector3d(-20, 120, -30); aimAt(chest(), leftHand); _leftTrigger.read(1)");
+    does("_leftTrigger.read(0)");
+    QCOMPARE(letGo.size(), 0);
+    lets();
+    QCOMPARE(letGo.size(), 1);
+    QCOMPARE(pulls(), 1);
+    const auto told = carried.size();
+    QTest::qWait(100);
+    QCOMPARE(carried.size(), told);
+
+    // Something of the scene is nearer: 200 away, and it is 230
+    pose.at = {0, 0, -280};
+    figure.show(pose);
+    QTRY_COMPARE(figure.at(), pose.at);
+    does("beam = true");
+    does("pullAtCharacter()");
+    lets();
+    QCOMPARE(pulls(), 2);
+    does("beam = false");
+
+    // It is not theirs any more, or gone, while they hold it
+    const auto hold = [&] {
+        does("pullAtCharacter()");
+        does("aimAt(Qt.vector3d(-150, 0, -200))");
+        const auto before = carried.size();
+        QTRY_VERIFY(carried.size() > before);
+    };
+    hold();
+    figure.setMovable(false);
+    QCOMPARE(letGo.size(), 2);
+    lets();
+    figure.setMovable(true);
+    hold();
+    figure.show({});
+    QTRY_COMPARE(letGo.size(), 3);
+    lets();
+    // And then the pull is the scene's
+    does("_rightTrigger.read(1)");
+    lets();
+    QCOMPARE(pulls(), 3);
+}
+
+void TestSessionAgent::theirHeadsetPutsItElsewhere()
+{
+    host(WithAgent);
+    auto* own = m_window->agent()->figure();
+    auto* presence = m_window->agent()->presence();
+    join("headset");
+    mark("Quest 3");
+    TRY((*m_headset)["mine"].toBool() || (*m_other)["mine"].toBool());
+    if ((*m_other)["mine"].toBool())
+        std::swap(m_headset, m_other);
+    const auto at = [](const QJsonValue& value) { return AgentPoses::place(value.toVariant()).value_or(QVector3D(0, -999, 0)); };
+    const auto allAt = [&](const QVector3D& place, float off = 3) {
+        return (own->at() - place).length() < off && (at((*m_headset)["at"]) - own->at()).length() < 0.1f
+            && (at((*m_other)["at"]) - own->at()).length() < 0.1f;
+    };
+    const QVector3D start(80, 0, 80), there(-150, 0, 0);
+    TRY(allAt(start, 0.1f));
+    presence->setMeets(aWallAt(-200));
+
+    // Somebody else: it is their scene's, and what a changed program says is nothing
+    m_other->tell("pullAtCharacter()");
+    TRY((*m_other)["pulls"].toInt() == 1);
+    m_other->tell("aimAt(Qt.vector3d(-150, 0, 0))");
+    m_other->tell("_rightTrigger.read(0)");
+    for (int i = 0; i < 2; ++i)
+        m_other->tell(R"(raw {"agent": "move", "from": [20, 120, 270], "way": [-0.5, -0.4, -0.7]})");
+    m_other->tell(R"(raw {"agent": "move"})");
+    // And a short pull of the one whose agent it is
+    m_headset->tell("pullAtCharacter()");
+    m_headset->tell("_rightTrigger.read(0)");
+    QTest::qWait(500);
+    QCOMPARE(presence->holder(), AgentPresence::Nobody);
+    QCOMPARE(own->pose().at, start);
+
+    // They have it, and everybody sees where it goes
+    m_headset->tell("pullAtCharacter()");
+    m_headset->tell("aimAt(Qt.vector3d(-150, 0, 0))");
+    TRY(allAt(there));
+    QCOMPARE(presence->holder(), AgentPresence::Headset);
+    m_headset->tell("_rightTrigger.read(0)");
+    TRY(presence->holder() == AgentPresence::Nobody);
+    QVERIFY(allAt(there));
+    QCOMPARE((*m_headset)["pulls"].toInt(), 0);
+
+    // It stays while they turn round and take a step, while it answers and changes
+    // files, and after the save
+    m_headset->tell("head.eulerRotation = Qt.vector3d(0, 180, 0)");
+    m_headset->tell("locomotion.headPosition = Qt.vector3d(150, 160, 0)");
+    askFromHeadset(1);
+    m_agent->sentence("[[pump_2]] That is a pump.");
+    TRY(m_headset->played() == 1);
+    m_agent->state("changing");
+    save(2);
+    TRY((*m_headset)["version"].toInt() == 2 && (*m_other)["version"].toInt() == 2 && version() == 2);
+    m_agent->end();
+    TRY((*m_headset)["doing"].toInt() == AgentPose::Resting && (*m_other)["doing"].toInt() == AgentPose::Resting);
+    QTest::qWait(1800);
+    QVERIFY(allAt(there));
+
+    // At a wall it stands before it. From a hand that is not one: no place at all.
+    m_headset->tell("pullAtCharacter()");
+    m_headset->tell("aimAt(Qt.vector3d(-100, 80, -200))");
+    TRY(own->pose().at.z() < -150);
+    QVERIFY2(own->pose().at.z() > -200 + 20 && own->pose().at.y() == 0, qPrintable(trouble()));
+    m_headset->tell(R"(raw {"agent": "move", "from": [20, 1e30, 270], "way": [0, 0, 0]})");
+    m_headset->tell("_rightTrigger.read(0)");
+    TRY(presence->holder() == AgentPresence::Nobody);
+
+    // The host takes the mark away while they hold it, and gives it back
+    m_headset->tell("pullAtCharacter()");
+    const QVector3D then(200, 0, 100);
+    m_headset->tell("aimAt(Qt.vector3d(200, 0, 100))");
+    TRY(presence->holder() == AgentPresence::Headset && allAt(then));
+    sharing()->agent().setMine({});
+    QCOMPARE(presence->holder(), AgentPresence::Nobody);
+    TRY(!(*m_headset)["mine"].toBool());
+    m_headset->tell("aimAt(Qt.vector3d(-150, 0, 0))");
+    QTest::qWait(300);
+    QVERIFY(allAt(then));
+    m_headset->tell("_rightTrigger.read(0)");
+    sharing()->agent().setMine(sharing()->agent().headsets().at(0).node);
+    if (!sharing()->agent().hasMine())
+        QFAIL("no mark");
+
+    // Another place: it comes along as ever
+    TRY((*m_headset)["mine"].toBool() || (*m_other)["mine"].toBool());
+    if ((*m_other)["mine"].toBool())
+        std::swap(m_headset, m_other);
+    QTest::qWait(500);
+    QVERIFY(allAt(then));
+    presence->setMeets(aWallAt(-5000));
+    m_headset->tell("head.eulerRotation = Qt.vector3d(0, 0, 0)");
+    m_headset->tell("locomotion.headPosition = Qt.vector3d(0, 160, -900)");
+    TRY(own->pose().at.z() < -700 && !presence->glides());
+    TRY(allAt(own->pose().at));
+    QVERIFY2(!m_headset->log().contains("TypeError") && !m_other->log().contains("TypeError"), qPrintable(trouble()));
+}
+
+void TestSessionAgent::itIsPutDownWhenTheHeadsetGoes()
+{
+    host(WithAgent);
+    auto* own = m_window->agent()->figure();
+    auto* presence = m_window->agent()->presence();
+    join("window");
+    mark("Quest 3");
+    TRY((*m_headset)["mine"].toBool() && (*m_headset)["at"] == QJsonValue(QJsonArray{80, 0, 80}));
+    m_headset->tell("pullAtCharacter()");
+    m_headset->tell("aimAt(Qt.vector3d(-150, 0, 0))");
+    TRY(presence->holder() == AgentPresence::Headset && (own->pose().at - QVector3D(-150, 0, 0)).length() < 3);
+    m_headset->kill();
+    TRY(presence->holder() == AgentPresence::Nobody);
+    // Though their place is held
+    QVERIFY(sharing()->agent().hasMine());
+    QVERIFY((own->pose().at - QVector3D(-150, 0, 0)).length() < 3);
+    TRY((AgentPoses::place((*m_other)["at"].toVariant()).value_or(QVector3D()) - own->pose().at).length() < 0.1f);
 }
 
 // Who walks to the thing while the agent goes on talking about it is not left
@@ -1238,19 +1774,6 @@ void TestSessionAgent::theyLookAroundWhereTheyArrive()
     }
 }
 
-// A floor, and a wall across everything
-static AgentPresence::Meets aWallAt(float z)
-{
-    return [z](const QVector3D& from, const QVector3D& way, float length) -> std::optional<QVector3D> {
-        std::optional<QVector3D> out;
-        for (const float far : {way.y() < 0 && from.y() > 0 ? -from.y() / way.y() : -1, way.z() < 0 && from.z() > z ? (z - from.z()) / way.z() : -1})
-            if (far > 0 && far <= length) {
-                length = far;
-                out = from + way * far;
-            }
-        return out;
-    };
-}
 
 void TestSessionAgent::theyLookAtAMachineOnAWall_data()
 {
@@ -1349,6 +1872,7 @@ void TestSessionAgent::twoHeadsetsWithoutAnAgent()
         m_loader->addSandboxes({m_dir->filePath("room/Sandbox.qml")});
         m_loader->setSbxIndex(0);
         m_loader->setShares(true);
+        m_loader->setSharesOverInternet(overInternet());
         m_loader->setSessionName("Anna");
         QString error;
         m_loader->setAgent(AgentSettings::read(settingsFile(*m_dir, m_agent->port(), m_speech->port()), &error));
@@ -1415,7 +1939,7 @@ void TestSessionAgent::twoHeadsetsWithoutAnAgent()
     one.tell("leaveAsked()");
     TRY(!one["inside"].toBool() && two["people"].toInt() == 1);
     QCOMPARE(one["page"].toString(), "code");
-    one.tell("codeEntered('" + QByteArray(kCode) + "')");
+    one.tell("codeEntered('" + code() + "')");
     TRY(one["asked"].toBool());
     one.tell("agreed()");
     TRY(one["inside"].toBool() && one["version"].toInt() == 2 && one["people"].toInt() == 2 && two["people"].toInt() == 2);
@@ -1429,6 +1953,10 @@ void TestSessionAgent::twoHeadsetsWithoutAnAgent()
 
 int main(int argc, char** argv)
 {
+    // Under a rebase or a hook git names its own repository to all that runs, and
+    // the "git init" here would write into that one (#799)
+    for (const char* name : {"GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE"})
+        qunsetenv(name);
     if (argc > 2 && QByteArray(argv[1]) == "--headset")
         return headset(argc, argv);
     if (argc > 2 && QByteArray(argv[1]) == "--window")

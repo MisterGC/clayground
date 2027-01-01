@@ -5,7 +5,8 @@ project (clayscene)
 # (QQuickWidget), clayrender (render-control window) and, later, the web
 # runtime (QQuickWindow). Core/Gui/Qml/Quick only - linking QtWidgets here
 # would lock the web runtime out (see issue #173).
-find_package(Qt6 REQUIRED COMPONENTS Core Gui Qml Quick)
+# GuiPrivate: QRhi is what a picture is read with where nothing can be grabbed (#798).
+find_package(Qt6 REQUIRED COMPONENTS Core Gui GuiPrivate Qml Quick)
 
 set(CMAKE_INCLUDE_CURRENT_DIR ON)
 
@@ -40,6 +41,8 @@ PUBLIC
   Qt::Gui
   Qt::Qml
   Qt::Quick
+PRIVATE
+  Qt::GuiPrivate
 )
 
 # With it a thing in a 3D scene is measured by its mesh and not by its box (#771).

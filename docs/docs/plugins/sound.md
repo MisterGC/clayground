@@ -158,6 +158,42 @@ Song file format (v1):
 Notes can be MIDI numbers or scientific pitch strings (`C4`, `F#3`, `Bb5`).
 Defaults: `dur=0.5` beats, `vel=0.8`.
 
+### SfxPlayer
+
+Plays an effect that is described in a text, with no sound file: a stack of
+layers of tones and noise, in a `.sfx.json` file or right in the QML.
+
+```qml
+SfxPlayer {
+    id: croak
+    recipe: ({ layers: [ { source: "sawtooth", freq: 420, length: 22,
+                           envelope: { decay: 21, sustain: 0 },
+                           filter: { type: "bandpass", cutoff: 950 },
+                           burst: { count: 14, duration: 340 } } ] })
+}
+croak.play()
+```
+
+All fields are in the
+[plugin's README](https://github.com/MisterGC/clayground/blob/main/plugins/clay_sound/README.md#sfxplayer-and-effect-recipes).
+
+### SoundPlace
+
+Says from which side somebody hears a thing, and how loud. With `placed: true`
+an `SfxPlayer` is heard from there, and follows while the thing or the listener
+moves.
+
+```qml
+SoundPlace {
+    id: place
+    position: frog.scenePosition
+    listenerPosition: camera.scenePosition
+    listenerRotation: camera.sceneRotation
+    reach: 800          // how far off it is heard, in the scene's units
+}
+SfxPlayer { source: "croak.sfx.json"; placed: true; pan: place.pan; volume: place.loudness }
+```
+
 ## Platform Support
 
 - **WASM**: full support — the same QAudioSink-driven engine as desktop,

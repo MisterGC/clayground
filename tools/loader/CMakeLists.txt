@@ -11,8 +11,16 @@ add_executable(${PROJECT_NAME}
     qmlres.qrc
     agentmode.cpp
     agentmode.h
+    agentmouse.cpp
+    agentmouse.h
+    agentcarry.cpp
+    agentcarry.h
     agentglide.cpp
     agentglide.h
+    agentoutcome.cpp
+    agentoutcome.h
+    agentpicture.cpp
+    agentpicture.h
     agentplace.cpp
     agentplace.h
     agentpresence.cpp
@@ -34,6 +42,7 @@ add_executable(${PROJECT_NAME}
     hotreloadcontainer.cpp
     hotreloadcontainer.h
     loaderscenehost.h
+    loggedat.h
     mainwindow.cpp
     mainwindow.h
     retroeffect.cpp

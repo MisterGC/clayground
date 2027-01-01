@@ -2,6 +2,7 @@
 #pragma once
 
 #include <agentsettings.h>
+#include <relaysettings.h>
 #include <claydwgconverter.h>
 #include <clayfilesysobserver.h>
 #include <dojoignore.h>
@@ -55,6 +56,13 @@ public:
     // else's here. --as names the person at this computer.
     bool shares() const { return shares_; }
     void setShares(bool on) { shares_ = on; }
+    // --internet (#796): with the first, not only on this Wi-Fi
+    bool sharesOverInternet() const { return sharesOverInternet_; }
+    void setSharesOverInternet(bool on) { sharesOverInternet_ = on; }
+    // --relay (#797): what whoever cannot be reached directly goes through. Not
+    // valid without it.
+    const RelaySettings& relay() const { return relay_; }
+    void setRelay(const RelaySettings& settings) { relay_ = settings; }
     bool joins() const { return joins_; }
     void setJoins(bool on) { joins_ = on; }
     QString sessionName() const { return sessionName_; }
@@ -132,8 +140,10 @@ private:
     bool startPaused_ = false;
     bool xr_ = false;
     bool shares_ = false;
+    bool sharesOverInternet_ = false;
     bool joins_ = false;
     QString sessionName_;
+    RelaySettings relay_;
     AgentSettings agent_;
     int numRestarts_ = 0;
     QString labSrcImportDir_;

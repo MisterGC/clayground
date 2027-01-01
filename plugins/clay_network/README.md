@@ -39,7 +39,8 @@ Button { text: "Join"; onClicked: network.join(codeInput.text) }
 | `verifySignalingCertificate` | bool | true | Native: a `wss` server whose certificate does not verify is an error; `false` opts out |
 | `verbose` | bool | false | Enable `diagnosticMessage` output (phases, ICE candidates) |
 | `connectionTimeout` | int | 15000 | Connection timeout in ms (0 to disable) |
-| `gracePeriod` | int | 5000 | A peer that leaves a ping unanswered this long (ms) counts as gone (0 to disable) - see [Leaving](#leaving) |
+| `gracePeriod` | int | 5000 | A peer that leaves a ping unanswered this long (ms) has lost its connection (0 to disable) - see [Leaving](#leaving) |
+| `holdTime` | int | 30000 | How long (ms) the host keeps the place of a node whose connection dropped (0: it has left at once) - see [Coming Back](#coming-back) |
 | `linkConditions` | var | {} | Simulated loss, latency, jitter, bandwidth cap, blackout and dropped signaling, for tests - see [Testing on a Bad Link](#testing-on-a-bad-link) |
 | `password` | string | "" | Room password a host demands and a joiner gives; empty: none - see [Joining](#joining) |
 | `appId` | string | "" | Names the app; a joiner of another app is refused |
@@ -60,7 +61,8 @@ Button { text: "Join"; onClicked: network.join(codeInput.text) }
 | `hostLostReason` | string | Why this joiner lost its host - `host-left`, `host-timeout`, `connection-lost` - set before `connected` turns false; "" otherwise |
 | `status` | enum | `Disconnected`, `Connecting`, `Connected`, `Error` |
 | `nodeCount` | int | Number of nodes in the network |
-| `nodes` | list | List of node IDs |
+| `nodes` | list | List of node IDs, those included that are away |
+| `awayNodes` | list | Those of them whose connection dropped and who may come back; on a joiner that is cut off itself, its host |
 | `connectionPhase` | string | Current phase: "signaling", "ice", "handshake" |
 | `phaseTiming` | var | `{ signaling, ice, datachannel, handshake, total }` in ms |
 | `latency` | int | Best RTT across peers in ms (-1 if unknown) |
@@ -77,6 +79,7 @@ Button { text: "Join"; onClicked: network.join(codeInput.text) }
 | `networkCreated(networkId)` | Host created network successfully |
 | `nodeJoined(nodeId)` | A node joined the network |
 | `nodeLeft(nodeId)` | A node left the network |
+| `nodeAway(nodeId)` / `nodeBack(nodeId)` | The connection of a node dropped, and it is back as the same node - see [Coming Back](#coming-back) |
 | `messageReceived(fromId, data, sentAt)` | Reliable message received; `sentAt` is the `sessionTime` it was sent at (-1 if absent) |
 | `stateReceived(fromId, data, sentAt, key)` | State update received; `sentAt` is the `sessionTime` it was sent at (-1 if absent), `key` the key it was sent with ("" if none) |
 | `errorOccurred(message)` | Connection error; also on a joiner whose host left or went silent - the text is for people, act on `hostLost` |
@@ -178,12 +181,14 @@ than the host at the other end of the link - is `handshake-failed`.
 
 The host keeps each joiner's `clientToken` in `clientTokens`, next to its
 node ID. A node ID changes with every join; a token the app stores and sets
-again does not, so a host can tell a joiner that comes back.
+again does not, so a host can tell a joiner that was started again.
 
 ## Leaving
 
-A node finds out that another one left in one of three ways, the same
-natively and in the browser:
+A node finds out that another one is gone in one of three ways, the same
+natively and in the browser. After the last two it may
+[come back](#coming-back), and what they say about the end of a network
+follows once the `holdTime` is over:
 
 - **It says goodbye.** `leave()` tells every peer before it closes, so they
   report it in `nodeLeft` at once. When the host leaves, every joiner's
@@ -214,6 +219,49 @@ Network {
                                                    : "Lost the host")
 }
 ```
+
+### Coming Back
+
+A joiner whose connection drops without a goodbye - it went silent, or the
+connection failed - has not left yet. It connects again by itself, and
+within the host's `holdTime` (30 s by default) it is the node it was:
+
+- Its `nodeId`, its `clientToken` at the host, its objects and its place
+  among `maxNodes` stay. It is in `nodes` all the time and in `awayNodes`
+  meanwhile; `nodeAway(id)` and `nodeBack(id)` tell every node.
+- For itself it stays `connected`, with its host in `awayNodes`. In a Star
+  it reaches nobody else then either.
+- Reliable messages, object operations, roster changes and session
+  properties of that time arrive once and in order when it is back, both
+  ways, up to 16 MB for each node. If it missed more, it has left.
+- State updates of that time are lost, but for the newest state of each
+  object.
+
+Once the time is over the others get `nodeLeft`, and the joiner loses its
+host with `hostLost` and the reason the connection was lost for. On a local
+network it notices sooner when the host's program has ended, because its
+computer refuses the port. Over Cloud signaling a host that died looks like
+one that is away until the time is over.
+
+```qml
+Network {
+    holdTime: 30000
+    onNodeAway: (id) => avatars[id].opacity = 0.3
+    onNodeBack: (id) => avatars[id].opacity = 1
+}
+```
+
+The host's `holdTime` counts for everybody. With `holdTime: 0` a node whose
+connection drops has left at once. A program or a page that was started again
+is another node; tell it by its `clientToken`.
+
+On the wire this is version 6 (`resume.h`). The welcome brings a random key,
+and to come back both sides prove that they have it for this one connection.
+So nobody else takes a place, also not a second tab with the same
+`clientToken`. Each side counts the reliable messages it took and says the
+number with its pings, and the other one keeps what is not confirmed.
+
+### A Lost Signaling Connection
 
 When a Cloud node's signaling connection drops, the network goes on over
 the data channels: `signalingLost()` fires, and the node reconnects under
@@ -290,8 +338,9 @@ The native backend conditions in `link_conditioner.cpp`, the browser in
 
 The net gym (`tests/gym`) runs three nodes and checks state flow, sender
 attribution and interpolation, then puts the host behind 10 % loss, 80±20 ms
-latency and a blackout, cuts its link for less than the grace period, drops
-its Cloud signaling, lets it leave and finally kills it - the process
+latency and a blackout, cuts its link for less than the grace period, puts a
+joiner in the dark for five seconds until it comes back, drops the host's
+Cloud signaling, lets it leave and finally kills it - the process
 natively, the page in the browser. It runs natively over
 Local signaling (ctest `network_sync_gym`) and over Cloud signaling through
 clay-dev-server's relay (`network_sync_gym_cloud`, registered when Python has

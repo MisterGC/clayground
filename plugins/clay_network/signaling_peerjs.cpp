@@ -2,12 +2,15 @@
 
 #include "signaling_peerjs.h"
 #include "cacertificates.h"
+#include "trysend.h"
 #include <rtc/rtc.hpp>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QJsonArray>
 #include <QUuid>
 #include <QDebug>
+
+using clay::network::trySend;
 
 PeerJSSignaling::PeerJSSignaling(QObject *parent)
     : QObject(parent)
@@ -18,7 +21,7 @@ PeerJSSignaling::PeerJSSignaling(QObject *parent)
     heartbeat_.setInterval(5000);
     QObject::connect(&heartbeat_, &QTimer::timeout, this, [this]() {
         if (ws_ && ws_->isOpen())
-            ws_->send(std::string("{\"type\":\"HEARTBEAT\"}"));
+            trySend(*ws_, "{\"type\":\"HEARTBEAT\"}");
     });
 }
 
@@ -151,6 +154,9 @@ void PeerJSSignaling::onWsMessage(const std::string &message)
     qDebug() << "PeerJSSignaling: Message type:" << type;
 
     if (type == "OPEN") {
+        // Once for each connection to the server
+        if (connected_)
+            return;
         // Server acknowledged our connection - NOW we're ready
         qDebug() << "PeerJSSignaling: Server acknowledged connection, signaling ready";
         connected_ = true;
@@ -207,7 +213,12 @@ void PeerJSSignaling::onWsMessage(const std::string &message)
         // the old socket is gone. The close that follows is no second error.
         errorReported_ = true;
         QString errorMsg = obj["payload"].toObject()["msg"].toString();
+        emit idTaken();
         emit errorOccurred(errorMsg.isEmpty() ? QStringLiteral("ID-TAKEN") : errorMsg);
+    }
+    else if (type == "EXPIRE" || type == "LEAVE") {
+        // Said in the name of the one who is not there
+        emit peerMissing(obj["src"].toString());
     }
     else if (type == "HEARTBEAT") {
         // The client keeps the beat (heartbeat_); answering an echo here
@@ -248,9 +259,8 @@ void PeerJSSignaling::sendMessage(const QString &type, const QString &targetId, 
     msg["dst"] = targetId;
     msg["payload"] = QJsonObject::fromVariantMap(payload);
 
-    std::string jsonStr = QJsonDocument(msg).toJson(QJsonDocument::Compact).toStdString();
     qDebug() << "PeerJSSignaling: Sending" << type << "to" << targetId << "payload keys:" << QJsonObject::fromVariantMap(payload).keys();
-    ws_->send(jsonStr);
+    trySend(*ws_, QJsonDocument(msg).toJson(QJsonDocument::Compact));
 }
 
 void PeerJSSignaling::sendOffer(const QString &targetId, const QString &sdp)

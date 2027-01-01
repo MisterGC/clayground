@@ -86,10 +86,13 @@ SessionMode::SessionMode(Side side, ClayLiveLoader* loader, HotReloadContainer* 
     , m_xr(xr)
 {
     if (side == Host) {
-        QString code = SessionCode::read(qEnvironmentVariable(kCodeVar)).code;
-        if (code.isEmpty())
-            code = SessionCode::make();
-        m_host = std::make_unique<HostSession>(code, qEnvironmentVariable(kSecretVar));
+        const auto given = SessionCode::read(qEnvironmentVariable(kCodeVar));
+        m_host = std::make_unique<HostSession>(given.code.isEmpty() ? SessionCode::make() : given.code,
+                                               qEnvironmentVariable(kSecretVar));
+        // By the switch and never by the code
+        if (m_loader->sharesOverInternet())
+            m_host->shareOverInternet(given.find.isEmpty() ? SessionCode::makeFind() : given.find);
+        m_host->goThrough(m_loader->relay());
         m_bar = new SessionBar(QStringLiteral("End session"), window);
         connect(m_bar, &SessionBar::left, this, [this] {
             m_host->close();
@@ -157,7 +160,9 @@ SessionMode::SessionMode(Side side, ClayLiveLoader* loader, HotReloadContainer* 
 
     if (m_host) {
         m_host->open(engine());
-        qInfo().noquote() << "Session: open on this Wi-Fi, code" << SessionCode::spoken(m_host->code());
+        qInfo().noquote() << (m_host->overInternet() ? "Session: open over the internet, code"
+                                                     : "Session: open on this Wi-Fi, code")
+                          << SessionCode::spoken(m_host->find() + m_host->code());
     }
     tell();
 }
@@ -184,6 +189,7 @@ void SessionMode::listenToAgent()
 {
     m_agent = std::make_unique<AgentListener>(m_guest.get());
     m_words = new AgentCard(m_container);
+    connect(m_words, &AgentCard::closed, m_agent.get(), &AgentListener::closeWords);
     m_presence = new AgentPresence(m_agent->figure(), m_container, m_xr, m_words, this);
     connect(m_guest.get(), &Session::agentWordsChanged, this, [this] {
         const auto words = AgentWords::fromMap(m_guest->agentWords());
@@ -473,7 +479,13 @@ void SessionMode::tell()
         m_page->hide();
     else
         m_page->show(*m_guest);
-    QString line = QStringLiteral("%1's session: %2").arg(m_guest->hostName(), m_guest->what());
+    const QString route = m_guest->route();
+    QString line = QStringLiteral("%1's session%2: %3")
+                       .arg(m_guest->hostName(),
+                            route.isEmpty()                  ? QString()
+                            : route == QLatin1String("relay") ? QStringLiteral(", through a relay")
+                                                              : QStringLiteral(", direct"),
+                            m_guest->what());
     if (!m_guest->notice().isEmpty())
         line += u'\n' + m_guest->notice();
     m_bar->say(line);

@@ -65,6 +65,8 @@ Item {
     // Every nodeLeft and nodeJoined, in order
     property var leftLog: []
     property var joinedLog: []
+    // Who went away and came back (#325): "away <id>", "back <id>"
+    property var awayLog: []
     // Leaving and signaling (#299), in Date.now() ms; 0 = not yet
     property int signalingLosses: 0
     property real leftAt: 0          // this node called leave()
@@ -73,7 +75,7 @@ Item {
     // this is when it went silent, on the receiver's own clock
     property real lastFromHostAt: 0
     function resetLogs() {
-        leftLog = []; joinedLog = []; lastError = ""; refusedReason = ""
+        leftLog = []; joinedLog = []; awayLog = []; lastError = ""; refusedReason = ""
         reasonAtDisconnect = ""; lostReason = ""; sessionSeen = []; nestedSeen = null
         signalingLosses = 0; leftAt = 0; disconnectedAt = 0
     }
@@ -370,6 +372,8 @@ Item {
         onSignalingLost: gym.signalingLosses++
         onStatusChanged: if (status === Network.Status.Disconnected) gym.disconnectedAt = Date.now()
         onNodeLeft: (nodeId) => gym.leftLog = gym.leftLog.concat([nodeId])
+        onNodeAway: (nodeId) => gym.awayLog = gym.awayLog.concat(["away " + nodeId])
+        onNodeBack: (nodeId) => gym.awayLog = gym.awayLog.concat(["back " + nodeId])
         // What sessionProperties held for the name as the signal fired (#375)
         onSessionPropertyChanged: (name, value) => {
             gym.sessionSeen = gym.sessionSeen.concat([{name: name, value: value,

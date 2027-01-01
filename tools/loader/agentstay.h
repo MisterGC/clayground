@@ -25,6 +25,7 @@ public:
     void forget() { m_home.reset(); m_gone = -1; }
     // It has come to them
     void settle(const QVector3D& eyes);
+    bool isSettled() const { return m_home.has_value(); }
 
     // `ms` goes on with every look. Farther from home than `far` is gone. `left`
     // is that the character is far behind, `before` that they have it before them.

@@ -3,17 +3,21 @@
 
 #include "agentfigure.h"
 #include "agentshare.h"
+#include "picturerate.h"
 
+#include <QElapsedTimer>
 #include <QJsonValue>
 #include <QObject>
 #include <QString>
 #include <QTimer>
+#include <QVariantMap>
 #include <functional>
 #include <memory>
 
 class AgentSound;
 class GuestSession;
 class PushToTalk;
+class QQmlEngine;
 
 // The guest's side of the agent in a session (#762): plays the answer on this
 // device and has its text, and in the host's own headset takes the question from
@@ -34,6 +38,11 @@ public:
     // The character thinks here as soon as the button is let go. When the host
     // has said nothing of it by then, it never will.
     static constexpr int kForeseenMs = 4000;
+    // So often the host hears where the character is to go: it looks as often itself
+    static constexpr int kCarriesMs = 40;
+    // What a new scene needs once, its shaders for instance, says nothing about
+    // how it is drawn from then on
+    static constexpr int kSettleMs = 500;
 
     explicit AgentListener(GuestSession* guest, QObject* parent = nullptr);
     ~AgentListener() override;
@@ -46,6 +55,12 @@ public:
     // The language of the scene that is shown here (#768). The host hears it from
     // their own headset only.
     void sceneSays(const QString& language, bool switched);
+
+    // For a headset: its stage was made in this engine, and this version of the
+    // scene is on it now, or did not load, and why (#799). The host asks their own
+    // headset how it is drawn.
+    void setEngine(QQmlEngine* engine) { m_engine = engine; }
+    void sceneCame(const QString& version, const QString& why = {});
 
     // Whether the host's agent can be asked, and whether from here
     bool isThere() const { return m_on; }
@@ -62,6 +77,9 @@ public:
     // Whoever made this puts it into the scene that is shown (#763)
     AgentFigure& figure() { return m_figure; }
 
+    // This person has read enough. Nobody else hears of it (#811).
+    void closeWords();
+
 signals:
     void changed();
 
@@ -73,6 +91,11 @@ private:
     void show();
     void forget();
     void foresee(std::optional<AgentPose::Doing> doing);
+    void carry(const QVector3D& from, const QVector3D& way);
+    void sayCarry();
+    void sayShows();
+    void count();
+    void sayDrawn(int rate, const QString& why);
 
     GuestSession* m_guest;
     AgentFigure m_figure;
@@ -88,12 +111,22 @@ private:
     AgentWords m_card;           // the host's
     QString m_notice;           // from here
     bool m_away = false;        // the card has been there long enough
+    ClosedWords m_closed;       // or was closed here
     QTimer m_stays;
     QTimer m_noticeStays;
     int m_asks = 0;
     AgentPieces::Joiner m_piece{AgentPieces::kMostSound};
     std::optional<QVector3D> m_pointsTo;    // with the sentence that is coming
     QTimer m_foreseen;
+    QVariantMap m_carry;        // where it is to go, until that is told
+    QElapsedTimer m_carried;
+    QQmlEngine* m_engine = nullptr;
+    QString m_version;          // of the scene that came last
+    QString m_whyNot;           // it did not load
+    int m_countId = 0;          // what the host asked, 0 for nothing
+    QString m_countOf;
+    QTimer m_settles;
+    PictureRate m_rate;
 };
 
 // What the laser pointer of a headset's stage is on

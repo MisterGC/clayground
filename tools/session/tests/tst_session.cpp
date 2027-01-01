@@ -6,6 +6,7 @@
 
 #include "agentshare.h"
 #include "agentvoice.h"
+#include "cpace.h"
 #include "livesource.h"
 #include "notetalk.h"
 #include "sandboxshare.h"
@@ -58,12 +59,23 @@ class TestSession : public QObject
     Q_OBJECT
 
 private slots:
+    // Under a rebase or a hook git names its own repository to all that runs, and
+    // the "git init" here would write into that one (#799)
+    void initTestCase()
+    {
+        for (const char* name : {"GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE"})
+            qunsetenv(name);
+    }
     void init();
 
     void codes_data();
     void codes();
     void aCodeIsRandom();
     void theKeyNeedsTheCodeAndTheTag();
+    void theNumbersOfTheDraft();
+    void pointsNobodyHonestSends_data();
+    void pointsNobodyHonestSends();
+    void twoAgreeOnAKey();
 
     void onlyWhatIsForOthersGoes();
     void whatIsRefused();
@@ -173,15 +185,19 @@ void TestSession::codes_data()
     QTest::addColumn<QString>("typed");
     QTest::addColumn<QString>("code");
     QTest::addColumn<int>("number");
-    QTest::newRow("as read out") << "482 913 706 155" << kCode << 0;
-    QTest::newRow("in one") << kCode << kCode << 0;
-    QTest::newRow("with lines") << " 482-913-706-155 " << kCode << 0;
-    QTest::newRow("with the number") << "482 913 706 155 43" << kCode << 43;
-    QTest::newRow("too few") << "482 913 706 15" << "" << 0;
-    QTest::newRow("too many") << "482 913 706 155 4343" << "" << 0;
-    QTest::newRow("no such number") << "482 913 706 155 255" << "" << 0;
-    QTest::newRow("letters") << "482 913 706 15O" << "" << 0;
-    QTest::newRow("nothing") << "" << "" << 0;
+    QTest::addColumn<QString>("find");
+    QTest::newRow("as read out") << "482 913 706 155" << kCode << 0 << "";
+    QTest::newRow("in one") << kCode << kCode << 0 << "";
+    QTest::newRow("with lines") << " 482-913-706-155 " << kCode << 0 << "";
+    QTest::newRow("with the number") << "482 913 706 155 43" << kCode << 43 << "";
+    QTest::newRow("over the internet") << "042 517 482 913 706 155" << kCode << 0 << "042517";
+    QTest::newRow("too few") << "482 913 706 15" << "" << 0 << "";
+    QTest::newRow("too many") << "482 913 706 155 4343" << "" << 0 << "";
+    QTest::newRow("seventeen") << "42 517 482 913 706 155" << "" << 0 << "";
+    QTest::newRow("nineteen") << "0042 517 482 913 706 155" << "" << 0 << "";
+    QTest::newRow("no such number") << "482 913 706 155 255" << "" << 0 << "";
+    QTest::newRow("letters") << "482 913 706 15O" << "" << 0 << "";
+    QTest::newRow("nothing") << "" << "" << 0 << "";
 }
 
 void TestSession::codes()
@@ -190,6 +206,7 @@ void TestSession::codes()
     const auto read = SessionCode::read(typed);
     QTEST(read.code, "code");
     QTEST(read.number, "number");
+    QTEST(read.find, "find");
     if (!read.code.isEmpty())
         QCOMPARE(SessionCode::read(SessionCode::spoken(read.code)).code, read.code);
 }
@@ -223,6 +240,92 @@ void TestSession::theKeyNeedsTheCodeAndTheTag()
     share.admit("one", {});
     share.hear("one", {{"q", 1}, {"g", "/turn"}, {"n", "n"}});
     QCOMPARE(said.count(), 0);
+}
+
+// Appendix B.1 of draft-irtf-cfrg-cpace-20, CPACE-X25519-SHA512 with a first
+// and a second speaker
+void TestSession::theNumbersOfTheDraft()
+{
+    const auto hex = [](const char* text) { return QByteArray::fromHex(text); };
+    const QByteArray run = hex("7e4b4791d6a8ef019b936c79fb7f2c57");
+    const QByteArray g = CPace::generator("Password", "\x0b" "A_initiator" "\x0b" "B_responder", run);
+    QCOMPARE(g.toHex(), QByteArray("d04bf6d41f6a289632a2e929fa29bebd51092512a7829fdde7d314b62f05a73f"));
+    const QByteArray a = hex("21b4f4bd9e64ed355c3eb676a28ebedaf6d8f17bdc365995b319097153044080");
+    const QByteArray b = hex("848b0779ff415f0af4ea14df9dd1d3c29ac41d836c7808896c4eba19c51ac40a");
+    const QByteArray first = CPace::multiply(a, g), second = CPace::multiply(b, g);
+    QCOMPARE(first.toHex(), QByteArray("1d13c89278cdadd826f6d8d7f887701430f8380ddc17611cdd6dc989ce0c9f32"));
+    QCOMPARE(second.toHex(), QByteArray("248cccf6d5cdc3646f0ad593f9e6cef4e69d4945f8372e623512ecea32185623"));
+    const QByteArray shared = CPace::multiply(a, second);
+    QCOMPARE(shared.toHex(), QByteArray("5b067effbdc0b2a0e1d907b21ebb25cfedb96a852179a847c37e43ee71322c6b"));
+    QCOMPARE(CPace::multiply(b, first), shared);
+    QCOMPARE(CPace::key(run, shared, first, "ADa", second, "ADb").toHex(),
+             QByteArray("6e19b875f7a561d6b3ca3dbb9ef42ac55de3e717881018204b8922b4d5e53bb2"
+                        "aa82c300bea7b65d2b671da71922ddf6472301b79bc270adfa8bf413285f2263"));
+}
+
+// Appendix B.1.10 of the same
+void TestSession::pointsNobodyHonestSends_data()
+{
+    QTest::addColumn<QByteArray>("point");
+    QTest::addColumn<QByteArray>("product");
+    const char* all[][2] = {
+        {"0000000000000000000000000000000000000000000000000000000000000000", ""},
+        {"0100000000000000000000000000000000000000000000000000000000000000", ""},
+        {"ecffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f", ""},
+        {"e0eb7a7c3b41b8ae1656e3faf19fc46ada098deb9c32b1fd866205165f49b800", ""},
+        {"5f9c95bca3508c24b1d0b1559c83ef5b04445cc4581c8e86d8224eddd09f1157", ""},
+        {"edffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f", ""},
+        {"daffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+         "d8e2c776bbacd510d09fd9278b7edcd25fc5ae9adfba3b6e040e8d3b71b21806"},
+        {"eeffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f", ""},
+        {"dbffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+         "c85c655ebe8be44ba9c0ffde69f2fe10194458d137f09bbff725ce58803cdb38"},
+        {"d9ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+         "db64dafa9b8fdd136914e61461935fe92aa372cb056314e1231bc4ec12417456"},
+        {"cdeb7a7c3b41b8ae1656e3faf19fc46ada098deb9c32b1fd866205165f49b880",
+         "e062dcd5376d58297be2618c7498f55baa07d7e03184e8aada20bca28888bf7a"},
+        {"4c9c95bca3508c24b1d0b1559c83ef5b04445cc4581c8e86d8224eddd09f11d7",
+         "993c6ad11c4c29da9a56f7691fd0ff8d732e49de6250b6c2e80003ff4629a175"}};
+    int i = 0;
+    for (const auto& one : all)
+        QTest::addRow("u%x", i++) << QByteArray(one[0]) << QByteArray(one[1]);
+}
+
+void TestSession::pointsNobodyHonestSends()
+{
+    QFETCH(QByteArray, point);
+    QFETCH(QByteArray, product);
+    const auto s = QByteArray::fromHex("af46e36bf0527c9d3b16154b82465edd62144c0ac1fc5a18506a2244ba449aff");
+    QCOMPARE(CPace::multiply(s, QByteArray::fromHex(point)).toHex(), product);
+}
+
+void TestSession::twoAgreeOnAKey()
+{
+    using SessionCode::Agreement;
+    const Agreement guest(Agreement::Guest, kCode, kEnds), host(Agreement::Host, kCode, kEnds);
+    const QByteArray made = guest.key(host.own());
+    QCOMPARE(made.size(), 64);
+    QCOMPARE(host.key(guest.own()), made);
+    // Nobody says the same twice, and it is another key each time
+    const Agreement later(Agreement::Guest, kCode, kEnds);
+    QVERIFY(later.own() != guest.own());
+    QVERIFY(later.key(host.own()) != made);
+
+    // Another code; each sees another connection, as with somebody in between;
+    // and two who both came to join, one of them sent back what it said
+    const Agreement other(Agreement::Host, "482913706156", kEnds);
+    QVERIFY(guest.key(other.own()) != other.key(guest.own()));
+    const Agreement elsewhere(Agreement::Host, kCode, "AA:11 CC:33");
+    QVERIFY(guest.key(elsewhere.own()) != elsewhere.key(guest.own()));
+    QVERIFY(guest.key(later.own()) != later.key(guest.own()));
+
+    // Nothing to make a key of
+    QVERIFY(guest.key("").isEmpty());
+    QVERIFY(guest.key("Anna").isEmpty());
+    QVERIFY(guest.key(host.own() + "00").isEmpty());
+    QVERIFY(guest.key(QByteArray(64, '0')).isEmpty());
+    const Agreement unseen(Agreement::Host, kCode, "");
+    QVERIFY(unseen.key(guest.own()).isEmpty());
 }
 
 // ---------------------------------------------------------------------------

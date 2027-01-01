@@ -1,0 +1,28 @@
+libjuice v1.4.2: a relay reaches only whom it was told of (#797)
+
+Taken over from libjuice 1.6.0: "Fix peer reflexive candidate for
+TURN-relayed request", pull request 301, commit 446e2add40. Behind many
+mobile networks a device comes to each server from another port. Somebody
+there who knocks at the address a relay server gave this device comes from a
+port nobody has named, and was ignored. So a relay that only one of the two
+has a login for did not help in the very networks it is there for.
+
+diff --git a/deps/libjuice/src/agent.c b/deps/libjuice/src/agent.c
+index 09af91c..4a51265 100644
+--- a/deps/libjuice/src/agent.c
++++ b/deps/libjuice/src/agent.c
+@@ -1204,11 +1204,9 @@ int agent_dispatch_stun(juice_agent_t *agent, void *buf, size_t size, stun_messa
+ 			JLOG_WARN("STUN message verification failed");
+ 			return -1;
+ 		}
+-		if (!relayed) {
+-			if (agent_add_remote_reflexive_candidate(agent, ICE_CANDIDATE_TYPE_PEER_REFLEXIVE,
+-			                                         msg->priority, src)) {
+-				JLOG_WARN("Failed to add remote peer reflexive candidate from STUN message");
+-			}
++		if (agent_add_remote_reflexive_candidate(agent, ICE_CANDIDATE_TYPE_PEER_REFLEXIVE,
++		                                         msg->priority, src)) {
++			JLOG_WARN("Failed to add remote peer reflexive candidate from STUN message");
+ 		}
+ 	}
+ 

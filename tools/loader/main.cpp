@@ -64,6 +64,15 @@ void applyCliArgsToLoader(QCommandLineParser& parser, ClayLiveLoader& loader)
         loader.setStartPaused(parser.isSet(PAUSED_ARG));
         loader.setXr(parser.isSet(XR_ARG));
         loader.setShares(parser.isSet(SHARE_ARG));
+        loader.setSharesOverInternet(parser.isSet(INTERNET_ARG));
+        if (parser.isSet(RELAY_ARG)) {
+            QString error;
+            loader.setRelay(RelaySettings::read(parser.value(RELAY_ARG), parser.values(SBX_ARG), &error));
+            if (!error.isEmpty()) {
+                ClayUtf8::printErr(error);
+                ::exit(1);
+            }
+        }
         loader.setJoins(parser.isSet(JOIN_ARG));
         loader.setSessionName(parser.value(AS_ARG));
         if (parser.isSet(AGENT_ARG)) {
@@ -99,7 +108,6 @@ public:
         const QString msg = HotReloadContainer::withoutReloadMarker(rawMsg);
         // UTF-8, as the dojo reads it, whatever the computer's language (#783)
         const QByteArray text = msg.toUtf8();
-        auto* inspector = ClayInspector::current();
 
         switch (type) {
         case QtDebugMsg:
@@ -108,26 +116,23 @@ public:
             fileN = fileN.split("/").last().split(".").first();
             fprintf(stderr, "%s (%s::%s)\n", text.constData(), fileN.toUtf8().data(), context.function);
             theLoader->postMessage(msg);
-            if (inspector) inspector->addLogMessage(msg, context.category);
         } break;
         case QtInfoMsg:
         {
             fprintf(stderr, "%s\n", text.constData());
             theLoader->postMessage(msg);
-            if (inspector) inspector->addLogMessage(msg, context.category);
         } break;
         case QtWarningMsg:
             fprintf(stderr, "WARNING  %s (%s:%u, %s)\n", text.constData(), context.file, context.line, context.function);
-            if (inspector) inspector->addWarning(msg, context.category);
             break;
         case QtCriticalMsg:
             fprintf(stderr, "ERROR  %s (%s:%u, %s)\n", text.constData(), context.file, context.line, context.function);
-            if (inspector) inspector->addError(msg, context.category);
             break;
         case QtFatalMsg:
             fprintf(stderr, "FATAL  %s (%s:%u, %s)\n", text.constData(), context.file, context.line, context.function);
             abort();
         }
+        ClayInspector::take(type, context, msg);
     }
 };
 ClayLiveLoader* MsgHandlerWrapper::theLoader = nullptr;

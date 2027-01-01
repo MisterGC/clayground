@@ -1,8 +1,8 @@
 // (c) Clayground Contributors - MIT License, see "LICENSE" file
 
 // The talk with the agent as somebody in a headset reads it (#762): a card below
-// the line of sight, under the place the node is put at. It takes nothing: a
-// pointer's ray goes through it.
+// the line of sight, under the place the node is put at. A pointer's ray goes
+// through it, and a pull of the trigger on it closes it (#811).
 
 import QtQuick
 import QtQuick3D
@@ -16,6 +16,30 @@ Node {
     // Over the place the node is put at, as over the character's head (#763)
     property bool above: false
 
+    // The XrStage that asks it before the scene, and whether it can be seen there
+    property var stage: null
+    property bool shown: true
+    signal closed()
+    property var _asker: null
+    onStageChanged: _register()
+    Component.onCompleted: _register()
+    Component.onDestruction: if (_asker) _asker._askNoMore(board)
+    function _register() {
+        if (_asker) _asker._askNoMore(board);
+        _asker = stage && stage._askFirst ? stage : null;
+        if (_asker) _asker._askFirst(board);
+    }
+    // How far along a ray its front is met, or -1
+    function meets(from, direction) {
+        if (!shown) return -1;
+        const at = mapPositionFromScene(from), way = mapPositionFromScene(from.plus(direction)).minus(at);
+        if (at.z <= 0 || way.z >= -1e-6) return -1;
+        const far = -at.z / way.z, x = at.x + way.x * far, y = -(at.y + way.y * far);
+        return x >= card.x && x <= card.x + card.width && y >= card.y && y <= card.y + card.height ? far : -1;
+    }
+    function pulled(hand) { closed(); }
+    function letGo(hand) {}
+
     // Of a long answer the end, from the beginning of a word: what is said now
     function _tail(text, most) {
         if (text.length <= most) return text;
@@ -26,6 +50,8 @@ Node {
     // A pixel is a millimetre: letters of more than a degree at 130 cm
     scale: Qt.vector3d(0.1, 0.1, 0.1)
     Rectangle {
+        id: card
+        objectName: "agentText"
         enabled: false
         x: -width / 2; y: board.above ? -height : board.lower ? 480 : 150
         width: 900; height: lines.height + 40

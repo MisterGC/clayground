@@ -26,6 +26,12 @@ bool ScriptedAgent::listen()
         QJsonObject agent{{"name", "test"}, {"model", "none"}, {"state", "ready"}};
         if (canSearchWeb)
             agent["canSearchWeb"] = *canSearchWeb;
+        if (canTakePictures)
+            agent["canTakePictures"] = *canTakePictures;
+        if (hearsOutcomes)
+            agent["hearsOutcomes"] = *hearsOutcomes;
+        if (looksThingsUp)
+            agent["looksThingsUp"] = *looksThingsUp;
         send({{"type", "hello"}, {"protocol", protocol}, {"agent", agent}});
     });
     const bool ok = m_server->listen(QHostAddress::LocalHost, m_port);
@@ -67,6 +73,28 @@ void ScriptedAgent::sentence(const QString& text)
     send({{"type", "text"}, {"id", id()}, {"text", text.left(4)}});
     send({{"type", "text"}, {"id", id()}, {"text", text.mid(4) + u' '}});
     send({{"type", "sentence"}, {"id", id()}, {"index", 0}, {"text", text}});
+}
+
+void ScriptedAgent::request(const QString& name, const QString& what, const QJsonObject& more)
+{
+    QJsonObject message{{"type", "request"}, {"id", id()}, {"request", name}, {"what", what}};
+    for (auto it = more.begin(); it != more.end(); ++it)
+        message[it.key()] = it.value();
+    send(message);
+}
+
+QJsonObject ScriptedAgent::replyTo(const QString& name) const
+{
+    const auto replies = heardOf("reply");
+    for (const auto& reply : replies)
+        if (reply["request"].toString() == name)
+            return reply;
+    return {};
+}
+
+void ScriptedAgent::changed(const QString& path)
+{
+    send({{"type", "changed"}, {"id", id()}, {"path", path}});
 }
 
 void ScriptedAgent::end(const QString& result, const QString& message)

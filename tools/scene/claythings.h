@@ -3,6 +3,7 @@
 
 #include <QStringList>
 #include <QVector3D>
+#include <functional>
 #include <optional>
 
 class QObject;
@@ -33,6 +34,10 @@ QStringList thingNames(QObject* scene, const QQmlEngine* engine);
 // else on the box around each of its models. What draws nothing is where it is.
 std::optional<QVector3D> nearestOn(QObject* scene, const QQmlEngine* engine, const QString& name, const QVector3D& to);
 
+// The middle of the thing with this name (#798), to look at: of the box around all
+// that is drawn of it. Of several with the name the one that is nearest to `to`.
+std::optional<QVector3D> middleOf(QObject* scene, const QQmlEngine* engine, const QString& name, const QVector3D& to);
+
 // What this View3D is seen through: its camera, or when it names none the first
 // one in its scene, as Qt does. Null without one.
 QObject* cameraOf(QObject* view);
@@ -42,5 +47,9 @@ QObject* cameraOf(QObject* view);
 // there, and takes what is marked first. Not seen are what `engine` did not make
 // and, as nothing can pick it, what is drawn as instances.
 std::optional<QVector3D> seenAt(QQuickItem* view, const QPointF& pixel, const QQmlEngine* engine);
+
+// The same for many pixels at once: the scene is gone through with the first one
+// alone. For as long as nothing changes in it, so not to be kept.
+std::function<std::optional<QVector3D>(const QPointF& pixel)> seenIn(QQuickItem* view, const QQmlEngine* engine);
 
 } // namespace ClayScene

@@ -6,6 +6,7 @@
 #include "claystorage.h"
 #include "clayutf8.h"
 #include "quitonsignal.h"
+#include "relaysettings.h"
 #include "session.h"
 #include "sessioncode.h"
 #include <agentsettings.h>
@@ -55,11 +56,22 @@ bool processCmdLineArgs(const QGuiApplication& app, ClayDojo& restarter)
             return false;
         }
     }
+    if (parser.isSet(RELAY_ARG)) {
+        QString error;
+        RelaySettings::read(parser.value(RELAY_ARG), parser.values(SBX_ARG), &error);
+        if (!error.isEmpty()) {
+            ClayUtf8::printErr("ClayDojo: " + error);
+            return false;
+        }
+    }
     // One code for as long as the dojo runs: a loader it starts again, after a
     // rebuild or a crash, takes the friends back in (#743)
     if (parser.isSet(SHARE_ARG)) {
-        if (qEnvironmentVariableIsEmpty("CLAY_SESSION_CODE"))
-            qputenv("CLAY_SESSION_CODE", SessionCode::make().toLatin1());
+        const auto given = SessionCode::read(qEnvironmentVariable("CLAY_SESSION_CODE"));
+        QString code = given.code.isEmpty() ? SessionCode::make() : given.code;
+        if (parser.isSet(INTERNET_ARG))
+            code.prepend(given.find.isEmpty() ? SessionCode::makeFind() : given.find);
+        qputenv("CLAY_SESSION_CODE", code.toLatin1());
         qputenv("CLAY_SESSION_SECRET", SessionCode::makeTag().toLatin1());
     }
 

@@ -4,13 +4,16 @@ title: Working on a Scene Together
 permalink: /docs/manual/session/
 ---
 
-You share a sandbox from your Dojo, and a friend on the same Wi-Fi sees it on
-their own computer or in their Quest 3. Every save of yours that loads shows
-there too, whether you made it or an agent did. Each of you moves freely, and
-you see where the other one is, what they point at, and the notes they leave.
+You share a sandbox from your Dojo, and a friend sees it on their own computer or
+in their Quest 3, on the same Wi-Fi or [in another place](#over-the-internet). Every
+save of yours that loads shows there too, whether you made it or an agent did. Each of
+you moves freely, and you see where the other one is, what they point at, and the notes
+they leave.
 
 > **Status.** A Quest 3 has joined a session of a Mac over the Wi-Fi, and the
-> shared pointer and shared notes worked. Two computers have not been tried yet.
+> shared pointer and shared notes worked. Two computers have not been tried yet. Over the
+> internet nobody has tried it: it ran on one Mac, with a meeting server and a relay server on the
+> same Mac.
 
 ## Start
 
@@ -66,7 +69,8 @@ controller brings the board back, to leave.
 
 It has to be the same version of Clayground as the other one's Dojo, so install it
 again after an update. That includes the changes that brought the pointers, the notes, the
-agent and its character: an app or a Dojo from before says when joining that the two do not fit together.
+agent, its character and the way to move it, and what the agent hears of its changes: an app or a
+Dojo from before says when joining that the two do not fit together.
 
 ### An app for somebody else's Dojo
 
@@ -157,6 +161,173 @@ To see which one a headset has, without putting it on:
 headset](../vr/#in-the-dojo-on-a-mac). Read the code from the window before you put
 the headset on.
 
+## Over the internet
+
+Your friend is somewhere else? Add `--internet`:
+
+```bash
+./build/bin/claydojo --share --internet --sbx examples/xr-hall/Sandbox.qml
+```
+
+The code has eighteen digits then. Your friend needs no option: they start with `--join`, or
+*Clayground Live Preview* in the Quest, and type all eighteen. Everything on this page works as on
+the same Wi-Fi. To talk to each other, call each other on the phone.
+
+- **The first six digits say where the session is.** A meeting server on the internet brings the
+  two of you together by them. After that you are connected directly, and what you send does not go
+  through it.
+- **The other twelve are the secret.** They never leave your two devices.
+- **Without `--internet` nothing leaves your Wi-Fi**, and a code of twelve digits is never looked up
+  outside it, also with a wrong digit or one too many.
+
+Not every pair of networks lets two devices connect directly. When it does not work, both of you
+read so. Then one of you takes another network, or you name [a relay server](#a-relay-server).
+
+Once you are connected, the line under the scene says which way it goes, for you behind each name and
+for your friend behind yours: *direct* or *through the relay*.
+
+### What others on the internet can see
+
+| Who | What they learn |
+|---|---|
+| The meeting server, by default the public one of the [PeerJS](https://peerjs.com/) project | The six digits, that it is a session of Clayground, when it is there, and the network addresses of the two of you. No name, no file and none of the twelve digits |
+| A server that tells your device its address as seen from outside, by default Google's (*STUN*) | Your network address, and when you asked |
+| Your friend, and you of them | Each other's network address |
+| [A relay server](#a-relay-server), only when you name one | Your network address and your login there, the network address of everybody who tries to join, and when and how much goes through it. No name, no file and none of the eighteen digits |
+| Somebody who guesses the six digits | That a session is there, and your network address. Without the twelve they learn no name and get no file |
+
+What goes between you is encrypted. Both of you make the key for it from the twelve digits and from
+this one connection, so somebody in between ends up with another key, the meeting server included.
+It cannot find the digits out from what it has seen either. It can only guess: one code for each
+connection, and after ten wrong ones your Dojo answers one a second. For all codes that takes some
+30,000 years. What it can do is keep you from finding each other, also again after a dropout. Those who
+are connected stay so whatever it says. A broken message, from the server or from somebody who
+guesses the six digits, is ignored, and a try to join that it belongs to starts again.
+
+### A meeting server of your own
+
+Any [PeerJS server](https://github.com/peers/peerjs-server) will do. Both of you name it before you
+start the Dojo:
+
+```bash
+export CLAY_SESSION_MEETING=wss://meet.example.org/peerjs
+export CLAY_SESSION_STUN=stun:meet.example.org:3478
+```
+
+`CLAY_SESSION_STUN` is the server that tells a device its address, and `none` asks nobody: that
+works only when one of you can be reached without. The headset's app is given both when you start it
+from the computer, each time:
+
+```bash
+tools/quest-run/quest-run xr_live -- --meeting wss://meet.example.org/peerjs --stun stun:meet.example.org:3478
+```
+
+### A relay server
+
+You need one when both of you read that *no direct connection comes about* and neither can take
+another network. It is a computer on the internet that both of you can reach. It takes what one of you
+sends and passes it on to the other. While a direct connection comes about, nothing goes through it.
+
+Only you name it, whose sandbox it is. Put its address and your login there into a file, for example
+`~/.config/clayground/relay.json`:
+
+```json
+{
+  "address": "turn:relay.example.org:3478",
+  "username": "anna",
+  "password": "a-long-password"
+}
+```
+
+and start your Dojo with it:
+
+```bash
+./build/bin/claydojo --share --internet --relay ~/.config/clayground/relay.json --sbx examples/xr-hall/Sandbox.qml
+```
+
+- **Your friend needs nothing for it**, neither the file nor a login, also in the headset. Your Dojo gets
+  an address at the relay, and your friend is connected to that.
+- **The login stays with you.** It is used at the relay and goes to nobody else. No sandbox can read it
+  from the session, and the Dojo does not start when the file lies in the sandbox's folder, which goes to
+  your friend.
+- **You read at once when it does not work.** The Dojo asks the relay when it starts. If that does not
+  answer, or not to your login, the line under the scene says so within ten seconds.
+
+**What it can see** is in [the table above](#what-others-on-the-internet-can-see). What goes through it is
+encrypted between your two devices as on the direct way, so the relay can neither read nor change it. It
+can hold it back.
+
+**What it does not help with:** a network that lets no UDP out at all, as some offices and hotels do.
+Clayground reaches a relay by UDP only, so an address that begins with `turns:` or ends with
+`?transport=tcp` is refused.
+
+#### Running one
+
+Any TURN server will do, a paid service with a fixed login or a program of your own, such as
+[coturn](https://github.com/coturn/coturn), on a computer with an address on the internet. This is a whole
+`turnserver.conf` for it:
+
+```ini
+listening-port=3478
+min-port=49152
+max-port=49251
+
+realm=relay.example.org
+user=anna:a-long-password
+
+# A place on it is held for ten minutes, and each try to join takes one
+user-quota=50
+total-quota=50
+
+# Only what a session needs
+no-tcp
+no-tls
+no-dtls
+no-tcp-relay
+
+# It must not lead into the network it stands in
+no-multicast-peers
+denied-peer-ip=10.0.0.0-10.255.255.255
+denied-peer-ip=100.64.0.0-100.127.255.255
+denied-peer-ip=169.254.0.0-169.254.255.255
+denied-peer-ip=172.16.0.0-172.31.255.255
+denied-peer-ip=192.168.0.0-192.168.255.255
+denied-peer-ip=fc00::-fdff:ffff:ffff:ffff:ffff:ffff:ffff:ffff
+denied-peer-ip=fe80::-febf:ffff:ffff:ffff:ffff:ffff:ffff:ffff
+```
+
+Its firewall has to let in UDP on port 3478 and on 49152 to 49251. When the computer has another address
+itself than the one it is reached at, as with many providers, add `external-ip=` with both, the outer one
+first: `external-ip=203.0.113.7/10.0.0.5`.
+
+The user is only for you, so take a password you use nowhere else. To change it, change it in both files
+and start both programs again.
+
+> **Status.** A session ran through coturn 4.6.3 with these lines, on one Mac on which nothing else was let
+> through. No relay has been tried on the internet yet.
+
+### Trying it between two networks
+
+With a Mac, a Quest 3 and a phone, in some ten minutes:
+
+1. Install the app from the same state of the code as your Dojo:
+   `tools/quest-run/quest-run xr_live`.
+2. Leave the Mac in your Wi-Fi. Switch your phone's Wi-Fi off and its hotspot on, and choose that
+   hotspot in the Quest's Wi-Fi settings.
+3. Start the session on the Mac:
+   `./build/bin/claydojo --share --internet --sbx examples/xr-hall/Sandbox.qml`. Go on when the
+   line under the scene no longer says *Asking the meeting server*.
+4. Start *Clayground Live Preview* in the Quest, type the eighteen digits, and join.
+5. Look into the Dojo's log. Some six seconds after you came in it says how you are connected and
+   how long there and back takes, for example *Session: the connection to Quest 3 is direct, from
+   one network to another, 48 ms there and back*. *In the same network* means that the Quest is still
+   in your Wi-Fi, and *goes through a relay server* that there was no direct way.
+6. Change something and save, point at something, leave a note, and walk about while you look at
+   yourself in the Mac's window.
+
+When it says that no direct connection comes about, note which networks they were. That is the case
+[a relay server](#a-relay-server) is for.
+
 ## What you see of each other
 
 - Somebody in a headset is a head and two hands that move as theirs do.
@@ -170,6 +341,27 @@ the headset on.
 - A sandbox without a `View3D` works too, without anybody in it.
 - After a save everybody stands where they stood. At a window that is the camera,
   unless the save itself gave it another start.
+
+### When a connection drops
+
+A Wi-Fi that is gone for some seconds ends nothing. Whoever dropped out stays where they
+were and is drawn paler, and your line says *Ben (away)*. Their line says that the
+connection was lost and that it is being brought back, and to them everybody else is
+paler. The devices find each other again by themselves, also through a relay server. What
+was saved, said by the agent or done to the notes meanwhile arrives then, and nobody is asked
+again whether to join.
+
+A place is kept for 30 seconds. After that the figure goes, and your line says that they
+have left. They keep the last scene, and come in again by themselves once the session can be
+reached. To keep places for another time, set the seconds before you start your Dojo; it is
+the one of whoever shares that counts, and `0` keeps none:
+
+```bash
+export CLAY_SESSION_HOLD=60
+```
+
+> **Status.** Run on one Mac, directly and through a relay server on the same Mac, with
+> connections that were cut on purpose. Nobody has tried it with a real Wi-Fi yet.
 
 ## Showing what you mean
 
@@ -194,8 +386,8 @@ somebody else's, so say "the box on the left" and not "where the blue one points
 - **When there is no dot**, you point at nothing that can be met: a model has to be
   `pickable: true`, as for the laser pointer in a headset. The beam then ends after
   10 m.
-- **Your pointer is off** when you have just joined, and after the connection was lost.
-  When somebody else's connection is lost, their beam goes after a second.
+- **Your pointer is off** when you have just joined, and when you had left. When somebody
+  else's connection is lost, their beam goes after a second.
 - **While you take notes** in a headset, the beam you do it with is only yours. If you
   pointed before, the others see your beam again when you are done.
 
@@ -222,8 +414,9 @@ What two of you do at once comes out the same for both:
 - When you change the same note, the later change stays. If somebody changes or deletes a
   note while you have it open, the page says so, and what you typed is still there.
 - A save leaves the notes where they are, and the page you are writing in stays open.
-- When the connection is lost, you still see the notes. A page that is open keeps your text,
-  and you leave it when the session is back.
+- When the connection is lost, you still see the notes. What you leave
+  [while it is being brought back](#when-a-connection-drops) goes to the others then. Later a
+  page that is open keeps your text, and you leave it when the session is back.
 
 A note has up to 200 letters on one line, and a scene up to 500 notes in a session. Text
 from somebody else is always shown as plain text.
@@ -273,14 +466,25 @@ answer, each from their own device, and reads the question and the answer.
   place, beside where people start. It looks at your eyes while you speak, and thinks from the moment
   you let go of B. When you go to another place, it comes along with you, and not with the others. Each of you
   hears its voice from where it stands.
+- **You can put the character somewhere else**, from the window of your Dojo with the mouse or from
+  the headset you marked with the trigger, as
+  [without a session](../agent/#the-character-in-the-scene). Everybody sees it go there and stand
+  there. Nobody else can move it: when they press on it, that goes to what is behind it. Once you go
+  to another place, it comes along again.
 - **The text** stands over the character's head. From more than some 6 m away it stands below your
   line of sight instead and comes along when you walk on, and so does what is said about your headset
   alone. It goes 15 seconds after the answer has ended.
+- **Close the text** when you have read it: point a controller at it and pull the trigger, or click
+  it at a window. It closes for you alone, and the voice goes on. It is
+  [back with something new](../agent/#asking).
 - **At your computer** you can still ask with the key. The answer is heard there only while no
   headset is marked, so you do not hear it twice; *Sound here* switches it on again.
-- **Whether it may change files or search the web** is switched under the scene, as without a
-  session. What it changes shows for everybody like any save of yours, and while it searches,
-  everybody reads that it does.
+- **Whether it may change files, search the web or take pictures** is switched under the scene, as
+  without a session. What it changes shows for everybody like any save of yours, and while it searches,
+  or when it took a picture, everybody reads that.
+- **A picture it takes** is [what you see in your headset](../agent/#letting-it-look-at-the-scene), or the
+  scene from a place it chooses. The others are in it where they stand, and notes that show at your
+  computer can be.
 - **The language** you talk in is chosen there as well. A scene that
   [tells its language](../agent/#the-language) does it from your headset, too: hold Y on the left
   controller for a second to switch the scene, and you ask in the language it shows then. It needs a
@@ -303,7 +507,9 @@ somebody you trust, and share a code only with whom you mean.
 
 - **The code is the key.** Nobody without it gets an answer, and your friend's
   computer takes nothing from anybody who cannot prove it knows the code. The code
-  itself is never sent. Every start of the Dojo makes a new one.
+  itself is never sent. Every start of the Dojo makes a new one. Over the internet that goes
+  for the last twelve digits; the first six only say
+  [where the session is](#what-others-on-the-internet-can-see).
 - **On the Wi-Fi** others can see that there is a session and at which address, not
   whose it is or what is in it. What you send each other is encrypted.
 - **Without `--share` or `--join`** none of this is there: nothing listens, and
@@ -327,7 +533,9 @@ A sandbox that imports from outside its folder, such as a lab with `../kits`, do
 not load at your friend's. The line names such an import.
 
 With an agent, the text of the question and of the answer and the sound of the answer go to
-everybody. What you say goes from your headset to your Dojo and to nobody else.
+everybody. What you say goes from your headset to your Dojo and to nobody else, and a picture the
+agent takes goes from your Dojo to the agent's service. After a change of the agent your own headset tells your
+Dojo how many pictures a second it draws, or why the scene did not load in it.
 
 ## What is not shared
 
@@ -338,7 +546,7 @@ everybody. What you say goes from your headset to your Dojo and to nobody else.
 - **Plugins that have to be built.** A sandbox that uses one works only for
   somebody who has it.
 - **Notes for an agent**, the ones you make in the Dojo with `Ctrl+F`.
-- **The internet.** Both have to be on the same Wi-Fi.
+- **Your voices.** Over the internet a phone call does it.
 
 ## Leaving
 
@@ -359,5 +567,12 @@ comes back in without another question. When you start it anew there is a new co
 | *has another code* | A session is there, and a digit is wrong |
 | *Both have to be the same version* | Update one of the two. For a Quest, install *Clayground Live Preview* again. When it says *older* or *newer* with the same number on both sides, build the two from the same state of the code. For a packaged Dojo that is [one command](#an-app-for-somebody-elses-dojo) |
 | *could not prove the code* | Something answered in place of the session. Nothing was taken from it. Try another Wi-Fi |
+| *The meeting server does not answer* | Over the internet: your device is not online, or the public meeting server is down. It goes on trying. Those who are in a session already stay in it |
+| *no session with these first six digits* | One of the first six digits is wrong, or the other one's Dojo is not running with `--internet` |
+| *another session has the same first six digits* | It happens by chance once in a million. Your Dojo goes on trying; if it stays so, start it again for another code |
+| *check the last twelve digits* | One of them is wrong. When you are sure of them, somebody has answered in place of the session. Nothing was taken from them, and nothing said to them |
+| *no direct connection comes about* | One of your two networks does not let it through; mobile networks and offices often do not. Let one of you use another network, for example a phone's hotspot, or name [a relay server](#a-relay-server) |
+| *no connection comes about, and none through the relay server either* | The network of whoever wants to join lets nothing of this kind out. They need another one |
+| *The relay server ... does not answer, or not to the login* | Its address or your login in the file is not right, it is not running, or a firewall keeps UDP from it. Whoever can be reached directly still gets in |
 | *That was too much at once* | More than twenty changes to notes in a moment. Wait a second |
 | *The last change did not load here* | It loaded at the other one's and not at yours, for instance for a plugin you do not have. You keep the scene before it |

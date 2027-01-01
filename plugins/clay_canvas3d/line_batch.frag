@@ -127,11 +127,15 @@ void MAIN()
         // edge on top. vHead is (head length, head half width) in segment space.
         float headLen = vHead.x;
         float headHalfW = vHead.y;
+        // No length: the tip is cut off at the near plane, and the shaft goes on
+        // to the cut without an edge of its own there (#806)
+        bool headShown = headLen > 0.0;
         float headBaseU = segLen - headLen;
         // The shaft overlaps the head up to uMid - the point where the triangle
         // has narrowed to exactly the shaft width - so the shoulder has no seam
         // and the shaft can never poke out past the triangle sides.
-        float uMid = segLen - headLen * (halfW / max(headHalfW, 1e-6));
+        float uMid = headShown ? segLen - headLen * (halfW / max(headHalfW, 1e-6))
+                               : 1e6;
 
         // ~1px AA expressed in segment-space units (world mode converts through
         // the screen scale), widened to the glow falloff when glow is set.
@@ -154,7 +158,7 @@ void MAIN()
         float dEdge = ((u - headBaseU) * headHalfW
                        + (across - headHalfW) * headLen) * invLe;
         float headDist = max(max(dEdge, headBaseU - u), u - segLen);
-        float headCov = coverage(headDist, aaHead);
+        float headCov = headShown ? coverage(headDist, aaHead) : 0.0;
 
         float cov = max(shaftCov, headCov);
         // Pulse composes on the head exactly like on the body.

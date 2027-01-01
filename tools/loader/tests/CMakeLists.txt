@@ -50,8 +50,16 @@ add_executable(tst_annotations
     ../mainwindow.h
     ../agentmode.cpp
     ../agentmode.h
+    ../agentmouse.cpp
+    ../agentmouse.h
+    ../agentcarry.cpp
+    ../agentcarry.h
     ../agentglide.cpp
     ../agentglide.h
+    ../agentoutcome.cpp
+    ../agentoutcome.h
+    ../agentpicture.cpp
+    ../agentpicture.h
     ../agentplace.cpp
     ../agentplace.h
     ../agentpresence.cpp
@@ -134,8 +142,16 @@ add_executable(tst_loader_session
     ../mainwindow.h
     ../agentmode.cpp
     ../agentmode.h
+    ../agentmouse.cpp
+    ../agentmouse.h
+    ../agentcarry.cpp
+    ../agentcarry.h
     ../agentglide.cpp
     ../agentglide.h
+    ../agentoutcome.cpp
+    ../agentoutcome.h
+    ../agentpicture.cpp
+    ../agentpicture.h
     ../agentplace.cpp
     ../agentplace.h
     ../agentpresence.cpp
@@ -181,6 +197,12 @@ target_link_libraries(tst_loader_session PRIVATE
     Qt6::QuickWidgets
     Qt6::Widgets
 )
+# What a session over the internet meets at (#796), and what one on the Wi-Fi
+# has to leave alone
+if(TARGET claysession_meeting)
+    target_link_libraries(tst_loader_session PRIVATE claysession_meeting)
+    target_compile_definitions(tst_loader_session PRIVATE CLAY_MEETING_SERVER)
+endif()
 add_dependencies(tst_loader_session clayliveloader clay_qml_modules)
 add_test(NAME loader_session COMMAND tst_loader_session)
 # Real connections, held against the clock, as the other network tests. All
@@ -192,6 +214,31 @@ set_tests_properties(loader_session PROPERTIES
     PROCESSORS 3
     TIMEOUT 360
 )
+# The same over the internet, in three parts beside each other: saves and who
+# gets in, heads, hands and pointers, and notes
+if(TARGET claysession_meeting)
+    add_test(NAME loader_session_internet COMMAND tst_loader_session
+        aFriendSeesEverySave aSaveWithAnErrorReachesNobody nothingRunsBeforeTheAnswer aWrongCodeOpensNothing
+        whoCannotProveTheCodeIsNoHost whoLeavesKeepsNothing theHostEndsIt theHostComesBack
+        anotherHostWithTheCodeIsAskedAbout theDoorAloneIsNotEnough anotherVersionIsSaid)
+    add_test(NAME loader_session_internet_away COMMAND tst_loader_session
+        whoDropsOutStaysWhereTheyWere whoDoesNotComeBackIsTakenOut)
+    add_test(NAME loader_session_internet_people COMMAND tst_loader_session
+        eachSeesWhereTheOtherIs everybodyStaysWhereTheyStand aBeamFromAHeadset aBeamIsGoneWithTheConnection twoWhoPointAreToldApart)
+    # And where nothing goes directly, through a relay server (#797)
+    add_test(NAME loader_session_internet_relay COMMAND tst_loader_session
+        aRelayWhereNothingElseGoesThrough aRelayIsNotAmongTheSharedFiles)
+    add_test(NAME loader_session_internet_notes COMMAND tst_loader_session
+        notesGoBothWays theLaterOfTwoChangesWins whoComesLaterGetsTheNotes aNoteThatIsWrittenOutlivesTheConnection
+        whoProvesNothingHasNoNotes theNotesAreThoseOfTheSharedSandbox aSceneHasNoMoreNotesThanItMay)
+    set_tests_properties(loader_session_internet loader_session_internet_people loader_session_internet_notes
+                         loader_session_internet_relay loader_session_internet_away PROPERTIES
+        LABELS "network;integration;plugins/clay_network;tools/session"
+        ENVIRONMENT "CLAY_SESSION_TEST_OVER=internet;QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software;CLAY_SOUND_MUTE=1;QT_DISABLE_SHADER_DISK_CACHE=1;QT_FORCE_STDERR_LOGGING=1"
+        PROCESSORS 3
+        TIMEOUT 240
+    )
+endif()
 # The others are in the picture, with the platform's own graphics
 add_test(NAME loader_session_drawn COMMAND tst_loader_session theOtherIsDrawn aWholeBuilding
     aBeamFromAHeadset aBeamFromAWindow aNoteByMouseAndKeyboard)
@@ -211,8 +258,16 @@ if(TARGET clayagent_scripted)
         tst_agent_mode.cpp
         ../agentmode.cpp
         ../agentmode.h
+        ../agentmouse.cpp
+        ../agentmouse.h
+        ../agentcarry.cpp
+        ../agentcarry.h
         ../agentglide.cpp
         ../agentglide.h
+        ../agentoutcome.cpp
+        ../agentoutcome.h
+        ../agentpicture.cpp
+        ../agentpicture.h
         ../agentplace.cpp
         ../agentplace.h
         ../agentpresence.cpp
@@ -270,18 +325,71 @@ if(TARGET clayagent_scripted)
     add_test(NAME loader_agent COMMAND tst_agent_mode)
     # Where the character stands goes by what is drawn, so once in a real window
     add_test(NAME loader_agent_render COMMAND tst_agent_mode onScreenItStandsWhereItIsSeen
-        onScreenItStandsBesideATable)
+        onScreenItStandsBesideATable onScreenItIsPutWhereItIsSeen)
     set_tests_properties(loader_agent_render PROPERTIES
         LABELS "integration;render;tools/agent"
         ENVIRONMENT "CLAY_SOUND_MUTE=1;QT_DISABLE_SHADER_DISK_CACHE=1"
         PROCESSORS 2
         TIMEOUT 120
     )
+    # Pictures for the agent (#798): what is in them, and that nobody sees them taken
+    add_test(NAME loader_agent_pictures COMMAND tst_agent_mode onScreenAPictureFromAPlace onScreenTheirOwnViewStays
+        onScreenWhatAHeadsetSees onScreenATextureIsRead aPictureAfterAChange)
+    # And the exact place they point at (#800), which needs what was drawn as well
+    add_test(NAME loader_agent_place COMMAND tst_agent_mode onScreenThePlaceTheyPointAt)
+    add_test(NAME loader_agent_pictures_opengl COMMAND tst_agent_mode onScreenATextureIsRead)
+    set_tests_properties(loader_agent_pictures loader_agent_place loader_agent_pictures_opengl PROPERTIES
+        LABELS "integration;render;tools/agent"
+        ENVIRONMENT "CLAY_SOUND_MUTE=1;QT_DISABLE_SHADER_DISK_CACHE=1"
+        PROCESSORS 2
+        TIMEOUT 120
+    )
+    set_property(TEST loader_agent_pictures_opengl APPEND PROPERTY ENVIRONMENT "QSG_RHI_BACKEND=opengl")
     set_tests_properties(loader_agent PROPERTIES
         LABELS "integration;tools/agent;plugins/clay_sound"
         ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software;CLAY_SOUND_MUTE=1"
         # Three minutes on a quiet machine: what its body does takes as long as it takes
         TIMEOUT 450
+    )
+endif()
+
+# --- What the agent's service is told after a change (#799), at the same window ---
+if(TARGET clayagent_scripted)
+    get_target_property(_loader_sources tst_agent_mode SOURCES)
+    list(REMOVE_ITEM _loader_sources tst_agent_mode.cpp)
+    add_executable(tst_agent_outcome tst_agent_outcome.cpp ${_loader_sources})
+    set_target_properties(tst_agent_outcome PROPERTIES AUTOMOC ON AUTORCC ON)
+    target_compile_definitions(tst_agent_outcome PRIVATE
+        ROOM_DIR="${CMAKE_SOURCE_DIR}/examples/empty-room"
+        CLAY_LOADER_VERSION="${CLAYGROUND_PROJECT_VERSION}"
+    )
+    target_include_directories(tst_agent_outcome PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/..)
+    target_link_libraries(tst_agent_outcome PRIVATE
+        claytoolscommon
+        clayscene
+        claysession
+        clayagent
+        clayagent_scripted
+        Qt6::Core
+        Qt6::Test
+        Qt6::Quick
+        Qt6::Qml
+        Qt6::QuickControls2
+        Qt6::QuickWidgets
+        Qt6::Widgets
+    )
+    add_dependencies(tst_agent_outcome clay_qml_modules)
+    # Two, so that neither is long: when it is told and what is new, and the rest
+    add_test(NAME loader_agent_outcomes COMMAND tst_agent_outcome
+        aMessageIsRead whoseMessageItIs whatIsOld loadedOrNot whatShowsWhileItRuns whatWasThereBefore
+        theSceneBeforeIsNotHeard whatShowsLater aSceneThatIsNeverQuiet aFolderWithASpace whatQtSaysWhileItReads)
+    add_test(NAME loader_agent_outcomes_more COMMAND tst_agent_outcome
+        severalChangesHaveOneOutcome aNewFileHidesNothing saidWhenItIsLoadedAlready aSaveOfTheirOwn anotherSandbox
+        aServiceThatKnowsNothingOfIt howManyPictures howManyPicturesInAHeadset onlyTheHostsHeadsetIsAsked theEmptyRoom)
+    set_tests_properties(loader_agent_outcomes loader_agent_outcomes_more PROPERTIES
+        LABELS "integration;tools/agent;examples/empty-room"
+        ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software;CLAY_SOUND_MUTE=1"
+        TIMEOUT 180
     )
 endif()
 
@@ -314,6 +422,7 @@ if(TARGET clayagent_scripted AND TARGET ClayXr)
         claysession
         clayagent
         clayagent_scripted
+        claysession_meeting
         Qt6::Core
         Qt6::Test
         Qt6::Quick
@@ -323,23 +432,43 @@ if(TARGET clayagent_scripted AND TARGET ClayXr)
         Qt6::Widgets
     )
     add_dependencies(tst_session_agent clay_qml_modules)
-    # Six, so that none is long: with an agent, its character, where it goes, the language and
+    # Seven, so that none is long: with an agent, its character, where it goes and is put, the language and
     # the web, how long its text is there, and what a session is without one
     add_test(NAME loader_session_agent COMMAND tst_session_agent
-        askedInAHeadsetAndHeardByAll theQuestionSaysWhatTheHeadsetPointsAt aSaveCutsNothingOff onlyTheHostAsks
+        askedInAHeadsetAndHeardByAll theQuestionSaysWhatTheHeadsetPointsAt aPictureOfWhatTheHeadsetSees
+        whatCameOfAChangeInTheHeadset whatTheHeadsetCouldNotShowBefore aSaveCutsNothingOff onlyTheHostAsks
         theMarkStaysWithTheHeadset theAgentGoesAndTheSessionStays)
     add_test(NAME loader_session_agent_character COMMAND tst_session_agent everybodySeesOneCharacter itComesAlongWithWhoAsks
         itComesAlongWhileTheAnswerGoesOn)
     add_test(NAME loader_session_agent_place COMMAND tst_session_agent theyLookAroundWhereTheyArrive theyTurnRoundBeforeAWall
         theyLookAtAMachineOnAWall)
+    add_test(NAME loader_session_agent_moved COMMAND tst_session_agent theHandOfAHeadsetHasIt theirHeadsetPutsItElsewhere
+        itIsPutDownWhenTheHeadsetGoes)
     add_test(NAME loader_session_agent_choices COMMAND tst_session_agent
         theLanguageOfTheHeadsetsScene theSceneIsSwitchedFromTheHeadset theSettingsFileIsAMatterOfTheHost everybodyReadsThatItSearches)
     add_test(NAME loader_session_agent_text COMMAND tst_session_agent
-        aRefusalCanBeReadWhileTheAnswerGrows theTextComesAlong theTextGoesByItself)
+        aRefusalCanBeReadWhileTheAnswerGrows theTextComesAlong theTextGoesByItself eachClosesTheirOwnText theSameErrorIsReadAgain)
     add_test(NAME loader_session_no_agent COMMAND tst_session_agent twoHeadsetsWithoutAnAgent)
-    set_tests_properties(loader_session_agent loader_session_agent_character loader_session_agent_place loader_session_agent_choices loader_session_agent_text loader_session_no_agent PROPERTIES
+    # What is in the picture, with the platform's own graphics (#798)
+    add_test(NAME loader_session_agent_drawn COMMAND tst_session_agent aPictureOfWhatTheHeadsetSees)
+    set_tests_properties(loader_session_agent_drawn PROPERTIES
+        LABELS "network;integration;render;tools/agent;tools/session"
+        ENVIRONMENT "CLAY_SOUND_MUTE=1;QT_DISABLE_SHADER_DISK_CACHE=1;QT_FORCE_STDERR_LOGGING=1"
+        PROCESSORS 3
+        TIMEOUT 120
+    )
+    set_tests_properties(loader_session_agent loader_session_agent_character loader_session_agent_place loader_session_agent_moved loader_session_agent_choices loader_session_agent_text loader_session_no_agent PROPERTIES
         LABELS "network;integration;tools/agent;tools/xr-live;tools/session;plugins/clay_network;plugins/clay_sound;plugins/clay_xr"
         ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software;CLAY_SOUND_MUTE=1;QT_DISABLE_SHADER_DISK_CACHE=1;QT_FORCE_STDERR_LOGGING=1"
+        PROCESSORS 3
+        TIMEOUT 240
+    )
+    # The voice of the agent and the question from the headset over the internet (#796)
+    add_test(NAME loader_session_agent_internet COMMAND tst_session_agent
+        askedInAHeadsetAndHeardByAll theQuestionSaysWhatTheHeadsetPointsAt)
+    set_tests_properties(loader_session_agent_internet PROPERTIES
+        LABELS "network;integration;tools/agent;tools/xr-live;tools/session;plugins/clay_network;plugins/clay_sound;plugins/clay_xr"
+        ENVIRONMENT "CLAY_SESSION_TEST_OVER=internet;QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software;CLAY_SOUND_MUTE=1;QT_DISABLE_SHADER_DISK_CACHE=1;QT_FORCE_STDERR_LOGGING=1"
         PROCESSORS 3
         TIMEOUT 240
     )
@@ -378,6 +507,63 @@ set_tests_properties(loader_xr_mode PROPERTIES
     ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software"
     TIMEOUT 60
 )
+
+# --- Pictures for the agent while the scene is in the headset (#798). Drawn, with
+# another stand-in, which holds the scene as the real stage does ---
+find_package(Qt6 COMPONENTS Quick3D QUIET)
+if(TARGET Qt6::Quick3D)
+    add_executable(tst_xrpicture
+        tst_xrpicture.cpp
+        ../agentcarry.cpp
+        ../agentcarry.h
+        ../agentglide.cpp
+        ../agentglide.h
+        ../agentoutcome.cpp
+        ../agentoutcome.h
+        ../agentpicture.cpp
+        ../agentpicture.h
+        ../agentplace.cpp
+        ../agentplace.h
+        ../agentpresence.cpp
+        ../agentpresence.h
+        ../agentstay.cpp
+        ../agentstay.h
+        ../agentview.cpp
+        ../agentview.h
+        ../hotreloadcontainer.cpp
+        ../hotreloadcontainer.h
+        ../xrmode.cpp
+        ../xrmode.h
+        ../qmlres.qrc
+    )
+    set_target_properties(tst_xrpicture PROPERTIES
+        AUTOMOC ON
+        AUTORCC ON
+        RUNTIME_OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/xrpicture
+    )
+    target_include_directories(tst_xrpicture PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/..)
+    target_link_libraries(tst_xrpicture PRIVATE
+        clayscene
+        claysession
+        clayagent
+        Qt6::Core
+        Qt6::Test
+        Qt6::Quick
+        Qt6::Qml
+        Qt6::QuickWidgets
+        Qt6::Widgets
+    )
+    add_custom_command(TARGET tst_xrpicture POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_directory
+                ${CMAKE_CURRENT_SOURCE_DIR}/xr-drawn/Clayground $<TARGET_FILE_DIR:tst_xrpicture>/qml/Clayground
+    )
+    add_test(NAME loader_xr_picture COMMAND tst_xrpicture)
+    set_tests_properties(loader_xr_picture PROPERTIES
+        LABELS "integration;render;tools/agent;plugins/clay_xr"
+        ENVIRONMENT "QT_DISABLE_SHADER_DISK_CACHE=1"
+        TIMEOUT 60
+    )
+endif()
 
 # --- Integration tests (launches clayliveloader, exercises file protocol) ---
 add_executable(tst_inspector_dojo
@@ -709,4 +895,21 @@ if(Python3_FOUND)
         SKIP_RETURN_CODE 77
         TIMEOUT 120
     )
+
+    # What the agent can look up (#801): the loader hands each page to a service
+    # that asks for it, and then loads every example in them. The labels are
+    # what the pages describe, so that a change to one of them runs it.
+    # dojo-package.yml runs it on the packaged Dojo.
+    if(TARGET clayagent_scripted)
+        add_test(NAME loader_agent_reference
+            COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/run_agent_reference_test.py
+                    --loader $<TARGET_FILE:clayliveloader>
+        )
+        set_tests_properties(loader_agent_reference PROPERTIES
+            LABELS "integration;tools/agent;plugins/clay_behavior;plugins/clay_canvas;plugins/clay_canvas3d;plugins/clay_character3d;plugins/clay_common;plugins/clay_gamecontroller;plugins/clay_lab;plugins/clay_physics;plugins/clay_sound;plugins/clay_storage;plugins/clay_world"
+            ENVIRONMENT "QT_QPA_PLATFORM=offscreen;CLAY_SOUND_MUTE=1;QT_DISABLE_SHADER_DISK_CACHE=1"
+            PROCESSORS 2
+            TIMEOUT 180
+        )
+    endif()
 endif()

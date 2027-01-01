@@ -19,7 +19,9 @@
 #include <QQmlEngine>
 #include <QQmlListReference>
 #include <QQuickItem>
+#include <QRegularExpression>
 #include <QThreadPool>
+#include <QUrl>
 
 #ifdef Q_OS_ANDROID
 #include <QJniObject>
@@ -30,6 +32,56 @@ constexpr const char* kPortVar = "CLAY_SESSION_PORT";
 constexpr int kMaxName = 40;
 constexpr int kFindMs = 6000;
 constexpr int kRetryMs = 3000;
+constexpr int kMaxRetryMs = 30000;
+// For a meeting server and a way to see oneself from outside of one's own
+// (#796); the tests have theirs on this computer
+constexpr const char* kMeetingVar = "CLAY_SESSION_MEETING";
+constexpr const char* kStunVar = "CLAY_SESSION_STUN";
+// How many seconds somebody whose connection dropped keeps their place (#325).
+// The host's counts.
+constexpr const char* kHoldVar = "CLAY_SESSION_HOLD";
+constexpr int kHoldSeconds = 30;
+constexpr int kMostHoldSeconds = 3600;
+
+const QString kTurnedAway = QStringLiteral("Somebody who does not prove the code was turned away.");
+const QString kNoWay = QStringLiteral("no direct connection comes about: one of the two networks does not let it "
+                                      "through. Another network can help, such as a phone's hotspot for one of you.");
+// For the one who can do something about it
+const QString kRelayHelps = QStringLiteral(" So can a relay server: start the Dojo with --relay, the manual says how.");
+const QString kNoWayAtAll = QStringLiteral("no connection comes about, and none through the relay server either: their "
+                                           "network may let nothing of this kind through. Another one can help, such "
+                                           "as a phone's hotspot for them.");
+
+// The seconds that are set; -1 for something that is none
+int holdSeconds()
+{
+    if (qEnvironmentVariableIsEmpty(kHoldVar))
+        return kHoldSeconds;
+    bool ok = false;
+    const int seconds = qEnvironmentVariable(kHoldVar).toInt(&ok);
+    return ok && seconds >= 0 && seconds <= kMostHoldSeconds ? seconds : -1;
+}
+
+// What is wrong with the settings, or empty
+QString settingsError(bool overInternet)
+{
+    if (holdSeconds() < 0)
+        return QStringLiteral("%1 is no number of seconds from 0 to %2.").arg(QLatin1String(kHoldVar)).arg(kMostHoldSeconds);
+    if (!overInternet)
+        return {};
+    const QUrl server(qEnvironmentVariable(kMeetingVar), QUrl::StrictMode);
+    if (!qEnvironmentVariableIsEmpty(kMeetingVar)
+        && (!server.isValid() || server.host().isEmpty()
+            || (server.scheme() != QLatin1String("wss") && server.scheme() != QLatin1String("ws"))))
+        return QStringLiteral("%1 is no address of a meeting server. It looks like wss://example.org/peerjs.")
+            .arg(QLatin1String(kMeetingVar));
+    static const QRegularExpression stun(
+        QStringLiteral("^(none|stun:[^\\s,:]+(:\\d{1,5})?(,stun:[^\\s,:]+(:\\d{1,5})?)*)$"));
+    if (!qEnvironmentVariableIsEmpty(kStunVar) && !stun.match(qEnvironmentVariable(kStunVar)).hasMatch())
+        return QStringLiteral("%1 is no address of a STUN server. It looks like stun:example.org:3478, or is none.")
+            .arg(QLatin1String(kStunVar));
+    return {};
+}
 
 // "12 files, 0.3 MB"
 QString amount(qsizetype files, qint64 bytes)
@@ -98,6 +150,11 @@ bool Session::open(QQmlEngine* engine)
 {
     if (m_room)
         return true;
+    if (const QString wrong = settingsError(overInternet()); !wrong.isEmpty()) {
+        qWarning().noquote() << "Session:" << wrong;
+        failed(QStringLiteral("settings"), wrong);
+        return false;
+    }
     static const int files = qmlRegisterType<SessionNoteFile>("Clayground.SessionParts", 1, 0, "Files");
     Q_UNUSED(files)
     QQmlComponent component(engine, QUrl(QStringLiteral("qrc:/claysession/SessionRoom.qml")));
@@ -112,6 +169,40 @@ bool Session::open(QQmlEngine* engine)
     QQmlEngine::setObjectOwnership(m_room.get(), QQmlEngine::CppOwnership);
     opened();
     return true;
+}
+
+int Session::holdMs()
+{
+    return qMax(0, holdSeconds()) * 1000;
+}
+
+QString Session::meetingServer() const
+{
+    return overInternet() ? qEnvironmentVariable(kMeetingVar) : QString();
+}
+
+QVariantList Session::iceServers() const
+{
+    const QString set = qEnvironmentVariable(kStunVar);
+    // An empty list would be the default servers, and one without an address
+    // is none: nobody outside the Wi-Fi is asked for the way
+    if (!overInternet() || set == QLatin1String("none"))
+        return {QVariantMap{{"urls", QString()}}};
+    QVariantList servers;
+    const auto addresses = set.split(u',', Qt::SkipEmptyParts);
+    for (const QString& address : addresses)
+        servers << QVariantMap{{"urls", address}};
+    return servers;
+}
+
+void Session::measured(const QString& node, const QString& route, int ms) const
+{
+    const QString name = nameOf(node);
+    qInfo().noquote() << "Session: the connection to" << (name.isEmpty() ? QStringLiteral("the other one") : name)
+                      << (route == QLatin1String("relay")   ? "goes through a relay server,"
+                          : route == QLatin1String("local") ? "is direct, in the same network,"
+                                                            : "is direct, from one network to another,")
+                      << ms << "ms there and back";
 }
 
 void Session::close(bool now)
@@ -361,14 +452,19 @@ HostSession::HostSession(const QString& code, const QString& secret, QObject* pa
     connect(&m_agent, &AgentShare::say, this, &Session::say);
     connect(&m_share, &SandboxShare::wrongProof, this, [this](const QString& node) {
         qWarning().noquote() << "Session: a question from" << node << "that does not prove the code";
-        m_news = QStringLiteral("Somebody who does not prove the code was turned away.");
+        m_news = kTurnedAway;
         emit changed();
     });
+    m_again.setSingleShot(true);
+    m_again.setInterval(kAgainMs);
+    connect(&m_again, &QTimer::timeout, this, &Session::hostAgain);
 }
 
 QString HostSession::door() const
 {
-    return SessionCode::door(m_key);
+    // Over the internet nothing made from the code goes to somebody who has
+    // proven nothing, and it is agreed upon after the door
+    return overInternet() ? QString() : SessionCode::door(m_key);
 }
 
 bool HostSession::showsItself() const
@@ -416,13 +512,24 @@ void HostSession::shareNothing()
     emit changed();
 }
 
-QString HostSession::line() const
+QString HostSession::codeLine() const
 {
-    QStringList lines;
+    if (overInternet()) {
+        const QString line = QStringLiteral("Session over the internet, code %1")
+                                 .arg(SessionCode::spoken(find() + m_code));
+        if (m_reachable)
+            return line;
+        return line + u'\n' + (m_away.isEmpty() ? QStringLiteral("Asking the meeting server ...") : m_away);
+    }
     QString code = QStringLiteral("Session on this Wi-Fi, code %1").arg(SessionCode::spoken(m_code));
     if (m_number > 0)
         code += QStringLiteral("  (not found? then %1 %2)").arg(SessionCode::spoken(m_code)).arg(m_number);
-    lines << code;
+    return code;
+}
+
+QString HostSession::line() const
+{
+    QStringList lines{codeLine()};
     if (m_trouble == 1)
         lines << QStringLiteral("Nobody can find it: another program here has its port. End that one and "
                                 "start again.");
@@ -445,10 +552,16 @@ QString HostSession::line() const
             lines << QStringLiteral("Not complete for the others: %1, from outside the folder.")
                          .arg(m_share.outside().first());
     }
+    if (m_relayAway)
+        lines << QStringLiteral("The relay server %1 does not answer, or not to the login in %2. Whoever can be reached "
+                                "directly still gets in.").arg(m_relay.address, QFileInfo(m_relay.file).fileName());
     QStringList here;
     for (const Guest& guest : m_guests)
         if (guest.in)
-            here << guest.name;
+            here << guest.name + (guest.away                             ? QStringLiteral(" (away)")
+                                  : guest.route.isEmpty()                ? QString()
+                                  : guest.route == QLatin1String("relay") ? QStringLiteral(" (through the relay)")
+                                                                          : QStringLiteral(" (direct)"));
     here.sort();
     if (!here.isEmpty())
         lines << QStringLiteral("Here: %1").arg(here.join(QStringLiteral(", ")));
@@ -459,23 +572,56 @@ QString HostSession::line() const
 
 void HostSession::nodeCame(const QString& node, const QString& fingerprints)
 {
+    // What somebody had under this name before is not this one's
+    if (m_guests.contains(node))
+        nodeWent(node);
     Guest guest;
-    guest.word = SessionCode::word(m_key, fingerprints);
+    guest.ends = fingerprints;
+    // Over the internet there is no word before a key was agreed upon, and
+    // without one nothing is answered
+    if (!overInternet())
+        guest.word = SessionCode::word(m_key, fingerprints);
     m_guests.insert(node, guest);
     m_share.admit(node, guest.word);
     QTimer::singleShot(kProveMs, this, [this, node] {
         if (!m_guests.contains(node) || m_share.isProven(node))
             return;
         qWarning().noquote() << "Session: put out" << node + ", which did not prove the code";
-        m_news = QStringLiteral("Somebody who does not prove the code was turned away.");
+        m_news = kTurnedAway;
         emit putOut(node);
         emit changed();
     });
     emit changed();
 }
 
+void HostSession::agreeOnKey(const QString& node, Guest& guest, const QByteArray& theirs)
+{
+    if (guest.tried)
+        return;
+    guest.tried = true;
+    if (!m_tries.take()) {
+        qWarning().noquote() << "Session: too many tries of codes, put out" << node;
+        emit putOut(node);
+        return;
+    }
+    const SessionCode::Agreement own(SessionCode::Agreement::Host, m_code, guest.ends);
+    guest.word = SessionCode::word(own.key(theirs), guest.ends);
+    if (guest.word.isEmpty()) {
+        emit putOut(node);
+        return;
+    }
+    m_share.admit(node, guest.word);
+    emit say(node, {{"key", QString::fromLatin1(own.own())},
+                    {"proof", QString::fromLatin1(SessionCode::hostProof(guest.word))}});
+}
+
 void HostSession::nodeWent(const QString& node)
 {
+    // With another code they see that this host's is not theirs, and go
+    if (overInternet() && m_guests.value(node).tried && !m_share.isProven(node)) {
+        qWarning().noquote() << "Session:" << node << "had another code";
+        m_news = kTurnedAway;
+    }
     const Guest guest = m_guests.take(node);
     m_share.dismiss(node);
     m_agent.go(node);
@@ -485,8 +631,36 @@ void HostSession::nodeWent(const QString& node)
     emit changed();
 }
 
+void HostSession::nodeAway(const QString& node)
+{
+    const auto guest = m_guests.find(node);
+    if (guest == m_guests.end())
+        return;
+    guest->away = true;
+    qInfo().noquote() << "Session: the connection to" << (guest->name.isEmpty() ? node : guest->name)
+                      << "is gone, their place is held for" << holdMs() / 1000 << "s";
+    m_agent.away(node);
+    emit changed();
+}
+
+void HostSession::nodeBack(const QString& node)
+{
+    const auto guest = m_guests.find(node);
+    if (guest == m_guests.end())
+        return;
+    guest->away = false;
+    qInfo().noquote() << "Session:" << (guest->name.isEmpty() ? node : guest->name) << "is back";
+    emit changed();
+}
+
 void HostSession::heard(const QString& node, const QVariantMap& message)
 {
+    if (message.contains("key")) {
+        const auto guest = m_guests.find(node);
+        if (overInternet() && guest != m_guests.end())
+            agreeOnKey(node, *guest, message.value("key").toString().toLatin1());
+        return;
+    }
     if (message.contains("note")) {
         const auto guest = m_guests.find(node);
         // Without a word for anybody who has not proven the code, or has and is
@@ -555,6 +729,17 @@ QJsonObject HostSession::aboutFor(const QString& node, const QUrlQuery& query)
 
 void HostSession::opened()
 {
+    if (overInternet() && m_relay.isValid()) {
+        // Nobody can be there yet. Kept by the network and by this object, and
+        // where nothing in a scene comes to it.
+        auto* net = room()->property("net").value<QObject*>();
+        QVariant taken;
+        if (!net || !QMetaObject::invokeMethod(net, "_relayThrough", Q_RETURN_ARG(QVariant, taken),
+                                               Q_ARG(QVariant, m_relay.address), Q_ARG(QVariant, m_relay.username),
+                                               Q_ARG(QVariant, m_relay.password))
+            || !taken.toBool())
+            relayAnswered(false);
+    }
     if (!m_scene.isEmpty())
         emit sceneChanged();
 }
@@ -685,8 +870,68 @@ void HostSession::troubled(int trouble)
     emit changed();
 }
 
-void HostSession::failed(const QString&, const QString& message)
+void HostSession::reachable(bool now)
 {
+    if (now) {
+        m_away.clear();
+        qInfo().noquote() << "Session: the meeting server knows it, whoever has the code can join";
+    } else if (m_reachable) {
+        m_away = QStringLiteral("The connection to the meeting server was lost, so nobody new can join until it is "
+                                "back. Who is here stays.");
+        qWarning().noquote() << "Session:" << m_away;
+    }
+    m_reachable = now;
+    emit changed();
+}
+
+void HostSession::missed()
+{
+    m_news = QStringLiteral("Somebody has found the session, and ")
+           + (!m_relay.isValid() ? kNoWay + kRelayHelps : m_relayAway ? kNoWay : kNoWayAtAll);
+    qWarning().noquote() << "Session:" << m_news;
+    emit changed();
+}
+
+void HostSession::relayAnswered(bool answers)
+{
+    if (answers)
+        qInfo().noquote() << "Session: the relay server" << m_relay.address << "is there for whoever cannot be "
+                             "reached directly";
+    else
+        qWarning().noquote() << "Session: the relay server" << m_relay.address << "gave no address: it does not "
+                                "answer, or not to the login in" << m_relay.file;
+    if (m_relayAway != !answers) {
+        m_relayAway = !answers;
+        emit changed();
+    }
+}
+
+void HostSession::routed(const QString& node, const QString& route)
+{
+    const auto guest = m_guests.find(node);
+    if (!overInternet() || guest == m_guests.end() || guest->route == route)
+        return;
+    guest->route = route;
+    emit changed();
+}
+
+void HostSession::failed(const QString& reason, const QString& message)
+{
+    if (overInternet() && reason != QLatin1String("settings") && reason != QLatin1String("no-network")) {
+        // Each comes with a reason and once more without
+        if (reason.isEmpty())
+            return;
+        m_reachable = false;
+        m_away = reason == QLatin1String("code-taken")
+            ? QStringLiteral("Nobody can find it: another session has the same first six digits at the meeting "
+                             "server. Trying again. If it stays so, start the Dojo again for another code.")
+            : QStringLiteral("Nobody can find it: the meeting server does not answer. Is this computer on the "
+                             "internet? Trying again.");
+        qWarning().noquote() << "Session:" << m_away << "(" + message + ")";
+        m_again.start();
+        emit changed();
+        return;
+    }
     m_news = QStringLiteral("The session did not open: %1").arg(message);
     qWarning().noquote() << "Session:" << m_news;
     emit changed();
@@ -727,9 +972,17 @@ GuestSession::GuestSession(const QString& folder, QObject* parent)
                + QStringLiteral(", ") + amount(files.size(), bytes);
         go(Asking);
     });
+    m_again.setSingleShot(true);
+    connect(&m_again, &QTimer::timeout, this, &GuestSession::knockOutside);
     m_patience.setSingleShot(true);
     m_patience.setInterval(kFindMs);
     connect(&m_patience, &QTimer::timeout, this, [this] {
+        if (overInternet()) {
+            // It took the key and said nothing
+            if (m_agreement)
+                giveUpRoom(QStringLiteral("The session did not answer. Trying again."));
+            return;
+        }
         if (m_phase == Searching && m_rooms.isEmpty())
             setNotice(QStringLiteral("No session found on this Wi-Fi yet. Both computers have to be in the "
                                      "same one. Some Wi-Fis hide devices from each other: then type the "
@@ -741,11 +994,12 @@ bool GuestSession::enter(QQmlEngine* engine, const QString& typed)
 {
     const auto read = SessionCode::read(typed);
     if (read.code.isEmpty()) {
-        setNotice(QStringLiteral("The code has twelve digits."));
+        setNotice(QStringLiteral("The code has twelve digits, or eighteen for a session over the internet."));
         return false;
     }
     if (m_phase != Entering)
         leave();
+    setFind(read.find);
     m_code = read.code;
     m_number = read.number;
     m_notice.clear();
@@ -754,10 +1008,28 @@ bool GuestSession::enter(QQmlEngine* engine, const QString& typed)
         go(Entering);
         return false;
     }
+    if (overInternet()) {
+        knockOutside();
+        return true;
+    }
     if (m_number > 0)
         emit askNumber(m_number);
     m_patience.start();
     return true;
+}
+
+void GuestSession::knockOutside()
+{
+    if (!overInternet() || m_phase != Searching || !m_knocking.isEmpty() || !m_hostNode.isEmpty())
+        return;
+    m_knocking = meetingName();
+    emit knock(m_knocking, {});
+}
+
+void GuestSession::knockAgain(int ms)
+{
+    if (overInternet())
+        m_again.start(ms);
 }
 
 void GuestSession::go(Phase phase)
@@ -878,15 +1150,61 @@ void GuestSession::nodeCame(const QString& node, const QString& fingerprints)
 {
     m_hostNode = node;
     m_known = false;
+    if (overInternet()) {
+        if (fingerprints.isEmpty()) {
+            backWith(QStringLiteral("The connection cannot be checked, so nothing was taken from it."));
+            return;
+        }
+        // Nothing else is said, not even a name, before the other one has
+        // shown that it knows the code
+        m_ends = fingerprints;
+        m_agreement.emplace(SessionCode::Agreement::Guest, m_code, m_ends);
+        m_patience.start();
+        emit say(node, {{"key", QString::fromLatin1(m_agreement->own())}});
+        return;
+    }
     const QByteArray word = SessionCode::word(m_key, fingerprints);
     if (word.isEmpty()) {
         giveUpRoom(QStringLiteral("The connection cannot be checked, so nothing was taken from it."));
         return;
     }
+    begin(word);
+}
+
+void GuestSession::begin(const QByteArray& word)
+{
     m_word = word;
     m_source.setWord(word);
     introduce();
     m_source.start();
+}
+
+void GuestSession::takeKey(const QVariantMap& message)
+{
+    m_patience.stop();
+    const QByteArray key = m_agreement->key(message.value("key").toString().toLatin1());
+    m_agreement.reset();
+    const QByteArray word = SessionCode::word(key, m_ends);
+    if (!word.isEmpty() && message.value("proof").toString().toLatin1() == SessionCode::hostProof(word)) {
+        begin(word);
+        return;
+    }
+    // Which of the two it is nobody can tell. Each more try would be one more
+    // for somebody in between, so it is this person who begins it.
+    const QString why = QStringLiteral("The session has another code: check the last twelve digits. If they are "
+                                       "right, something answered in its place. Nothing was taken from it.");
+    if (m_agreed) {
+        giveUpRoom(why);
+        knockAgain(kMaxRetryMs);
+    } else {
+        backWith(why);
+    }
+}
+
+void GuestSession::backWith(const QString& notice)
+{
+    // Later: this may be called from one of the room's own functions
+    QTimer::singleShot(0, this, [this, notice] { leave(); setNotice(notice); });
 }
 
 void GuestSession::introduce()
@@ -929,6 +1247,7 @@ void GuestSession::onConnected()
 {
     // The first answer that proves the code: only now is anything of it told
     m_known = true;
+    m_wait = 0;
     m_patience.stop();
     const QJsonObject about = m_source.state().value("session").toObject();
     m_host = plain(about.value("host").toString());
@@ -938,7 +1257,7 @@ void GuestSession::onConnected()
                                plain(about.value("clayground").toString()), about.value("protocol").toInt());
     if (!why.isEmpty()) {
         // The host gets to read the question this is the answer to
-        QTimer::singleShot(0, this, [this, why] { leave(); setNotice(why); });
+        backWith(why);
         return;
     }
     m_notice.clear();
@@ -971,7 +1290,8 @@ void GuestSession::agree()
 void GuestSession::shown(const QString& versionFolder)
 {
     m_source.keepOnly(versionFolder);
-    m_notice.clear();
+    if (!m_away)
+        m_notice.clear();
     if (m_source.connected())
         go(Inside);
 }
@@ -980,13 +1300,19 @@ void GuestSession::leave()
 {
     ++m_try;
     m_patience.stop();
+    m_again.stop();
+    m_wait = 0;
+    m_agreement.reset();
     m_source.forget();
     close();
+    setFind({});
     m_code.clear();
     m_door.clear();
     m_key.clear();
     m_knocking.clear();
+    m_away = false;
     m_hostNode.clear();
+    m_route.clear();
     m_host.clear();
     m_what.clear();
     m_notice.clear();
@@ -1004,13 +1330,25 @@ void GuestSession::leave()
 void GuestSession::giveUpRoom(const QString& notice)
 {
     m_source.stop();
+    m_agreement.reset();
     m_tried.insert(m_knocking);
+    m_away = false;
     m_knocking.clear();
     m_hostNode.clear();
+    m_route.clear();
     emit hangUp();
     go(Searching);
     setNotice(notice);
     QTimer::singleShot(0, this, &GuestSession::tryNext);
+    knockAgain(kRetryMs);
+}
+
+void GuestSession::routed(const QString& node, const QString& route)
+{
+    if (!overInternet() || node != m_hostNode || m_route == route)
+        return;
+    m_route = route;
+    emit changed();
 }
 
 void GuestSession::nodeWent(const QString&)
@@ -1018,10 +1356,37 @@ void GuestSession::nodeWent(const QString&)
     // A guest hears of its host by failed()
 }
 
+// Nothing ends by it: what is said meanwhile arrives when the connection is back
+void GuestSession::nodeAway(const QString& node)
+{
+    if (node != m_hostNode)
+        return;
+    m_away = true;
+    setNotice(QStringLiteral("The connection to %1 was lost. Trying to get it back.")
+                  .arg(m_host.isEmpty() ? QStringLiteral("the host") : m_host));
+    emit changed();
+}
+
+void GuestSession::nodeBack(const QString& node)
+{
+    if (node != m_hostNode)
+        return;
+    m_away = false;
+    qInfo().noquote() << "Session: the connection to" << (m_host.isEmpty() ? QStringLiteral("the host") : m_host)
+                      << "is back";
+    m_notice.clear();
+    emit changed();
+}
+
 void GuestSession::heard(const QString& node, const QVariantMap& message)
 {
     if (node != m_hostNode)
         return;
+    if (m_agreement) {
+        if (message.contains("key"))
+            takeKey(message);
+        return;
+    }
     // Notes and the agent only from a host that has proven the code, to
     // somebody who has agreed
     const bool inside = m_known && m_phase == Inside;
@@ -1042,14 +1407,25 @@ void GuestSession::failed(const QString& reason, const QString& message)
         setNotice(QStringLiteral("This build has no Clayground.Network: %1").arg(message));
         return;
     }
+    if (reason == QLatin1String("settings")) {
+        setNotice(message);
+        return;
+    }
     // Each failure comes with a reason and once more without; the second has
     // nothing left to end
     if (m_knocking.isEmpty())
         return;
     const QString room = std::exchange(m_knocking, {});
     const bool was = !m_hostNode.isEmpty();
+    m_away = false;
     m_hostNode.clear();
+    m_route.clear();
     m_source.stop();
+    m_agreement.reset();
+    if (overInternet() && !(was && m_known)) {
+        failedOutside(reason, message);
+        return;
+    }
     if (was) {
         const QString host = m_host.isEmpty() ? QStringLiteral("The host") : m_host;
         const bool left = reason == QLatin1String("host-left");
@@ -1058,6 +1434,7 @@ void GuestSession::failed(const QString& reason, const QString& message)
                       .arg(host)
                   + (m_agreed ? QStringLiteral(" This is the last scene. It goes on when the session is back.")
                               : QString()));
+        knockAgain(kRetryMs);
         return;
     }
     if (reason == QLatin1String("wrong-password")) {
@@ -1076,4 +1453,30 @@ void GuestSession::failed(const QString& reason, const QString& message)
                       : QStringLiteral("The session did not answer. Trying again."));
     }
     QTimer::singleShot(0, this, &GuestSession::tryNext);
+}
+
+void GuestSession::failedOutside(const QString& reason, const QString& message)
+{
+    if (reason == QLatin1String("incompatible-version")) {
+        backWith(QStringLiteral("The session found there runs on another version of Clayground than %1. "
+                                "Both have to be the same.").arg(version()));
+        return;
+    }
+    const QString why = reason == QLatin1String("no-server")
+            ? QStringLiteral("The meeting server does not answer, so the session cannot be found. Is this device on "
+                             "the internet?")
+        : reason == QLatin1String("nobody-there")
+            ? QStringLiteral("There is no session with these first six digits now. Check them, and whether the "
+                             "other one's Dojo still runs.")
+        : reason == QLatin1String("no-connection") ? QStringLiteral("The session is there, and ") + kNoWay
+        : message == QLatin1String("Network full") ? QStringLiteral("The session is full.")
+                                                   : QStringLiteral("The session did not answer.");
+    // A person who was in it reads that it goes on when the session is back
+    if (!m_agreed)
+        setNotice(why + QStringLiteral(" Trying again."));
+    else
+        qInfo().noquote() << "Session:" << why;
+    go(Searching);
+    m_wait = qBound(kRetryMs, m_wait * 2, kMaxRetryMs);
+    knockAgain(m_wait);
 }

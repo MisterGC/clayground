@@ -7,6 +7,9 @@
 
 #include "carrier.h"
 #include "livescene.h"
+#ifdef CLAY_MEETING_SERVER
+#include "meetingserver.h"
+#endif
 #include "joining.h"
 #include "livesource.h"
 
@@ -212,6 +215,13 @@ class TestXrLive : public QObject
     Q_OBJECT
 
 private slots:
+    // Under a rebase or a hook git names its own repository to all that runs, and
+    // the "git init" here would write into that one (#799)
+    void initTestCase()
+    {
+        for (const char* name : {"GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE"})
+            qunsetenv(name);
+    }
     void init();
     void cleanup();
 
@@ -249,6 +259,7 @@ private slots:
     void manySavesLeaveNothingBehind();
 
     void nothingListensBeforeACode();
+    void somebodyJoinsADojo_data();
     void somebodyJoinsADojo();
     void oneInAHeadsetAndOneAtAWindow();
     void whoComesInAHeadsetPointsAtNothing();
@@ -787,12 +798,28 @@ void TestXrLive::nothingListensBeforeACode()
     QCOMPARE(m_stage->property("page").toString(), QString("code"));
 }
 
+void TestXrLive::somebodyJoinsADojo_data()
+{
+    QTest::addColumn<QString>("find");
+    QTest::newRow("on the Wi-Fi") << "";
+#ifdef CLAY_MEETING_SERVER
+    QTest::newRow("over the internet") << "042517";
+#endif
+}
+
 void TestXrLive::somebodyJoinsADojo()
 {
+    QFETCH(QString, find);
+#ifdef CLAY_MEETING_SERVER
+    MeetingServer server;
+    server.use();
+#endif
     qputenv("CLAY_SESSION_PORT", QByteArray::number(20000 + QRandomGenerator::global()->bounded(20000)));
     QCOMPARE(QProcess::execute("git", {"init", "-q", m_dir->path()}), 0);
     const QString folder = write("room", QString::fromLatin1(kSandbox).arg("first"));
     HostSession host("482913706155");
+    if (!find.isEmpty())
+        host.shareOverInternet(find);
     host.setName("Anna");
     host.share(folder + "/Sandbox.qml");
     QVERIFY(host.open(m_engine.get()));
@@ -800,7 +827,7 @@ void TestXrLive::somebodyJoinsADojo()
     LiveScene scene(m_stage.get());
     Joining joining(m_stage.get(), m_engine.get(), &scene, copy());
     const auto page = [this] { return m_stage->property("page").toString(); };
-    QMetaObject::invokeMethod(m_stage.get(), "codeEntered", Q_ARG(QString, "482913706155"));
+    QMetaObject::invokeMethod(m_stage.get(), "codeEntered", Q_ARG(QString, find + "482913706155"));
     QTRY_COMPARE_WITH_TIMEOUT(page(), QString("ask"), 20000);
     QVERIFY(m_stage->property("pageText").toString().contains("Anna's session: room/Sandbox.qml"));
     QTest::qWait(500);
@@ -829,6 +856,10 @@ void TestXrLive::somebodyJoinsADojo()
     QCOMPARE(calls().last(), QString("let go"));
     QTRY_VERIFY(!host.line().contains("Here: "));
     host.close();
+#ifdef CLAY_MEETING_SERVER
+    QCOMPARE(server.asked() > 0, !find.isEmpty());
+    QVERIFY(!server.knows("482913706155"));
+#endif
 }
 
 // The real stage, with a head that is made up, and a real window's camera: each

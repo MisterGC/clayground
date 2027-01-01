@@ -2,6 +2,7 @@
 
 #include "agenttalk.h"
 #include "agentmarks.h"
+#include "agentreference.h"
 #include "languagechoice.h"
 
 #include <QDebug>
@@ -22,6 +23,7 @@ They speak to you, and your answer is read aloud to them, sentence by sentence, 
 - Write what can be spoken: whole sentences in plain words. No Markdown, no lists, no code, no file names or line numbers unless they are asked for.
 - What they said was turned into text by a machine. When a word makes no sense, think of one that sounds like it.
 - With a question comes what they point at, when there is something. Then "this" and "that" mean it. When they say "this" and point at nothing, ask what they mean.
+- In a 3D scene the exact place they point at can come with it, in the coordinates of the whole scene, and the way the surface faces there, as a direction of length 1. Then "there" and "here" mean this place, and what they want put there goes onto that surface: it stands on a floor or a slope and hangs on a wall. Where their own eyes are can come as well.
 - Talk about what they see, not about how it is programmed, unless they ask for that.
 
 About the figure that stands in the scene for you:
@@ -43,6 +45,40 @@ About searching the web:
 
 - You may search only while the switch "May search the web" under the scene is on. When a question needs it and you may not, say that this switch allows it.
 - Never put names, places, numbers or other text from the files of the scene into a search, unless they said it in the question.
+)";
+
+const char* const kAboutPictures = R"(
+About pictures of the scene:
+
+- You can ask for a picture of the scene: of what they see at this moment, or from a place you choose. You may do so only while the switch "May take pictures" under the scene is on. When you need one and may not, say that this switch allows it.
+- When you have changed how something looks, look at it before you say that it is done, from a place where the change shows. When something is wrong, repair it.
+- When you want to see a thing whole, go far enough away and look at it by its name.
+- A figure in the picture that stands there and does nothing else is you. Others in it are people who look at the scene.
+- Do not describe a picture unless they ask what is in it.
+)";
+
+const char* const kAboutOutcomes = R"(
+About what comes of your changes:
+
+- After a change you are told by the program whether the scene was loaded, what went wrong in it, with the file and the line, and how many pictures a second it is drawn with. Wait for that before you say that it is done.
+- Repair what is new by yourself, and then say that it is done. What is marked as old was there before your change: leave it, unless it is what you were to repair.
+- When the scene did not load they still see the one before.
+- Fewer than 30 pictures a second at the window are too few. In a headset it should be 72, and below 65 it stutters. When your change did that, make it simpler: fewer models, fewer lights.
+- Some mistakes show only later, when somebody uses the thing. You are told of those as well.
+- Do not speak of any of this unless you cannot repair it or they ask.
+)";
+
+const char* const kAboutTheReference = R"(
+About what Clayground offers:
+
+- Clayground has parts of its own for a scene. There is a page about each kind, with an example that works, and you can look a page up by its name.
+- Look the page up before you use something of Clayground that the files of the scene do not show already, and write it as the example does. A name you only guess is a mistake.
+- When something you want has a page, take it instead of making it yourself.
+- What the makers of the scene say about it comes before the pages.
+- An example whose root is a Node goes into a 3D scene. Any other is a whole scene, or goes into the window beside what is there.
+
+The pages:
+
 )";
 
 double seconds(const QElapsedTimer& since)
@@ -85,8 +121,20 @@ AgentTalk::AgentTalk(const AgentSettings& settings, QObject* parent)
             m_toSay << Piece{piece, std::exchange(m_pointsTo, {})};
         sayNext();
     });
-    connect(&m_link, &AgentLink::fileChanged, this, [](const QString&, const QString& path) {
+    connect(&m_link, &AgentLink::fileChanged, this, [this](const QString& id, const QString& path) {
         qInfo().noquote() << "agent: changed" << path;
+        emit fileChanged(id, path);
+    });
+    connect(&m_link, &AgentLink::requested, this, [this](const QString& id, const QString& request, const QString& what,
+                                                         const QJsonObject& wish) {
+        if (id != m_id)
+            m_link.refuse(request, QStringLiteral("over"), QStringLiteral("The question was stopped."));
+        else if (what != QLatin1String("picture"))
+            m_link.refuse(request, QStringLiteral("unknown"), QStringLiteral("This Dojo cannot give that."));
+        else if (!mayTakePictures())
+            refusePicture(request);
+        else
+            emit pictureWanted(request, wish);
     });
     connect(&m_link, &AgentLink::ended, this, [this](const QString& id, const QString& result, const QString& why) {
         if (id != m_id)
@@ -114,22 +162,22 @@ void AgentTalk::enter(const QString& sandbox)
         forget();
     }
     m_sandbox = sandbox;
-    const QString own = ownInstructions(sandbox);
-    m_link.begin(instructions(sandbox, own, false), instructions(sandbox, own, true), QFileInfo(sandbox).absolutePath());
+    m_link.begin(instructions(sandbox), QFileInfo(sandbox).absolutePath());
 }
 
-QString AgentTalk::instructionsFor(const QString& sandbox, bool searches)
+QString AgentTalk::instructionsFor(const QString& sandbox)
 {
-    return instructions(sandbox, ownInstructions(sandbox), searches);
+    const auto all = instructions(sandbox);
+    return all.general + all.scene;
 }
 
-QString AgentTalk::instructions(const QString& sandbox, const QString& own, bool searches)
+AgentLink::Instructions AgentTalk::instructions(const QString& sandbox)
 {
-    QString out = QString::fromUtf8(kInstructions);
-    if (searches)
-        out += QString::fromUtf8(kAboutTheWeb);
-    out += QStringLiteral("\nThe scene that is shown is the file %1.\n").arg(QFileInfo(sandbox).fileName());
-    return own.isEmpty() ? out : out + QStringLiteral("\nWhoever made the scene says about it:\n\n") + own;
+    QString scene = QStringLiteral("\nThe scene that is shown is the file %1.\n").arg(QFileInfo(sandbox).fileName());
+    if (const QString own = ownInstructions(sandbox); !own.isEmpty())
+        scene += QStringLiteral("\nWhoever made the scene says about it:\n\n") + own;
+    return {QString::fromUtf8(kInstructions), QString::fromUtf8(kAboutTheWeb), QString::fromUtf8(kAboutPictures),
+            QString::fromUtf8(kAboutOutcomes), QString::fromUtf8(kAboutTheReference) + AgentReference::overview(), scene};
 }
 
 QString AgentTalk::ownInstructions(const QString& sandbox)
@@ -184,6 +232,33 @@ void AgentTalk::setMaySearchWeb(bool may)
     emit changed();
 }
 
+void AgentTalk::setMayTakePictures(bool may)
+{
+    if (m_link.mayTakePictures() == may)
+        return;
+    m_link.setMayTakePictures(may);
+    qInfo().noquote() << "agent:" << (mayTakePictures() ? "may take pictures of the scene" : "may not take pictures of the scene");
+    emit changed();
+}
+
+void AgentTalk::givePicture(const QString& request, const QJsonObject& picture)
+{
+    if (!mayTakePictures()) {
+        refusePicture(request);
+        return;
+    }
+    if (m_link.reply(request, picture) && picture.contains("data")) {
+        ++m_pictures;
+        emit changed();
+    }
+}
+
+void AgentTalk::refusePicture(const QString& request)
+{
+    m_link.refuse(request, QStringLiteral("notAllowed"),
+                  QStringLiteral("You may not take pictures: the switch \"May take pictures\" under the scene is off."));
+}
+
 QString AgentTalk::missing() const
 {
     QStringList out;
@@ -230,10 +305,11 @@ void AgentTalk::forget()
     m_written.clear();
     m_notice.clear();
     m_settingsNotice.clear();
+    m_pictures = 0;
     emit changed();
 }
 
-void AgentTalk::ask(const QByteArray& wav, const QString& asker, const QJsonValue& pointsAt)
+void AgentTalk::ask(const QByteArray& wav, const QString& asker, const QJsonValue& pointsAt, const QJsonValue& from)
 {
     stop();
     forget();
@@ -242,13 +318,13 @@ void AgentTalk::ask(const QByteArray& wav, const QString& asker, const QJsonValu
     m_first = true;
     m_since.start();
     go(Hearing);
-    m_speech.hear(wav, m_chosen, [this, language = m_chosen, asker, pointsAt](const SpeechService::Heard& heard) {
-        understood(heard, language, asker, pointsAt);
+    m_speech.hear(wav, m_chosen, [this, language = m_chosen, asker, pointsAt, from](const SpeechService::Heard& heard) {
+        understood(heard, language, asker, pointsAt, from);
     });
 }
 
 void AgentTalk::understood(const SpeechService::Heard& heard, const QString& language, const QString& asker,
-                           const QJsonValue& pointsAt)
+                           const QJsonValue& pointsAt, const QJsonValue& from)
 {
     if (!heard.error.isEmpty()) {
         m_notice = QStringLiteral("The speech service did not understand the question: %1").arg(heard.error);
@@ -278,7 +354,7 @@ void AgentTalk::understood(const SpeechService::Heard& heard, const QString& lan
         return;
     }
     m_id = m_link.ask(m_question, asker, pointsAt, m_things,
-                      language.isEmpty() ? QString() : LanguageChoice::nameOf(language));
+                      language.isEmpty() ? QString() : LanguageChoice::nameOf(language), from);
     go(Thinking);
 }
 

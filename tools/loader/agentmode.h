@@ -1,6 +1,9 @@
 // (c) Clayground Contributors - MIT License, see "LICENSE" file
 #pragma once
 
+#include "agentmouse.h"
+#include "agentoutcome.h"
+#include "agentpicture.h"
 #include "agentpresence.h"
 #include "talkkey.h"
 
@@ -46,6 +49,9 @@ public:
     // The character in the scene (#763)
     AgentFigure* figure() { return &m_figure; }
     AgentPresence* presence() { return m_presence; }
+    AgentPictures* pictures() { return m_pictures; }
+    // What goes wrong in the scene is told to it (#799)
+    AgentOutcomes* outcomes() { return m_outcomes; }
 
     // For the tests: a question as it comes from a headset
     Q_INVOKABLE void askAbout(const QByteArray& wav, const QJsonValue& pointsAt) { ask(wav, pointsAt); }
@@ -66,6 +72,11 @@ private:
     void end();
     bool answers() const;
     void tell();
+    // Something went wrong, perhaps as it did before
+    void complain(const QString& notice);
+    void closeWords();
+    // What the headset of --xr shows
+    void showWords(const AgentWords& words);
 
     ClayLiveLoader* m_loader;
     HotReloadContainer* m_container;
@@ -77,6 +88,9 @@ private:
     AgentSound m_sound;
     AgentFigure m_figure;
     AgentPresence* m_presence;
+    AgentMouse* m_mouse;            // that takes hold of the character (#810)
+    AgentPictures* m_pictures;
+    AgentOutcomes* m_outcomes;
     PushToTalk m_button;
     TalkKey m_key;
     AgentBar* m_bar;
@@ -86,7 +100,13 @@ private:
     QTimer m_elsewhere;
     // With --xr --share they read it in the headset, where nothing puts it away
     AgentWords m_words;
+    // Closed by whoever sits here, or in the headset of --xr (#811)
+    ClosedWords m_closed;
+    bool m_wasClosed = false;
     QTimer m_stays;
+    // The line says for a moment that a picture was taken (#798)
+    QTimer m_taken;
+    int m_pictureCount = 0;
     // Where the last question pointed, for an answer about "this"
     std::optional<QVector3D> m_asked;
     QString m_askedName;

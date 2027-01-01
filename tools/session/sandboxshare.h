@@ -49,6 +49,8 @@ public:
     // Paths from the folder, sorted
     QStringList paths() const { return m_files.keys(); }
     qint64 bytes() const;
+    // What the others know this snapshot by; empty for none
+    QString version() const { return m_state.value("version").toString(); }
     // What the last snapshot has that the one before it had not
     QStringList added() const { return m_added; }
     // Imports that leave the folder, as "Sandbox.qml imports ../kits": they

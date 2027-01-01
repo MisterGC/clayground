@@ -1,12 +1,14 @@
 // (c) Clayground Contributors - MIT License, see "LICENSE" file
 #pragma once
 
+#include <QJsonArray>
 #include <QJsonObject>
 #include <QJsonValue>
 #include <QPointF>
 #include <QRectF>
 #include <QString>
 #include <QVector3D>
+#include <functional>
 #include <optional>
 
 class QObject;
@@ -50,15 +52,22 @@ QJsonObject resolveAnchor(QQuickItem* root, const QRectF& rect,
 // What a person means who points at this place of the root, for somebody who is
 // told and does not see it (#762): `name`, `kind` and `source`, each only when
 // there is one. Null when they point at nothing that can be told. In a 3D scene
-// `at` is the place they point at (#763), as [x, y, z]; it is not for the
-// agent's service, see takePlace().
-QJsonValue pointedAt(QQuickItem* root, const QPointF& at);
+// `at` is the place they point at (#763), as placeList() has it, and `normal` the
+// way the surface faces there (#800), of length 1. Qt meets no surface from its back.
+//
+// `draw` draws the root's window at once. Qt knows the surface of a model only when
+// it was drawn as a pickable one, and otherwise the box around it, without a normal.
+// So a model that is not pickable is made so for one picture, once.
+QJsonValue pointedAt(QQuickItem* root, const QPointF& at, const std::function<void()>& draw = {});
 // The same for a thing that is known already, as a headset's pointer has it:
 // the thing itself, or the nearest one with a name that it is a part of
 QJsonValue pointedAt(const QObject* thing);
-// Takes the place out again; nothing when there is none
-std::optional<QVector3D> takePlace(QJsonValue& pointed);
-QJsonValue withPlace(const QJsonValue& pointed, const QVector3D& place);
+// The same with a place, and with the way the surface faces unless that is null
+QJsonValue withPlace(const QJsonValue& pointed, const QVector3D& place, const QVector3D& normal = {});
+// Nothing when it has none
+std::optional<QVector3D> placeOf(const QJsonValue& pointed);
+// [x, y, z] for somebody to read: without the digits a float does not have
+QJsonArray placeList(const QVector3D& place);
 
 // Where a stored anchor is on screen NOW - the half that lets an annotation
 // follow its object across a camera move, a reload or a restart.

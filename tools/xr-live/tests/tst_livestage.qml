@@ -100,6 +100,20 @@ Item {
             click(board, "find");
             tryCompare(codes, "length", 1);
             compare(codes[0], "482913706155");
+
+            // With the number of the host's address, up to three more; then
+            // none that is a code, up to the eighteen of one over the internet
+            const find = findChild(board, "find"), shown = findChild(board, "typed");
+            for (let length = 13; length <= 18; ++length) {
+                click(board, "key:4");
+                compare(find.enabled, length <= 15 || length === 18, length + " digits");
+            }
+            click(board, "key:4");
+            compare(shown.text, "482 913 706 155 444 444");
+            verify(shown.y + shown.contentHeight <= find.y && shown.contentWidth <= shown.width, "all of it is seen");
+            click(board, "find");
+            tryCompare(codes, "length", 2);
+            compare(codes[1], "482913706155444444");
         }
         // To compare with the Dojo of who gave the code (#788)
         function test_the_app_says_what_it_was_built_from() {
