@@ -37,12 +37,8 @@ if (BUILD_TESTING AND NOT (ANDROID OR IOS OR EMSCRIPTEN))
     find_package(Python3 COMPONENTS Interpreter)
     if (Python3_FOUND)
         add_test(NAME cad_plant_drawing
-            COMMAND ${CMAKE_COMMAND}
-                    -DPYTHON=${Python3_EXECUTABLE}
-                    -DSCRIPT=${CMAKE_CURRENT_SOURCE_DIR}/make_plant.py
-                    -DDRAWING=${CMAKE_CURRENT_SOURCE_DIR}/plant.dxf
-                    -DOUT_DIR=${CMAKE_CURRENT_BINARY_DIR}/drawing-check
-                    -P ${CMAKE_CURRENT_SOURCE_DIR}/../cad/tests/check_drawing.cmake)
+            COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/check_plant.py
+                    $<TARGET_FILE:cad_same_drawing>)
         set_tests_properties(cad_plant_drawing PROPERTIES LABELS "unit;plugins/clay_cad")
         # Its stand-in for adb is a script that Windows would not start
         if (NOT WIN32)
