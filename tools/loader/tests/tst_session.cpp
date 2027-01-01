@@ -28,6 +28,7 @@
 #include <QApplication>
 #include <QDir>
 #include <QElapsedTimer>
+#include <QFileDialog>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -330,6 +331,8 @@ private slots:
     void cleanup();
 
     void aFriendSeesEverySave();
+    void aGuestDoesNotSaveTheScene();
+    void theOwnSceneIsSavedWhereTheDialogSays();
     void aSaveWithAnErrorReachesNobody();
     void nothingRunsBeforeTheAnswer();
     void aWrongCodeOpensNothing();
@@ -642,6 +645,66 @@ void TestSession::aFriendSeesEverySave()
     write("Part.qml", QString::fromLatin1(kPart).arg("two"));
     QTRY_COMPARE_WITH_TIMEOUT(root()->property("part").value<QObject*>()->property("says").toString(),
                               QString("two"), 15000);
+}
+
+// Neither their dojo nor the scene itself, which is the host's code (#857)
+void TestSession::aGuestDoesNotSaveTheScene()
+{
+    host();
+    enterAndAgree();
+    QVERIFY(shows(1));
+    write("Sandbox.qml", QStringLiteral(R"(import QtQuick
+import QtQuick3D
+import Clayground.Cad3d
+Item {
+    property int version: 2
+    function save(file) { return JSON.stringify(CadWriter.save(view, file)) }
+    View3D { id: view; anchors.fill: parent; Model { source: "#Cube"; materials: DefaultMaterial {} } }
+}
+)"));
+    QVERIFY(shows(2));
+    QTemporaryDir own;
+    const QString file = own.filePath("theirs.dxf");
+    QVariant said;
+    QVERIFY(QMetaObject::invokeMethod(root(), "save", Q_RETURN_ARG(QVariant, said), Q_ARG(QVariant, file)));
+    QVERIFY2(said.toString().contains("somebody else's"), qPrintable(said.toString()));
+    QVERIFY(!QFile::exists(file));
+
+    QTest::keyClick(m_window.get(), Qt::Key_E, Qt::ControlModifier);
+    QTRY_VERIFY(part<QLabel>("said"));
+    QVERIFY2(part<QLabel>("said")->text().contains("somebody else's"), qPrintable(part<QLabel>("said")->text()));
+    QVERIFY(!m_window->findChild<QFileDialog*>());
+}
+
+// And the same key without a session
+void TestSession::theOwnSceneIsSavedWhereTheDialogSays()
+{
+    QTemporaryDir own;
+    QFile sandbox(own.filePath("Sandbox.qml"));
+    QVERIFY(sandbox.open(QIODevice::WriteOnly));
+    sandbox.write(QByteArray(kRoom).replace("%1", "1"));
+    sandbox.close();
+    ClayLiveLoader loader;
+    loader.addSandboxes({sandbox.fileName()});
+    loader.setSbxIndex(0);
+    MainWindow window(&loader);
+    window.show();
+    window.activateWindow();
+    QVERIFY(QTest::qWaitForWindowActive(&window));
+    QTRY_VERIFY_WITH_TIMEOUT(window.findChild<HotReloadContainer*>()->rootObject(), 15000);
+
+    QTest::keyClick(&window, Qt::Key_E, Qt::ControlModifier);
+    auto* dialog = window.findChild<QFileDialog*>();
+    QVERIFY(dialog);
+    // No DWG without a converter
+    QCOMPARE(dialog->nameFilters().size(), qEnvironmentVariableIsSet("CLAY_DWG_WRITER") ? 2 : 1);
+    QVERIFY(!dialog->testOption(QFileDialog::DontConfirmOverwrite));
+    dialog->selectFile(own.filePath("room"));
+    QVERIFY(QMetaObject::invokeMethod(dialog, "accept"));
+    const auto* said = window.findChild<QLabel*>("said");
+    QVERIFY(said);
+    QCOMPARE(said->text(), QString("Saved room.dxf, 1 part"));
+    QVERIFY(QFile(own.filePath("room.dxf")).size() > 1000);
 }
 
 // The two programs as people start them, with networks in between that let

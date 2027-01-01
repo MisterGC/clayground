@@ -5,6 +5,7 @@
 
 #include <clayscenequery.h>
 
+#include <QCoreApplication>
 #include <QQuickItem>
 #include <QVariant>
 
@@ -16,6 +17,9 @@ Joining::Joining(QObject* stage, QQmlEngine* engine, LiveScene* scene, const QSt
     , m_guest(folder)
     , m_agent(&m_guest)
 {
+    // As in a Dojo that joins: CadWriter of Clayground.Cad3d asks for this
+    QCoreApplication::instance()->setProperty("clayCadWriteRefused", QStringLiteral(
+        "this scene is somebody else's: who shares it can save it as a CAD file"));
     m_guest.setCanAsk(true);
     m_stage->setProperty("build", QStringLiteral("Clayground %1").arg(Session::build()));
     m_agent.setButton(m_stage->property("askButton").toString());

@@ -884,6 +884,8 @@ QJsonObject ClayInspector::dispatchAction(const QString& action,
         response = handleInput(request);
     else if (action == "errors")
         response = handleErrors(request);
+    else if (action == "saveCad")
+        response = handleSaveCad(request);
     else if (action == "annotations")
         response = handleAnnotations(request);
     else if (action == "annotate")
@@ -1200,6 +1202,21 @@ QJsonObject ClayInspector::handleErrors(const QJsonObject& request)
 // The user's spatial remarks about the running scene. Additive to v3: nothing
 // existing changes shape. Two actions only, and neither of them deletes -
 // clearing an annotation is the user's, in their own overlay.
+
+QJsonObject ClayInspector::handleSaveCad(const QJsonObject& request)
+{
+    QJsonObject response;
+    const QString file = request.value("file").toString();
+    if (!m_saveCad || file.isEmpty()) {
+        response["ok"] = false;
+        response["error"] = m_saveCad ? "saveCad: give \"file\", the .dxf or .dwg to write"
+                                      : "saveCad: this host writes no CAD files";
+        return response;
+    }
+    QJsonObject whole = request;
+    whole["file"] = resolveArtifactPath(file);
+    return m_saveCad(whole);
+}
 
 QJsonObject ClayInspector::handleAnnotations(const QJsonObject& request)
 {

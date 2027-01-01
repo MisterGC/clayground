@@ -896,6 +896,26 @@ if(Python3_FOUND)
         TIMEOUT 120
     )
 
+    # The scene saved as a CAD file by the inspector's saveCad: with its parts, as a
+    # DXF and through a stand-in for a converter as a DWG, and every reason not
+    # to (#857). The second makes the DWG with LibreDWG and is skipped without.
+    foreach(_how "" _real)
+        set(_real_arg)
+        if(_how)
+            set(_real_arg --real)
+        endif()
+        add_test(NAME loader_cad_save${_how}
+            COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/reload/run_cad_save_test.py
+                    --loader $<TARGET_FILE:clayliveloader> ${_real_arg}
+        )
+        set_tests_properties(loader_cad_save${_how} PROPERTIES
+            LABELS "inspector;integration;plugins/clay_cad;plugins/clay_cad3d"
+            ENVIRONMENT "QT_QPA_PLATFORM=offscreen;CLAY_SOUND_MUTE=1;QT_DISABLE_SHADER_DISK_CACHE=1"
+            SKIP_RETURN_CODE 77
+            TIMEOUT 120
+        )
+    endforeach()
+
     # What the agent can look up (#801): the loader hands each page to a service
     # that asks for it, and then loads every example in them. The labels are
     # what the pages describe, so that a change to one of them runs it.

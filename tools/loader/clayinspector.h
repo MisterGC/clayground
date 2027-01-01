@@ -79,6 +79,10 @@ public:
     void setSandboxDir(const QString& dir);
     // The folder is going away: nothing more is written into it or read (#743)
     void leaveSandbox();
+    // Who writes the scene as a CAD file (#857): the window, which knows whose
+    // it is and has the converter for a DWG. It gets the request with the
+    // whole path in it and returns the response.
+    void setCadSaver(std::function<QJsonObject(const QJsonObject& request)> save) { m_saveCad = std::move(save); }
     void setControls(ClayTimeControl* timeCtrl, ClayInputControl* inputCtrl);
     // Must be called before setSandboxDir. A non-empty name scopes the
     // inspect dir to .clay/inspect/i/<name>/ so several instances of the
@@ -175,6 +179,7 @@ private:
     QJsonObject handleTime(const QJsonObject& request);
     QJsonObject handleInput(const QJsonObject& request);
     QJsonObject handleErrors(const QJsonObject& request);
+    QJsonObject handleSaveCad(const QJsonObject& request);
     QJsonObject handleAnnotations(const QJsonObject& request);
     QJsonObject handleAnnotate(const QJsonObject& request);
     // Grabs the frame, crops it to `rect` and writes
@@ -243,6 +248,7 @@ private:
     // Everything scene-facing goes through this: capture, queries, the item
     // tree. See tools/scene (issue #173).
     std::unique_ptr<LoaderSceneHost> m_host;
+    std::function<QJsonObject(const QJsonObject&)> m_saveCad;
     ClayTimeControl* m_timeCtrl = nullptr;
     ClayInputControl* m_inputCtrl = nullptr;
     QFileSystemWatcher m_watcher;

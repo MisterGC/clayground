@@ -9,6 +9,7 @@
 #include "claycontrols.h"
 #include "sessionmode.h"
 #include <session.h>
+#include <claycadsave.h>
 #include "xrmode.h"
 #include <QQuickWidget>
 #include <QQmlContext>
@@ -24,8 +25,15 @@
 #include <QSettings>
 #include <QDir>
 #include <QCoreApplication>
+#include <QEventLoop>
+#include <QFileDialog>
+#include <QJsonArray>
+#include <QTemporaryDir>
 #include <QTextEdit>
 #include <QFontDatabase>
+
+#include <memory>
+#include <optional>
 
 
 MainWindow::MainWindow(ClayLiveLoader* loader, QWidget *parent)
@@ -150,6 +158,8 @@ MainWindow::MainWindow(ClayLiveLoader* loader, QWidget *parent)
             m_inspector, [this](const QStringList&) {
                 m_inspector->markLoadError();
             });
+
+    m_inspector->setCadSaver([this](const QJsonObject& request) { return saveCadFor(request); });
 
     // Agent-issued reload action goes through the same path as file-watch
     // reloads so clearLogs / markReloading / hotReload stay in lockstep.
@@ -497,6 +507,9 @@ void MainWindow::setupShortcuts()
     auto* traceShortcut = new QShortcut(QKeySequence("Ctrl+T"), this);
     connect(traceShortcut, &QShortcut::activated, m_inspector, &ClayInspector::toggleTrace);
 
+    auto* cadShortcut = new QShortcut(QKeySequence("Ctrl+E"), this);
+    connect(cadShortcut, &QShortcut::activated, this, &MainWindow::askWhereToSaveCad);
+
     // Sandbox switching shortcuts
     for (int i = 0; i < 5; ++i) {
         auto* shortcut = new QShortcut(QKeySequence(QString("Ctrl+%1").arg(i + 1)), this);
@@ -756,6 +769,142 @@ void MainWindow::restoreWindowGeometry()
 
     move(savedX, savedY);
     resize(savedWidth, savedHeight);
+}
+
+void MainWindow::saveCad(const QString& file, const QString& part, const QString& view,
+                         const QVariantMap& options,
+                         const std::function<void(const QVariantMap&)>& done)
+{
+    auto fail = [done](const QString& why) {
+        done({{"ok", false}, {"error", why}, {"notWritten", QVariantList()}});
+    };
+    // Before anything is looked at: somebody else's scene is not written
+    if (m_liveLoader->joins()) {
+        fail(QCoreApplication::instance()->property("clayCadWriteRefused").toString());
+        return;
+    }
+    auto* root = m_container->rootObject();
+    ClayScene::CadRequest request{file, part, view, options};
+    if (!file.endsWith(QLatin1String(".dwg"), Qt::CaseInsensitive)) {
+        done(ClayScene::saveCad(root, request));
+        return;
+    }
+    // A DWG: the scene goes into a DXF that nobody sees, and the converter
+    // makes the other of it
+    const bool replace = options.value("replace").toBool();
+    const QString there = QStringLiteral("%1 is there already, and is replaced only with replace: true").arg(file);
+    if (!replace && QFileInfo::exists(file)) {
+        fail(there);
+        return;
+    }
+    auto dir = std::make_shared<QTemporaryDir>();
+    request.file = dir->filePath("scene.dxf");
+    QVariantMap saved = ClayScene::saveCad(root, request);
+    if (!saved.value("ok").toBool()) {
+        done(saved);
+        return;
+    }
+    // Held until the converter has read it
+    m_liveLoader->dwgWriter().write(request.file, file, [dir, saved, file, done](const QString& why) {
+        QVariantMap out = saved;
+        out["file"] = file;
+        if (!why.isEmpty()) {
+            out["ok"] = false;
+            out["error"] = why;
+            out.remove("file");
+        }
+        done(out);
+    });
+}
+
+QJsonObject MainWindow::saveCadFor(const QJsonObject& request)
+{
+    // What is no option of it is not handed on, or a typo would be one
+    static const QStringList known{"action", "id", "file", "part", "view"};
+    QVariantMap options = request.toVariantMap();
+    for (const QString& name : known)
+        options.remove(name);
+    // Shared, as the wait also ends when the dojo does, before the converter
+    struct Wait { QEventLoop loop; std::optional<QVariantMap> result; };
+    auto wait = std::make_shared<Wait>();
+    saveCad(request.value("file").toString(), request.value("part").toString(), request.value("view").toString(),
+            options, [wait](const QVariantMap& result) {
+                wait->result = result;
+                wait->loop.quit();
+            });
+    // The converter has a time limit of its own
+    if (!wait->result)
+        wait->loop.exec();
+    return QJsonObject::fromVariantMap(wait->result.value_or(
+        QVariantMap{{"ok", false}, {"error", "the dojo ended before the file was written"}}));
+}
+
+void MainWindow::askWhereToSaveCad()
+{
+    if (m_liveLoader->joins()) {
+        say(QCoreApplication::instance()->property("clayCadWriteRefused").toString());
+        return;
+    }
+    const QString dir = m_liveLoader->sandboxDir();
+    auto* dialog = new QFileDialog(this, "Save the scene as a CAD file", dir);
+    dialog->setAttribute(Qt::WA_DeleteOnClose);
+    dialog->setAcceptMode(QFileDialog::AcceptSave);
+    QStringList kinds{"CAD file (*.dxf)"};
+    if (!m_liveLoader->dwgWriter().command().isEmpty())
+        kinds << "AutoCAD drawing (*.dwg)";
+    dialog->setNameFilters(kinds);
+    dialog->setDefaultSuffix("dxf");
+    dialog->selectFile(QFileInfo(dir).fileName() + ".dxf");
+    connect(dialog, &QFileDialog::filterSelected, dialog, [dialog](const QString& kind) {
+        dialog->setDefaultSuffix(kind.contains("*.dwg") ? "dwg" : "dxf");
+    });
+    connect(dialog, &QFileDialog::fileSelected, this, [this](const QString& file) {
+        // The dialog has asked when there is one of that name already
+        saveCad(file, {}, {}, {{"replace", true}}, [this](const QVariantMap& saved) {
+            if (!saved.value("ok").toBool()) {
+                qWarning().noquote() << "Not saved:" << saved.value("error").toString();
+                say("Not saved: " + saved.value("error").toString());
+                return;
+            }
+            const auto left = saved.value("notWritten").toList();
+            const qlonglong parts = saved.value("parts").toLongLong();
+            QString line = QStringLiteral("Saved %1, %2 %3")
+                               .arg(QFileInfo(saved.value("file").toString()).fileName())
+                               .arg(parts).arg(parts == 1 ? "part" : "parts");
+            qInfo().noquote() << "Saved" << saved.value("file").toString();
+            for (const QVariant& entry : left) {
+                const auto l = entry.toMap();
+                qInfo().noquote() << "  not in it:" << l.value("name").toString() << "-" << l.value("why").toString();
+            }
+            if (!left.isEmpty())
+                line += QStringLiteral(". Not all is in it: Ctrl+L lists %1").arg(left.size());
+            say(line);
+        });
+    });
+    dialog->open();
+}
+
+void MainWindow::say(const QString& line)
+{
+    if (!m_said) {
+        m_said = new QLabel(this);
+        m_said->setObjectName("said");
+        m_said->setStyleSheet("QLabel { background-color: #16213e; color: #eaeaea; font-size: 13px;"
+                              " padding: 8px 12px; border-radius: 4px; }");
+        m_said->setAttribute(Qt::WA_TransparentForMouseEvents);
+        m_said->setWordWrap(true);
+    }
+    m_said->setText(line);
+    m_said->setFixedWidth(qMin(width() - 40, 560));
+    m_said->adjustSize();
+    m_said->move((width() - m_said->width()) / 2, 20);
+    m_said->show();
+    m_said->raise();
+    QTimer::singleShot(8000, m_said, [this, line] {
+        // Not what was said after it
+        if (m_said->text() == line)
+            m_said->hide();
+    });
 }
 
 void MainWindow::showAltMessage()
