@@ -1027,7 +1027,7 @@ void ClayNetwork::onSignalingOffer(const QString &fromId, const QString &sdp, co
     setupPeerConnection(fromId, fromId, false);
 
     if (peers_.contains(fromId) && peers_[fromId].pc) {
-        // Store the connectionId for use in ANSWER
+        // For the answer and the candidates
         const LinkPtr link = peers_[fromId].link;
         link->connectionId = connectionId;
         try {
@@ -1333,7 +1333,7 @@ void ClayNetwork::setupPeerConnection(const QString &peerId, const QString &addr
             if (signalingMode_ == Local && localClient_)
                 localClient_->sendCandidate(link->address, candidateStr, mid);
             else
-                signaling_->sendCandidate(link->address, candidateStr, mid);
+                signaling_->sendCandidate(link->address, candidateStr, mid, link->connectionId);
         });
     });
 

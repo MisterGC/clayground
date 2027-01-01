@@ -302,7 +302,8 @@ void PeerJSSignaling::sendAnswer(const QString &targetId, const QString &sdp, co
     sendMessage("ANSWER", targetId, payload);
 }
 
-void PeerJSSignaling::sendCandidate(const QString &targetId, const QString &candidate, const QString &mid)
+void PeerJSSignaling::sendCandidate(const QString &targetId, const QString &candidate, const QString &mid,
+                                    const QString &connectionId)
 {
     QVariantMap payload;
     QVariantMap candidateObj;
@@ -311,7 +312,7 @@ void PeerJSSignaling::sendCandidate(const QString &targetId, const QString &cand
     candidateObj["sdpMLineIndex"] = 0;
     payload["candidate"] = candidateObj;
     payload["type"] = "data";
-    payload["connectionId"] = peerId_ + "_" + targetId;
+    payload["connectionId"] = connectionId.isEmpty() ? peerId_ + "_" + targetId : connectionId;
 
     sendMessage("CANDIDATE", targetId, payload);
 }
