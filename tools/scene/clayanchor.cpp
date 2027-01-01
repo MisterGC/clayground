@@ -196,9 +196,13 @@ QVariantList listOf(const QVariant& value)
 //
 // Of a model that was never drawn as a pickable one Qt knows only the box around it.
 // That may be in front where the model is not: around a hill, or around somebody who
-// stands in a room. So what is known by its surface comes first, then what is marked,
-// then any box. With `draw` the models that are in the way are drawn once as pickable
-// ones, now, and after that Qt knows their surface for good.
+// stands in a room. With `draw` the models that are in the way are drawn once as
+// pickable ones, now, and after that Qt knows their surface for good. So what is known
+// by its surface comes first, then what is marked, then any box.
+//
+// Without `draw` it is chance whose surface is known: that of a mesh is, once any model
+// with it was drawn as a pickable one. There the nearest that is marked counts, else the
+// nearest of all.
 std::optional<Met> meantAt(QQuickItem* view, const QPointF& inView, const std::function<void()>& draw)
 {
     const auto* engine = qmlEngine(view);
@@ -218,8 +222,8 @@ std::optional<Met> meantAt(QQuickItem* view, const QPointF& inView, const std::f
             all = metAt(view, inView, engine);
         }
     }
-    const auto rank = [](const Met& met) {
-        return met.drawn && !met.normal.isNull() ? 0 : met.model->property("pickable").toBool() ? 1 : 2;
+    const auto rank = [&](const Met& met) {
+        return draw && met.drawn && !met.normal.isNull() ? 0 : met.model->property("pickable").toBool() ? 1 : 2;
     };
     const auto best = std::min_element(all.cbegin(), all.cend(),
                                        [&](const Met& a, const Met& b) { return rank(a) < rank(b); });
