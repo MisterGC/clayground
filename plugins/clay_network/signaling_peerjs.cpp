@@ -59,12 +59,6 @@ void PeerJSSignaling::connect(const QString &peerId)
 
     rtc::WebSocket::Configuration config;
     config.disableTlsVerification = !verifyCertificate_;
-#ifdef Q_OS_WIN
-    // libdatachannel (v0.21.2) skips the root CA check on Windows whatever
-    // this says - say so rather than pretend the server was checked
-    if (verifyCertificate_ && url.startsWith("wss:"))
-        qWarning() << "PeerJSSignaling: the server certificate is not checked on Windows";
-#endif
 #ifdef CLAY_NETWORK_MBEDTLS
     if (verifyCertificate_ && url.startsWith("wss:")) {
         const QByteArray trusted = clay::network::systemCaCertificates();
