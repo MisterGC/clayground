@@ -1,6 +1,8 @@
 // (c) Clayground Contributors - MIT License, see "LICENSE" file
 #pragma once
 
+#include "loggedat.h"
+
 #include <picturerate.h>
 
 #include <QDateTime>
@@ -70,9 +72,8 @@ public:
 
     // The agent has changed a file, by its path in the sandbox's folder or in full
     void changed(const QString& id, const QString& path);
-    // A warning or an error of this process, and when it was logged, by
-    // loggedNow()
-    void hear(const QString& text, const QString& category, const QString& file, int line, qint64 loggedAt);
+    // A warning or an error of this process
+    void hear(const QString& text, const QString& category, const QString& file, int line, const Logged& logged);
 
 signals:
     // For the question with this id; the fields are those of the manual

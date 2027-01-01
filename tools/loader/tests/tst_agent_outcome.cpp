@@ -86,6 +86,8 @@ private slots:
     void whatQtSaysWhileItReads();
     void whatQtSaysOfOneThatDoesNotLoad();
     void whatQtSaysOfTheSceneBefore();
+    void whatQtSaysOfAPartThatComesLater_data();
+    void whatQtSaysOfAPartThatComesLater();
     void severalChangesHaveOneOutcome();
     void aNewFileHidesNothing_data();
     void aNewFileHidesNothing();
@@ -536,6 +538,33 @@ void TestAgentOutcome::whatQtSaysOfTheSceneBefore()
     const auto one = next();
     QCOMPARE(one["result"], QJsonValue("loaded"));
     QVERIFY2(mistakesOf(one).isEmpty(), QJsonDocument(one).toJson());
+}
+
+void TestAgentOutcome::whatQtSaysOfAPartThatComesLater_data()
+{
+    QTest::addColumn<int>("functions");
+    QTest::newRow("a small one") << 0;
+    QTest::newRow("one that takes longer to read") << 200;
+}
+
+// Qt reads it while the scene before is taken down
+void TestAgentOutcome::whatQtSaysOfAPartThatComesLater()
+{
+    QFETCH(int, functions);
+    start(scene(""));
+    for (int i = 0; i < 3; ++i) {
+        // Another one each time: Qt does not compile one again that is the same
+        QByteArray more = "    property int turn: " + QByteArray::number(i) + "\n";
+        for (int f = 0; f < functions; ++f)
+            more += "    function f" + QByteArray::number(f) + "(x) { return x + turn }\n";
+        write("Ball.qml", "import QtQuick\nItem {\n    function go2() { console.log(a); let a = 0 }\n" + more + "}\n");
+        change("Sandbox.qml", scene("    Loader { asynchronous: true; source: \"Ball.qml\" }\n    property int turn: " + QByteArray::number(i)));
+        const auto one = next();
+        const QByteArray said = QJsonDocument(one).toJson();
+        QCOMPARE(one["result"], QJsonValue("loaded"));
+        QVERIFY2(mistakesOf(one).size() == 1, said);
+        COMPARE_MISTAKE(mistakesOf(one)[0], "Ball.qml", 3, "used before its declaration");
+    }
 }
 
 void TestAgentOutcome::severalChangesHaveOneOutcome()

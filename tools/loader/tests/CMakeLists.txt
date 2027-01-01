@@ -385,7 +385,7 @@ if(TARGET clayagent_scripted)
         theSceneBeforeIsNotHeard rightAfterItIsLoaded whatShowsLater aSceneThatIsNeverQuiet aFolderWithASpace whatQtSaysWhileItReads
         whatQtSaysOfOneThatDoesNotLoad whatQtSaysOfTheSceneBefore)
     add_test(NAME loader_agent_outcomes_more COMMAND tst_agent_outcome
-        severalChangesHaveOneOutcome aNewFileHidesNothing saidWhenItIsLoadedAlready aSaveOfTheirOwn anotherSandbox
+        whatQtSaysOfAPartThatComesLater severalChangesHaveOneOutcome aNewFileHidesNothing saidWhenItIsLoadedAlready aSaveOfTheirOwn anotherSandbox
         aServiceThatKnowsNothingOfIt howManyPictures howManyPicturesInAHeadset onlyTheHostsHeadsetIsAsked theEmptyRoom)
     set_tests_properties(loader_agent_outcomes loader_agent_outcomes_more PROPERTIES
         LABELS "integration;tools/agent;examples/empty-room"

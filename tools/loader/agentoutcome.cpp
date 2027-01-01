@@ -2,7 +2,6 @@
 
 #include "agentoutcome.h"
 #include "hotreloadcontainer.h"
-#include "loggedat.h"
 #include "xrmode.h"
 
 #include <session.h>
@@ -248,13 +247,17 @@ void AgentOutcomes::changed(const QString& id, const QString& path)
     m_reload.start();
 }
 
-void AgentOutcomes::hear(const QString& text, const QString& category, const QString& file, int line, qint64 loggedAt)
+void AgentOutcomes::hear(const QString& text, const QString& category, const QString& file, int line, const Logged& logged)
 {
     // Qt reads files on a thread of its own, and what it says there comes a moment
     // after the scene was read, or after it is there or has failed (#859)
-    const bool read = loggedAt >= m_readFrom && (m_hears == Candidate || loggedAt <= m_readTo);
-    // Else it is of the scene that is there, or the last of the one before
-    if ((!read && (m_hears != Shown || loggedAt < m_shownFrom)) || !SceneMistake::isOne(text, category, file))
+    const bool read = logged.at >= m_readFrom && (m_hears == Candidate || logged.at <= m_readTo);
+    // Between that and the moment the scene is there, its engine reads the part of
+    // an asynchronous Loader, and the one before may still read, too. That one's
+    // thread has ended by now.
+    const bool between = logged.at > m_readTo && logged.at < m_shownFrom;
+    const bool shown = m_hears == Shown && (between ? !logged.threadEnded() : logged.at >= m_shownFrom);
+    if ((!read && !shown) || !SceneMistake::isOne(text, category, file))
         return;
     const auto mistake = SceneMistake::read(folder(), text, file, line);
     if (read && m_hears != Shown)
