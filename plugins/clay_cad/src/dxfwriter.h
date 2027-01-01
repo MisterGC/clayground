@@ -88,10 +88,12 @@ public:
     double textHeight = 0;              // 0 takes 1 % of the size of everything
     OutContent content;                 // model space
 
-    // The layer with this name, made if there is none
+    // A layer with this name that can be seen, made if there is none. When the one
+    // that has the name is switched off, it is another with a number behind it.
     int layer(const QString &name);
-    // One that looks like this one. When another has the name already, it gets
-    // a number behind it. Layer 0 stays layer 0.
+    // One that looks like this one, and is switched on or off as it is. When
+    // another has the name already, it gets a number behind it. Layer 0 is
+    // never switched off: what names no layer is on it.
     int layerLike(const Layer &like);
     // A block with the same name and content as one before is that one.
     int addBlock(const QString &name, OutContent &&content);
@@ -100,6 +102,8 @@ public:
     const std::vector<OutBlock> &blocks() const { return blocks_; }
 
 private:
+    int layerNamed(const QString &name, int number, bool *made);
+
     std::vector<Layer> layers_{{QStringLiteral("0")}};
     std::vector<bool> colored_{false};
     QHash<QString, int> layerIndex_{{QStringLiteral("0"), 0}};

@@ -96,6 +96,10 @@ Box3D {
 }
 ```
 
+A layer that a [`CadView3D`](../cad-files/#layers) has hidden is switched off in
+the file. What you put on a layer of the same name stays visible: it gets one of
+its own, `Pumps (2)`.
+
 A CAD program allows each name once, and some characters not at all. The second
 "Wall" of another shape is called `Wall (2)` there, and `Door A/B` becomes
 `Door A_B`. Clayground reads the names as you gave them, up to 250 letters.

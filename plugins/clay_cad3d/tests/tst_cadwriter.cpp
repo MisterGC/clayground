@@ -4,6 +4,7 @@
 // It is saved, and the file is read back by Clayground's own reader.
 // No window and no picture: what is written comes from the objects.
 #include <dxfreader.h>
+#include <dxfwriter.h>
 
 #include <QDir>
 #include <QFile>
@@ -52,6 +53,8 @@ private slots:
     void itStandsWhereItStood_data();
     void itStandsWhereItStood();
     void layersAreThoseChosen();
+    void aHiddenLayerHidesNothingOfTheScene_data();
+    void aHiddenLayerHidesNothingOfTheScene();
     void manyOfOneAreWrittenOnce();
     void linesAndAreas();
     void labelsAreWritten();
@@ -117,11 +120,14 @@ const Part *TestCadWriter::part(const Drawing &d, const QString &name) const
 void TestCadWriter::initTestCase()
 {
     engine_.addImportPath(QStringLiteral(CLAY_QML_IMPORT_DIR));
-    // Qt's own cube as a file of the asset importer
-    const QString mesh = dir_.filePath("pump.mesh");
-    QVERIFY(QFile::copy(":/res//primitives/Cube.mesh", mesh));
     QQmlComponent component(&engine_, QUrl::fromLocalFile(
         QStringLiteral(CLAY_CAD3D_TEST_DATA "/../write/Scene.qml")));
+    QVERIFY2(component.isReady(), qPrintable(component.errorString()));
+    // Qt's own cube as a file of the asset importer. It is in Qt Quick 3D, which
+    // the scene's imports have loaded: this program itself needs nothing of it,
+    // and is then started without it on Windows.
+    const QString mesh = dir_.filePath("pump.mesh");
+    QVERIFY(QFile::copy(":/res//primitives/Cube.mesh", mesh));
     scene_.reset(component.createWithInitialProperties(
         {{"plantFile", QUrl::fromLocalFile(QStringLiteral(CLAY_CAD3D_TEST_DATA
                                                           "/../../../clay_cad/tests/data/plant-small.dxf"))},
@@ -225,6 +231,82 @@ void TestCadWriter::layersAreThoseChosen()
     const Drawing d = read("layer.dxf");
     QCOMPARE(d.layers[size_t(part(d, "Fence post")->layer)].name, "Scene_ all");
     QCOMPARE(d.layers[size_t(part(d, "Roof")->layer)].name, "Roof");
+}
+
+// What a shown CAD file has switched off takes nothing of the scene along
+void TestCadWriter::aHiddenLayerHidesNothingOfTheScene_data()
+{
+    QTest::addColumn<QString>("layer");
+    QTest::addColumn<bool>("fileFirst");
+    for (const char *layer : {"Pumps", "0"})
+        for (const bool first : {true, false})
+            QTest::addRow("layer %s, the file %s", layer, first ? "first" : "last") << layer << first;
+}
+
+void TestCadWriter::aHiddenLayerHidesNothingOfTheScene()
+{
+    QFETCH(QString, layer);
+    QFETCH(bool, fileFirst);
+    // A file with a block on each of two layers, and one that is placed on 0 in
+    // the other: that goes by the layer of its place
+    OutModel drawing;
+    OutContent shape;
+    shape.meshes.push_back({{0, rgb(255, 0, 0), ColorFrom::Own},
+                            {0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1},
+                            {0, 2, 1, 0, 1, 3, 0, 3, 2, 1, 2, 3}});
+    OutInsert insert;
+    insert.style.from = ColorFrom::Layer;
+    insert.block = drawing.addBlock("Inner", std::move(shape));
+    OutContent outer;
+    outer.inserts.push_back(insert);
+    for (const char *on : {"Pumps", "0"}) {
+        insert.block = drawing.addBlock(QStringLiteral("Old on %1").arg(QLatin1String(on)), OutContent(outer));
+        insert.style.layer = drawing.layer(QLatin1String(on));
+        drawing.content.inserts.push_back(insert);
+    }
+    QFile file(dir_.filePath("old-pumps.dxf"));
+    QVERIFY(file.open(QIODevice::WriteOnly) && file.write(writeDxf(drawing)) > 0);
+    file.close();
+
+    const QString view = R"(CadView3D { id: old; file: CadFile { source: oldFile }
+        Component.onCompleted: setLayerVisible(hiddenLayer, false) })";
+    const QString own = QStringLiteral("Box3D { objectName: \"New\"; %1 }")
+        .arg(layer == "0" ? QString() : QStringLiteral("CadPart.layer: \"%1\"").arg(layer));
+    QQmlComponent component(&engine_);
+    component.setData(QStringLiteral(R"(import QtQuick
+import QtQuick3D
+import Clayground.Cad
+import Clayground.Cad3d
+import Clayground.Canvas3D
+Item {
+    property url oldFile
+    property string hiddenLayer
+    function save(file) { return CadWriter.save(view, file, { replace: true }) }
+    View3D { id: view
+        %1
+        %2
+    }
+})").arg(fileFirst ? view : own, fileFirst ? own : view).toUtf8(), QUrl());
+    const std::unique_ptr<QObject> scene(component.createWithInitialProperties(
+        {{"oldFile", QUrl::fromLocalFile(file.fileName())}, {"hiddenLayer", layer}}));
+    QVERIFY2(scene, qPrintable(component.errorString()));
+    QVariant out;
+    QMetaObject::invokeMethod(scene.get(), "save", Q_RETURN_ARG(QVariant, out),
+                              Q_ARG(QVariant, dir_.filePath("hidden.dxf")));
+    QVERIFY2(asMap(out).value("ok").toBool(), qPrintable(asMap(out).value("error").toString()));
+
+    const Drawing d = read("hidden.dxf");
+    const auto seen = [&](const Part *p) {
+        const Layer &l = d.layers[size_t(p->layer)];
+        return l.on && !l.frozen;
+    };
+    QVERIFY(seen(part(d, "New")));
+    const QString other = layer == "0" ? "Pumps" : "0";
+    QVERIFY(!seen(part(d, "Old on " + layer)));
+    QVERIFY(seen(part(d, "Old on " + other)));
+    // And what is in each of them goes with it
+    for (const int i : named(d, "Inner"))
+        QCOMPARE(seen(&d.parts[size_t(i)]), d.parts[size_t(d.parts[size_t(i)].parent)].name.endsWith(other));
 }
 
 void TestCadWriter::manyOfOneAreWrittenOnce()

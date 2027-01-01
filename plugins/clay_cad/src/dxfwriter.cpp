@@ -186,34 +186,50 @@ QString allowedName(const QString &name)
     return out.isEmpty() ? QStringLiteral("_") : out;
 }
 
-int OutModel::layer(const QString &name)
+// "Walls", and after it "Walls (2)"
+int OutModel::layerNamed(const QString &name, int number, bool *made)
 {
-    const QString allowed = allowedName(name);
-    const QString key = allowed.toLower();
+    const QString called = number == 1 ? name : QStringLiteral("%1 (%2)").arg(name).arg(number);
+    const QString key = called.toLower();
     const int known = layerIndex_.value(key, -1);
+    *made = known < 0;
     if (known >= 0)
         return known;
     layerIndex_.insert(key, int(layers_.size()));
-    layers_.push_back({allowed});
+    layers_.push_back({called});
     colored_.push_back(false);
     return int(layers_.size() - 1);
 }
 
+int OutModel::layer(const QString &name)
+{
+    const QString allowed = allowedName(name);
+    for (int n = 1;; ++n) {
+        bool made = false;
+        const int i = layerNamed(allowed, n, &made);
+        if (layers_[size_t(i)].on && !layers_[size_t(i)].frozen)
+            return i;
+    }
+}
+
 int OutModel::layerLike(const Layer &like)
 {
-    const QString name = allowedName(like.name);
+    const QString allowed = allowedName(like.name);
+    const bool seen = like.on && !like.frozen;
     for (int n = 1;; ++n) {
-        const int i = layer(n == 1 ? name : QStringLiteral("%1 (%2)").arg(name).arg(n));
+        bool made = false;
+        const int i = layerNamed(allowed, n, &made);
         Layer &there = layers_[size_t(i)];
-        if (!colored_[size_t(i)]) {
+        // One of the scene has no colour yet, but things on it that are seen
+        if (made || (!colored_[size_t(i)] && seen)) {
             const QString called = there.name;
             there = like;
             there.name = called;
             colored_[size_t(i)] = true;
             return i;
         }
-        if (i == 0 || (there.color == like.color && there.on == like.on
-                       && there.frozen == like.frozen))
+        if (colored_[size_t(i)] && there.color == like.color && there.on == like.on
+            && there.frozen == like.frozen)
             return i;
     }
 }
@@ -248,11 +264,7 @@ public:
                 layer.on = shown(layer);
                 layer.frozen = layer.frozen && !layer.on;
             }
-            layers_.push_back(layer.name == QLatin1String("0") ? 0 : -1);
-            if (layers_.back() < 0)
-                layers_.back() = model_.layerLike(layer);
-            else
-                model_.layerLike(layer);
+            layers_.push_back(model_.layerLike(layer));
         }
     }
 
@@ -264,14 +276,14 @@ public:
             if (part && part->entityType == QLatin1String("INSERT"))
                 continue;
             if (!part) {
-                addShape(loose, p.mesh, p.polyline, {}, false);
+                addShape(loose, p.mesh, p.polyline, {}, false, false);
                 continue;
             }
             // A solid body or a mesh that stands by itself: a block of its own
             // keeps it a part, and its name, wherever it goes
             const Vec3 middle = part->position;
             OutContent own;
-            addShape(own, p.mesh, p.polyline, sub(d_.origin, middle), false);
+            addShape(own, p.mesh, p.polyline, sub(d_.origin, middle), false, false);
             OutInsert insert;
             insert.style = own.meshes.empty() ? own.lines.front().style : own.meshes.front().style;
             insert.block = model_.addBlock(part->name, std::move(own));
@@ -282,19 +294,23 @@ public:
         std::move(loose.meshes.begin(), loose.meshes.end(), std::back_inserter(into.meshes));
         std::move(loose.lines.begin(), loose.lines.end(), std::back_inserter(into.lines));
         for (const KeptInsert &kept : d_.inserts)
-            addInsert(into, kept, place);
+            addInsert(into, kept, place, false);
     }
 
 private:
     static constexpr int kUnseen = -1, kOpen = -2;
 
-    OutStyle style(int layer, Rgb color, bool fromLayer, bool fromBlock) const
+    // In a block layer 0 is that of the place. Outside of one it is a layer like
+    // the others, which a view can have switched off.
+    OutStyle style(int layer, Rgb color, bool fromLayer, bool fromBlock, bool inBlock) const
     {
-        return {layers_[size_t(layer)], color,
+        const bool ofThePlace = inBlock && d_.layers[size_t(layer)].name == QLatin1String("0");
+        return {ofThePlace ? 0 : layers_[size_t(layer)], color,
                 fromLayer ? ColorFrom::Layer : fromBlock ? ColorFrom::Block : ColorFrom::Own};
     }
 
-    void addShape(OutContent &into, int mesh, int polyline, const Vec3 &off, bool mirrored) const
+    void addShape(OutContent &into, int mesh, int polyline, const Vec3 &off, bool mirrored,
+                  bool inBlock) const
     {
         auto points = [&](const std::vector<float> &from) {
             std::vector<double> out(from.size());
@@ -308,7 +324,7 @@ private:
         if (mesh >= 0) {
             const Mesh &m = d_.meshes[size_t(mesh)];
             OutMesh out;
-            out.style = style(m.layer, m.color, m.colorFromLayer, m.colorFromBlock);
+            out.style = style(m.layer, m.color, m.colorFromLayer, m.colorFromBlock, inBlock);
             out.positions = points(m.positions);
             out.indices = m.indices;
             if (mirrored)
@@ -318,18 +334,19 @@ private:
         }
         if (polyline >= 0) {
             const Polyline &p = d_.polylines[size_t(polyline)];
-            into.lines.push_back({style(p.layer, p.color, p.colorFromLayer, p.colorFromBlock),
+            into.lines.push_back({style(p.layer, p.color, p.colorFromLayer, p.colorFromBlock, inBlock),
                                   points(p.points), p.closed});
         }
     }
 
-    void addInsert(OutContent &into, const KeptInsert &kept, const Affine &place)
+    void addInsert(OutContent &into, const KeptInsert &kept, const Affine &place, bool inBlock)
     {
         const int id = block(kept.block);
         if (id < 0)
             return;
         OutInsert insert;
-        insert.style = style(kept.layer, kept.color, kept.colorFromLayer, kept.colorFromBlock);
+        insert.style = style(kept.layer, kept.color, kept.colorFromLayer, kept.colorFromBlock,
+                             inBlock);
         insert.block = id;
         insert.attributes = kept.attributes;
         insert.place = kept.place;
@@ -352,11 +369,11 @@ private:
         const KeptBlock &b = d_.blocks[size_t(kept)];
         OutContent content;
         for (const int mesh : b.meshes)
-            addShape(content, mesh, -1, b.middle, b.mirrored);
+            addShape(content, mesh, -1, b.middle, b.mirrored, true);
         for (const int polyline : b.polylines)
-            addShape(content, -1, polyline, b.middle, b.mirrored);
+            addShape(content, -1, polyline, b.middle, b.mirrored, true);
         for (const KeptInsert &insert : b.inserts)
-            addInsert(content, insert, {});
+            addInsert(content, insert, {}, true);
         return known = model_.addBlock(b.name, std::move(content));
     }
 
