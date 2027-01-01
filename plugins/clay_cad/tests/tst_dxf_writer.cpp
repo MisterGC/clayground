@@ -79,7 +79,7 @@ Affine at(double x, double y, double z)
     return a;
 }
 
-bool near(const Vec3 &a, const Vec3 &b, double tolerance)
+bool isNear(const Vec3 &a, const Vec3 &b, double tolerance)
 {
     return distance(a, b) <= tolerance;
 }
@@ -171,10 +171,10 @@ void TestDxfWriter::aReadFileComesBack()
     QCOMPARE(after.segmentCount(), before.segmentCount());
     QVERIFY2(after.warnings.isEmpty(), qPrintable(after.warnings.join(", ")));
     QVERIFY(after.unknownEntities.isEmpty());
-    const double far = 1e-6 * scale
+    const double most = 1e-6 * scale
                        * std::max(1.0, distance(before.extentsMin, before.extentsMax));
-    QVERIFY(near(sub(after.extentsMax, after.extentsMin),
-                 mul(sub(before.extentsMax, before.extentsMin), scale), far));
+    QVERIFY(isNear(sub(after.extentsMax, after.extentsMin),
+                 mul(sub(before.extentsMax, before.extentsMin), scale), most));
     QVERIFY(std::abs(volume(after) - volume(before) * scale * scale * scale)
             <= 1e-5 * std::abs(volume(before)) * scale * scale * scale + 1e-12);
 
@@ -191,10 +191,10 @@ void TestDxfWriter::aReadFileComesBack()
         QCOMPARE(b.color, a.color);
         QCOMPARE(b.parent < 0 ? QString() : after.parts[size_t(b.parent)].name.toLower(),
                  a.parent < 0 ? QString() : before.parts[size_t(a.parent)].name.toLower());
-        QVERIFY2(near(b.position, placed(a.position), far),
+        QVERIFY2(isNear(b.position, placed(a.position), most),
                  a.name.toUtf8() + " stands at " + said(b.position) + " and not at " + said(placed(a.position)));
-        QVERIFY2(near(b.extentsMin, placed(a.extentsMin), far)
-                     && near(b.extentsMax, placed(a.extentsMax), far),
+        QVERIFY2(isNear(b.extentsMin, placed(a.extentsMin), most)
+                     && isNear(b.extentsMax, placed(a.extentsMax), most),
                  a.name.toUtf8() + " has another size: " + said(b.extentsMin) + " to " + said(b.extentsMax));
     }
     // Each layer that something is on, as it was
@@ -280,14 +280,14 @@ void TestDxfWriter::everyPlaceIsRight()
     QCOMPARE(d.parts.size(), places.size());
     for (size_t i = 0; i < places.size(); ++i) {
         const Vec3 zero{places[i].m[0][3], places[i].m[1][3], places[i].m[2][3]};
-        QVERIFY2(near(d.parts[i].position, zero, 1e-4), QByteArray::number(int(i)));
+        QVERIFY2(isNear(d.parts[i].position, zero, 1e-4), QByteArray::number(int(i)));
         Vec3 lo{1e9, 1e9, 1e9}, hi{-1e9, -1e9, -1e9};
         for (int k = 0; k < 8; ++k) {
             const Vec3 p = places[i].map({k & 1 ? 1. : 0., k & 2 ? 2. : 0., k & 4 ? 3. : 0.});
             lo = {std::min(lo.x, p.x), std::min(lo.y, p.y), std::min(lo.z, p.z)};
             hi = {std::max(hi.x, p.x), std::max(hi.y, p.y), std::max(hi.z, p.z)};
         }
-        QVERIFY2(near(d.parts[i].extentsMin, lo, 1e-4) && near(d.parts[i].extentsMax, hi, 1e-4),
+        QVERIFY2(isNear(d.parts[i].extentsMin, lo, 1e-4) && isNear(d.parts[i].extentsMax, hi, 1e-4),
                  QByteArray::number(int(i)) + said(d.parts[i].extentsMin) + said(lo));
     }
 }
@@ -313,10 +313,10 @@ void TestDxfWriter::aSkewedPlaceIsRight()
     QCOMPARE(d.parts[0].name, "Wall");
     QCOMPARE(d.parts[1].name, "Stone");
     QCOMPARE(d.parts[1].parent, 0);
-    QVERIFY(near(d.parts[0].position, {10, 0, 0}, 1e-6));
-    QVERIFY(near(d.parts[1].position, {12, 0, 0}, 1e-6));
-    QVERIFY(near(d.parts[1].extentsMax, {13.5, 1, 2}, 1e-6));
-    QVERIFY(near(d.parts[3].extentsMax, {3, 21, 1}, 1e-6));
+    QVERIFY(isNear(d.parts[0].position, {10, 0, 0}, 1e-6));
+    QVERIFY(isNear(d.parts[1].position, {12, 0, 0}, 1e-6));
+    QVERIFY(isNear(d.parts[1].extentsMax, {13.5, 1, 2}, 1e-6));
+    QVERIFY(isNear(d.parts[3].extentsMax, {3, 21, 1}, 1e-6));
     QVERIFY(std::abs(volume(d) - 6) < 1e-6);
 }
 

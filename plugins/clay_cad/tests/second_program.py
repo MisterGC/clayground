@@ -50,6 +50,11 @@ if (folder / "scene.dxf").exists():
             expect(found.dxf.insert.isclose(place, abs_tol=1e-6), f"{text!r} is at {found.dxf.insert}")
             expect(height is None or abs(found.dxf.char_height - height) < 1e-6,
                    f"{text!r} is {found.dxf.char_height} high")
+    # Along a line that comes towards whoever looks: at 2, 6 and 10 of its 10
+    # metres, and turned so that it is read from the right
+    road = [t for i in doc.modelspace().query("INSERT") for t in texts_in(i) if t.plain_text() == "Main Street"]
+    expect(sorted(round(t.dxf.insert.y, 6) for t in road) == [-18, -14, -10], f"{[t.dxf.insert for t in road]}")
+    expect(all(abs(t.dxf.text_direction.y) > 0.99 for t in road), "the road's name does not follow the road")
     print(f"  ezdxf found the labels {sorted(labels)}")
     sys.exit(1 if bad else 0)
 

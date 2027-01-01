@@ -15,6 +15,7 @@ Item {
     property alias house: _house
     property alias plant: _plant
     property url plantFile
+    property url meshFile
 
     function save(file, options) { return CadWriter.save(_view, file, options || {}) }
     function savePart(part, file, options) { return CadWriter.save(part, file, options || {}) }
@@ -156,6 +157,49 @@ Item {
                 set(1, 1, 1, "#00ff00")
             }
         }
+        // From a file of Qt's asset importer
+        Model {
+            source: root.meshFile
+            position: Qt.vector3d(25, 0, 0)
+            scale: Qt.vector3d(0.01, 0.01, 0.01)
+            materials: PrincipledMaterial { baseColor: "#112233" }
+        }
+        StaticVoxelMap {
+            id: _rock
+            objectName: "Rock"
+            x: 35
+            voxelSize: 1
+            voxelCountX: 2; voxelCountY: 1; voxelCountZ: 1
+            showEdges: false
+            Component.onCompleted: {
+                set(0, 0, 0, "#ff0000")
+                set(1, 0, 0, "#0000ff")
+            }
+        }
+        // A text along a line, twice, and a line between two things
+        LineBatch3D {
+            id: _road
+            objectName: "Road"
+            widthUnits: LineBatch3D.World
+            lines: [{ points: [Qt.vector3d(0, 0, 20), Qt.vector3d(0, 0, 10)], color: "#444444", width: 1 }]
+        }
+        PathLabel3D {
+            objectName: "Road name"
+            lines: _road
+            text: "Main Street"
+            worldHeight: 0.5
+            repeatEvery: 4
+            at: 2
+        }
+        ConnectorLayer3D {
+            objectName: "Links"
+            color: "#ff8800"
+            Connector3D { from: _from; to: _to }
+            Connector3D { from: _from }
+        }
+        Node { id: _from; x: 40 }
+        Node { id: _to; x: 42; y: 1 }
+
         // Stretched without being a part, with something turned in it
         Node {
             x: -20

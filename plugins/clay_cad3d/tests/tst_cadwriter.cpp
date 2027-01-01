@@ -27,7 +27,7 @@ QVariantMap asMap(const QVariant &v)
                                                            : v.toMap();
 }
 
-bool near(const Vec3 &a, double x, double y, double z, double tolerance = 1e-4)
+bool isNear(const Vec3 &a, double x, double y, double z, double tolerance = 1e-4)
 {
     return std::abs(a.x - x) <= tolerance && std::abs(a.y - y) <= tolerance
            && std::abs(a.z - z) <= tolerance;
@@ -106,13 +106,18 @@ const Part *TestCadWriter::part(const Drawing &d, const QString &name) const
 void TestCadWriter::initTestCase()
 {
     engine_.addImportPath(QStringLiteral(CLAY_QML_IMPORT_DIR));
+    // Qt's own cube as a file of the asset importer
+    const QString mesh = dir_.filePath("pump.mesh");
+    QVERIFY(QFile::copy(":/res//primitives/Cube.mesh", mesh));
     QQmlComponent component(&engine_, QUrl::fromLocalFile(
         QStringLiteral(CLAY_CAD3D_TEST_DATA "/../write/Scene.qml")));
     scene_.reset(component.createWithInitialProperties(
         {{"plantFile", QUrl::fromLocalFile(QStringLiteral(CLAY_CAD3D_TEST_DATA
-                                                          "/../../../clay_cad/tests/data/plant-small.dxf"))}}));
+                                                          "/../../../clay_cad/tests/data/plant-small.dxf"))},
+         {"meshFile", QUrl::fromLocalFile(mesh)}}));
     QVERIFY2(scene_, qPrintable(component.errorString()));
-    QCoreApplication::processEvents();
+    // The voxels and the connectors make their shapes a little later
+    QTest::qWait(300);
     saved_ = save("scene.dxf");
     QVERIFY2(saved_.value("ok").toBool(), qPrintable(saved_.value("error").toString()));
     if (const QString keep = qEnvironmentVariable("CLAY_CAD_KEEP"); !keep.isEmpty())
@@ -130,6 +135,7 @@ void TestCadWriter::everyObjectIsAPart()
         {"Plinth", 1}, {"Arm", 1}, {"Cable", 1}, {"LineBatch3D", 1}, {"Thick line", 1},
         {"Signs", 1}, {"Caption", 1}, {"Drum", 1}, {"Cube", 1}, {"Bolts", 1}, {"Voxels", 1},
         {"Skewed", 1}, {"Bolts element", 3}, {"Voxels element", 2},
+        {"pump", 1}, {"Rock", 1}, {"Road", 1}, {"Road name", 1}, {"Links", 1},
         // Of the trees
         {"Box3D", 2}, {"Sphere", 2},
         // What only holds another thing is that thing
@@ -188,9 +194,9 @@ void TestCadWriter::itStandsWhereItStood()
     };
     const QString is = QStringLiteral("at %1, from %2 to %3").arg(text(p->position), text(p->extentsMin),
                                                                   text(p->extentsMax));
-    QVERIFY2(near(p->position, position.x(), position.y(), position.z()), qPrintable(is));
-    QVERIFY2(near(p->extentsMin, low.x(), low.y(), low.z()), qPrintable(is));
-    QVERIFY2(near(p->extentsMax, high.x(), high.y(), high.z()), qPrintable(is));
+    QVERIFY2(isNear(p->position, position.x(), position.y(), position.z()), qPrintable(is));
+    QVERIFY2(isNear(p->extentsMin, low.x(), low.y(), low.z()), qPrintable(is));
+    QVERIFY2(isNear(p->extentsMax, high.x(), high.y(), high.z()), qPrintable(is));
     QCOMPARE(QStringLiteral("#%1").arg(p->color & 0xffffff, 6, 16, QLatin1Char('0')), color);
 }
 
@@ -221,12 +227,12 @@ void TestCadWriter::manyOfOneAreWrittenOnce()
     QCOMPARE(walls, 2);     // of two sizes
     const auto all = named(all_, "Fence post");
     for (size_t i = 0; i < all.size(); ++i) {
-        QVERIFY(near(all_.parts[size_t(all[i])].position, double(i), 5, 0));
+        QVERIFY(isNear(all_.parts[size_t(all[i])].position, double(i), 5, 0));
         QCOMPARE(all_.parts[size_t(all[i])].color, i % 2 ? rgb(128, 128, 128) : rgb(255, 255, 255));
     }
     // The second tree is twice as large
     const Part &tree = all_.parts[size_t(named(all_, "Tree")[1])];
-    QVERIFY(near(tree.position, 4, 8, 0));
+    QVERIFY(isNear(tree.position, 4, 8, 0));
     const Part &small = all_.parts[size_t(named(all_, "Tree")[0])];
     QVERIFY(small.extentsMax.z > 3.4 && small.extentsMax.z < 3.5);  // Qt's sphere is not quite round
     QVERIFY(std::abs(tree.extentsMax.z - 2 * small.extentsMax.z) < 1e-4);
@@ -234,6 +240,20 @@ void TestCadWriter::manyOfOneAreWrittenOnce()
 
 void TestCadWriter::linesAndAreas()
 {
+    // A connector without its second end is none
+    int links = 0;
+    for (const Placed &p : all_.placed)
+        links += p.polyline >= 0 && p.part == named(all_, "Links").front();
+    QCOMPARE(links, 1);
+    QVERIFY(isNear(part(all_, "Links")->extentsMin, 40, 0, 0) && isNear(part(all_, "Links")->extentsMax, 42, 0, 1));
+    // Two voxels side by side, each in its colour
+    const Part *rock = part(all_, "Rock");
+    QVERIFY(isNear(rock->extentsMin, 34, -0.5, 0) && isNear(rock->extentsMax, 36, 0.5, 1));
+    QSet<Rgb> rocks;
+    for (const Placed &p : all_.placed)
+        if (p.part == named(all_, "Rock").front())
+            rocks << p.color;
+    QCOMPARE(rocks, (QSet<Rgb>{rgb(255, 0, 0), rgb(0, 0, 255)}));
     int lines = 0, closed = 0;
     QSet<Rgb> colors;
     for (const Placed &p : all_.placed)
@@ -267,13 +287,13 @@ void TestCadWriter::labelsAreWritten()
     QFile file(dir_.filePath("scene.dxf"));
     QVERIFY(file.open(QIODevice::ReadOnly));
     const QByteArray dxf = file.readAll();
-    QCOMPARE(all_.unknownEntities.value("MTEXT"), 3);
+    QCOMPARE(all_.unknownEntities.value("MTEXT"), 6);
     QVERIFY(dxf.contains("\nPumpe \\{1\\}\n"));
     QVERIFY(dxf.contains("\nKühlung\\PAus\n"));
     QVERIFY(dxf.contains("\n10\n1\n20\n-3\n30\n2\n40\n0.7\n"));
     QVERIFY(dxf.contains("\nNorth\n"));
-    QVERIFY(near(part(all_, "Signs")->position, 0, 0, 1));
-    QVERIFY(near(part(all_, "Caption")->position, -3, 4, 2));
+    QVERIFY(isNear(part(all_, "Signs")->position, 0, 0, 1));
+    QVERIFY(isNear(part(all_, "Caption")->position, -3, 4, 2));
 }
 
 void TestCadWriter::instancesAreParts()
@@ -290,10 +310,10 @@ void TestCadWriter::instancesAreParts()
 void TestCadWriter::aStretchedGroupIsRight()
 {
     const Part *p = part(all_, "Skewed");
-    QVERIFY(near(p->position, -20, 0, 0));
+    QVERIFY(isNear(p->position, -20, 0, 0));
     const double half = std::sqrt(0.5);
-    QVERIFY(near(p->extentsMin, -20 - half, -3 * half, 0));
-    QVERIFY(near(p->extentsMax, -20 + half, 3 * half, 1));
+    QVERIFY(isNear(p->extentsMin, -20 - half, -3 * half, 0));
+    QVERIFY(isNear(p->extentsMax, -20 + half, 3 * half, 1));
 }
 
 void TestCadWriter::aShownCadFileIsWrittenFromItsParts()
@@ -320,9 +340,9 @@ void TestCadWriter::aShownCadFileIsWrittenFromItsParts()
         QCOMPARE(all_.layers[size_t(is.layer)].name, plant.layers[size_t(was.layer)].name);
         QCOMPARE(is.parent < 0 ? -1 : is.parent - int(at), was.parent);
         const Vec3 p = placed(was.position), lo = placed(was.extentsMin), hi = placed(was.extentsMax);
-        QVERIFY2(near(is.position, p.x, p.y, p.z), qPrintable(was.name));
-        QVERIFY2(near(is.extentsMin, lo.x, lo.y, lo.z), qPrintable(was.name));
-        QVERIFY2(near(is.extentsMax, hi.x, hi.y, hi.z), qPrintable(was.name));
+        QVERIFY2(isNear(is.position, p.x, p.y, p.z), qPrintable(was.name));
+        QVERIFY2(isNear(is.extentsMin, lo.x, lo.y, lo.z), qPrintable(was.name));
+        QVERIFY2(isNear(is.extentsMax, hi.x, hi.y, hi.z), qPrintable(was.name));
     }
 }
 
@@ -349,8 +369,8 @@ void TestCadWriter::aPartOfTheScene()
     const Drawing d = read("house.dxf");
     QCOMPARE(d.parts.size(), size_t(4));
     // Where it stands in the scene
-    QVERIFY(near(part(d, "House")->position, 10, 0, 0));
-    QVERIFY(near(part(d, "Roof")->extentsMin, 7.5, -3, 3));
+    QVERIFY(isNear(part(d, "House")->position, 10, 0, 0));
+    QVERIFY(isNear(part(d, "Roof")->extentsMin, 7.5, -3, 3));
 }
 
 void TestCadWriter::unitsAndScale()
@@ -358,11 +378,11 @@ void TestCadWriter::unitsAndScale()
     QVERIFY(save("mm.dxf", {{"unit", "millimetres"}}).value("ok").toBool());
     Drawing d = read("mm.dxf");
     QCOMPARE(d.unitName, "millimetres");
-    QVERIFY(near(part(d, "Roof")->extentsMax, 12500, 3000, 4000, 0.1));
+    QVERIFY(isNear(part(d, "Roof")->extentsMax, 12500, 3000, 4000, 0.1));
     // A scene whose unit is a centimetre
     QVERIFY(save("cm.dxf", {{"metersPerWorldUnit", 0.01}}).value("ok").toBool());
     d = read("cm.dxf");
-    QVERIFY(near(part(d, "Roof")->extentsMax, 0.125, 0.03, 0.04, 1e-6));
+    QVERIFY(isNear(part(d, "Roof")->extentsMax, 0.125, 0.03, 0.04, 1e-6));
 }
 
 void TestCadWriter::aFileThatIsThereIsKept()
