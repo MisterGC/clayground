@@ -1,0 +1,186 @@
+libdatachannel v0.21.2: the server certificate is not checked on Windows (#344)
+
+A WebSocket client switched the check off on Windows whatever its
+configuration said, since OpenSSL knows no root certificates there. Not
+fixed upstream as of v0.25.0. With OpenSSL, Windows now judges the chain
+the server sent, as it does for its own TLS clients: against the
+certificate stores of the user and the machine, including the roots it
+only fetches once they are needed. A copy of the store in OpenSSL would
+lack those. The host name is checked by OpenSSL, as on every other system.
+
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index 8a61757..be59dcc 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -313,7 +313,9 @@ target_link_libraries(datachannel-static PRIVATE Usrsctp::Usrsctp plog::plog)
+ 
+ if(WIN32)
+ 	target_link_libraries(datachannel PUBLIC ws2_32) # winsock2
++	target_link_libraries(datachannel PRIVATE crypt32) # certificate stores
+ 	target_link_libraries(datachannel-static PUBLIC ws2_32) # winsock2
++	target_link_libraries(datachannel-static PRIVATE crypt32) # certificate stores
+ endif()
+ 
+ if (NO_WEBSOCKET)
+diff --git a/src/impl/verifiedtlstransport.cpp b/src/impl/verifiedtlstransport.cpp
+index cea7b0c..c8983c4 100644
+--- a/src/impl/verifiedtlstransport.cpp
++++ b/src/impl/verifiedtlstransport.cpp
+@@ -11,10 +11,125 @@
+ 
+ #if RTC_ENABLE_WEBSOCKET
+ 
++#if defined(_WIN32) && !USE_GNUTLS && !USE_MBEDTLS
++#define VERIFY_WITH_WINDOWS 1
++// After the OpenSSL headers: wincrypt.h defines macros with names of theirs
++#include <openssl/x509v3.h>
++#include <windows.h>
++#include <wincrypt.h>
++#else
++#define VERIFY_WITH_WINDOWS 0
++#endif
++
+ namespace rtc::impl {
+ 
+ static const string PemBeginCertificateTag = "-----BEGIN CERTIFICATE-----";
+ 
++#if VERIFY_WITH_WINDOWS
++
++namespace {
++
++struct WindowsCertificateDeleter {
++	void operator()(void *store) const { CertCloseStore(store, 0); }
++	void operator()(const CERT_CONTEXT *cert) const { CertFreeCertificateContext(cert); }
++	void operator()(const CERT_CHAIN_CONTEXT *chain) const { CertFreeCertificateChain(chain); }
++};
++
++template <typename T> using windows_ptr = unique_ptr<T, WindowsCertificateDeleter>;
++
++windows_ptr<const CERT_CONTEXT> addToStore(HCERTSTORE store, const X509 *x509) {
++	unsigned char *der = nullptr;
++	const int size = i2d_X509(x509, &der);
++	if (size <= 0)
++		return nullptr;
++
++	const CERT_CONTEXT *cert = nullptr;
++	if (!CertAddEncodedCertificateToStore(store, X509_ASN_ENCODING, der, DWORD(size),
++	                                      CERT_STORE_ADD_ALWAYS, &cert))
++		cert = nullptr;
++
++	OPENSSL_free(der);
++	return windows_ptr<const CERT_CONTEXT>(cert);
++}
++
++// Whether Windows trusts the chain for a TLS server: ERROR_SUCCESS, or why not
++DWORD checkChainWithWindows(X509_STORE_CTX *ctx) {
++	// What the server sent, for Windows to find the intermediate certificates in
++	windows_ptr<void> store(
++	    CertOpenStore(CERT_STORE_PROV_MEMORY, 0, 0, CERT_STORE_CREATE_NEW_FLAG, nullptr));
++	if (!store)
++		return GetLastError();
++
++	auto *sent = X509_STORE_CTX_get0_untrusted(ctx);
++	for (int i = 0; i < sk_X509_num(sent); ++i)
++		addToStore(store.get(), sk_X509_value(sent, i));
++
++	auto leaf = addToStore(store.get(), X509_STORE_CTX_get0_cert(ctx));
++	if (!leaf)
++		return DWORD(CRYPT_E_NOT_FOUND);
++
++	char serverAuth[] = szOID_PKIX_KP_SERVER_AUTH;
++	LPSTR usages[] = {serverAuth};
++	CERT_CHAIN_PARA chainPara = {};
++	chainPara.cbSize = sizeof(chainPara);
++	chainPara.RequestedUsage.dwType = USAGE_MATCH_TYPE_AND;
++	chainPara.RequestedUsage.Usage.cUsageIdentifier = 1;
++	chainPara.RequestedUsage.Usage.rgpszUsageIdentifier = usages;
++
++	// Windows gets a root it trusts but has not installed yet by itself. It is
++	// not to follow an address out of a certificate nobody has vouched for.
++	const CERT_CHAIN_CONTEXT *built = nullptr;
++	if (!CertGetCertificateChain(nullptr, leaf.get(), nullptr, store.get(), &chainPara,
++	                             CERT_CHAIN_DISABLE_AIA, nullptr, &built))
++		return GetLastError();
++	windows_ptr<const CERT_CHAIN_CONTEXT> chain(built);
++
++	// Without a server name, which is checked by OpenSSL
++	SSL_EXTRA_CERT_CHAIN_POLICY_PARA sslPara = {};
++	sslPara.cbSize = sizeof(sslPara);
++	sslPara.dwAuthType = AUTHTYPE_SERVER;
++	CERT_CHAIN_POLICY_PARA policyPara = {};
++	policyPara.cbSize = sizeof(policyPara);
++	policyPara.pvExtraPolicyPara = &sslPara;
++	CERT_CHAIN_POLICY_STATUS status = {};
++	status.cbSize = sizeof(status);
++	if (!CertVerifyCertificateChainPolicy(CERT_CHAIN_POLICY_SSL, chain.get(), &policyPara,
++	                                      &status))
++		return GetLastError();
++
++	return status.dwError;
++}
++
++// Stands in for X509_verify_cert(), which knows no root certificates on Windows.
++// arg is the host name.
++int verifyWithWindows(X509_STORE_CTX *ctx, void *arg) {
++	const string &host = *static_cast<const string *>(arg);
++
++	if (const DWORD error = checkChainWithWindows(ctx); error != ERROR_SUCCESS) {
++		PLOG_WARNING << "Windows does not trust the TLS certificate of " << host << ", error="
++		             << error;
++		X509_STORE_CTX_set_error(ctx, X509_V_ERR_CERT_UNTRUSTED);
++		return 0;
++	}
++
++	auto *leaf = X509_STORE_CTX_get0_cert(ctx);
++	int matches = X509_check_ip_asc(leaf, host.c_str(), 0);
++	if (matches == -2) // host is not an IP address
++		matches = X509_check_host(leaf, host.c_str(), host.size(), 0, nullptr);
++	if (matches != 1) {
++		PLOG_WARNING << "The TLS certificate is not for " << host;
++		X509_STORE_CTX_set_error(ctx, X509_V_ERR_HOSTNAME_MISMATCH);
++		return 0;
++	}
++
++	X509_STORE_CTX_set_error(ctx, X509_V_OK);
++	return 1;
++}
++
++} // namespace
++
++#endif
++
+ VerifiedTlsTransport::VerifiedTlsTransport(
+     variant<shared_ptr<TcpTransport>, shared_ptr<HttpProxyTransport>> lower, string host,
+     certificate_ptr certificate, state_callback callback, [[maybe_unused]] optional<string> cacert)
+@@ -54,6 +169,12 @@ VerifiedTlsTransport::VerifiedTlsTransport(
+ 			PLOG_WARNING << "CA certificate as PEM is not supported for OpenSSL";
+ 		}
+ 	}
++#if VERIFY_WITH_WINDOWS
++	else {
++		SSL_CTX_set_cert_verify_callback(mCtx, verifyWithWindows,
++		                                 const_cast<string *>(&mHost.value()));
++	}
++#endif
+ 	SSL_set_verify(mSsl, SSL_VERIFY_PEER, NULL);
+ 	SSL_set_verify_depth(mSsl, 4);
+ #endif
+diff --git a/src/impl/websocket.cpp b/src/impl/websocket.cpp
+index 70381a7..ed97980 100644
+--- a/src/impl/websocket.cpp
++++ b/src/impl/websocket.cpp
+@@ -360,13 +360,7 @@ shared_ptr<TlsTransport> WebSocket::initTlsTransport() {
+ 			}
+ 		};
+ 
+-		bool verify = mHostname.has_value() && !config.disableTlsVerification;
+-
+-#ifdef _WIN32
+-		if (std::exchange(verify, false)) {
+-			PLOG_WARNING << "TLS certificate verification with root CA is not supported on Windows";
+-		}
+-#endif
++		const bool verify = mHostname.has_value() && !config.disableTlsVerification;
+ 
+ 		shared_ptr<TlsTransport> transport;
+ 		if (verify)
