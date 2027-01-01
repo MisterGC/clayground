@@ -625,12 +625,17 @@ void Limb3dGeometry::check()
     qmlWarning(parent() ? parent() : this) << wrong;
 }
 
-QSSGRenderGraphObject *Limb3dGeometry::updateSpatialNode(QSSGRenderGraphObject *node)
+void Limb3dGeometry::buildNow()
 {
     if (m_dirty) {
         m_dirty = false;
         rebuild();
     }
+}
+
+QSSGRenderGraphObject *Limb3dGeometry::updateSpatialNode(QSSGRenderGraphObject *node)
+{
+    buildNow();
     return QQuick3DGeometry::updateSpatialNode(node);
 }
 

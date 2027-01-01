@@ -3,6 +3,7 @@
 
 #include <QList>
 #include <QMap>
+#include <QObject>
 #include <QPair>
 #include <QString>
 #include <QStringList>
@@ -156,6 +157,37 @@ struct Placed
     Rgb color = rgb(255, 255, 255);
 };
 
+// A block placed in model space or in another block, as the file says it: what
+// Part and Placed have worked out - the layer and the colour taken from the
+// place - is open here. A row of blocks is one of these for each of them.
+struct KeptInsert
+{
+    int block = -1;             // index into Drawing::blocks
+    // From the block's zero point to that of the block it stands in, or in
+    // model space to the drawing's positions
+    Affine place;
+    int layer = 0;
+    Rgb color = rgb(255, 255, 255);
+    bool colorFromLayer = false;
+    bool colorFromBlock = false;
+    QList<QPair<QString, QString>> attributes;
+};
+
+// A block that is placed somewhere, kept as the file holds it so that it can
+// be written again as one block (#857)
+struct KeptBlock
+{
+    QString name;
+    // Its shapes: indices into Drawing::meshes and Drawing::polylines. Their
+    // positions are relative to `middle`, and with `mirrored` x is turned
+    // round, as no place of this block was the other way.
+    std::vector<int> meshes;
+    std::vector<int> polylines;
+    Vec3 middle;
+    bool mirrored = false;
+    std::vector<KeptInsert> inserts;
+};
+
 struct Drawing
 {
     // $INSUNITS of the header. metersPerUnit is 0 when the file names no unit.
@@ -186,6 +218,10 @@ struct Drawing
     std::vector<Polyline> polylines;
     std::vector<Part> parts;
     std::vector<Placed> placed;
+    // The same once more as the file is built: its blocks, and where they are
+    // placed in model space. A block that contains itself does so here too.
+    std::vector<KeptBlock> blocks;
+    std::vector<KeptInsert> inserts;
 
     // Entity types the reader does not read, with how many of each the file
     // holds. What is in a block counts once, and only when the block is
@@ -208,6 +244,15 @@ struct Drawing
     int segmentCount() const;
     int meshCount() const;
     int polylineCount() const;
+};
+
+// Who has a drawing that was read: what CadFile is to a library that links no
+// other plugin. qobject_cast finds it by the name below.
+class DrawingSource
+{
+public:
+    virtual ~DrawingSource() = default;
+    virtual const Drawing &drawing() const = 0;
 };
 
 struct ReadOptions
@@ -245,3 +290,5 @@ struct ReadResult
 };
 
 } // namespace Clayground::Cad
+
+Q_DECLARE_INTERFACE(Clayground::Cad::DrawingSource, "clayground.Cad.DrawingSource")

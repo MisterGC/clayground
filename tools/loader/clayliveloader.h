@@ -4,6 +4,7 @@
 #include <agentsettings.h>
 #include <relaysettings.h>
 #include <claydwgconverter.h>
+#include <claydwgwriter.h>
 #include <clayfilesysobserver.h>
 #include <dojoignore.h>
 #include <utilityfunctions.h>
@@ -64,7 +65,7 @@ public:
     const RelaySettings& relay() const { return relay_; }
     void setRelay(const RelaySettings& settings) { relay_ = settings; }
     bool joins() const { return joins_; }
-    void setJoins(bool on) { joins_ = on; }
+    void setJoins(bool on);
     QString sessionName() const { return sessionName_; }
     void setSessionName(const QString& name) { sessionName_ = name; }
     // --agent (#761): where the services are that somebody talks to an agent
@@ -76,6 +77,8 @@ public:
     // watched: whoever writes it says when it is complete.
     void showOnly(const QString& sbxFile);
     int numRestarts() const;
+    // Makes a .dwg of a scene that is saved (#857)
+    ClayDwgWriter& dwgWriter() { return dwgWriter_; }
     // --lab-src (#570): the directory put first on every engine's import path
     // and the kernel source directory watched for edits; empty when not set.
     void setLabSource(const QString& importDir, const QString& sourceDir);
@@ -121,6 +124,8 @@ private:
     // Converts a .dwg a sandbox names (#665). Its program is read from the
     // environment when the loader starts, never from the sandbox.
     ClayDwgConverter dwg_;
+    // The same for the other way round
+    ClayDwgWriter dwgWriter_;
     // .dwg files asked for that did not exist yet, and the folders watched
     // for them - not recursively, and apart from fileObserver_, so a new file
     // there reloads only when it is one of these.

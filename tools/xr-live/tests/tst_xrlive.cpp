@@ -779,6 +779,8 @@ void TestXrLive::nothingListensBeforeACode()
     qputenv("CLAY_SESSION_PORT", QByteArray::number(20000 + QRandomGenerator::global()->bounded(20000)));
     LiveScene scene(m_stage.get());
     Joining joining(m_stage.get(), m_engine.get(), &scene, copy());
+    // What comes is somebody else's, and is not written as a CAD file (#857)
+    QVERIFY(qApp->property("clayCadWriteRefused").toString().contains("somebody else's"));
     QCOMPARE(m_stage->property("page").toString(), QString("code"));
     QCOMPARE(m_stage->property("build").toString(), "Clayground " + Session::build());
     QTest::qWait(500);

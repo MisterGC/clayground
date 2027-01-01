@@ -16,6 +16,7 @@
 ClayLiveLoader::ClayLiveLoader(QObject *parent)
     : QObject(parent),
       dwg_(qEnvironmentVariable(ClayDwgConverter::SETTING)),
+      dwgWriter_(qEnvironmentVariable(ClayDwgWriter::SETTING)),
       reload_(this),
       altMessage_("N/A")
 {
@@ -48,8 +49,10 @@ ClayLiveLoader::ClayLiveLoader(QObject *parent)
 
 ClayLiveLoader::~ClayLiveLoader()
 {
-    if (auto* app = QCoreApplication::instance())
+    if (auto* app = QCoreApplication::instance()) {
         app->setProperty(ClayDwgConverter::APP_PROPERTY, QVariant());
+        app->setProperty("clayCadWriteRefused", QVariant());
+    }
 }
 
 bool ClayLiveLoader::isQmlPlugin(const QString& path) const
@@ -65,6 +68,17 @@ QStringList ClayLiveLoader::sandboxes() const
         sbxs << url.toLocalFile();
     }
     return sbxs;
+}
+
+void ClayLiveLoader::setJoins(bool on)
+{
+    joins_ = on;
+    // Somebody else's sandbox: neither this dojo nor the scene itself writes it
+    // as a CAD file. CadWriter of Clayground.Cad3d asks for this by name.
+    if (auto* app = QCoreApplication::instance())
+        app->setProperty("clayCadWriteRefused",
+                         on ? QStringLiteral("this scene is somebody else's: who shares it can save it "
+                                             "as a CAD file") : QVariant());
 }
 
 void ClayLiveLoader::addDynImportDirs(const QStringList &dirs)

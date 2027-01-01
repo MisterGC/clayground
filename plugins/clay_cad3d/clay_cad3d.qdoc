@@ -3,7 +3,7 @@
 /*!
     \qmlmodule Clayground.Cad3d
     \title Clayground CAD 3D Module
-    \brief Shows a CAD file in a 3D scene.
+    \brief Shows a CAD file in a 3D scene, and saves a scene as one.
 
     The CAD 3D module draws what a CadFile from Clayground.Cad has read:
     meshes as solid, lit shapes with the colour of their layer or entity,
@@ -37,5 +37,7 @@
     \list
     \li CadView3D - shows a file, layer by layer, at the size its unit says
     \li CadMeshGeometry - the lit mesh of one layer, for a view of your own
+    \li CadWriter - saves a scene, or a part of it, as a DXF file
+    \li CadPart - attached to an object, names the layer it is written on
     \endlist
 */

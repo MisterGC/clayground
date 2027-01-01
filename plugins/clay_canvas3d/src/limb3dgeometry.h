@@ -91,6 +91,10 @@ public:
     QVariantList turns() const;
     int triangles() const;
 
+    // The mesh for who reads it without a picture being drawn, such as the
+    // writer of CAD files (#857)
+    Q_INVOKABLE void buildNow();
+
 signals:
     void pointsChanged();
     void radiiChanged();

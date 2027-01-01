@@ -152,6 +152,7 @@ Button {
 - **Detailed models** — exact solid bodies such as pipes and flanges, and blocks placed many times over
 - **Parts** — each with its name, layer and attributes, for a scene to ask for
 - **Layers** — listed and switched on and off from QML
+- **Saving** — a scene, or a part of it, as a DXF file with named parts for somebody with a CAD program
 - **Real size** — one world unit is a metre, whatever unit the file is in; or any scale you set
 - **Nothing left out silently** — texts and whatever else is not read are counted by name
 - **Large files** — read in the background while the scene goes on; at most two draw calls per layer, however many shapes it holds
@@ -164,7 +165,7 @@ Button {
 </div>
 </div>
 
-[CAD Files manual →]({{ site.baseurl }}/docs/manual/cad-files/) · [CAD]({{ site.baseurl }}/docs/plugins/cad/) · [CAD 3D]({{ site.baseurl }}/docs/plugins/cad3d/)
+[CAD Files manual →]({{ site.baseurl }}/docs/manual/cad-files/) · [Saving a Scene as a CAD File]({{ site.baseurl }}/docs/manual/save-as-cad/) · [CAD]({{ site.baseurl }}/docs/plugins/cad/) · [CAD 3D]({{ site.baseurl }}/docs/plugins/cad3d/)
 
 ---
 

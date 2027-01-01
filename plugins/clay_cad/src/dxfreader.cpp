@@ -298,6 +298,7 @@ struct Block
     bool external = false;          // its content is in another file
     bool read = false;
     bool placing = false;           // it is being placed right now
+    int kept = -1;                  // in Drawing::blocks
     Content content;
     // What a part of this block lacks: one list for all of its places
     QMap<QString, int> missed;
@@ -356,6 +357,7 @@ private:
     void placeContent(const Content &content, const Block *block, const Place &at, int depth);
     void placeInsert(const Insert &insert, const Place &at, int depth);
     void keepShapes(Block &block, bool mirrored);
+    void keepBlocks();
     void finish();
     bool goOn(double done);
     bool keeps(qint64 triangles, qint64 points);
@@ -396,7 +398,9 @@ private:
     bool inBlock_ = false;
     QHash<QString, int> layerIndex_;
     QHash<QString, Block> blocks_;              // by name in small letters
-    QHash<QString, QString> originals_;         // "*u12" -> the block it is a copy of
+    // The name a block goes by where it is not its own: "*u12" -> the block it
+    // is a copy of, and what Clayground wrote as "Wall (2)" -> "Wall"
+    QHash<QString, QString> originals_;
     QHash<quint64, std::pair<size_t, size_t>> bodyData_;    // by handle
 
     QElapsedTimer clock_;
@@ -641,7 +645,9 @@ void Reader::readHeader(size_t b, size_t e)
 }
 
 // A block whose size was changed where it is placed becomes a copy with a
-// name like *U12. Its record says which block it is a copy of.
+// name like *U12. Its record says which block it is a copy of. A record of a
+// file that Clayground wrote has the name of an object that had to share it
+// with others (#857).
 void Reader::readBlockRecords(size_t b, size_t e)
 {
     QHash<quint64, QString> names;
@@ -651,7 +657,8 @@ void Reader::readBlockRecords(size_t b, size_t e)
             continue;
         QString name;
         quint64 handle = 0, original = 0;
-        bool tag = false;
+        bool tag = false, ours = false;
+        QString given;
         size_t j = i + 1;
         for (; j < e && pairs_[j].code != 0; ++j) {
             const Pair &p = pairs_[j];
@@ -659,14 +666,19 @@ void Reader::readBlockRecords(size_t b, size_t e)
                 name = toText(p.value);
             else if (p.code == 5)
                 handle = p.value.toULongLong(nullptr, 16);
-            else if (p.code == 1001)
+            else if (p.code == 1001) {
                 tag = p.value == "AcDbBlockRepBTag";
+                ours = p.value == kNameTag;
+            } else if (p.code == 1000 && ours)
+                given = toText(p.value);
             else if (p.code == 1005 && tag)
                 original = p.value.toULongLong(nullptr, 16);
         }
         names.insert(handle, name);
         if (original && name.startsWith(QLatin1Char('*')))
             copies.push_back({name.toLower(), original});
+        else if (!given.isEmpty())
+            originals_.insert(name.toLower(), given);
         i = j - 1;
     }
     for (const auto &[copy, original] : copies)
@@ -1827,6 +1839,61 @@ void Reader::placeInsert(const Insert &insert, const Place &at, int depth)
         block->placing = false;
 }
 
+// What was placed, as the blocks it is made of
+void Reader::keepBlocks()
+{
+    std::vector<Block *> used;
+    for (Block &block : blocks_) {
+        if (block.meshes < 0 && block.mirroredMeshes < 0)
+            continue;
+        used.push_back(&block);
+    }
+    // In the order of the file, not in that of the hash
+    std::sort(used.begin(), used.end(),
+              [](const Block *a, const Block *b) { return a->begin < b->begin; });
+    for (size_t i = 0; i < used.size(); ++i)
+        used[i]->kept = int(i);
+    d_.blocks.resize(used.size());
+    auto keep = [this](const Content &content, const Vec3 &zero, std::vector<KeptInsert> &into) {
+        for (const Insert &insert : content.inserts) {
+            if (!insert.block || insert.block->kept < 0)
+                continue;
+            KeptInsert k;
+            k.block = insert.block->kept;
+            d_.blocks[size_t(k.block)].name = insert.shown;
+            k.layer = insert.shape.layer;
+            k.color = insert.shape.color;
+            k.colorFromLayer = insert.shape.colorFromLayer;
+            k.colorFromBlock = insert.shape.colorFromBlock;
+            k.attributes = insert.attributes;
+            for (int row = 0; row < insert.rows; ++row)
+                for (int column = 0; column < insert.columns; ++column) {
+                    const Vec3 off = sub(add(mul(insert.column, column), mul(insert.row, row)), zero);
+                    k.place = insert.place;
+                    k.place.m[0][3] += off.x;
+                    k.place.m[1][3] += off.y;
+                    k.place.m[2][3] += off.z;
+                    into.push_back(k);
+                }
+        }
+    };
+    for (size_t i = 0; i < used.size(); ++i) {
+        const Block &block = *used[i];
+        KeptBlock &kept = d_.blocks[i];
+        kept.mirrored = block.meshes < 0;
+        kept.middle = sub(block.middle, block.base);
+        const int mesh = kept.mirrored ? block.mirroredMeshes : block.meshes;
+        const int polyline = kept.mirrored ? block.mirroredPolylines : block.polylines;
+        for (size_t k = 0; k < block.content.meshes.size(); ++k)
+            if (!block.content.meshes[k].indices.empty())
+                kept.meshes.push_back(mesh + int(k));
+        for (size_t k = 0; k < block.content.polylines.size(); ++k)
+            kept.polylines.push_back(polyline + int(k));
+        keep(block.content, block.base, kept.inserts);
+    }
+    keep(model_, d_.origin, d_.inserts);
+}
+
 void Reader::placeAll()
 {
     // Model space first, so the shapes of a file without blocks are those
@@ -1904,6 +1971,7 @@ void Reader::finish()
         part.place.m[1][3] -= d_.origin.y;
         part.place.m[2][3] -= d_.origin.z;
     }
+    keepBlocks();
 
     auto note = [&](int count, const char *what) {
         if (count > 0)
