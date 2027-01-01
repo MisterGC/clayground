@@ -1,6 +1,7 @@
 // (c) Clayground Contributors - MIT License, see "LICENSE" file
 
 #include "claydwgconverter.h"
+#include "clayconvertercommand.h"
 
 #include <QCoreApplication>
 #include <QCryptographicHash>
@@ -9,7 +10,6 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QProcess>
-#include <QStandardPaths>
 #include <QTimer>
 
 namespace {
@@ -48,23 +48,6 @@ QString ClayDwgConverter::outputFile(const QString& outputDir, const QString& dw
         fi.absoluteFilePath().toUtf8(), QCryptographicHash::Sha1).toHex().left(8);
     return QDir(outputDir).filePath(
         QStringLiteral("%1-%2.dxf").arg(fi.completeBaseName(), QString::fromLatin1(hash)));
-}
-
-QString ClayDwgConverter::findOnPath(const QString& program)
-{
-    // Only the absolute entries of PATH. A relative one - ".", an empty
-    // entry, "bin" - is resolved against the loader's working directory,
-    // which is often the sandbox's folder, and would run a program the
-    // sandbox brings under the name the setting gives.
-    QStringList dirs;
-    const QStringList entries = qEnvironmentVariable("PATH").split(QDir::listSeparator());
-    for (auto const& e : entries) {
-        if (!e.isEmpty() && QDir::isAbsolutePath(e))
-            dirs << e;
-    }
-    if (dirs.isEmpty())
-        return {};
-    return QStandardPaths::findExecutable(program, dirs);
 }
 
 QVariantMap ClayDwgConverter::convert(const QString& dwgPath)
@@ -173,24 +156,6 @@ bool ClayDwgConverter::prepare(const QString& dwgPath, Run* run, QVariantMap* re
     if (outputDir_.isEmpty())
         return refused(QStringLiteral("no sandbox to convert it for"));
 
-    QStringList parts = QProcess::splitCommand(command_);
-    if (parts.isEmpty())
-        return refused(QStringLiteral("%1 names no program: \"%2\"")
-                          .arg(QLatin1String(SETTING), command_));
-    // {in} and {out} stand for a whole argument, never for a piece of one:
-    // inside a longer argument - a shell's -c string, say - the file name the
-    // sandbox chose would become part of a command.
-    for (auto const& a : parts.mid(1)) {
-        for (auto const& mark : {QStringLiteral("{in}"), QStringLiteral("{out}")}) {
-            if (a.contains(mark) && a != mark) {
-                return refused(QStringLiteral(
-                    "%1: %2 is replaced only as an argument of its own, not "
-                    "inside \"%3\"")
-                                  .arg(QLatin1String(SETTING), mark, a));
-            }
-        }
-    }
-
     const QString target = outputFile(outputDir_, dwg.absoluteFilePath());
     const QDateTime stamp = dwg.lastModified();
     {
@@ -201,55 +166,24 @@ bool ClayDwgConverter::prepare(const QString& dwgPath, Run* run, QVariantMap* re
         }
     }
 
-    QString program = parts.takeFirst();
-    const QString shown = QFileInfo(program).fileName();
-    if (!QFileInfo(program).isAbsolute()) {
-        // A name alone, looked up on the PATH; a relative path such as
-        // ./dwg2dxf would be resolved against the working directory
-        if (program.contains(QLatin1Char('/')) || program.contains(QLatin1Char('\\'))) {
-            return refused(QStringLiteral(
-                "the converter %1 names, \"%2\", is a relative path: give a "
-                "program on the PATH or its full path")
-                              .arg(QLatin1String(SETTING), program));
-        }
-        const QString found = findOnPath(program);
-        if (found.isEmpty()) {
-            return refused(QStringLiteral(
-                "the converter %1 names, \"%2\", is not on the PATH: install it "
-                "or give its full path in %1")
-                              .arg(QLatin1String(SETTING), program));
-        }
-        program = found;
-    } else if (!QFileInfo(program).isExecutable()) {
-        return refused(QStringLiteral(
-            "the converter %1 names, \"%2\", is not a program that can be run")
-                          .arg(QLatin1String(SETTING), program));
-    }
-
-    if (!QDir().mkpath(outputDir_))
-        return refused(QStringLiteral("cannot create %1").arg(outputDir_));
-
     // Written beside the target first and moved over it once complete: a
     // converter that stops halfway leaves the last good file in place. Named
     // after the process too - two loaders on one sandbox (--instance) may
     // convert the same file at once.
     const QString partial = target.left(target.size() - 4)
         + QStringLiteral(".%1.part.dxf").arg(QCoreApplication::applicationPid());
+    ClayConverterCommand command;
+    const QString why = command.read(SETTING, command_, dwg.absoluteFilePath(), partial,
+                                     {QStringLiteral("-o"), QStringLiteral("{out}"),
+                                      QStringLiteral("{in}")});
+    if (!why.isEmpty())
+        return refused(why);
+    if (!QDir().mkpath(outputDir_))
+        return refused(QStringLiteral("cannot create %1").arg(outputDir_));
     QFile::remove(partial);
 
-    bool named = false;
-    for (auto& a : parts) {
-        if (a == QLatin1String("{in}")) {
-            named = true;
-            a = dwg.absoluteFilePath();
-        } else if (a == QLatin1String("{out}")) {
-            a = partial;
-        }
-    }
-    if (!named)
-        parts << QStringLiteral("-o") << partial << dwg.absoluteFilePath();
-
-    *run = {dwgPath, dwg.absoluteFilePath(), target, partial, program, shown, parts, stamp};
+    *run = {dwgPath, dwg.absoluteFilePath(), target, partial,
+            command.program, command.shown, command.arguments, stamp};
     return true;
 }
 

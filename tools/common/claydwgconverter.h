@@ -44,12 +44,8 @@ public:
     // How long a conversion may take before it is stopped.
     static constexpr int TIMEOUT_MS = 120000;
 
-    // `command` is the setting's value: a program, optionally with
-    // arguments, split like a shell command line. An argument that is {in}
-    // or {out} and nothing else stands for the input and the output; either
-    // inside a longer argument is refused. Without {in}, dwg2dxf's
-    // "-o {out} {in}" is appended. A program given by name is looked up in
-    // the absolute entries of PATH only.
+    // `command` is the setting's value, as clayconvertercommand.h reads it.
+    // Without {in}, dwg2dxf's "-o {out} {in}" is appended.
     explicit ClayDwgConverter(const QString& command, QObject* parent = nullptr);
 
     QString command() const { return command_; }
@@ -72,9 +68,6 @@ public:
     // earliest from the event loop. A .dwg that is being converted already is
     // not converted twice (#855).
     Q_INVOKABLE void convertLater(const QString& dwgPath);
-
-    // `program` in the absolute entries of PATH, empty when none has it.
-    static QString findOnPath(const QString& program);
 
     // How often the program was started - for the tests.
     int runs() const { return runs_; }
