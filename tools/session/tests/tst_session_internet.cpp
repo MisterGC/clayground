@@ -270,6 +270,9 @@ void TestSessionInternet::aSessionComesAbout()
         QVERIFY(!m_server->heard().contains(theirs));
     // The STUN server as well, beside the two who came
     QVERIFY(m_server->asked() > 2);
+    // And the server passed on every address (#869): here the two find each
+    // other also without, in two networks they do not
+    QCOMPARE(m_server->strays(), 0);
     // Both have had three answers to a ping by then
     QTest::qWait(8000);
 }

@@ -119,6 +119,13 @@ else()
         COMMAND ${CMAKE_COMMAND}
             -DPATCH=${CMAKE_CURRENT_SOURCE_DIR}/patches/libdatachannel-certificate-reason.patch
             -P ${CMAKE_CURRENT_SOURCE_DIR}/patches/apply_patch.cmake
+        # With Mbed TLS, as on Android, a signaling server that said nothing
+        # for 10 s was never heard again, and the next message to it froze the
+        # app (#869). Fixed in libdatachannel 0.24.3 and 0.25.0, taken over
+        # from there.
+        COMMAND ${CMAKE_COMMAND}
+            -DPATCH=${CMAKE_CURRENT_SOURCE_DIR}/patches/libdatachannel-mbedtls-idle.patch
+            -P ${CMAKE_CURRENT_SOURCE_DIR}/patches/apply_patch.cmake
         # Somebody behind a mobile network did not get through a relay server
         # that only the other one has (#797). Fixed in libjuice 1.6.0, taken
         # over from there.
@@ -136,6 +143,7 @@ else()
                         ${CMAKE_CURRENT_SOURCE_DIR}/patches/libdatachannel-cmake-minimum.patch
                         ${CMAKE_CURRENT_SOURCE_DIR}/patches/libdatachannel-windows-verify.patch
                         ${CMAKE_CURRENT_SOURCE_DIR}/patches/libdatachannel-certificate-reason.patch
+                        ${CMAKE_CURRENT_SOURCE_DIR}/patches/libdatachannel-mbedtls-idle.patch
                         ${CMAKE_CURRENT_SOURCE_DIR}/patches/libjuice-relayed-reflexive.patch
                         ${CMAKE_CURRENT_SOURCE_DIR}/patches/libjuice-early-reflexive.patch
                         ${CMAKE_CURRENT_SOURCE_DIR}/patches/apply_patch.cmake
@@ -157,6 +165,7 @@ else()
         signaling_local.h
         cacertificates.h
         lanaddress.h
+        librarylog.h
         trysend.h
         lanrooms.cpp
         lanrooms.h
