@@ -114,6 +114,11 @@ else()
         COMMAND ${CMAKE_COMMAND}
             -DPATCH=${CMAKE_CURRENT_SOURCE_DIR}/patches/libdatachannel-windows-verify.patch
             -P ${CMAKE_CURRENT_SOURCE_DIR}/patches/apply_patch.cmake
+        # A server certificate that was refused read "TLS connection failed", as
+        # any other failure; now the error says why (#860)
+        COMMAND ${CMAKE_COMMAND}
+            -DPATCH=${CMAKE_CURRENT_SOURCE_DIR}/patches/libdatachannel-certificate-reason.patch
+            -P ${CMAKE_CURRENT_SOURCE_DIR}/patches/apply_patch.cmake
         # Somebody behind a mobile network did not get through a relay server
         # that only the other one has (#797). Fixed in libjuice 1.6.0, taken
         # over from there.
@@ -130,6 +135,7 @@ else()
                         ${CMAKE_CURRENT_SOURCE_DIR}/patches/libdatachannel-pollservice-wsaenotsock.patch
                         ${CMAKE_CURRENT_SOURCE_DIR}/patches/libdatachannel-cmake-minimum.patch
                         ${CMAKE_CURRENT_SOURCE_DIR}/patches/libdatachannel-windows-verify.patch
+                        ${CMAKE_CURRENT_SOURCE_DIR}/patches/libdatachannel-certificate-reason.patch
                         ${CMAKE_CURRENT_SOURCE_DIR}/patches/libjuice-relayed-reflexive.patch
                         ${CMAKE_CURRENT_SOURCE_DIR}/patches/libjuice-early-reflexive.patch
                         ${CMAKE_CURRENT_SOURCE_DIR}/patches/apply_patch.cmake

@@ -214,6 +214,11 @@ export CLAY_SESSION_MEETING=wss://meet.example.org/peerjs
 export CLAY_SESSION_STUN=stun:meet.example.org:3478
 ```
 
+A `wss` server needs a certificate that each of your devices trusts. When a device refuses it, you
+only read that the meeting server does not answer. Why it was refused is in the terminal the Dojo was
+started in. The `verifySignalingCertificate` named there is for apps of your own: a session has no
+such switch.
+
 `CLAY_SESSION_STUN` is the server that tells a device its address, and `none` asks nobody: that
 works only when one of you can be reached without. The headset's app is given both when you start it
 from the computer, each time:
@@ -601,7 +606,7 @@ comes back in without another question. When you start it anew there is a new co
 | *has another code* | A session is there, and a digit is wrong |
 | *Both have to be the same version* | Update one of the two. For a Quest, install *Clayground Live Preview* again. When it says *older* or *newer* with the same number on both sides, build the two from the same state of the code. For a packaged Dojo that is [one command](#an-app-for-somebody-elses-dojo) |
 | *could not prove the code* | Something answered in place of the session. Nothing was taken from it. Try another Wi-Fi |
-| *The meeting server does not answer* | Over the internet: your device is not online, or the public meeting server is down. It goes on trying. Those who are in a session already stay in it |
+| *The meeting server does not answer* | Over the internet: your device is not online, or the public meeting server is down. With [a server of your own](#a-meeting-server-of-your-own) its certificate may have been refused; then the terminal says why. It goes on trying. Those who are in a session already stay in it |
 | *no session with these first six digits* | One of the first six digits is wrong, or the other one's Dojo is not running with `--internet` |
 | *another session has the same first six digits* | It happens by chance once in a million. Your Dojo goes on trying; if it stays so, start it again for another code |
 | *check the last twelve digits* | One of them is wrong. When you are sure of them, somebody has answered in place of the session. Nothing was taken from them, and nothing said to them |
