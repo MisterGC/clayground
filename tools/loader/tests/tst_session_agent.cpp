@@ -552,7 +552,9 @@ void TestSessionAgent::askFromHeadset(int asks)
     QTest::qWait(400);
     m_headset->tell("_askPressed(false)");
     TRY(m_agent->heardOf("ask").size() == asks);
-    QVERIFY(!(*m_headset)["recording"].toBool());
+    // The question can be here before the headset's next line, which says that its
+    // microphone is closed (#854)
+    TRY(!(*m_headset)["recording"].toBool());
 }
 
 void TestSessionAgent::askedInAHeadsetAndHeardByAll()
