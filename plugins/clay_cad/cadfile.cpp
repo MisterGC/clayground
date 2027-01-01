@@ -6,10 +6,14 @@
 #include <QCoreApplication>
 #include <QFileInfo>
 #include <QLoggingCategory>
+#include <QMutex>
+#include <QThreadPool>
 #include <QQmlContext>
 #include <QQmlEngine>
 #include <QQmlFile>
 
+#include <algorithm>
+#include <cmath>
 #include <cstring>
 
 Q_LOGGING_CATEGORY(lcCad, "clay.cad")
@@ -33,7 +37,127 @@ QString colorName(Rgb c)
     return QStringLiteral("#%1").arg(c & 0xffffff, 6, 16, QLatin1Char('0'));
 }
 
+// The points of a shape where it stands
+void placePoints(float *out, const std::vector<float> &points, const Drawing &d, const Placed &p)
+{
+    if (p.part < 0 || d.parts[size_t(p.part)].entityType != QLatin1String("INSERT")) {
+        std::memcpy(out, points.data(), points.size() * sizeof(float));
+        return;
+    }
+    const Affine &at = d.place(p);
+    for (size_t i = 0; i + 2 < points.size(); i += 3) {
+        const Vec3 q = at.map({points[i], points[i + 1], points[i + 2]});
+        out[i] = float(q.x);
+        out[i + 1] = float(q.y);
+        out[i + 2] = float(q.z);
+    }
+}
+
+// A file up to this size is read at once, and no longer than this: a small
+// one can hold blocks within blocks that multiply to a large model. Past
+// either it is read in the background.
+constexpr qint64 kAtOnceBytes = 1 << 20;
+constexpr double kAtOnceSeconds = 1.0;
+
+// The line work of a layer, or of all with -1, as lines() hands it over
+QVariantMap packedLines(const Drawing &d, int only)
+{
+    QByteArray positions, starts, colors;
+    quint32 count = 0, points = 0;
+    qsizetype floats = 0;
+    auto wanted = [only](const Placed &p) {
+        return p.polyline >= 0 && (only < 0 || p.layer == only);
+    };
+    for (const Placed &p : d.placed)
+        if (wanted(p)) {
+            floats += qsizetype(d.polylines[size_t(p.polyline)].points.size());
+            ++count;
+        }
+    positions.resize(floats * qsizetype(sizeof(float)));
+    starts.resize(qsizetype(count + 1) * qsizetype(sizeof(quint32)));
+    colors.resize(qsizetype(count) * 4);
+    auto *pos = reinterpret_cast<float *>(positions.data());
+    auto *st = reinterpret_cast<quint32 *>(starts.data());
+    quint32 line = 0;
+    for (const Placed &p : d.placed) {
+        if (!wanted(p))
+            continue;
+        const Polyline &shape = d.polylines[size_t(p.polyline)];
+        st[line] = points;
+        placePoints(pos + qsizetype(points) * 3, shape.points, d, p);
+        points += quint32(shape.pointCount());
+        putColor(colors, qsizetype(line) * 4, p.color);
+        ++line;
+    }
+    st[count] = points;
+    return {{QStringLiteral("positions"), positions},
+            {QStringLiteral("starts"), starts},
+            {QStringLiteral("colors"), colors},
+            {QStringLiteral("count"), count}};
+}
+
+// The meshes of a layer, or of all with -1, as triangles() hands them over
+QVariantMap packedTriangles(const Drawing &d, int only)
+{
+    QByteArray positions, indices, colors;
+    qsizetype vertices = 0, idx = 0;
+    auto wanted = [only](const Placed &p) {
+        return p.mesh >= 0 && (only < 0 || p.layer == only);
+    };
+    for (const Placed &p : d.placed)
+        if (wanted(p)) {
+            vertices += d.meshes[size_t(p.mesh)].vertexCount();
+            idx += qsizetype(d.meshes[size_t(p.mesh)].indices.size());
+        }
+    positions.resize(vertices * 3 * qsizetype(sizeof(float)));
+    indices.resize(idx * qsizetype(sizeof(quint32)));
+    colors.resize(vertices * 4);
+    auto *pos = reinterpret_cast<float *>(positions.data());
+    auto *ind = reinterpret_cast<quint32 *>(indices.data());
+    quint32 base = 0;
+    qsizetype at = 0;
+    for (const Placed &p : d.placed) {
+        if (!wanted(p))
+            continue;
+        const Mesh &m = d.meshes[size_t(p.mesh)];
+        placePoints(pos + qsizetype(base) * 3, m.positions, d, p);
+        for (quint32 i : m.indices)
+            ind[at++] = base + i;
+        for (int v = 0; v < m.vertexCount(); ++v)
+            putColor(colors, (qsizetype(base) + v) * 4, p.color);
+        base += quint32(m.vertexCount());
+    }
+    return {{QStringLiteral("positions"), positions},
+            {QStringLiteral("indices"), indices},
+            {QStringLiteral("colors"), colors},
+            {QStringLiteral("count"), quint32(idx / 3)}};
+}
+
 } // namespace
+
+// What a reader on another thread shares with the CadFile that waits for it.
+// Either may be gone before the other: receiver is null once the CadFile has
+// left, and the reader keeps the rest alive.
+struct CadFile::Job
+{
+    QMutex mutex;
+    CadFile *receiver = nullptr;
+    std::atomic<bool> cancelled = false;
+
+    // Runs on the thread of the CadFile, if it still waits for this job
+    template<typename Call>
+    void tell(const std::shared_ptr<Job> &self, Call call)
+    {
+        QMutexLocker lock(&mutex);
+        if (!receiver)
+            return;
+        CadFile *file = receiver;
+        QMetaObject::invokeMethod(file, [file, self, call = std::move(call)]() mutable {
+            if (file->job_ == self)
+                call(file);
+        }, Qt::QueuedConnection);
+    }
+};
 
 /*!
     \qmltype CadFile
@@ -58,13 +182,40 @@ QString colorName(Rgb c)
     }
     \endqml
 
-    Read: meshes (\c MESH, \c 3DFACE, polyface and polygon meshes) as
+    Read: meshes (\c MESH, \c 3DFACE, polyface and polygon meshes) and the
+    flat, round, conical, ring-shaped and spherical faces of solid bodies
+    (\c 3DSOLID and its relatives, in a DXF of version 2013 or later) as
     triangles, and line work (\c LINE, \c LWPOLYLINE and \c POLYLINE with
-    their arc segments, \c ARC, \c CIRCLE) broken into straight pieces to
-    \l tolerance. Every shape carries its layer and its colour, also when the
-    colour comes from the layer. Entity types not read are counted in
-    \l unknownEntities, never dropped silently; texts, blocks, dimensions,
-    hatches, splines and ellipses are among them.
+    their arc segments, \c ARC, \c CIRCLE) broken into straight pieces. Round
+    shapes are as fine as \l tolerance says. Blocks (\c INSERT) show wherever
+    they are placed, inside each other, turned, scaled, mirrored and in rows.
+    Every shape carries its layer and its colour, also when it takes them from
+    its layer or its block's place. What is not read is counted in
+    \l unknownEntities and \l warnings, never dropped silently: texts,
+    dimensions, hatches, splines, ellipses and freeform faces are among it.
+
+    \section2 Parts
+
+    A placed block, a solid body and a mesh that stand by themselves are
+    parts. \l part() and \l parts() tell a part's name, layer, attributes and
+    place, and whether all of it was read:
+
+    \qml
+    CadFile {
+        source: "pump-station.dxf"
+        onStatusChanged: if (status === CadFile.Ready)
+            for (const p of parts("Valve"))
+                console.log(p.attributes.TAG, "on", p.layer, "at", p.position)
+    }
+    \endqml
+
+    \section2 Large files
+
+    A small file is read at once. A larger one is read in the background:
+    \l status is \c CadFile.Loading meanwhile, \l progress says how far it
+    is, and the scene goes on. A file that asks for more than a computer can
+    hold - over a gigabyte, 20 million triangles, 20 million corners and points
+    of lines or a million parts - ends with an \l errorString that says so.
 
     Positions are in file units, in the file's own axes, relative to
     \l origin, the centre of the extents: a file in survey coordinates keeps
@@ -77,6 +228,11 @@ QString colorName(Rgb c)
 CadFile::CadFile(QObject *parent)
     : QObject(parent)
 {
+}
+
+CadFile::~CadFile()
+{
+    leaveJob();
 }
 
 /*!
@@ -111,8 +267,10 @@ void CadFile::setSource(const QUrl &source)
     \brief The largest distance between a curve and its straight pieces, in
     file units.
 
-    0, the default, takes 1 % of each curve's radius: a circle becomes 23
-    pieces whatever its size. Changing it reads the file again.
+    It holds for the round faces of solid bodies as well. 0, the default,
+    takes 1 % of each radius: a circle becomes 23 pieces whatever its size,
+    which makes a pipe about 1 % thinner than it is. Changing it reads the
+    file again.
 */
 void CadFile::setTolerance(double tolerance)
 {
@@ -131,9 +289,20 @@ void CadFile::setTolerance(double tolerance)
     \value CadFile.Null No source is set.
     \value CadFile.Ready The file was read; the other properties describe it.
     \value CadFile.Error The file could not be read; \l errorString says why.
+    \value CadFile.Loading The file is being read in the background; the other
+           properties describe an empty file until it is done.
 
-    Reading takes place on the calling thread: status is Ready or Error as
-    soon as the source is set on a complete component.
+    A file of up to a megabyte is read at once: status is Ready or Error as
+    soon as the source is set on a complete component. A larger one, and a
+    small one that turns out to hold a large model, is Loading first.
+*/
+
+/*!
+    \qmlproperty real CadFile::progress
+    \brief How much of the file has been read, from 0 to 1.
+
+    It rises while \l status is \c CadFile.Loading. A DWG file stays at 0
+    while the converter runs.
 */
 
 /*!
@@ -194,16 +363,19 @@ QVector3D CadFile::size() const
 
     Each is an object with \c name, \c color (a colour string),
     \c on (false when the file switches the layer off or freezes it),
-    \c triangles and \c polylines (how many of each were read on it). A
-    layer the table does not list but a shape names is added, in white.
+    \c triangles and \c polylines (how many of each are drawn on it). A
+    layer the table does not list but a shape names is added, in white. A
+    shape on layer 0 of a block is on the layer the block is placed on.
 */
 QVariantList CadFile::layers() const
 {
     std::vector<int> tris(drawing_.layers.size(), 0), polys(drawing_.layers.size(), 0);
-    for (const Mesh &m : drawing_.meshes)
-        tris[size_t(m.layer)] += m.triangleCount();
-    for (const Polyline &p : drawing_.polylines)
-        polys[size_t(p.layer)] += 1;
+    for (const Placed &p : drawing_.placed) {
+        if (p.mesh >= 0)
+            tris[size_t(p.layer)] += drawing_.meshes[size_t(p.mesh)].triangleCount();
+        else
+            polys[size_t(p.layer)] += 1;
+    }
     QVariantList out;
     for (size_t i = 0; i < drawing_.layers.size(); ++i) {
         const Layer &l = drawing_.layers[i];
@@ -218,12 +390,13 @@ QVariantList CadFile::layers() const
 
 /*!
     \qmlproperty int CadFile::meshCount
-    \brief How many mesh entities were read.
+    \brief How many meshes there are to draw: mesh entities and solid
+    bodies. One in a block counts wherever the block is placed.
 */
 
 /*!
     \qmlproperty int CadFile::triangleCount
-    \brief How many triangles the meshes were read into.
+    \brief How many triangles there are to draw.
 */
 
 /*!
@@ -238,9 +411,127 @@ QVariantList CadFile::layers() const
 */
 
 /*!
+    \qmlproperty int CadFile::partCount
+    \brief How many parts the file has: blocks where they are placed, and
+    solid bodies and meshes that stand by themselves.
+    \sa part()
+*/
+
+/*!
+    \qmlproperty int CadFile::incompletePartCount
+    \brief How many parts are not shown in full, because something of them is
+    not read.
+    \sa part()
+*/
+int CadFile::incompletePartCount() const
+{
+    return int(std::count_if(drawing_.parts.begin(), drawing_.parts.end(),
+                             [](const Part &p) { return !p.complete(); }));
+}
+
+/*!
+    \qmlmethod object CadFile::part(int index)
+    \brief The part with the number \a index, from 0 to \l partCount - 1.
+
+    Returns an object with
+    \list
+    \li \c index - its number
+    \li \c name - the name of the block, or the entity type of a solid body
+        or a mesh that stands by itself, such as \c "3DSOLID"
+    \li \c type - the entity type, \c "INSERT" for a block
+    \li \c handle - the entity's number in the file, hexadecimal; the copies
+        in a row share one
+    \li \c layer and \c color - what it is placed on and with
+    \li \c parent - the number of the part it lies in, or -1
+    \li \c attributes - what the block was filled in with, by tag, such as
+        \c {{"TAG": "P-101"}}
+    \li \c position - where the block's own zero point stands, and for
+        anything else its middle
+    \li \c center and \c size - the box around it, its own parts included
+    \li \c complete - whether all of it was read
+    \li \c missing - what was not, by kind, such as
+        \c {{"freeform faces": 2}}
+    \endlist
+
+    Positions are relative to \l origin, like those of lines() and
+    triangles(). The object is empty when there is no such part.
+*/
+QVariantMap CadFile::part(int index) const
+{
+    Shared shared;
+    return describe(index, &shared);
+}
+
+QVariantMap CadFile::describe(int index, Shared *shared) const
+{
+    if (index < 0 || index >= partCount())
+        return {};
+    const Part &p = drawing_.parts[size_t(index)];
+    auto relative = [this](const Vec3 &v) {
+        const Vec3 &o = drawing_.origin;
+        return vec({v.x - o.x, v.y - o.y, v.z - o.z});
+    };
+    QVariantMap attributes, missing;
+    if (!p.attributes.isEmpty()) {
+        QVariantMap &list = (*shared)[p.attributes.constData()];
+        if (list.isEmpty())
+            for (const auto &[tag, value] : p.attributes)
+                list.insert(tag, value);
+        attributes = list;
+    }
+    if (!p.missing.isEmpty()) {
+        QVariantMap &list = (*shared)[&p.missing.cbegin().key()];
+        if (list.isEmpty())
+            for (auto it = p.missing.cbegin(); it != p.missing.cend(); ++it)
+                list.insert(it.key(), it.value());
+        missing = list;
+    }
+    const Vec3 &a = p.extentsMin, &b = p.extentsMax;
+    const Vec3 middle = p.hasExtents ? Vec3{a.x / 2 + b.x / 2, a.y / 2 + b.y / 2,
+                                            a.z / 2 + b.z / 2} : p.position;
+    return {{QStringLiteral("index"), index},
+            {QStringLiteral("name"), p.name},
+            {QStringLiteral("type"), p.entityType},
+            {QStringLiteral("handle"), p.handle},
+            {QStringLiteral("layer"), drawing_.layers[size_t(p.layer)].name},
+            {QStringLiteral("color"), colorName(p.color)},
+            {QStringLiteral("parent"), p.parent},
+            {QStringLiteral("attributes"), attributes},
+            {QStringLiteral("position"), relative(p.position)},
+            {QStringLiteral("center"), relative(middle)},
+            {QStringLiteral("size"), vec({b.x - a.x, b.y - a.y, b.z - a.z})},
+            {QStringLiteral("complete"), p.complete()},
+            {QStringLiteral("missing"), missing}};
+}
+
+/*!
+    \qmlmethod list CadFile::parts(string name)
+    \brief The parts called \a name, or every part when \a name is empty, as
+    \l part() returns them.
+
+    Small and capital letters are the same, as they are in a CAD program. A
+    large file has tens of thousands of parts: ask for a name, or go through
+    them with part().
+*/
+QVariantList CadFile::parts(const QString &name) const
+{
+    QVariantList out;
+    Shared shared;
+    for (int i = 0; i < partCount(); ++i)
+        if (name.isEmpty()
+            || drawing_.parts[size_t(i)].name.compare(name, Qt::CaseInsensitive) == 0)
+            out << describe(i, &shared);
+    return out;
+}
+
+/*!
     \qmlproperty var CadFile::unknownEntities
     \brief The entity types the reader does not read, each with how many the
-    file holds, such as \c {{"TEXT": 12, "INSERT": 3}}.
+    file holds, such as \c {{"TEXT": 12, "HATCH": 3}}.
+
+    What a block holds counts once, and only when the block is placed. An
+    \c INSERT counts when the file does not hold its block, and a solid body
+    when nothing of it could be read.
 */
 QVariantMap CadFile::unknownEntities() const
 {
@@ -272,41 +563,152 @@ void CadFile::componentComplete()
     load();
 }
 
-void CadFile::load()
+void CadFile::leaveJob()
+{
+    if (!job_)
+        return;
+    job_->cancelled = true;
+    QMutexLocker lock(&job_->mutex);
+    job_->receiver = nullptr;
+    lock.unlock();
+    job_.reset();
+}
+
+void CadFile::setStatus(Status status)
 {
     const Status before = status_;
+    status_ = status;
+    if (status_ != before || status_ == Error)
+        emit statusChanged();
+}
+
+void CadFile::setProgress(double progress)
+{
+    if (progress == progress_)
+        return;
+    progress_ = progress;
+    emit progressChanged();
+}
+
+void CadFile::load()
+{
+    leaveJob();
+    dwgPath_.clear();
     drawing_ = Drawing();
+    triangleBuffers_.clear();
+    lineBuffers_.clear();
     error_.clear();
+    setProgress(0);
 
     if (source_.isEmpty()) {
-        status_ = Null;
+        setStatus(Null);
+        emit drawingChanged();
+        return;
+    }
+    QUrl url = source_;
+    if (const QQmlContext *ctx = qmlContext(this))
+        url = ctx->resolvedUrl(source_);
+    fileName_ = QFileInfo(url.path()).fileName();
+    const QString path = QQmlFile::urlToLocalFileOrQrc(url);
+    if (path.isEmpty()) {
+        ReadResult r;
+        r.error = QStringLiteral("only local files and resources are read: %1").arg(url.toString());
+        finish(std::move(r));
+    } else if (path.endsWith(QLatin1String(".dwg"), Qt::CaseInsensitive)) {
+        loadDwg(path);
     } else {
-        QUrl url = source_;
-        if (const QQmlContext *ctx = qmlContext(this))
-            url = ctx->resolvedUrl(source_);
-        const QString path = QQmlFile::urlToLocalFileOrQrc(url);
-        if (path.isEmpty()) {
-            error_ = QStringLiteral("only local files and resources are read: %1")
-                         .arg(url.toString());
-        } else {
-            const QString dxf = path.endsWith(QLatin1String(".dwg"), Qt::CaseInsensitive)
-                                    ? convertedDwg(path, &error_)
-                                    : path;
-            if (!dxf.isEmpty()) {
-                ReadOptions options;
-                options.tolerance = tolerance_;
-                ReadResult r = readDxfFile(dxf, options);
-                if (r.ok)
-                    drawing_ = std::move(r.drawing);
-                else
-                    error_ = r.error;
+        loadDxf(path);
+    }
+}
+
+void CadFile::loadDxf(const QString &path)
+{
+    ReadOptions options;
+    options.tolerance = tolerance_;
+#if QT_CONFIG(thread)
+    if (QFileInfo(path).size() > kAtOnceBytes) {
+        loadInBackground(path);
+        return;
+    }
+    options.maxSeconds = kAtOnceSeconds;
+#endif
+    ReadResult r = readDxfFile(path, options);
+    if (r.interrupted)
+        loadInBackground(path);
+    else
+        finish(std::move(r));
+}
+
+void CadFile::loadInBackground(const QString &path)
+{
+    auto job = std::make_shared<Job>();
+    job->receiver = this;
+    job_ = job;
+    ReadOptions options;
+    options.tolerance = tolerance_;
+    options.cancelled = &job->cancelled;
+    options.progress = [job, last = 0.0](double progress) mutable {
+        if (progress < last + 0.01)
+            return;
+        last = progress;
+        job->tell(job, [progress](CadFile *file) { file->setProgress(progress); });
+    };
+    QThreadPool::globalInstance()->start([job, path, options = std::move(options)]() mutable {
+        struct Done
+        {
+            ReadResult result;
+            Buffers triangles, lines;
+        };
+        auto done = std::make_shared<Done>();
+        done->result = readDxfFile(path, options);
+        if (done->result.ok) {
+            const Drawing &d = done->result.drawing;
+            std::vector<bool> used(d.layers.size() * 2, false);
+            for (const Placed &p : d.placed)
+                used[size_t(p.layer) * 2 + (p.mesh >= 0 ? 0 : 1)] = true;
+            for (size_t i = 0; i < d.layers.size() && !job->cancelled; ++i) {
+                if (used[i * 2])
+                    done->triangles.insert(int(i), packedTriangles(d, int(i)));
+                if (used[i * 2 + 1])
+                    done->lines.insert(int(i), packedLines(d, int(i)));
             }
         }
-        status_ = error_.isEmpty() ? Ready : Error;
-        const QString name = QFileInfo(url.path()).fileName();
-        if (status_ == Error) {
-            qCWarning(lcCad).noquote() << "CadFile:" << name << "-" << error_;
-        } else if (!drawing_.unknownEntities.isEmpty() || !drawing_.warnings.isEmpty()) {
+        job->tell(job, [done](CadFile *file) {
+            file->leaveJob();
+            file->triangleBuffers_ = std::move(done->triangles);
+            file->lineBuffers_ = std::move(done->lines);
+            file->finish(std::move(done->result));
+        });
+        // The options refer to the job and the job's end to nothing of them
+        options = {};
+    });
+    // The drawing that was there is gone, which a view has to hear of
+    setStatus(Loading);
+    emit drawingChanged();
+}
+
+void CadFile::finish(ReadResult &&result)
+{
+    const QString dwg = std::exchange(dwgPath_, QString());
+    if (result.ok)
+        drawing_ = std::move(result.drawing);
+    else
+        error_ = result.error;
+    if (!error_.isEmpty()) {
+        qCWarning(lcCad).noquote() << "CadFile:" << fileName_ << "-" << error_;
+    } else {
+        setProgress(1);
+        if (!dwg.isEmpty() && drawing_.bodiesWithoutShape > 0) {
+            // Not the file's fault and not to be seen from it: say what to
+            // do where the errors are shown
+            const QString lost = QStringLiteral(
+                "the converter wrote %1 solid bodies without their shape, so they are missing; "
+                "save the drawing as DXF 2013 or later in a CAD program instead")
+                                     .arg(drawing_.bodiesWithoutShape);
+            drawing_.warnings.prepend(lost);
+            qCWarning(lcCad).noquote() << "CadFile:" << fileName_ << "-" << lost;
+        }
+        if (!drawing_.unknownEntities.isEmpty() || !drawing_.warnings.isEmpty()) {
             QStringList notRead;
             for (auto it = drawing_.unknownEntities.cbegin();
                  it != drawing_.unknownEntities.cend(); ++it)
@@ -315,44 +717,67 @@ void CadFile::load()
             if (!notRead.isEmpty())
                 parts << QStringLiteral("not read: ") + notRead.join(QStringLiteral(", "));
             parts << drawing_.warnings;
-            qCInfo(lcCad).noquote() << "CadFile:" << name << "-" << parts.join(QStringLiteral("; "));
+            qCInfo(lcCad).noquote() << "CadFile:" << fileName_ << "-"
+                                    << parts.join(QStringLiteral("; "));
         }
     }
-
-    if (status_ != before || status_ == Error)
-        emit statusChanged();
+    setStatus(error_.isEmpty() ? Ready : Error);
     emit drawingChanged();
 }
 
-QString CadFile::convertedDwg(const QString &path, QString *error) const
+void CadFile::loadDwg(const QString &path)
 {
     // The dojo's converter (tools/common/claydwgconverter.h), found by name
     // so this plugin links nothing of the tools: the loader puts it on the
     // application object, and only there is a .dwg converted. The program it
     // runs is the user's, read from the environment when the loader starts.
+    ReadResult failed;
     QObject *converter = nullptr;
     if (QCoreApplication *app = QCoreApplication::instance())
         converter = app->property("clayDwgConverter").value<QObject *>();
     if (!converter) {
-        *error = QStringLiteral("a DWG file is converted to DXF only in the dojo, "
-                                "by the converter program named in CLAY_DWG_CONVERTER; "
-                                "here, give a DXF file");
-        return {};
+        failed.error = QStringLiteral("a DWG file is converted to DXF only in the dojo, "
+                                      "by the converter program named in CLAY_DWG_CONVERTER; "
+                                      "here, give a DXF file");
+        finish(std::move(failed));
+        return;
     }
     if (path.startsWith(QLatin1Char(':'))) {
-        *error = QStringLiteral("a DWG file is converted only from a local file, "
-                                "not from a resource");
-        return {};
+        failed.error = QStringLiteral("a DWG file is converted only from a local file, "
+                                      "not from a resource");
+        finish(std::move(failed));
+        return;
+    }
+    dwgPath_ = path;
+    // A large one is waited for while the scene goes on
+    if (QFileInfo(path).size() > kAtOnceBytes) {
+        connect(converter, SIGNAL(finished(QString, QVariantMap)), this,
+                SLOT(dwgConverted(QString, QVariantMap)), Qt::UniqueConnection);
+        setStatus(Loading);
+        emit drawingChanged();
+        if (QMetaObject::invokeMethod(converter, "convertLater", Qt::DirectConnection,
+                                      Q_ARG(QString, path)))
+            return;
     }
     QVariantMap result;
     if (!QMetaObject::invokeMethod(converter, "convert", Qt::DirectConnection,
-                                   Q_RETURN_ARG(QVariantMap, result),
-                                   Q_ARG(QString, path))) {
-        *error = QStringLiteral("the dojo's DWG converter could not be called");
-        return {};
-    }
-    *error = result.value(QStringLiteral("error")).toString();
-    return error->isEmpty() ? result.value(QStringLiteral("file")).toString() : QString();
+                                   Q_RETURN_ARG(QVariantMap, result), Q_ARG(QString, path)))
+        result.insert(QStringLiteral("error"),
+                      QStringLiteral("the dojo's DWG converter could not be called"));
+    dwgConverted(path, result);
+}
+
+void CadFile::dwgConverted(const QString &dwgPath, const QVariantMap &result)
+{
+    // Of another CadFile, or of a source this one no longer has
+    if (dwgPath.isEmpty() || dwgPath != dwgPath_ || job_)
+        return;
+    ReadResult failed;
+    failed.error = result.value(QStringLiteral("error")).toString();
+    if (failed.error.isEmpty())
+        loadDxf(result.value(QStringLiteral("file")).toString());
+    else
+        finish(std::move(failed));
 }
 
 int CadFile::layerFilter(const QString &layer, bool *none) const
@@ -395,39 +820,14 @@ QVariantMap CadFile::lines(const QString &layer) const
 {
     bool none = false;
     const int only = layerFilter(layer, &none);
-    QByteArray positions, starts, colors;
-    quint32 count = 0, points = 0;
-    if (!none) {
-        qsizetype floats = 0;
-        for (const Polyline &p : drawing_.polylines)
-            if (only < 0 || p.layer == only) {
-                floats += qsizetype(p.points.size());
-                ++count;
-            }
-        positions.resize(floats * qsizetype(sizeof(float)));
-        starts.resize(qsizetype(count + 1) * qsizetype(sizeof(quint32)));
-        colors.resize(qsizetype(count) * 4);
-        auto *pos = reinterpret_cast<float *>(positions.data());
-        auto *st = reinterpret_cast<quint32 *>(starts.data());
-        quint32 line = 0;
-        for (const Polyline &p : drawing_.polylines) {
-            if (only >= 0 && p.layer != only)
-                continue;
-            st[line] = points;
-            std::memcpy(pos + qsizetype(points) * 3, p.points.data(), p.points.size() * sizeof(float));
-            points += quint32(p.pointCount());
-            putColor(colors, qsizetype(line) * 4, p.color);
-            ++line;
-        }
-        st[count] = points;
-    } else {
-        starts.resize(sizeof(quint32));
-        std::memset(starts.data(), 0, sizeof(quint32));
-    }
-    return {{QStringLiteral("positions"), positions},
-            {QStringLiteral("starts"), starts},
-            {QStringLiteral("colors"), colors},
-            {QStringLiteral("count"), count}};
+    if (none)
+        return packedLines({}, -1);
+    const auto ready = lineBuffers_.constFind(only);
+    if (ready == lineBuffers_.cend())
+        return packedLines(drawing_, only);
+    const QVariantMap out = *ready;
+    lineBuffers_.erase(ready);
+    return out;
 }
 
 /*!
@@ -453,38 +853,14 @@ QVariantMap CadFile::triangles(const QString &layer) const
 {
     bool none = false;
     const int only = layerFilter(layer, &none);
-    QByteArray positions, indices, colors;
-    quint32 count = 0;
-    if (!none) {
-        qsizetype vertices = 0, idx = 0;
-        for (const Mesh &m : drawing_.meshes)
-            if (only < 0 || m.layer == only) {
-                vertices += m.vertexCount();
-                idx += qsizetype(m.indices.size());
-            }
-        positions.resize(vertices * 3 * qsizetype(sizeof(float)));
-        indices.resize(idx * qsizetype(sizeof(quint32)));
-        colors.resize(vertices * 4);
-        auto *pos = reinterpret_cast<float *>(positions.data());
-        auto *ind = reinterpret_cast<quint32 *>(indices.data());
-        quint32 base = 0;
-        qsizetype at = 0;
-        for (const Mesh &m : drawing_.meshes) {
-            if (only >= 0 && m.layer != only)
-                continue;
-            std::memcpy(pos + qsizetype(base) * 3, m.positions.data(), m.positions.size() * sizeof(float));
-            for (quint32 i : m.indices)
-                ind[at++] = base + i;
-            for (int v = 0; v < m.vertexCount(); ++v)
-                putColor(colors, (qsizetype(base) + v) * 4, m.color);
-            base += quint32(m.vertexCount());
-        }
-        count = quint32(idx / 3);
-    }
-    return {{QStringLiteral("positions"), positions},
-            {QStringLiteral("indices"), indices},
-            {QStringLiteral("colors"), colors},
-            {QStringLiteral("count"), count}};
+    if (none)
+        return packedTriangles({}, -1);
+    const auto ready = triangleBuffers_.constFind(only);
+    if (ready == triangleBuffers_.cend())
+        return packedTriangles(drawing_, only);
+    const QVariantMap out = *ready;
+    triangleBuffers_.erase(ready);
+    return out;
 }
 
 /*!

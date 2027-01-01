@@ -6,6 +6,8 @@
 #include <QVector3D>
 #include <qqmlregistration.h>
 
+#include <memory>
+
 // What CadMeshGeometry uploads, built by a free function so a test can check
 // the normals and colours without a scene (#664).
 //
@@ -40,13 +42,16 @@ class CadMeshGeometry : public QQuick3DGeometry
 
     Q_PROPERTY(double creaseAngle READ creaseAngle WRITE setCreaseAngle NOTIFY creaseAngleChanged)
     Q_PROPERTY(int triangleCount READ triangleCount NOTIFY triangleCountChanged)
+    Q_PROPERTY(bool building READ building NOTIFY buildingChanged)
 
 public:
     explicit CadMeshGeometry(QQuick3DObject *parent = nullptr);
+    ~CadMeshGeometry() override;
 
     double creaseAngle() const { return creaseAngle_; }
     void setCreaseAngle(double angle);
     int triangleCount() const { return triangleCount_; }
+    bool building() const { return job_ != nullptr; }
 
     Q_INVOKABLE void setTriangles(const QByteArray &positions, const QByteArray &indices,
                                   const QByteArray &colors);
@@ -55,13 +60,21 @@ public:
 signals:
     void creaseAngleChanged();
     void triangleCountChanged();
+    void buildingChanged();
 
 private:
+    // Shared with the thread that builds a large mesh; either may be gone
+    // before the other
+    struct Job;
+
     void rebuild();
+    void leaveJob();
+    void show(const CadMeshData &mesh);
 
     QByteArray positions_;
     QByteArray indices_;
     QByteArray colors_;
     double creaseAngle_ = 30.0;
     int triangleCount_ = 0;
+    std::shared_ptr<Job> job_;
 };

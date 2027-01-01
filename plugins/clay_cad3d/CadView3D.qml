@@ -10,7 +10,8 @@ import Clayground.Canvas3D
     \inqmlmodule Clayground.Cad3d
     \brief Shows a CAD file in a 3D scene: meshes as lit shapes, line work as lines.
 
-    CadView3D draws what a CadFile has read. The meshes of a layer become
+    CadView3D draws what a CadFile has read, blocks and solid bodies among
+    it. The meshes of a layer become
     one solid, lit Model with a normal and the colour of the layer or the
     entity at every corner; the line work of a layer becomes one LineBatch3D.
     So a layer costs at most two draw calls, however many shapes it holds.
@@ -168,7 +169,9 @@ Node {
         \brief Emitted when the view has been built from a file that was
         read, the first time and after every new read.
 
-        The place to call \l frame().
+        The place to call \l frame(). A large file is read and its shapes
+        are built in the background, so the signal comes some time after the
+        file is named.
     */
     signal ready()
 
@@ -314,9 +317,20 @@ Node {
         _fileOff = off
     }
 
+    // ready() comes once per read, and not before the last large mesh is
+    // there: those are built in the background.
+    property bool _announced: true
+
     function _announce() {
-        if (file && file.status === CadFile.Ready)
-            ready()
+        if (_announced || !file || file.status !== CadFile.Ready)
+            return
+        for (let i = 0; i < _layers.count; ++i) {
+            const layer = _layers.objectAt(i)
+            if (!layer || layer.building)
+                return
+        }
+        _announced = true
+        ready()
     }
 
     // The layers the Repeater3D builds from. Set by hand after every read,
@@ -330,6 +344,7 @@ Node {
         _readFileFlags()
         if (!file || file.status !== CadFile.Ready)
             return
+        _announced = false
         _fileLayers = file.layers
         // Each layer fills itself as it is made, so ready() can come once
         // the Repeater3D is through.
@@ -363,6 +378,8 @@ Node {
                 id: _layer
                 required property var modelData
                 readonly property string layerName: modelData.name
+                readonly property bool building: _mesh.building
+                onBuildingChanged: if (!building) Qt.callLater(root._announce)
                 objectName: "cadLayer:" + layerName
                 visible: root._shown(layerName, root._choices, root._fileOff)
 

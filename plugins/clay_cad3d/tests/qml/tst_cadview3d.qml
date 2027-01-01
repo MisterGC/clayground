@@ -25,8 +25,14 @@ Item {
     // scene.dxf with Cover switched on
     CadFile { id: coverOn; source: "../data/scene-cover-on.dxf" }
 
+    // The made-up plant of the reader's tests (#855): blocks and solid bodies.
+    // Read this finely its layers are large enough to be built beside the
+    // picture.
+    CadFile { id: plant; source: "../../../clay_cad/tests/data/plant-small.dxf"; tolerance: 0.3 }
+
     Node {
         id: world
+        CadView3D { id: plantView }
         CadView3D { id: view; file: scene }
         CadView3D { id: yUp; file: scene; upAxis: CadView3D.YUp }
         CadView3D { id: oneToOne; file: scene; fileUnitsPerWorldUnit: 1 }
@@ -41,6 +47,7 @@ Item {
         OrbitCamera3D { id: tinyOrbit; pitch: 35; yaw: 30; smoothMs: 0; travelMs: 0 }
     }
 
+    SignalSpy { id: plantSpy; target: plantView; signalName: "ready" }
     SignalSpy { id: readySpy; target: view; signalName: "ready" }
 
     function fuzzy(a, b, eps) { return Math.abs(a - b) <= (eps === undefined ? 1e-4 : eps) }
@@ -217,6 +224,30 @@ Item {
             const after = named(world, "cadMesh:Tower").find(n => isIn(n, view))
             verify(after && after !== before)
             compare(after.geometry.triangleCount, 60)
+        }
+
+        function test_blocksAndBodiesInLargeLayers() {
+            tryCompare(plant, "status", CadFile.Ready, 20000)
+            const wanted = plant.layers.map(l => l.triangles)
+            verify(Math.max(...wanted) > 20000, "a layer of more than 20,000: " + wanted)
+            plantSpy.clear()
+            plantView.file = plant
+            const meshes = plant.layers.map(l => named(world, "cadMesh:" + l.name)
+                                                 .find(n => isIn(n, plantView)).geometry)
+            verify(meshes.some(m => m.building), "the largest are built in the background")
+            compare(plantSpy.count, 0)
+            tryCompare(plantSpy, "count", 1, 20000)
+            // Every mesh is there when ready() comes
+            compare(meshes.map(m => m.building), wanted.map(() => false))
+            compare(meshes.map(m => m.triangleCount), wanted)
+            wait(50)
+            compare(plantSpy.count, 1)
+            // Two bays of 9 by 7 m; what sticks out of them stays within a metre
+            verify(plantView.worldSize.x > 17 && plantView.worldSize.x < 19,
+                   String(plantView.worldSize))
+            // An empty view while another file is being read
+            plantView.file = missing
+            compare(plantView.layers, [])
         }
 
         function test_framePlainCamera() {
