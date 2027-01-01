@@ -62,6 +62,8 @@ QJsonValue pointedAt(QQuickItem* root, const QPointF& at, const std::function<vo
 // The same for a thing that is known already, as a headset's pointer has it:
 // the thing itself, or the nearest one with a name that it is a part of
 QJsonValue pointedAt(const QObject* thing);
+// And when it is a part of something that answers for its parts, a CAD file
+QJsonValue partTold(const QString& name);
 // The same with a place, and with the way the surface faces unless that is null
 QJsonValue withPlace(const QJsonValue& pointed, const QVector3D& place, const QVector3D& normal = {});
 // Nothing when it has none

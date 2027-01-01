@@ -30,7 +30,8 @@ import QtQuick3D
 
     Models with \c {pickable: true} and Qt Quick items in the scene, up to as
     far as the headset's camera shows, 100 m. What is not pickable is gone
-    through. \l hit, \l position, \l normal, \l object and \l item are set
+    through, except a CAD file, whose parts answer for themselves. \l hit,
+    \l position, \l normal, \l object, \l item and \l part are set
     together, once a frame, and \l moved() is emitted after all of them.
 
     \section2 While the still screen shows a walk
@@ -123,9 +124,27 @@ QtObject {
     readonly property Item item: _item
 
     /*!
+        \qmlproperty var LaserPointer::part
+        \readonly
+        \brief What of a thing with many parts the beam meets, or null.
+
+        For a CAD file in a \c CadView3D it is the part, with its \c name,
+        \c layer and \c attributes, as \c CadView3D::castRay() has it. \l object
+        is then a model that holds many parts.
+    */
+    readonly property var part: _part
+
+    /*!
+        \qmlproperty bool LaserPointer::showsNames
+        \brief Whether the name of \l part is written beside the dot. Default
+        true. Not while the still screen shows a walk.
+    */
+    property bool showsNames: true
+
+    /*!
         \qmlsignal LaserPointer::moved()
         \brief Something of what is reported has changed: \l shown, \l hand,
-        \l hit, \l position, \l normal, \l object or \l item. At most once a
+        \l hit, \l position, \l normal, \l object, \l item or \l part. At most once a
         frame while the beam wanders, and once more when it goes.
     */
     signal moved()
@@ -157,6 +176,7 @@ QtObject {
     property vector3d _normal
     property Model _object: null
     property Item _item: null
+    property var _part: null
     property string _saidHand: ""
 
     // From XrScene: whether there is a beam, and what a ray along it found, a
@@ -170,9 +190,13 @@ QtObject {
         if (hit && normal.dotProduct(direction) > 0) normal = normal.times(-1);
         const object = hit && found.objectHit ? found.objectHit : null;
         const item = hit && found.itemHit ? found.itemHit : null;
+        // A new object each time, for the same part
+        const part = hit && found.part ? found.part : null;
+        const samePart = part === _part
+            || (part !== null && _part !== null && part.index === _part.index && part.name === _part.name);
         const same = (a, b) => a.x === b.x && a.y === b.y && a.z === b.z;
         if (shown === _shown && hit === _hit && same(position, _position) && same(normal, _normal)
-                && object === _object && item === _item && hand === _saidHand)
+                && object === _object && item === _item && samePart && hand === _saidHand)
             return;
         _shown = shown;
         _hit = hit;
@@ -180,6 +204,7 @@ QtObject {
         _normal = normal;
         _object = object;
         _item = item;
+        if (!samePart) _part = part;
         _saidHand = hand;
         moved();
     }

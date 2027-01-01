@@ -5,6 +5,7 @@
 #include "sessionnotefile.h"
 
 #include <claysandboxname.h>
+#include <claythings.h>
 
 #include <QCoreApplication>
 #include <QDebug>
@@ -408,17 +409,27 @@ void Session::aim()
         m_end = inScene(1000);
     // Nothing was drawn yet, and nobody can say what is there
     m_points = m_meets || !m_end.isNull();
+    // A part of a CAD file answers for itself (#856)
+    const QVector3D eye = inScene(0);
+    std::optional<ClayScene::MetPart> part;
+    if (m_points)
+        part = ClayScene::partAlong(view, eye, (m_end - eye).normalized(),
+                                    m_meets ? (m_end - eye).length() : std::numeric_limits<float>::max());
+    if (part) {
+        m_meets = true;
+        m_end = part->at;
+    }
     if (!m_noting || !m_points)
         return;
     m_lineFrom = inScene(0);
     m_lineWay = (m_end - m_lineFrom).normalized();
     // As long as the model's scale makes it
-    m_normal = m_meets ? read("sceneNormal").value<QVector3D>().normalized() : QVector3D();
+    m_normal = part ? part->normal : m_meets ? read("sceneNormal").value<QVector3D>().normalized() : QVector3D();
     // What an app calls the thing, or the nearest one it is a part of. The room
     // gets the name and never the object, which is another engine's.
-    m_thing.clear();
-    QObject* hit = read("objectHit").value<QObject*>();
-    if (!hit)
+    m_thing = part ? part->name : QString();
+    QObject* hit = part ? part->model : read("objectHit").value<QObject*>();
+    if (!hit && !part)
         hit = read("itemHit").value<QObject*>();
     const QObject* scene = view->property("scene").value<QObject*>();
     for (int i = 0; hit && hit != scene && i < 100 && m_thing.isEmpty(); ++i) {

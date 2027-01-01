@@ -34,6 +34,7 @@ clay_plugin(Xr
         MonitorFrame.qml
         NoteMarks.qml
         NotePanel.qml
+        PartSign.qml
         SceneNotes.qml
         SpeechSign.qml
         StillScreen.qml

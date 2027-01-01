@@ -2,6 +2,7 @@
 #pragma once
 
 #include <QList>
+#include <QString>
 #include <QStringList>
 #include <QVector3D>
 #include <functional>
@@ -58,6 +59,23 @@ struct Met
 // first. Left out is what is not visible, what `engine` did not make and, unless it
 // is marked, what is drawn as instances.
 QList<Met> metAt(QQuickItem* view, const QPointF& pixel, const QQmlEngine* engine);
+
+// What a thing with many parts answers that draws them with a few models, such as
+// a CAD file in a CadView3D (#856): SceneHub of Clayground.Canvas3D leads to them.
+struct MetPart
+{
+    float distance = 0;
+    QVector3D at;
+    QVector3D normal;       // of length 1, towards where the ray comes from
+    bool isPart = false;    // else it is a face that belongs to none
+    QString name;           // fit to be told and shown
+    QObject* model = nullptr;
+};
+// `direction` has length 1, and `view` is a View3D or the stage of a headset
+std::optional<MetPart> partAlong(QObject* view, const QVector3D& from, const QVector3D& direction, float length);
+std::optional<MetPart> partAt(QQuickItem* view, const QPointF& pixel);
+// A name out of a file, as somebody else has written it
+QString plainName(const QString& name);
 
 // Where the nearest thing is that is drawn in this pixel of the View3D (#763),
 // whether it is marked as pickable or not. pointedAt() says what somebody means

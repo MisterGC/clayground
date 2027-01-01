@@ -269,6 +269,31 @@ QJsonObject resolve3d(QQuickItem* root, QQuickItem* view, const QPointF& point,
             met = Met{found, onItem.value(1).value<QVector3D>(), onItem.value(2).value<QVector3D>(), true};
     }
 
+    // A part of a CAD file is known by its surface. So it also goes before a model
+    // of which Qt has only the box that is around it.
+    if (const auto part = partAt(view, inView)) {
+        QVector3D from;
+        QMetaObject::invokeMethod(view, "mapTo3DScene", Q_RETURN_ARG(QVector3D, from),
+                                  Q_ARG(QVector3D, QVector3D(float(inView.x()), float(inView.y()), 0)));
+        if (!met || met->normal.isNull() || part->distance < (met->at - from).length()) {
+            QJsonObject anchor;
+            anchor["resolved"] = true;
+            anchor["kind"] = "3d";
+            anchor["at"] = QJsonArray{point.x(), point.y()};
+            if (!part->name.isEmpty()) {
+                anchor["objectName"] = part->name;
+                anchor["type"] = "Part";
+            } else if (part->model) {
+                describeInto(anchor, part->model);
+            }
+            anchor["space"] = "world3d";
+            anchor["world"] = QJsonArray{part->at.x(), part->at.y(), part->at.z()};
+            if (spot)
+                spot->emplace(Spot{part->at, part->normal});
+            return anchor;
+        }
+    }
+
     if (!met) {
         return unresolved(
             QStringLiteral("nothing pickable at %1,%2 in the 3D view "
@@ -468,6 +493,11 @@ std::optional<QVector3D> placeOf(const QJsonValue& pointed)
     if (at.size() != 3 || !at[0].isDouble() || !at[1].isDouble() || !at[2].isDouble())
         return std::nullopt;
     return QVector3D(float(at[0].toDouble()), float(at[1].toDouble()), float(at[2].toDouble()));
+}
+
+QJsonValue partTold(const QString& name)
+{
+    return QJsonObject{{"name", plainName(name)}, {"kind", "Part"}};
 }
 
 QJsonValue pointedAt(const QObject* thing)
