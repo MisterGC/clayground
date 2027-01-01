@@ -139,19 +139,17 @@ QList<Edge> edges(const QImage &image)
     return found;
 }
 
-// The mean length of the whole dashes in the scene, 0 when there are too few
+// The mean length of dashes that are as long as the gaps between them, in the scene,
+// 0 when there are too few. Taken from the first edge to the last, over all dashes and
+// gaps between: an edge is only known to the pixel, and with one pixel for each unit of
+// the picture, as on GitHub's Windows, that is 2 units of the scene at a depth of 750
+// but 20 at 2200. The mean of single dashes has the far ones in it with an error of
+// their own each, which made it 4 % too long there though every edge was in its pixel
+// (#853). This way only the two outer edges count, and their error is shared by all
 double dashLength(const QImage &image)
 {
     const QList<Edge> all = edges(image);
-    double sum = 0;
-    int dashes = 0;
-    for (int i = 0; i + 1 < all.size(); ++i) {
-        if (all[i].begins) {
-            sum += all[i + 1].depth - all[i].depth;
-            ++dashes;
-        }
-    }
-    return dashes < 2 ? 0 : sum / dashes;
+    return all.size() < 6 ? 0 : (all.last().depth - all.first().depth) / (all.size() - 1);
 }
 
 } // namespace
@@ -348,6 +346,9 @@ void TestLineBatch::screenDashesAreAsLongAsFromClipNear()
     scene["from"] = from;
     scene["to"] = to;
     const double dashes = dashLength(look(scene));
+    // An edge is found up to 0.7 pixels off. With one pixel for each unit of the picture
+    // that is up to 1.6 units of the scene for the first and 14 for the last, shared by
+    // six dashes and gaps: 2.6, and as much again for the expected length, of about 200
     QVERIFY2(std::abs(dashes - expected) < 0.03 * expected,
              qPrintable(QStringLiteral("%1 instead of %2").arg(dashes).arg(expected)));
 }
