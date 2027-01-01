@@ -17,6 +17,8 @@ Item {
     CadFile { id: missing; source: "../data/no-such-file.dxf" }
     CadFile { id: unset }
     CadFile { id: dwgSource; source: "../data/dwg-source.dxf" }
+    CadFile { id: blocks; source: "../data/blocks.dxf" }
+    CadFile { id: plant; source: "../data/plant-small.dxf" }
     // Outside the dojo nothing converts a .dwg (#665)
     CadFile { id: dwg; source: "../data/dwg-source.dwg" }
 
@@ -108,6 +110,45 @@ Item {
             compare(dwgSource.triangleCount, 14)
             compare(dwgSource.layers.map(x => x.triangles), [0, 12, 2])
             compare(dwgSource.size, Qt.vector3d(250, 100, 100))
+        }
+
+        function test_parts() {
+            const valves = blocks.parts("valve")
+            compare(valves.length, 2)
+            const v = valves[0]
+            compare([v.name, v.type, v.layer, v.parent], ["Valve", "INSERT", "Valves", -1])
+            compare(v.attributes, { "TAG": "V-1", "SIZE": "DN 50" })
+            compare(v.complete, true)
+            compare(v.missing, {})
+            compare(v.size, Qt.vector3d(1, 0, 0))
+            // Relative to the origin, as the shapes are
+            compare(v.position.plus(blocks.origin), Qt.vector3d(0, 0, 0))
+            compare(blocks.part(v.index).handle, v.handle)
+            compare(blocks.part(-1), {})
+            compare(blocks.part(blocks.partCount), {})
+
+            const crate = blocks.parts("Crate")[0]
+            compare(crate.complete, false)
+            compare(crate.missing, { "freeform faces": 1 })
+            compare(blocks.parts().length, blocks.partCount)
+            compare(blocks.incompletePartCount, blocks.parts().filter(p => !p.complete).length)
+        }
+
+        function test_plant() {
+            compare(plant.status, CadFile.Ready)
+            compare(plant.unknownEntities, {})
+            compare(plant.warnings, [])
+            compare(plant.incompletePartCount, 0)
+            compare(plant.partCount, 102)
+            compare(plant.parts("Pump").map(p => p.attributes.TAG),
+                    ["P-101", "P-111", "P-201", "P-211"])
+            const bay = plant.part(plant.parts("Tank")[1].parent)
+            compare(bay.name, "Bay 2")
+            // The layers a part stands on, not layer 0 its shapes are drawn on
+            const on = name => plant.layers.find(l => l.name === name)
+            compare(on("0").triangles, 0)
+            verify(on("Valves").triangles > 1000)
+            compare(plant.triangles().count, plant.triangleCount)
         }
 
         function test_dwg_outside_dojo() {
