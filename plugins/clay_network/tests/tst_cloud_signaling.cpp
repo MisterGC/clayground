@@ -425,6 +425,18 @@ FakePeerJSServer::Options idleTimeout(int ms)
     return o;
 }
 
+const QString kUnknownIssuer =
+    QStringLiteral("it is self-signed or from an authority this device does not trust");
+
+// What a refused certificate reads like, and the way out for a server of
+// one's own (#860)
+QString refused(const QString &reason)
+{
+    return QStringLiteral("The signaling server's certificate was refused: %1. If the server is "
+                          "your own, verifySignalingCertificate: false allows it.")
+        .arg(reason);
+}
+
 int envInt(const char *name, int fallback)
 {
     bool ok = false;
@@ -452,7 +464,8 @@ private slots:
         QVERIFY(errors.wait(10000));
         QCOMPARE(net.status(), ClayNetwork::Error);
         QCOMPARE(created.count(), 0);
-        qInfo() << "error:" << errors.first().first().toString();
+        QCOMPARE(errors.count(), 1);
+        QCOMPARE(errors.first().first().toString(), refused(kUnknownIssuer));
     }
 
     void optOutAcceptsSelfSignedCertificate()
@@ -478,18 +491,21 @@ private slots:
         QTest::addColumn<QByteArray>("host");
         QTest::addColumn<QByteArray>("names");
         QTest::addColumn<bool>("expired");
-        QTest::addColumn<bool>("accepted");
+        QTest::addColumn<QString>("reason"); // none: it is accepted
         const QByteArray localhost("localhost");
         const QByteArray address("127.0.0.1");
         QTest::newRow("for this host")
-            << localhost << QByteArray("DNS:localhost") << false << true;
+            << localhost << QByteArray("DNS:localhost") << false << QString();
         QTest::newRow("for another host")
-            << localhost << QByteArray("DNS:elsewhere.example") << false << false;
+            << localhost << QByteArray("DNS:elsewhere.example") << false
+            << "it is for another host than localhost";
         QTest::newRow("for this address")
-            << address << QByteArray("IP:127.0.0.1") << false << true;
+            << address << QByteArray("IP:127.0.0.1") << false << QString();
         QTest::newRow("for another address")
-            << address << QByteArray("IP:127.0.0.2") << false << false;
-        QTest::newRow("expired") << localhost << QByteArray("DNS:localhost") << true << false;
+            << address << QByteArray("IP:127.0.0.2") << false
+            << "it is for another host than 127.0.0.1";
+        QTest::newRow("expired")
+            << localhost << QByteArray("DNS:localhost") << true << "it has expired";
     }
 
     void trustedCertificateIsAccepted()
@@ -499,7 +515,8 @@ private slots:
         QFETCH(QByteArray, host);
         QFETCH(QByteArray, names);
         QFETCH(bool, expired);
-        QFETCH(bool, accepted);
+        QFETCH(QString, reason);
+        const bool accepted = reason.isEmpty();
         FakePeerJSServer::Options opt = tlsServer();
         opt.tlsHost = host.constData();
         opt.certificateNames = names.constData();
@@ -517,6 +534,8 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(!errors.isEmpty() || !created.isEmpty(), 10000);
         QCOMPARE(created.count(), accepted ? 1 : 0);
         QCOMPARE(net.status(), accepted ? ClayNetwork::Connected : ClayNetwork::Error);
+        if (!accepted)
+            QCOMPARE(errors.first().first().toString(), refused(reason));
     }
 
     // A server on the internet has its certificate from an intermediate
@@ -565,6 +584,8 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(!errors.isEmpty() || server.accepted() > 0, 10000);
         QCOMPARE(server.accepted(), accepted ? 1 : 0);
         QCOMPARE(errors.count(), accepted ? 0 : 1);
+        if (!accepted)
+            QCOMPARE(errors.first().first().toString(), refused(kUnknownIssuer));
     }
 
     // Windows names no reason for some failures; that is no certificate it

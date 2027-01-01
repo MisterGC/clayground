@@ -228,9 +228,16 @@ void PeerJSSignaling::onWsMessage(const std::string &message)
 
 void PeerJSSignaling::onWsError(const std::string &error)
 {
-    qWarning() << "PeerJSSignaling: WebSocket error:" << QString::fromStdString(error);
+    // The library's words for it, out of libdatachannel-certificate-reason.patch
+    static const QString kRefused = QStringLiteral("TLS certificate refused: ");
+    QString message = QString::fromStdString(error);
+    if (message.startsWith(kRefused))
+        message = QStringLiteral("The signaling server's certificate was refused: %1. If the server "
+                                 "is your own, verifySignalingCertificate: false allows it.")
+                      .arg(message.mid(kRefused.size()));
+    qWarning() << "PeerJSSignaling: WebSocket error:" << message;
     errorReported_ = true;
-    emit errorOccurred(QString::fromStdString(error));
+    emit errorOccurred(message);
 }
 
 void PeerJSSignaling::onWsClosed()
