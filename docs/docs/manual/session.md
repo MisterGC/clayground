@@ -565,8 +565,8 @@ ready to draw, and converts nothing.
 - the sizes, the unit, and what was not read.
 
 They do not receive the exact solid bodies, the texts, dimensions and hatches that
-Clayground does not read, or the name and place of a file that is not in the scene's
-code. Somebody who knows how can take the shapes and names out of it, so share a model
+Clayground does not read, or where the file lies on your computer. Of a model that is
+missing they read the file's name and the reason. Somebody who knows how can take the shapes and names out of it, so share a model
 only with people who may see it.
 
 It goes for every CAD file the scene has opened, also one from outside the folder or
