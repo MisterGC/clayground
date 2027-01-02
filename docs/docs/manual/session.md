@@ -12,8 +12,11 @@ they leave.
 
 > **Status.** A Quest 3 has joined a session of a Mac over the Wi-Fi, and the
 > shared pointer and shared notes worked. Two computers have not been tried yet. Over the
-> internet nobody has tried it: it ran on one Mac, with a meeting server and a relay server on the
-> same Mac.
+> internet two people with a Quest 3 each, in two different networks, joined a scene shared from a Mac.
+> Both were connected directly, saw the same room, and had the part an agent built there. Before that,
+> one Quest 3 on a phone's hotspot was in for a minute and a half: 168 ms there and back, and a save
+> showed after about two seconds. A network that was made to drop out has not been tried, and a relay
+> server only on the same Mac.
 
 ## Start
 
@@ -182,6 +185,11 @@ the same Wi-Fi. To talk to each other, call each other on the phone.
 
 Not every pair of networks lets two devices connect directly. When it does not work, both of you
 read so. Then one of you takes another network, or you name [a relay server](#a-relay-server).
+
+While it is tried, your friend reads what goes on and for how many seconds. *Stop* leads back to the
+code, which is still there. After 30 seconds without a connection it ends by itself and says why;
+*Find it* tries again. On the same Wi-Fi it is the same. A connection that is lost later, in the
+scene, is [brought back](#when-a-connection-drops) without an end.
 
 Once you are connected, the line under the scene says which way it goes, for you behind each name and
 for your friend behind yours: *direct* or *through the relay*.

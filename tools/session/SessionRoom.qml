@@ -40,6 +40,8 @@ QtObject {
         }
     }
     readonly property alias net: network
+    // The session has gone from it, and hears nothing of it any more
+    property bool closed: false
     readonly property alias rooms: lanRooms
 
     property var _shapes: ({})
@@ -85,16 +87,16 @@ QtObject {
             room._route(node);
         }
         onConnectedChanged: {
-            if (connected && !isHost) {
+            if (connected && !isHost && !room.closed) {
                 room.session.nodeCame(hostId, connectionFingerprints(hostId));
                 room._route(hostId);
             }
             if (!connected) room._takeAllOut();
         }
-        onMessageReceived: (from, data) => room.session.heard(from, data)
+        onMessageReceived: (from, data) => { if (!room.closed) room.session.heard(from, data); }
         on_AttemptFailed: (reason, message) => {
             if (connected) return;
-            room.session.failed(reason, message);
+            room._failed(reason, message);
             // What is left of this try would be in the way of the next one
             if (room.session.overInternet) leave();
         }
@@ -103,9 +105,10 @@ QtObject {
         onAcceptingJoinsChanged: if (room.session.overInternet && room.session.hosting) room.session.reachable(acceptingJoins)
         onPeerStatsChanged: room._measure()
         // What refused and what broke off are said here, too, a moment later
-        onJoinRefused: (reason, message) => room.session.failed(reason, message)
-        onHostLost: (reason, message) => room.session.failed(reason, message)
-        onErrorOccurred: (message) => { if (!connected) room.session.failed("", message); }
+        onJoinRefused: (reason, message) => room._failed(reason, message)
+        onHostLost: (reason, message) => room._failed(reason, message)
+        onErrorOccurred: (message) => { if (!connected) room._failed("", message); }
+        onConnectionPhaseChanged: if (!room.closed) room.session.reaching(connectionPhase)
         onStateReceived: (from, data, sentAt) => room._show(from, data, sentAt)
     }
 
@@ -119,10 +122,12 @@ QtObject {
         // Not before the port is set below: the first question would go to
         // somebody else's session (#787)
         searching: room._portSet && room.session.searching
-        onFoundChanged: room.session.roomsFound(found)
+        onFoundChanged: if (!room.closed) room.session.roomsFound(found)
         onOwnNumberChanged: room.session.ownNumberIs(ownNumber)
         onTroubleChanged: room.session.troubled(trouble)
     }
+
+    function _failed(reason, message) { if (!closed) session.failed(reason, message); }
 
     property Connections _asked: Connections {
         target: room.session

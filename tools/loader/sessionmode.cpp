@@ -114,6 +114,7 @@ SessionMode::SessionMode(Side side, ClayLiveLoader* loader, HotReloadContainer* 
         m_page = new SessionPage(container);
         m_bar = new SessionBar(QStringLiteral("Leave"), window);
         connect(m_guest.get(), &Session::changed, this, &SessionMode::tell);
+        connect(m_guest.get(), &GuestSession::waited, this, &SessionMode::tell);
         connect(&m_guest->source(), &LiveSource::ready, this, &SessionMode::takeVersion);
         connect(m_page, &SessionPage::entered, this, [this](const QString& code) {
             m_guest->enter(engine(), code);

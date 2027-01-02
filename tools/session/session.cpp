@@ -33,6 +33,8 @@ constexpr int kMaxName = 40;
 constexpr int kFindMs = 6000;
 constexpr int kRetryMs = 3000;
 constexpr int kMaxRetryMs = 30000;
+// For somebody who looks on and waits
+constexpr int kMaxWaitingRetryMs = 6000;
 // For a meeting server and a way to see oneself from outside of one's own
 // (#796); the tests have theirs on this computer
 constexpr const char* kMeetingVar = "CLAY_SESSION_MEETING";
@@ -215,7 +217,9 @@ void Session::close(bool now)
     setPointing(false);
     setNoting(false);
     // Says goodbye and stops listening now. The object goes later: this may
-    // be called from one of its own functions.
+    // be called from one of its own functions. Until then it says nothing of
+    // the old connection, which would be taken for news of the next one.
+    m_room->setProperty("closed", true);
     emit hangUp();
     disconnect(m_room.get(), nullptr, this, nullptr);
     if (now)
@@ -476,11 +480,16 @@ bool HostSession::showsItself() const
     return false;
 }
 
-void HostSession::share(const QString& entry)
+void HostSession::tellAbout(const QString& entry)
 {
     const QFileInfo file(entry);
     m_share.setAbout({{"protocol", kProtocol}, {"clayground", version()}, {"host", name()},
-                      {"sandbox", QString(file.dir().dirName() + u'/' + file.fileName())}});
+                      {"sandbox", entry.isEmpty() ? QString() : QString(file.dir().dirName() + u'/' + file.fileName())}});
+}
+
+void HostSession::share(const QString& entry)
+{
+    tellAbout(entry);
     const bool first = m_entry != entry;
     m_entry = entry;
     m_whyNot.clear();
@@ -729,6 +738,12 @@ QJsonObject HostSession::aboutFor(const QString& node, const QUrlQuery& query)
 
 void HostSession::opened()
 {
+    // Its sandbox has not loaded yet, or never does: whoever comes still hears
+    // which version this is
+    if (m_entry.isEmpty()) {
+        tellAbout({});
+        m_share.clear();
+    }
     if (overInternet() && m_relay.isValid()) {
         // Nobody can be there yet. Kept by the network and by this object, and
         // where nothing in a scene comes to it.
@@ -970,6 +985,9 @@ GuestSession::GuestSession(const QString& folder, QObject* parent)
             bytes += qint64(file.toObject().value("size").toDouble());
         m_what = plain(m_source.state().value("session").toObject().value("sandbox").toString())
                + QStringLiteral(", ") + amount(files.size(), bytes);
+        // That it had not loaded there yet is over
+        if (!m_away)
+            m_notice.clear();
         go(Asking);
     });
     m_again.setSingleShot(true);
@@ -980,7 +998,7 @@ GuestSession::GuestSession(const QString& folder, QObject* parent)
         if (overInternet()) {
             // It took the key and said nothing
             if (m_agreement)
-                giveUpRoom(QStringLiteral("The session did not answer. Trying again."));
+                giveUpRoom(QStringLiteral("The session did not answer."), true);
             return;
         }
         if (m_phase == Searching && m_rooms.isEmpty())
@@ -988,6 +1006,92 @@ GuestSession::GuestSession(const QString& folder, QObject* parent)
                                      "same one. Some Wi-Fis hide devices from each other: then type the "
                                      "longer code, with the number at its end."));
     });
+    m_limit.setSingleShot(true);
+    m_limit.setTimerType(Qt::PreciseTimer);
+    m_limit.setInterval(kTryMs);
+    connect(&m_limit, &QTimer::timeout, this, &GuestSession::endTry);
+    // Oftener than once a second, or one of them would be left out
+    m_ticks.setInterval(200);
+    connect(&m_ticks, &QTimer::timeout, this, [this] {
+        if (std::exchange(m_ticked, seconds()) != seconds())
+            emit waited();
+    });
+}
+
+int GuestSession::seconds() const
+{
+    return m_since.isValid() ? int(m_since.elapsed() / 1000) : 0;
+}
+
+QString GuestSession::doing() const
+{
+    if (m_phase == Arriving)
+        return QStringLiteral("Fetching the scene");
+    return m_known && !m_hostNode.isEmpty() ? QStringLiteral("Waiting for the scene")
+                                            : QStringLiteral("Looking for the session");
+}
+
+QString GuestSession::progress() const
+{
+    // It has come, and notice() says that it did not load here
+    if (m_phase == Inside || (m_phase == Arriving && !m_notice.isEmpty() && !m_limit.isActive()))
+        return QStringLiteral("The next save over there is tried by itself.");
+    QString what;
+    if (m_away) {
+        what = QStringLiteral("Connecting again.");
+    } else if (m_phase == Arriving) {
+        what = QStringLiteral("From %1: %2.").arg(m_host, m_what);
+    } else if (!m_hostNode.isEmpty()) {
+        what = m_known ? QStringLiteral("It comes by itself as soon as it has loaded there.")
+                       : QStringLiteral("Connected, checking the code.");
+    } else if (overInternet()) {
+        what = m_knocking.isEmpty() ? QStringLiteral("Waiting a moment before the next try.")
+             : m_found              ? QStringLiteral("Connecting to the other one's Dojo.")
+                                    : QStringLiteral("Asking the meeting server for it.");
+    } else {
+        what = m_knocking.isEmpty() ? QStringLiteral("Looking on this Wi-Fi.")
+                                    : QStringLiteral("Connecting to the other one's Dojo.");
+    }
+    const int now = seconds();
+    return what + (m_limit.isActive() ? QStringLiteral("\n%1 of at most %2 seconds").arg(now).arg(m_limit.interval() / 1000)
+                   : now == 1         ? QStringLiteral("\n1 second")
+                                      : QStringLiteral("\n%1 seconds").arg(now));
+}
+
+void GuestSession::beginTry()
+{
+    if (m_wasInside || m_limit.isActive())
+        return;
+    m_why.clear();
+    m_since.start();
+    m_limit.start();
+}
+
+void GuestSession::endTry()
+{
+    QString why = m_why;
+    if (why.isEmpty())
+        why = !overInternet() && m_rooms.isEmpty()
+            ? QStringLiteral("No session was found on this Wi-Fi. Both computers have to be in the same one. Some "
+                             "Wi-Fis hide devices from each other: then type the longer code, with the number at "
+                             "its end.")
+            : QStringLiteral("The session did not answer.");
+    const int tried = m_limit.interval() / 1000;
+    leave();
+    setNotice(why + QStringLiteral(" Tried for %1 seconds.").arg(tried));
+}
+
+void GuestSession::triedInVain(const QString& why, bool again)
+{
+    m_why = why;
+    setNotice(again ? why + QStringLiteral(" Trying again.") : why);
+}
+
+void GuestSession::reaching(const QString& phase)
+{
+    const bool found = !phase.isEmpty() && phase != QLatin1String("signaling");
+    if (std::exchange(m_found, found) != found)
+        emit changed();
 }
 
 bool GuestSession::enter(QQmlEngine* engine, const QString& typed)
@@ -1003,6 +1107,7 @@ bool GuestSession::enter(QQmlEngine* engine, const QString& typed)
     m_code = read.code;
     m_number = read.number;
     m_notice.clear();
+    beginTry();
     go(Searching);
     if (!open(engine)) {
         go(Entering);
@@ -1023,6 +1128,8 @@ void GuestSession::knockOutside()
     if (!overInternet() || m_phase != Searching || !m_knocking.isEmpty() || !m_hostNode.isEmpty())
         return;
     m_knocking = meetingName();
+    m_found = false;
+    emit changed();
     emit knock(m_knocking, {});
 }
 
@@ -1036,6 +1143,12 @@ void GuestSession::go(Phase phase)
 {
     const bool comes = phase == Inside && m_phase != Inside;
     m_phase = phase;
+    if (phase == Entering)
+        m_limit.stop();
+    if ((phase == Searching || phase == Arriving) && !m_wasInside)
+        m_ticks.start();
+    else
+        m_ticks.stop();
     // Not in the session yet, or not any more
     if (phase != Inside)
         setPointing(false);
@@ -1193,7 +1306,7 @@ void GuestSession::takeKey(const QVariantMap& message)
     // for somebody in between, so it is this person who begins it.
     const QString why = QStringLiteral("The session has another code: check the last twelve digits. If they are "
                                        "right, something answered in its place. Nothing was taken from it.");
-    if (m_agreed) {
+    if (m_agreed && m_wasInside) {
         giveUpRoom(why);
         knockAgain(kMaxRetryMs);
     } else {
@@ -1204,7 +1317,13 @@ void GuestSession::takeKey(const QVariantMap& message)
 void GuestSession::backWith(const QString& notice)
 {
     // Later: this may be called from one of the room's own functions
-    QTimer::singleShot(0, this, [this, notice] { leave(); setNotice(notice); });
+    QTimer::singleShot(0, this, [this, notice, entry = m_entry] {
+        // Somebody was faster, and may have begun another try
+        if (entry != m_entry)
+            return;
+        leave();
+        setNotice(notice);
+    });
 }
 
 void GuestSession::introduce()
@@ -1249,6 +1368,10 @@ void GuestSession::onConnected()
     m_known = true;
     m_wait = 0;
     m_patience.stop();
+    if (m_limit.isActive()) {
+        m_limit.stop();
+        m_since.start();
+    }
     const QJsonObject about = m_source.state().value("session").toObject();
     m_host = plain(about.value("host").toString());
     if (m_host.isEmpty())
@@ -1283,6 +1406,8 @@ void GuestSession::agree()
     m_agreed = true;
     m_other = false;
     introduce();
+    if (!m_limit.isActive())
+        m_since.start();
     go(Arriving);
     m_source.accept();
 }
@@ -1290,6 +1415,9 @@ void GuestSession::agree()
 void GuestSession::shown(const QString& versionFolder)
 {
     m_source.keepOnly(versionFolder);
+    m_wasInside = true;
+    m_limit.stop();
+    m_ticks.stop();
     if (!m_away)
         m_notice.clear();
     if (m_source.connected())
@@ -1299,12 +1427,17 @@ void GuestSession::shown(const QString& versionFolder)
 void GuestSession::leave()
 {
     ++m_try;
+    ++m_entry;
     m_patience.stop();
     m_again.stop();
+    m_limit.stop();
     m_wait = 0;
     m_agreement.reset();
     m_source.forget();
     close();
+    m_why.clear();
+    m_found = false;
+    m_wasInside = false;
     setFind({});
     m_code.clear();
     m_door.clear();
@@ -1327,7 +1460,7 @@ void GuestSession::leave()
     go(Entering);
 }
 
-void GuestSession::giveUpRoom(const QString& notice)
+void GuestSession::giveUpRoom(const QString& notice, bool again)
 {
     m_source.stop();
     m_agreement.reset();
@@ -1337,8 +1470,9 @@ void GuestSession::giveUpRoom(const QString& notice)
     m_hostNode.clear();
     m_route.clear();
     emit hangUp();
+    beginTry();
     go(Searching);
-    setNotice(notice);
+    triedInVain(notice, again);
     QTimer::singleShot(0, this, &GuestSession::tryNext);
     knockAgain(kRetryMs);
 }
@@ -1362,6 +1496,8 @@ void GuestSession::nodeAway(const QString& node)
     if (node != m_hostNode)
         return;
     m_away = true;
+    beginTry();
+    m_why = QStringLiteral("The connection to %1 was lost.").arg(m_host.isEmpty() ? QStringLiteral("the host") : m_host);
     setNotice(QStringLiteral("The connection to %1 was lost. Trying to get it back.")
                   .arg(m_host.isEmpty() ? QStringLiteral("the host") : m_host));
     emit changed();
@@ -1372,6 +1508,11 @@ void GuestSession::nodeBack(const QString& node)
     if (node != m_hostNode)
         return;
     m_away = false;
+    // Before the code is proven it is still being tried
+    if (m_known && m_limit.isActive()) {
+        m_limit.stop();
+        m_since.start();
+    }
     qInfo().noquote() << "Session: the connection to" << (m_host.isEmpty() ? QStringLiteral("the host") : m_host)
                       << "is back";
     m_notice.clear();
@@ -1429,28 +1570,34 @@ void GuestSession::failed(const QString& reason, const QString& message)
     if (was) {
         const QString host = m_host.isEmpty() ? QStringLiteral("The host") : m_host;
         const bool left = reason == QLatin1String("host-left");
+        beginTry();
         go(Searching);
-        setNotice((left ? QStringLiteral("%1 has ended the session.") : QStringLiteral("The connection to %1 was lost."))
-                      .arg(host)
-                  + (m_agreed ? QStringLiteral(" This is the last scene. It goes on when the session is back.")
-                              : QString()));
+        triedInVain((left ? QStringLiteral("%1 has ended the session.") : QStringLiteral("The connection to %1 was lost."))
+                        .arg(host)
+                    + (m_wasInside ? QStringLiteral(" This is the last scene. It goes on when the session is back.")
+                                   : QString()),
+                    !m_wasInside);
         knockAgain(kRetryMs);
         return;
     }
     if (reason == QLatin1String("wrong-password")) {
         m_tried.insert(room);
-        setNotice(QStringLiteral("The session found here has another code. Check the digits."));
+        triedInVain(QStringLiteral("The session found here has another code. Check the digits."), false);
     } else if (reason == QLatin1String("incompatible-version")) {
         m_tried.insert(room);
-        setNotice(QStringLiteral("The session found here runs on another version of Clayground than %1. "
-                                 "Both have to be the same.").arg(version()));
+        triedInVain(QStringLiteral("The session found here runs on another version of Clayground than %1. "
+                                   "Both have to be the same.").arg(version()), false);
     } else {
         // Full, or somebody went at the wrong moment: tried again
         m_tried.insert(room);
-        QTimer::singleShot(kRetryMs, this, [this, room] { m_tried.remove(room); tryNext(); });
-        setNotice(message == QLatin1String("Network full")
-                      ? QStringLiteral("The session is full.")
-                      : QStringLiteral("The session did not answer. Trying again."));
+        QTimer::singleShot(kRetryMs, this, [this, room, entry = m_entry] {
+            if (entry != m_entry)
+                return;
+            m_tried.remove(room);
+            tryNext();
+        });
+        triedInVain(message == QLatin1String("Network full") ? QStringLiteral("The session is full.")
+                                                             : QStringLiteral("The session did not answer."));
     }
     QTimer::singleShot(0, this, &GuestSession::tryNext);
 }
@@ -1472,11 +1619,12 @@ void GuestSession::failedOutside(const QString& reason, const QString& message)
         : message == QLatin1String("Network full") ? QStringLiteral("The session is full.")
                                                    : QStringLiteral("The session did not answer.");
     // A person who was in it reads that it goes on when the session is back
-    if (!m_agreed)
-        setNotice(why + QStringLiteral(" Trying again."));
+    beginTry();
+    if (!m_wasInside)
+        triedInVain(why);
     else
         qInfo().noquote() << "Session:" << why;
     go(Searching);
-    m_wait = qBound(kRetryMs, m_wait * 2, kMaxRetryMs);
+    m_wait = qBound(kRetryMs, m_wait * 2, m_wasInside ? kMaxRetryMs : kMaxWaitingRetryMs);
     knockAgain(m_wait);
 }
