@@ -112,6 +112,8 @@ if(BUILD_TESTING AND NOT (ANDROID OR IOS OR EMSCRIPTEN))
     # what goes, what is refused, and who gets an answer
     add_executable(tst_session tests/tst_session.cpp)
     target_link_libraries(tst_session PRIVATE claysession Qt6::Test)
+    target_compile_definitions(tst_session PRIVATE
+        CAD_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../../plugins/clay_cad/tests/data")
     add_test(NAME session COMMAND tst_session)
     set_tests_properties(session PROPERTIES
         LABELS "tools"

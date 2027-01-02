@@ -89,8 +89,10 @@ private slots:
 
     void noCadFileGoes();
     void aCadFileComesReadyToDraw();
+    void whatNobodyNeedsToSeeStaysHere();
     void aModelThatIsTooLargeStaysAlone();
     void aModelThatIsStillReadFollows();
+    void aSaveThatDoesNotLoadForgetsNoModel();
     void whyAModelIsMissingIsPlain();
     void whyAModelIsMissingNamesNoFolder();
     void aCadFileIsKnownByHowItBegins_data();
@@ -574,6 +576,97 @@ void TestSession::aCadFileComesReadyToDraw()
     QVERIFY(share.version() != before);
 }
 
+namespace {
+// What is in a ready file, unpacked: in the packed bytes nobody would find a word
+QByteArray inside(const QByteArray& file)
+{
+    QByteArray out;
+    qsizetype at = 16 + qFromLittleEndian<quint32>(file.constData() + 12);
+    while (at + 4 <= file.size()) {
+        const quint32 size = qFromLittleEndian<quint32>(file.constData() + at);
+        at += 4;
+        if (size == 0)
+            break;
+        out += qUncompress(file.mid(at, size));
+        at += size;
+    }
+    return out;
+}
+} // namespace
+
+// The model may belong to somebody else: the attributes of its parts, its numbers
+// in the CAD file and its blocks are not sent, and the host keeps them
+void TestSession::whatNobodyNeedsToSeeStaysHere()
+{
+    QVERIFY(QFile::copy(CAD_DATA_DIR "/plant-small.dxf", m_dir->filePath("games/room/plant.dxf")));
+    const QString path = m_dir->filePath("games/room/plant.dxf");
+    CadStore store;
+    store.keepFor(m_dir->filePath("games/room"));
+    open(store, path);
+    const QString own = store.ready(path, 0).value("file").toString();
+    store.settled(path, 0, {});
+    // One that lies in the folder itself, as an app ships it
+    QVERIFY(QFile::copy(own, m_dir->filePath("games/room/shipped.claycad")));
+
+    const auto read = Clayground::Cad::readReadyFile(own);
+    QVERIFY(read.ok);
+    QSet<QByteArray> secrets;
+    for (const auto& part : read.drawing.parts)
+        for (const auto& [tag, value] : part.attributes)
+            secrets << tag.toUtf8() << value.toUtf8();
+    QVERIFY(secrets.contains("TAG") && secrets.contains("T-100") && secrets.contains("CONTENT"));
+    // A tag that is also the kind of a drawn line, which does go. Its values are looked
+    // for. And none that is too short to say anything when it is found.
+    QVERIFY(secrets.contains("L-101"));
+    secrets.removeIf([](const QByteArray& secret) { return secret == "LINE" || secret.size() < 3; });
+    const auto found = [&](const QByteArray& bytes) {
+        QByteArrayList out;
+        for (const QByteArray& secret : secrets)
+            if (bytes.contains(secret))
+                out << secret;
+        return out;
+    };
+    QFile kept(own);
+    QVERIFY(kept.open(QIODevice::ReadOnly));
+    QCOMPARE(found(inside(kept.readAll())).size(), secrets.size());
+
+    SandboxShare share;
+    share.setReady([&store](const QStringList& also) { return store.kept(also); });
+    QVERIFY(share.take(entry()));
+    QCOMPARE(share.left(), QStringList());
+    share.admit("one", "word");
+    auto one = aFriend("word");
+    connectBoth(share, *one);
+    QSignalSpy ready(one->source.get(), &LiveSource::ready);
+    one->source->start();
+    QVERIFY(ready.wait(5000));
+    int drawings = 0;
+    for (const QString& name : filesBelow(came())) {
+        QFile file(came() + u'/' + name);
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        QByteArray bytes = file.readAll();
+        QCOMPARE(found(bytes), QByteArrayList());
+        if (!bytes.startsWith("CLAYCAD"))
+            continue;
+        ++drawings;
+        // Not even what it was made from
+        QCOMPARE(qFromLittleEndian<quint32>(bytes.constData() + 12), 0u);
+        const auto theirs = Clayground::Cad::readReady(bytes);
+        QVERIFY(theirs.ok);
+        bytes = inside(bytes);
+        QVERIFY2(found(bytes).isEmpty(), found(bytes).join(", ").constData());
+        QVERIFY(!bytes.contains(m_dir->path().toUtf8()) && !bytes.contains("plant.dxf"));
+        QVERIFY(theirs.drawing.blocks.empty());
+        QCOMPARE(theirs.drawing.parts.size(), read.drawing.parts.size());
+        QVERIFY(bytes.contains("Valve DN100"));
+    }
+    // Two in the store of what came, and where each of them belongs
+    QCOMPARE(drawings, 3);
+    // And everything the two said to each other
+    for (const QVariantMap& m : std::as_const(m_heard))
+        QCOMPARE(found(QJsonDocument::fromVariant(m).toJson()), QByteArrayList());
+}
+
 // More than 50 MB, for real: numbers that do not pack
 void TestSession::aModelThatIsTooLargeStaysAlone()
 {
@@ -595,6 +688,10 @@ void TestSession::aModelThatIsTooLargeStaysAlone()
         m.positions.resize(m.positions.size() / 3 * 3);
         m.indices = {0, 1, 2};
         d.meshes.push_back(std::move(m));
+        // What stands nowhere would not go at all
+        Clayground::Cad::Placed placed;
+        placed.mesh = 0;
+        d.placed.push_back(placed);
         const QString to = store.ready(huge, 0).value("file").toString();
         QVERIFY(Clayground::Cad::writeReadyFile(to, d, Clayground::Cad::madeFrom(huge, 0)));
         QVERIFY2(QFileInfo(to).size() > SandboxShare::kMaxBytes, qPrintable(QString::number(QFileInfo(to).size())));
@@ -603,7 +700,14 @@ void TestSession::aModelThatIsTooLargeStaysAlone()
     SandboxShare share;
     share.setReady([&store](const QStringList& also) { return store.kept(also); });
     QString why;
+    QSignalSpy changed(&store, &CadStore::changed);
     QVERIFY2(share.take(entry(), &why), qPrintable(why));
+    QCOMPARE(share.readyCount(), 1);
+    QCOMPARE(share.left().size(), 1);
+    // What goes of a large one is made beside everything else
+    QVERIFY(share.left().first().contains("follows"));
+    QVERIFY(changed.wait(30000));
+    share.takeReady();
     QCOMPARE(share.readyCount(), 1);
     QCOMPARE(share.left().size(), 1);
     QVERIFY2(share.left().first().startsWith("huge.dxf - it has ") && share.left().first().contains("50 MB"),
@@ -660,6 +764,33 @@ void TestSession::aModelThatIsStillReadFollows()
     put("games/room/bad.dxf", "0\nSECTION\nthis is no group code\nx\n");
     QVERIFY(share.take(entry()));
     QVERIFY2(share.left().value(0).startsWith("bad.dxf - "), qPrintable(share.left().value(0)));
+}
+
+// While a model is read for the first time somebody saves a mistake. The scene that
+// stands goes on, and so does its model.
+void TestSession::aSaveThatDoesNotLoadForgetsNoModel()
+{
+    put("games/room/plant.dxf", kDxf);
+    const QString path = m_dir->filePath("games/room/plant.dxf");
+    CadStore store;
+    store.keepFor(m_dir->filePath("games/room"));
+    store.begin();
+    store.ready(path, 0.5);
+    store.ended(true);
+    QVERIFY(store.kept({}).value(0).waits);
+    QSignalSpy changed(&store, &CadStore::changed);
+    store.begin();
+    open(store, path, 0.5);
+    store.begin();
+    store.ended(false);
+    QTRY_VERIFY(changed.size() >= 2);
+    const auto kept = store.kept({});
+    QCOMPARE(kept.size(), 1);
+    QVERIFY(!kept.first().waits && kept.first().why.isEmpty() && QFile::exists(kept.first().file));
+    // And when the next one loads that has none, none is left
+    store.begin();
+    store.ended(true);
+    QCOMPARE(store.kept({}).size(), 0);
 }
 
 void TestSession::whyAModelIsMissingIsPlain()

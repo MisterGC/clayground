@@ -235,7 +235,7 @@ if(TARGET claysession_meeting)
         whoProvesNothingHasNoNotes theNotesAreThoseOfTheSharedSandbox aSceneHasNoMoreNotesThanItMay)
     # And a large CAD file, which comes ready to draw (#856)
     add_test(NAME loader_session_internet_cad COMMAND tst_loader_session
-        aWholePlant smallCadFilesAreAsTheyWere aModelThatIsTooLargeIsSaidToBoth)
+        aWholePlant aModelForWhoComesBeforeTheScene smallCadFilesAreAsTheyWere aModelThatIsTooLargeIsSaidToBoth)
     set_tests_properties(loader_session_internet loader_session_internet_people loader_session_internet_notes
                          loader_session_internet_cad
                          loader_session_internet_relay loader_session_internet_away PROPERTIES

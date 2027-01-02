@@ -127,6 +127,10 @@ MainWindow::MainWindow(ClayLiveLoader* loader, QWidget *parent)
             this, &MainWindow::configureEngine);
     connect(m_container, &HotReloadContainer::engineAboutToLoad, this,
             [loader] { loader->cadStore().begin(); });
+    connect(m_container, &HotReloadContainer::loadSucceeded, this,
+            [loader] { loader->cadStore().ended(true); });
+    connect(m_container, &HotReloadContainer::loadFailed, this,
+            [loader] { loader->cadStore().ended(false); });
 
     // A candidate that made it: rebuild the overlays on the engine that is
     // now current. Context properties were already installed above.

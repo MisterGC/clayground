@@ -4,6 +4,7 @@
 #include <QHash>
 #include <QList>
 #include <QObject>
+#include <QSet>
 #include <QString>
 #include <QStringList>
 #include <QVariantMap>
@@ -37,8 +38,9 @@ public:
     void keepFor(const QString& folder);
     void givenIn(const QString& folder);
     // A scene is about to be read anew, and what the last one asked for counts no
-    // more
-    void begin() { m_used.clear(); }
+    // more - unless the new one does not load, and the last one stays
+    void begin();
+    void ended(bool loaded);
 
     // For CadFile. What to do with the CAD file `path`:
     //   {}              read it, and keep nothing
@@ -56,7 +58,8 @@ public:
         QString source;         // the CAD file, which stays here
         QStringList names;      // what it goes by in the sandbox of the others,
         QString tail;           // and for a tolerance of its own this after that
-        QString file;           // the one that is ready to draw
+        QString file;           // the one that is ready to draw, for the others:
+                                // without what nobody needs to see it
         QString why;            // it cannot go, and why, fit for the others
         bool waits = false;     // it will, later; then changed() comes
     };
@@ -91,9 +94,15 @@ private:
     static QString tail(double tolerance);
     QString keptAt(const QString& path, double tolerance) const;
     void prepare(const QString& path);
+    // Where the one for the others is, made from `file` if it is not there yet. Empty
+    // while that goes on, or with why it does not work.
+    QString forOthers(const QString& file, QString* why);
 
     QString m_folder;
     bool m_given = false;
     QHash<QString, Used> m_used;
+    QHash<QString, Used> m_last;        // those of the scene that stands, while another loads
+    QSet<QString> m_making;             // for the others, on another thread now
+    QHash<QString, QString> m_notMade;  // and why some could not be
     QHash<QString, Used> m_prepared;    // what no scene has asked for, by path
 };

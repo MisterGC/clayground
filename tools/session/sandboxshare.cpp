@@ -5,6 +5,7 @@
 
 #include <claysandboxname.h>
 #include <dxfreader.h>
+#include <readyfile.h>
 
 #include <QCryptographicHash>
 #include <QDateTime>
@@ -175,7 +176,14 @@ bool SandboxShare::take(const QString& entry, QString* why)
             QFile in(info.filePath());
             if (!in.open(QIODevice::ReadOnly))
                 continue;       // gone since it was listed
-            const QByteArray read = in.readAll();
+            QByteArray read = in.readAll();
+            // One that is ready to draw and lies here itself, for a scene that names
+            // it: it may hold what is not for others, as those of the store do
+            if (Clayground::Cad::isReady(read)) {
+                read = Clayground::Cad::readyForOthers(read);
+                if (read.isNull())
+                    continue;
+            }
             file.size = read.size();
             file.sha256 = QString::fromLatin1(
                 QCryptographicHash::hash(read, QCryptographicHash::Sha256).toHex());

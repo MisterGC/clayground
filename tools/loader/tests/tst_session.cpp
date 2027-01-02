@@ -346,6 +346,7 @@ private slots:
     void eachSeesWhereTheOtherIs();
     void theOtherIsDrawn();
     void aWholeBuilding();
+    void aModelForWhoComesBeforeTheScene();
     void aWholePlant_data();
     void aWholePlant();
     void smallCadFilesAreAsTheyWere();
@@ -1029,7 +1030,10 @@ void TestSession::aWholePlant()
                          "return hall.plant.castRay(t.plus(Qt.vector3d(0, 1000, 0)), Qt.vector3d(0, -1, 0), 5000).part })()")
                          .toObject();
     QCOMPARE(met["name"].toString(), QString("Tank"));
-    QVERIFY(met["attributes"][u"TAG"].toString().startsWith("T-"));
+    QCOMPARE(met["layer"].toString(), QString("Tanks"));
+    // What its maker has written to it stays with the host
+    QCOMPARE(met["attributes"].toObject(), QJsonObject());
+    QCOMPARE(met["handle"].toString(), QString());
 
     // Everything the friend was sent
     QVERIFY(m_loader->sandboxDir().contains("clayground-session-"));
@@ -1078,6 +1082,26 @@ void TestSession::aWholePlant()
         m_window->grab().save(qEnvironmentVariable("CLAY_SESSION_PICTURES") + "/plant.png");
 }
 
+// Somebody joins while the host's sandbox does not load yet (#870): once it does,
+// they get it with its model
+void TestSession::aModelForWhoComesBeforeTheScene()
+{
+    write("Sandbox.qml", "import QtQuick\nItem { not finished");
+    host();
+    join();
+    QTRY_COMPARE_WITH_TIMEOUT(guest()->doing(), QString("Waiting for the scene"), 15000);
+    for (const char* name : {"Hall.qml", "plant.dxf"})
+        QVERIFY(QFile::copy(QDir(PLANT_DIR).filePath(name), m_dir->filePath(name)));
+    QFile sandbox(QDir(PLANT_DIR).filePath("Sandbox.qml"));
+    QVERIFY(sandbox.open(QIODevice::ReadOnly));
+    write("Sandbox.qml", QString::fromUtf8(sandbox.readAll()));
+    QTRY_COMPARE_WITH_TIMEOUT(guest()->phase(), GuestSession::Asking, 20000);
+    press("sessionYes");
+    QJsonValue parts;
+    QTRY_VERIFY_WITH_TIMEOUT(root() && ClayScene::evalValue(root(), "hall.drawing.partCount", &parts)
+                                 && parts.toInt() == 6372, 60000);
+}
+
 // Read at once, also without a view and with lines alone
 void TestSession::smallCadFilesAreAsTheyWere()
 {
@@ -1092,7 +1116,9 @@ Item {
     property int version: %1
     property var atOnce: []
     function all(f) {
-        return JSON.stringify([f.status, f.unit, f.layers, f.parts(), f.triangleCount, f.segmentCount, f.extentsMin,
+        // Without what stays with the host
+        const parts = f.parts().map(p => { p.attributes = {}; p.handle = ""; return p })
+        return JSON.stringify([f.status, f.unit, f.layers, parts, f.triangleCount, f.segmentCount, f.extentsMin,
                                f.extentsMax, f.unknownEntities, f.warnings, f.triangles().count, f.lines().count])
     }
     function told() { return [all(meshes), all(lines), all(blocks)].join("
@@ -1143,6 +1169,10 @@ void TestSession::aModelThatIsTooLargeIsSaidToBoth()
             numbers[i] = random.generate() & 0xbfffffff;
         m.indices = {0, 1, 2};
         d.meshes.push_back(std::move(m));
+        // What stands nowhere would not go at all
+        Clayground::Cad::Placed placed;
+        placed.mesh = 0;
+        d.placed.push_back(placed);
         CadStore store;
         store.keepFor(m_dir->path());
         const QString huge = m_dir->filePath("huge.dxf");
