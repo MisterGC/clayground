@@ -286,7 +286,7 @@ from then on, and one that is being taken is not sent.
 A picture is taken by the Dojo's window, so the window must not be minimised.
 
 > **Status.** It was run with a scripted service, at a window, with a headset's app that joined a session,
-> and with `--xr` in Meta's simulator. No model has looked at a picture yet.
+> and with `--xr` in Meta's simulator. A real agent has looked at a picture from a window, and none at one from a headset yet.
 
 ## Hearing whether a change worked
 
@@ -306,7 +306,8 @@ only for changes the agent has made, not for a save of yours.
 - **What goes wrong later**, when you press a button for instance, is told as well, also after the answer.
 
 > **Status.** It was run with a scripted service, at a window and with a headset's app that joined a session.
-> No model has heard of a mistake this way yet, and nobody has compared the number with what a Quest 3 shows.
+> A real agent has heard of a mistake of its own and repaired it, at a window. Nobody has compared the number with
+> what a Quest 3 shows.
 
 ## Knowing what Clayground offers
 
@@ -326,8 +327,8 @@ sound is gone. What an example calls only when somebody uses the mouse or a key 
 and a wrong word that Clayground takes without complaint, the name of a line's pattern for instance, is not noticed.
 
 > **Status.** It was run with a scripted service. A model that was handed the list and the pages by hand built a castle
-> of voxels, somebody who walks around and a flowing line, without an error in the scene. No agent's service has asked
-> for a page yet.
+> of voxels, somebody who walks around and a flowing line, without an error in the scene. A real agent has
+> asked for a page through its service, to repair its own mistake.
 
 ## What the scene says about itself
 
