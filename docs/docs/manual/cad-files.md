@@ -234,9 +234,10 @@ million triangles, 54 by 42 m:
   writes the name of the part beside its dot. To install the example as an app of its own on a
   Quest 3: `tools/quest-run/quest-run cad_plant`.
 
-`measure.py` beside it measures how fast a Quest draws the plant. Nobody has to
-wear the headset: the plant drives past along a fixed way, for two sizes and three
-ways of drawing, and the numbers go to a file.
+`measure.py` beside it measures how fast a Quest draws the plant. The plant drives
+past along a fixed way, for two sizes, three ways of drawing and the empty hall, and the
+numbers go to a file. The headset must not fall asleep meanwhile: wear it, or cover the
+sensor between its lenses.
 
 ## Reading a file
 

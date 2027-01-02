@@ -18,6 +18,11 @@ QtObject {
     property string name: ""
     property bool runs: true
     property real seconds: 30
+    // The hall without a plant: what the headset shows with nothing to draw
+    property bool empty: false
+    property string file: ""
+    // Before the drive, to come to rest and to be asked for its memory
+    readonly property real rest: 5
     signal done()
 
     // The scene runs on its own for two seconds before the model is asked for
@@ -29,6 +34,7 @@ QtObject {
     property real _time: 0
     property real _worst: 0
     property int _late: 0               // pictures that took longer than 20 ms
+    property int _gaps: 0               // and a quarter of a second: it was asleep
     property int _calls: 0
     property real _gpu: 0
     property int _gpus: 0
@@ -63,7 +69,8 @@ QtObject {
                 if (measure._time < 2) return;
                 measure._time = 0;
                 measure._start = Date.now();
-                measure.load();
+                if (measure.empty) measure._isThere();
+                else measure.load();
                 return;
             }
             if (!measure._readyAt) {
@@ -71,12 +78,13 @@ QtObject {
                 return;
             }
             measure._time += frameTime;
-            const t = measure._time - 2;        // to come to rest first
+            const t = measure._time - measure.rest;
             measure._put(Math.max(0, t) / measure.seconds);
             if (t < 0) return;
             ++measure._pictures;
             measure._worst = Math.max(measure._worst, ms);
             if (ms > 20) ++measure._late;
+            if (ms > 250) ++measure._gaps;
             measure._calls = Math.max(measure._calls, measure.stats.drawCallCount);
             if (measure.stats.lastCompletedGpuTime > 0) {
                 measure._gpu += measure.stats.lastCompletedGpuTime;
@@ -90,25 +98,34 @@ QtObject {
     }
     property Connections _ready: Connections {
         target: measure.hall
-        function onReady() {
-            if (measure._readyAt || !measure._start) return;
-            measure._readyAt = Date.now();
-            measure.say({ name: measure.name, event: "ready", ms: measure._readyAt - measure._start,
-                          longestPictureMs: Math.round(measure._longest * 10) / 10 });
-        }
+        function onReady() { measure._isThere(); }
+    }
+    // With what is there, so that nobody has to believe it
+    function _isThere() {
+        if (_readyAt || !_start) return;
+        _readyAt = Date.now();
+        const d = hall.drawing, v = hall.plant._drawn;
+        say({ name: name, event: "ready", ms: _readyAt - _start, longestPictureMs: Math.round(_longest * 10) / 10,
+              parts: d.partCount, triangles: d.triangleCount, shownTriangles: v.shownTriangles,
+              meshes: v.pieces.length, copied: v.pieces.filter(p => p.instancing !== null).length });
     }
     property Timer _fails: Timer {
         interval: 120000; running: !measure._readyAt
         onTriggered: { measure.say({ name: measure.name, event: "failed", why: measure.hall.state_ }); measure.done(); }
     }
 
-    Component.onCompleted: stats.extendedDataCollectionEnabled = true
+    Component.onCompleted: {
+        stats.extendedDataCollectionEnabled = true;
+        // What it was asked for, as it has understood it
+        say({ name: name, event: "begins", empty: empty, file: file, seconds: seconds,
+              mostCells: hall.plant.mostCells, copiesFrom: hall.plant.copiesFrom });
+    }
 
     function _end() {
         _frames.running = false;
         const r = v => Math.round(v * 100) / 100, d = hall.drawing, v = hall.plant._drawn;
         say({ name: name, event: "result", triangles: d.triangleCount, parts: d.partCount, cells: v.pieces.length,
-              seconds: r(_time - 2), pictures: _pictures, perSecond: r(_pictures / (_time - 2)),
+              seconds: r(_time - rest), pictures: _pictures, perSecond: r(_pictures / (_time - rest)), gaps: _gaps,
               worstPictureMs: r(_worst), lateShare: r(_late / _pictures),
               meshesDrawnMean: r(_drawn / _pictures), meshesDrawnMost: _most, drawCallsMost: _calls,
               gpuMsMean: _gpus ? r(_gpu / _gpus) : null, loadMs: _readyAt - _start,

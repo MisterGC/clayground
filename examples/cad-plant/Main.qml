@@ -5,6 +5,7 @@
 //
 //   --file <absolute path>   a DXF of your own in place of the plant
 //   --measure <name>         drive along a fixed way, log how fast, and end
+//   --empty                  with --measure: without the plant
 //   --seconds <n>            as long as that (30)
 //   --cells <n>              at most so many cells, 1 for one mesh
 //   --copies <n>             shapes at n places or more as copies
@@ -44,6 +45,8 @@ QtObject {
     property Component measuring: Measure {
         name: main.arg("--measure", "")
         seconds: +main.arg("--seconds", 30)
+        empty: main.args.indexOf("--empty") > 0
+        file: main.arg("--file", "")
         onLoad: main._show()
         onDone: Qt.callLater(Qt.quit)
     }
