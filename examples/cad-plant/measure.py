@@ -68,7 +68,8 @@ MOST_MISSED_AT_ONCE = 7         # in any one second
 def runs(only=None):
     out = [(f"{size}-{way}", args + more, {"way": way, "file": args[1] if args else "", "triangles": triangles})
            for size, (args, triangles) in SIZES.items() for way, more in WAYS.items()]
-    out.append(("empty", ["--empty"], {"way": "empty", "file": "", "triangles": 0}))
+    # Second: with the first one it says most, should the time run out
+    out.insert(1, ("empty", ["--empty"], {"way": "empty", "file": "", "triangles": 0}))
     return [run for run in out if not only or run[0] in only]
 
 
@@ -89,6 +90,20 @@ def not_asked_for(name, wanted, events):
         if wanted["way"] == "mesh" and ready["meshes"] != 1 or wanted["way"] == "cells" and ready["meshes"] < 2 \
                 or (ready["copied"] > 0) != (wanted["way"] == "copies"):
             return f"it is drawn as {ready['meshes']} meshes, {ready['copied']} of them copied"
+    return None
+
+
+def not_worn(log):
+    """That the headset takes itself for not worn, or sleeps already, or None. It
+    would be asleep some 15 seconds after it was woken."""
+    started = re.search(rf"Start proc (\d+):{re.escape(APP)}/", log)
+    if not started:
+        return None
+    of_app = [line for line in log.splitlines() if re.match(rf"\S+ \S+\s+{started.group(1)}\s", line)]
+    if any("Mounted state at BeginSession: False" in line for line in of_app):
+        return "the headset takes itself for not worn: cover the sensor between its lenses, or wear it"
+    if MARK in log and any("XR_SESSION_STATE_FOCUSED ->" in line for line in of_app):
+        return "the headset fell asleep before the end"
     return None
 
 
@@ -210,6 +225,9 @@ class Headset:
                         error = "the app does something else than it was asked for: " + other
                         break
                     if "result" in events or "failed" in events:
+                        break
+                    error = not_worn(text)
+                    if error:
                         break
                     if "ready" in events and memory is None:
                         memory = self.memory() or 0

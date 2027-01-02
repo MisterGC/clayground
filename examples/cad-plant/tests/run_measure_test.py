@@ -26,6 +26,10 @@ elif args[:1] == ["logcat"] and "-c" not in args:
     api = lambda fps, missed, gpu, pid=42: line("FPS=%%d/72,Prd=35ms,Tear=0,Early=0,Stale=%%d,Stale2/5/10/max=0/0/0/1,"
                                                 "VSnc=1,App=%%.2fms,GD=0.00ms,CPU&GPU=9.1ms VrApi" %% (fps, missed, gpu), pid)
     name, empty, file = arg("--measure", ""), "--empty" in words, arg("--file", "")
+    line("Start proc 42:org.clayground.cad_plant/u0a193 for top-activity", 1506)
+    # The headset's shell says it for itself as well
+    line("Mounted state at BeginSession: False", 7)
+    line("Mounted state at BeginSession: " + str(case != "not worn"))
     if case == "kept back":
         line("Not in debug mode! It is not allowed to use extra arguments in non-debug mode.")
         time.sleep(20)
@@ -43,8 +47,11 @@ elif args[:1] == ["logcat"] and "-c" not in args:
     for i in range(4):
         api(72 - i %% 2, {"misses": 2, "stutters": 8 * (i == 2)}.get(case, i == 1), 8 + i / 10)
         api(3, 69, 1, pid=7)        # the headset's own shell
+    if case == "falls asleep":
+        line("PostSessionStateChange:[pid: 42] XR_SESSION_STATE_FOCUSED -> XR_SESSION_STATE_VISIBLE")
+        time.sleep(20)
     if case == "asleep": line("PostSessionStateChange:[pid: 42] XR_SESSION_STATE_FOCUSED -> XR_SESSION_STATE_VISIBLE")
-    time.sleep(1.5)
+    if case != "asleep": time.sleep(1.5)
     say({"name": name, "event": "result", "triangles": triangles, "perSecond": 71.9, "gaps": 0, "drawCallsMost": 40,
          "loadMs": 900})
     line("PostSessionStateChange:[pid: 42] XR_SESSION_STATE_FOCUSED -> XR_SESSION_STATE_VISIBLE")
@@ -78,8 +85,8 @@ def main():
                 return r.returncode, r.stdout, found, f.read()
 
         code, text, found, calls = run("good", "larger-copies", "empty")
-        assert code == 0 and [r["name"] for r in found] == ["larger-copies", "empty"], text
-        got = found[0]
+        assert code == 0 and [r["name"] for r in found] == ["empty", "larger-copies"], text
+        got = found[1]
         # Neither what was before the model was there, nor the coming to rest, nor
         # what the headset says of its own shell
         assert got["headsetFpsMean"] == 71.5 and got["headsetFpsLeast"] == 71 and got["headsetSeconds"] == 4, got
@@ -103,7 +110,8 @@ def main():
         assert code == 1 and not found[0]["counts"] and found[0]["holds"] is None, text
         assert "not valid: the headset fell asleep 1 times" in text, text
         for case, why in (("kept back", "not debuggable"), ("another name", "it measures other"),
-                          ("nothing is there", "0 of 1258776 triangles are shown"), ("does not show", "it did not show")):
+                          ("nothing is there", "0 of 1258776 triangles are shown"), ("does not show", "it did not show"),
+                          ("not worn", "takes itself for not worn"), ("falls asleep", "fell asleep before the end")):
             code, text, found, calls = run(case, "full-cells", "full-mesh")
             # And the others are not tried
             assert code == 1 and len(found) == 1 and why in found[0]["error"], (case, text)
