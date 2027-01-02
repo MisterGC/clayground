@@ -377,6 +377,7 @@ private slots:
     void theNotesAreThoseOfTheSharedSandbox();
     void aSceneHasNoMoreNotesThanItMay();
     void aNoteByMouseAndKeyboard();
+    void whoWaitsSeesItAndCanStop();
     void withoutTheSwitchNobodyIsFound();
     void aGuestAsksOnItsOwnPortOnly();
 
@@ -1615,6 +1616,41 @@ void TestSession::anotherVersionIsSaid()
     QCOMPARE(guest()->phase(), GuestSession::Entering);
     QVERIFY(!root());
     other.close();
+}
+
+// Nobody shares anything (#870)
+void TestSession::whoWaitsSeesItAndCanStop()
+{
+    join();
+    const auto text = [this] { return part<QLabel>("sessionText")->text(); };
+    const auto seen = [this](const char* name) { return part<QWidget>(name)->isVisible(); };
+    QCOMPARE(part<QLabel>("sessionTitle")->text(), QStringLiteral("Looking for the session"));
+    QTRY_VERIFY2_WITH_TIMEOUT(text().endsWith("\n2 of at most 30 seconds"), qPrintable(text()), 5000);
+    QVERIFY(seen("sessionNo") && !seen("sessionYes") && !seen("sessionCode"));
+    const auto* stop = part<QPushButton>("sessionNo");
+    QCOMPARE(stop->text(), QStringLiteral("Stop"));
+    const QRect at = stop->geometry();
+    if (qEnvironmentVariableIsSet("CLAY_SESSION_PICTURES"))
+        m_window->grab().save(qEnvironmentVariable("CLAY_SESSION_PICTURES") + "/waits.png");
+    press("sessionNo");
+    QCOMPARE(guest()->phase(), GuestSession::Entering);
+    QVERIFY(!guest()->isOpen());
+    QVERIFY(seen("sessionCode") && seen("sessionYes") && !seen("sessionNo") && !seen("sessionNotice"));
+    QCOMPARE(part<QLineEdit>("sessionCode")->text(), typed());
+    // One click too many begins nothing
+    QTest::qWait(100);
+    const QRect find = part<QPushButton>("sessionYes")->geometry();
+    QVERIFY(find.right() < at.left() || find.left() > at.right());
+
+    guest()->setTryMs(3000);
+    press("sessionYes");
+    QCOMPARE(guest()->phase(), GuestSession::Searching);
+    QTRY_COMPARE_WITH_TIMEOUT(guest()->phase(), GuestSession::Entering, 4000);
+    const QString why = part<QLabel>("sessionNotice")->text();
+    QVERIFY2(seen("sessionNotice") && why.endsWith(" Tried for 3 seconds.")
+                 && why.startsWith(overInternet() ? "There is no session with these first six digits now."
+                                                  : "No session was found on this Wi-Fi."), qPrintable(why));
+    QCOMPARE(part<QLineEdit>("sessionCode")->text(), typed());
 }
 
 void TestSession::withoutTheSwitchNobodyIsFound()

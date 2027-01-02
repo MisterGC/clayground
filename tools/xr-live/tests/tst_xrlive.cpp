@@ -260,6 +260,7 @@ private slots:
     void manySavesLeaveNothingBehind();
 
     void nothingListensBeforeACode();
+    void theBoardSaysHowLongItIsTried();
     void somebodyJoinsADojo_data();
     void somebodyJoinsADojo();
     void oneInAHeadsetAndOneAtAWindow();
@@ -840,6 +841,35 @@ void TestXrLive::nothingListensBeforeACode()
     QMetaObject::invokeMethod(m_stage.get(), "leaveAsked");
     QTRY_COMPARE(sockets(), QString());
     QCOMPARE(m_stage->property("page").toString(), QString("code"));
+}
+
+void TestXrLive::theBoardSaysHowLongItIsTried()
+{
+    qputenv("CLAY_SESSION_PORT", QByteArray::number(20000 + QRandomGenerator::global()->bounded(20000)));
+    LiveScene scene(m_stage.get());
+    Joining joining(m_stage.get(), m_engine.get(), &scene, copy());
+    const auto on = [this](const char* what) { return m_stage->property(what).toString(); };
+    QVERIFY(on("pageText").startsWith("Type the code"));
+    QMetaObject::invokeMethod(m_stage.get(), "codeEntered", Q_ARG(QString, "482913706155"));
+    QCOMPARE(on("page"), QString("busy"));
+    QCOMPARE(on("pageTitle"), QString("Looking for the session"));
+    for (const char* second : {"0", "1", "2"})
+        QTRY_COMPARE(on("pageText"), QStringLiteral("Looking on this Wi-Fi.\n%1 of at most 30 seconds").arg(second));
+    QMetaObject::invokeMethod(m_stage.get(), "leaveAsked");
+    QCOMPARE(on("page"), QString("code"));
+    QCOMPARE(on("pageNotice"), QString());
+
+    joining.guest().setTryMs(2000);
+    QMetaObject::invokeMethod(m_stage.get(), "codeEntered", Q_ARG(QString, "482913706155"));
+    QCOMPARE(on("page"), QString("busy"));
+    QTRY_COMPARE(on("page"), QString("code"));
+    const QString why = on("pageNotice");
+    QVERIFY2(why.startsWith("No session was found on this Wi-Fi.") && why.endsWith("Tried for 2 seconds."), qPrintable(why));
+    // In place of what to do there, or the two would not fit above the keys
+    QCOMPARE(on("pageText"), QString());
+    // The button hit just when it ended takes nothing away from it
+    QMetaObject::invokeMethod(m_stage.get(), "leaveAsked");
+    QCOMPARE(on("pageNotice"), why);
 }
 
 void TestXrLive::somebodyJoinsADojo_data()

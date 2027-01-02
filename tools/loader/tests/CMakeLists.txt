@@ -222,7 +222,7 @@ if(TARGET claysession_meeting)
     add_test(NAME loader_session_internet COMMAND tst_loader_session
         aFriendSeesEverySave aSaveWithAnErrorReachesNobody nothingRunsBeforeTheAnswer aWrongCodeOpensNothing
         whoCannotProveTheCodeIsNoHost whoLeavesKeepsNothing theHostEndsIt theHostComesBack
-        anotherHostWithTheCodeIsAskedAbout theDoorAloneIsNotEnough anotherVersionIsSaid)
+        anotherHostWithTheCodeIsAskedAbout theDoorAloneIsNotEnough anotherVersionIsSaid whoWaitsSeesItAndCanStop)
     add_test(NAME loader_session_internet_away COMMAND tst_loader_session
         whoDropsOutStaysWhereTheyWere whoDoesNotComeBackIsTakenOut)
     add_test(NAME loader_session_internet_people COMMAND tst_loader_session

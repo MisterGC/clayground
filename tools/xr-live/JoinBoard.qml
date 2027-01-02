@@ -17,15 +17,13 @@ Rectangle {
     property string notice: ""
     // What this app was built from: the other one's Dojo has to be the same
     property string build: ""
-    // The digits so far
+    // The digits so far. They stay while it is tried, also when that is stopped.
     property string typed: ""
 
     signal entered(string code)
     signal agreed()
     signal leaveAsked()
     signal closed()
-
-    onPageChanged: typed = ""
 
     width: 860; height: 640
     radius: 18
@@ -86,7 +84,7 @@ Rectangle {
         Grid {
             x: 30; y: 280; columns: 3; spacing: 10
             Repeater {
-                model: ["1", "2", "3", "4", "5", "6", "7", "8", "9", "\u2190", "0"]
+                model: ["1", "2", "3", "4", "5", "6", "7", "8", "9", "\u2190", "0", "Clear"]
                 Button {
                     required property string modelData
                     objectName: "key:" + modelData
@@ -95,6 +93,7 @@ Rectangle {
                     onPicked: {
                         if (modelData === "\u2190") board.typed = board.typed.slice(0, -1);
                         // Six and twelve, for a session over the internet
+                        else if (modelData === "Clear") board.typed = "";
                         else if (board.typed.length < 18) board.typed += modelData;
                     }
                 }
@@ -125,9 +124,18 @@ Rectangle {
     // before: nobody agrees by pulling the trigger once more
     Button {
         objectName: "no"
-        visible: board.page !== "code"
+        visible: board.page === "ask" || board.page === "inside"
         x: 30; y: 532
-        text: board.page === "ask" ? "No" : board.page === "inside" ? "Leave the session" : "Cancel"
+        text: board.page === "ask" ? "No" : "Leave the session"
+        onPicked: board.leaveAsked()
+    }
+    // Where no other page has a button: the trigger pulled once more, or just
+    // when the next page comes up, neither agrees nor changes the code
+    Button {
+        objectName: "stop"
+        visible: board.page === "busy"
+        x: 460; y: 360
+        text: "Stop"
         onPicked: board.leaveAsked()
     }
     Button {

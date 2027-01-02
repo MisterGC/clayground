@@ -59,9 +59,11 @@ SessionPage::SessionPage(QWidget* over)
     column->addWidget(m_code);
     column->addWidget(m_notice);
     auto* buttons = new QHBoxLayout;
+    // At the two ends, so that one is never where the other was: who clicks
+    // Stop just when the question comes up agrees to nothing
     buttons->addWidget(m_yes);
-    buttons->addWidget(m_no);
     buttons->addStretch();
+    buttons->addWidget(m_no);
     column->addLayout(buttons);
     column->setSpacing(18);
     auto* box = new QWidget(this);
@@ -105,20 +107,19 @@ void SessionPage::show(const GuestSession& guest)
     m_asks = phase == GuestSession::Asking;
     m_title->setText(entering ? QStringLiteral("Join a session")
                      : m_asks ? QStringLiteral("Join %1?").arg(guest.hostName())
-                     : phase == GuestSession::Searching ? QStringLiteral("Looking for the session")
-                                                        : QStringLiteral("Fetching the scene"));
+                              : guest.doing());
     m_text->setText(entering ? QStringLiteral("Whoever has the scene starts the Dojo with --share and reads "
                                               "you the code it shows. With twelve digits both of you have to be on "
                                               "the same Wi-Fi, eighteen go over the internet.")
                     : m_asks ? guest.question()
-                             : QStringLiteral("A moment ..."));
+                             : guest.progress());
     m_code->setVisible(entering);
     m_notice->setText(guest.notice());
     m_notice->setVisible(!guest.notice().isEmpty());
     m_yes->setVisible(entering || m_asks);
     m_yes->setText(m_asks ? QStringLiteral("Join and run it here") : QStringLiteral("Find it"));
     m_no->setVisible(!entering);
-    m_no->setText(m_asks ? QStringLiteral("No") : QStringLiteral("Cancel"));
+    m_no->setText(m_asks ? QStringLiteral("No") : QStringLiteral("Stop"));
     if (m_asks && !asked)
         setFocus();         // on neither answer
     if (entering && !m_code->hasFocus())
