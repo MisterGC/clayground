@@ -241,8 +241,9 @@ Item {
             s._tracking = true;
             s.page = "ask";
             s.pageTitle = "Join " + "W".repeat(30) + "?";
-            s.pageText = ("This is another session than before, %1's: %2, 500 files, 50.0 MB.\n\nIt is %1's program and runs "
-                + "with your rights: it could read your files and, once you allow it, hear the microphone. So could every change %1 saves. Join only somebody you trust.")
+            s.pageText = ("This is another session than before, %1's: %2, 500 files, 50.0 MB.\n\nThe scene is a program and "
+                + "runs with your rights. It could read your files, and use the microphone without asking again if this app was "
+                + "ever allowed to. So could every later change, also an agent's. Join only somebody you trust.")
                 .arg("Anna Lena Beispielname").arg("examples/xr-hall/Sandbox.qml");
             const board = s.joinPage.board;
             const text = findChild(board, "text");
