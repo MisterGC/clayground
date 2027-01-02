@@ -18,6 +18,7 @@ The Clayground manual covers the development tools and workflows in detail.
 - **[CAD Files]({{ site.baseurl }}/docs/manual/cad-files/)** - Read a DXF file into a scene and show it in 3D: what comes in, its units, its coordinates and its layers
 - **[Saving a Scene as a CAD File]({{ site.baseurl }}/docs/manual/save-as-cad/)** - Hand what you built in a 3D scene to somebody with a CAD program, as a DXF or a DWG: its parts, names, layers and colours
 - **[Working on a Scene Together]({{ site.baseurl }}/docs/manual/session/)** - Share a sandbox with a friend on the same Wi-Fi or over the internet, who sees every save at a window or in a Quest 3
+- **[Talking to an Agent]({{ site.baseurl }}/docs/manual/agent/)** - Ask an agent about the scene by voice, hear its answer, and let it build and change things
 - **[VR]({{ site.baseurl }}/docs/manual/vr/)** - Walk through a 3D scene in a Quest 3: where to start, how you move, the comfort settings, checking it without a headset, and what is not supported
 - **[Building a lab]({{ site.baseurl }}/docs/manual/building-a-lab/)** - From `lab-new` over `lab-check` to a study, with the `clay-lab` skill
 

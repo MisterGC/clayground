@@ -902,9 +902,10 @@ question and answer runs without a microphone and without a sound.
 
 `examples/xr-voice` is a small scene with both, for a window and a Quest 3.
 
-> **Status.** Run on a Mac with a file in place of the microphone. Nobody has
-> spoken into it or heard it yet, on a Mac or in a headset. It does nothing in a
-> browser, and iOS apps have no text for the question.
+> **Status.** Run on a Mac with a file in place of the microphone. In a Quest 3
+> one person has asked an agent with it and heard the answer; nobody has spoken
+> into it on a Mac yet. It does nothing in a browser, and iOS apps have no text
+> for the question.
 
 ### Echo and reverb per bus
 
