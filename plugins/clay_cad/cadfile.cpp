@@ -628,6 +628,16 @@ void CadFile::load()
         Reading reading;
         reading.path = cadPath_;
         reading.ready = true;
+        // In a session it has come as what is made of a CAD file has, or has not
+        if (!QFileInfo::exists(cadPath_)) {
+            const QVariantMap kept = askStore(cadPath_);
+            if (const QString why = kept.value(QStringLiteral("error")).toString(); !why.isEmpty()) {
+                fail(why);
+                return;
+            }
+            if (kept.value(QStringLiteral("given")).toBool())
+                reading.path = kept.value(QStringLiteral("file")).toString();
+        }
         read(reading);
         return;
     }

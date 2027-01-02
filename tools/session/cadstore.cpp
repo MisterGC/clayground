@@ -58,13 +58,12 @@ struct Made
     bool interrupted = false;
     QString why;
 };
-Made make(const QString& from, const QString& to, double tolerance, double seconds)
+Made make(const QString& from, const QString& to, const QByteArray& made, double tolerance, double seconds)
 {
     ReadOptions options;
     options.tolerance = tolerance;
     if (seconds > 0)
         options.maxSeconds = seconds;
-    const QByteArray made = madeFrom(from, tolerance);
     const ReadResult r = readDxfFile(from, options);
     Made out{r.interrupted, r.error};
     if (r.ok)
@@ -144,7 +143,10 @@ QVariantMap CadStore::ready(const QString& given, double tolerance)
         return {};
     const QString path = QDir::cleanPath(QFileInfo(given).absoluteFilePath());
     if (!m_given) {
-        m_used.insert(keyOf(path, tolerance), {path, tolerance, Reading, {}});
+        // One that is ready to draw is read as it is
+        if (isReadyFile(path))
+            return {};
+        m_used.insert(keyOf(path, tolerance), {path, tolerance, Reading, {}, {}});
         if (isDwg(path))
             emit fileUsed(path);
         QDir().mkpath(QDir(m_folder).filePath(QStringLiteral(".clay/cad")));
@@ -199,7 +201,11 @@ QList<CadStore::Kept> CadStore::kept(const QStringList& alsoThese)
         if (std::any_of(all.cbegin(), all.cend(), [&](const Used& u) { return u.path == path; }))
             continue;
         if (isDwg(path)) {
-            all << Used{path, 0, Unopened, {}};
+            all << Used{path, 0, Unopened, {}, {}};
+            continue;
+        }
+        if (isReadyFile(path)) {
+            all << Used{path, 0, Given, {}, {}};
             continue;
         }
         prepare(path);
@@ -211,9 +217,14 @@ QList<CadStore::Kept> CadStore::kept(const QStringList& alsoThese)
         k.source = used.path;
         k.label = QFileInfo(used.path).fileName();
         QString notMade;
+        const QString at = keptAt(used.path, used.tolerance);
         if (used.state == There)
-            k.file = forOthers(keptAt(used.path, used.tolerance), &notMade);
-        k.waits = used.state == Reading || (used.state == There && k.file.isEmpty() && notMade.isEmpty());
+            k.file = forOthers(at, readyMadeFrom(at), at, &notMade);
+        else if (used.state == Given)
+            // What is written in it need not tell one save from the next
+            k.file = forOthers(used.path, madeFrom(used.path, 0), at, &notMade);
+        k.waits = used.state == Reading
+            || ((used.state == There || used.state == Given) && k.file.isEmpty() && notMade.isEmpty());
         k.why = k.waits ? QStringLiteral("it is still being read, and follows")
             : used.state == Unopened ? QStringLiteral("nobody has opened it there yet")
             : used.state == Failed ? whyForOthers(used.path, used.why) : whyForOthers(used.path, notMade);
@@ -225,18 +236,25 @@ QList<CadStore::Kept> CadStore::kept(const QStringList& alsoThese)
     return out;
 }
 
-QString CadStore::forOthers(const QString& file, QString* why)
+bool CadStore::isReadyFile(const QString& path)
+{
+    if (path.endsWith(QLatin1String(kReadySuffix), Qt::CaseInsensitive))
+        return true;
+    QFile file(path);
+    return file.open(QIODevice::ReadOnly) && isReady(file.read(16));
+}
+
+QString CadStore::forOthers(const QString& file, const QByteArray& from, const QString& keptAs, QString* why)
 {
     // By what the file was made from: another one has another name. The number says
     // how it is made, and is raised when something else is left out.
-    const QByteArray from = readyMadeFrom(file);
     if (from.isEmpty()) {
         *why = QStringLiteral("it could not be kept ready to draw");
         return {};
     }
-    const QFileInfo own(file);
-    const QString stem = own.completeBaseName() + QStringLiteral("-for-others-1-");
-    const QDir folder(own.dir().filePath(QStringLiteral("shared")));
+    const QFileInfo kept(keptAs);
+    const QString stem = kept.completeBaseName() + QStringLiteral("-for-others-1-");
+    const QDir folder(kept.dir().filePath(QStringLiteral("shared")));
     const QString to = folder.filePath(stem + QString::fromLatin1(from.left(16)) + QLatin1String(kReadySuffix));
     if (QFileInfo::exists(to))
         return to;
@@ -257,6 +275,9 @@ QString CadStore::forOthers(const QString& file, QString* why)
         if (!in.open(QIODevice::ReadOnly))
             return in.errorString();
         QString error;
+        // As the scene would: a larger one is not read at all
+        if (const qint64 most = ReadOptions().maxBytes; in.size() > most)
+            return QStringLiteral("it is too large: %1 MB, and at most %2 MB are read").arg(in.size() >> 20).arg(most >> 20);
         const QByteArray content = readyForOthers(in.readAll(), &error);
         if (content.isNull())
             return error;
@@ -265,7 +286,7 @@ QString CadStore::forOthers(const QString& file, QString* why)
             return out.errorString();
         return {};
     };
-    if (own.size() <= kAtOnceBytes) {
+    if (QFileInfo(file).size() <= kAtOnceBytes) {
         if (const QString failed = make(); !failed.isEmpty()) {
             m_notMade.insert(to, failed);
             *why = failed;
@@ -292,14 +313,17 @@ void CadStore::prepare(const QString& path)
 {
     const QString to = keptAt(path, 0);
     const QByteArray made = madeFrom(path, 0);
-    if (const auto known = m_prepared.constFind(path); known != m_prepared.cend() && known->state == Reading)
+    // Nor one that could not be read, until it is saved again: whoever is told that it
+    // failed asks once more
+    if (const auto known = m_prepared.constFind(path); known != m_prepared.cend()
+        && (known->state == Reading || (known->state == Failed && known->from == made)))
         return;
-    Used& entry = m_prepared[path] = {path, 0, There, {}};
+    Used& entry = m_prepared[path] = {path, 0, There, {}, made};
     if (readyMadeFrom(to) == made)
         return;
     QDir().mkpath(QFileInfo(to).path());
     if (QFileInfo(path).size() <= kAtOnceBytes) {
-        const Made now = make(path, to, 0, kAtOnceSeconds);
+        const Made now = make(path, to, made, 0, kAtOnceSeconds);
         if (!now.interrupted) {
             entry.why = now.why;
             entry.state = now.why.isEmpty() ? There : Failed;
@@ -307,8 +331,8 @@ void CadStore::prepare(const QString& path)
         }
     }
     entry.state = Reading;
-    QThreadPool::globalInstance()->start([self = QPointer<CadStore>(this), path, to] {
-        const Made later = make(path, to, 0, 0);
+    QThreadPool::globalInstance()->start([self = QPointer<CadStore>(this), path, to, made] {
+        const Made later = make(path, to, made, 0, 0);
         QMetaObject::invokeMethod(QCoreApplication::instance(), [self, path, later] {
             if (!self)
                 return;

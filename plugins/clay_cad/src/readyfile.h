@@ -16,7 +16,8 @@
 //
 // Like a CAD file it can come from a stranger. readReady() checks every count
 // before it makes room for it and every number that points at something, and
-// keeps to the limits of ReadOptions.
+// keeps to the limits of ReadOptions and to an amount of memory that goes by the
+// size of the file.
 namespace Clayground::Cad {
 
 // What the name of such a file ends with

@@ -215,6 +215,7 @@ the scene goes on.
 In a [session](../session/#cad-files) the CAD file stays with you. Your friend gets
 what is ready to draw and converts nothing. The attributes of the parts stay with you as
 well: `attributes` of a part is empty for them, and a scene that looks for a tag finds none.
+A scene that names a `.claycad` file works for them too.
 
 ## Walk through a plant and point at its parts
 

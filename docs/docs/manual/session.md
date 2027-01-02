@@ -578,8 +578,10 @@ ready to draw, and converts nothing.
 price; the exact solid bodies; the numbers the parts have in the file, and how its blocks
 are built; texts, dimensions and hatches, which Clayground does not read; and where the
 file lies on your computer. So at your friend's `attributes` of a part is empty, and the
-laser pointer writes a part's name without its tag. The same holds for a `.claycad` file
-in your folder.
+laser pointer writes a part's name without its tag.
+
+A `.claycad` file in your folder goes the same way: without the attributes, and with a
+line why when it is too large or damaged. The rest of the scene is shared all the same.
 
 A model in survey coordinates says where on earth it stands, as its place goes along.
 Of a model that is missing your friend reads the file's name and the reason. Somebody who

@@ -139,7 +139,7 @@ private:
     QHash<QString, QByteArray> m_content;       // by checksum
     Ready m_ready;
     QString m_entry;
-    QStringList m_cad;          // CAD files in the folder
+    QStringList m_cad;          // CAD files in the folder, and those ready to draw
     QStringList m_left;
     int m_readyCount = 0;
     QHash<QString, File> m_readyKnown;      // as they were last read, by path

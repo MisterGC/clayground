@@ -5,7 +5,6 @@
 
 #include <claysandboxname.h>
 #include <dxfreader.h>
-#include <readyfile.h>
 
 #include <QCryptographicHash>
 #include <QDateTime>
@@ -67,7 +66,8 @@ bool SandboxShare::staysHere(const QString& path)
 
 // What git has in this folder or would take into it. So whatever a person told
 // git to leave alone stays here, too.
-// A CAD file goes into `cad` instead: whatever its name is, by what is in it.
+// A CAD file goes into `cad` instead: whatever its name is, by what is in it. So does
+// one that is ready to draw, as it may hold what is not for others, or be too large.
 QStringList SandboxShare::list(const QString& folder, QStringList* cad, QString* why)
 {
     QProcess git;
@@ -111,7 +111,10 @@ QStringList SandboxShare::list(const QString& folder, QStringList* cad, QString*
         const QString target = file.canonicalFilePath().mid(real.size());
         if (file.isSymLink() && (staysHere(target) || !known.contains(target.toUtf8())))
             return;
-        out << path;
+        if (CadStore::isReadyFile(file.filePath()))
+            *cad << file.filePath();
+        else
+            out << path;
     };
     for (const QByteArray& name : names) {
         if (name.isEmpty())
@@ -176,14 +179,7 @@ bool SandboxShare::take(const QString& entry, QString* why)
             QFile in(info.filePath());
             if (!in.open(QIODevice::ReadOnly))
                 continue;       // gone since it was listed
-            QByteArray read = in.readAll();
-            // One that is ready to draw and lies here itself, for a scene that names
-            // it: it may hold what is not for others, as those of the store do
-            if (Clayground::Cad::isReady(read)) {
-                read = Clayground::Cad::readyForOthers(read);
-                if (read.isNull())
-                    continue;
-            }
+            const QByteArray read = in.readAll();
             file.size = read.size();
             file.sha256 = QString::fromLatin1(
                 QCryptographicHash::hash(read, QCryptographicHash::Sha256).toHex());

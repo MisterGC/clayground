@@ -434,6 +434,43 @@ void TstReadyFile::a_few_bytes_cannot_ask_for_much()
     const ReadResult r = readReady(file);
     QVERIFY(!r.ok);
     QVERIFY2(r.error.contains(QLatin1String("more than")), qPrintable(r.error));
+
+    // And few long ones: 1,000 names of 1 MiB. It ends long before all is unpacked.
+    Opened names = opened;
+    names.inside = opened.inside.left(layers) + number(0) + number(1000);
+    const QByteArray name = number(1 << 20) + QByteArray(1 << 20, 'x');
+    for (int i = 0; i < 1000; ++i)
+        names.inside += name;
+    const QByteArray longOnes = close(names);
+    QVERIFY(longOnes.size() < 2000000);
+    double unpacked = 0;
+    ReadOptions watched;
+    watched.progress = [&](double done) { unpacked = done; };
+    const ReadResult l = readReady(longOnes, watched);
+    QVERIFY(!l.ok);
+    QVERIFY2(l.error.contains(QLatin1String("more than")), qPrintable(l.error));
+    QVERIFY2(unpacked < 0.2, qPrintable(QString::number(unpacked)));
+
+    // Many that are short, or have nothing in them: what is made of them counts, not
+    // what they take in the file
+    for (const QByteArray &one : {number(1) + 'x' + number(1) + 'y', number(0) + number(0)}) {
+        Opened lists = opened;
+        const int many = 7999999;
+        lists.inside = opened.inside.left(layers) + number(0) + number(0) + number(1) + number(many)
+            + one.repeated(many);
+        unpacked = 0;
+        const ReadResult s = readReady(close(lists), watched);
+        QVERIFY(!s.ok);
+        QVERIFY2(s.error.contains(QLatin1String("more than")), qPrintable(s.error));
+    }
+
+    // A model that repeats one thing says little as well, and is read
+    std::vector<Affine> places;
+    for (int i = 0; i < 200000; ++i)
+        places.push_back(placedAt(i % 1000, i / 1000, 0));
+    const ReadResult v = readReady(writeReady(boxes(places), {}));
+    QVERIFY2(v.ok, qPrintable(v.error));
+    QCOMPARE(v.drawing.parts.size(), places.size());
 }
 
 void TstReadyFile::a_piece_that_lies_about_its_size()

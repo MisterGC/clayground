@@ -45,7 +45,8 @@ public:
     // For CadFile. What to do with the CAD file `path`:
     //   {}              read it, and keep nothing
     //   {file}          it is kept there, or to be kept there
-    //   {file, given}   the CAD file is not here, read this one
+    //   {file, given}   the CAD file is not here, read this one. So it is for one that
+    //                   is ready to draw and lay in the folder
     //   {error}         the CAD file is not here, and why
     Q_INVOKABLE QVariantMap ready(const QString& path, double tolerance);
     // It was read and is kept, or why it is not
@@ -64,8 +65,12 @@ public:
         bool waits = false;     // it will, later; then changed() comes
     };
     // What the scene has asked for, and these files too, which it may ask for when
-    // somebody clicks. Those that nobody has read yet are read now.
+    // somebody clicks. Those that nobody has read yet are read now. One that is ready
+    // to draw may be among these, as an app ships it.
     QList<Kept> kept(const QStringList& alsoThese);
+
+    // Whether that is one that is ready to draw, or is called so
+    static bool isReadyFile(const QString& path);
 
     // What the sandbox that came from somebody else is missing, a line each
     QStringList missing() const;
@@ -81,22 +86,24 @@ signals:
     void changed();
 
 private:
-    enum State { Reading, There, Failed, Unopened };
+    enum State { Reading, There, Failed, Unopened, Given };
     struct Used
     {
         QString path;
         double tolerance = 0;
         State state = Reading;
         QString why;
+        QByteArray from;            // of which version of the file that is
     };
     static QString keyOf(const QString& path, double tolerance);
     QStringList namesOf(const QString& path) const;
     static QString tail(double tolerance);
     QString keptAt(const QString& path, double tolerance) const;
     void prepare(const QString& path);
-    // Where the one for the others is, made from `file` if it is not there yet. Empty
-    // while that goes on, or with why it does not work.
-    QString forOthers(const QString& file, QString* why);
+    // Where the one for the others is, made from `file` if it is not there yet: beside
+    // `keptAs`, and by `from`, which is another one after each save. Empty while that
+    // goes on, or with why it does not work.
+    QString forOthers(const QString& file, const QByteArray& from, const QString& keptAs, QString* why);
 
     QString m_folder;
     bool m_given = false;

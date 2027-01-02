@@ -36,6 +36,13 @@ constexpr int kMostLetters = 1 << 20;       // bytes of one text
 // Of everything there is a list of and ReadOptions has no limit for, together: a
 // few bytes, packed well, can stand for very many empty ones.
 constexpr quint64 kMostLists = 8000000;
+// What is made of a file may take this much memory: so much for any file, and for each
+// byte of it so much more. The plant of a million triangles takes 6 MB of 95, and a
+// million equal valves, which pack as well as a model can, half of what they may.
+constexpr quint64 kRoomForAny = quint64(64) << 20;
+constexpr quint64 kRoomPerByte = 100;
+constexpr quint64 kMostRoom = quint64(1) << 30;
+constexpr quint64 kTextItself = 32;         // what a text takes beside its letters
 
 enum ShapeFlag { FromLayer = 1, FromBlock = 2, Closed = 4 };
 enum LayerFlag { On = 1, Frozen = 2 };
@@ -150,7 +157,8 @@ class In
 {
 public:
     In(const QByteArray &content, const ReadOptions &options)
-        : content_(content), options_(options)
+        : content_(content), options_(options),
+          most_(qMin(kMostRoom, kRoomForAny + kRoomPerByte * quint64(content.size()))), room_(most_)
     {
         time_.start();
     }
@@ -213,6 +221,18 @@ public:
     {
         const quint64 v = number();
         return qint64(v >> 1) ^ -qint64(v & 1);
+    }
+    // Asked before anything is made, and the reading ends when it is too much
+    bool room(quint64 things, size_t each)
+    {
+        // No count comes near to where this runs over
+        const quint64 bytes = things * each;
+        if (bytes <= room_) {
+            room_ -= bytes;
+            return true;
+        }
+        fail(QStringLiteral("the file that is ready to draw needs more than %1 MB of memory").arg(most_ >> 20));
+        return false;
     }
     // At most `most`, and the reading ends with more
     quint64 count(quint64 most, const char *of)
@@ -292,8 +312,11 @@ public:
     QString text()
     {
         QByteArray utf8;
+        quint64 left = count(kMostLetters, "letters in one text");
+        if (left == 0 || !room(left * sizeof(QChar) + kTextItself, 1))
+            return {};
         // As it comes, not as it is announced
-        for (quint64 left = count(kMostLetters, "letters in one text"); left > 0 && ok();) {
+        while (left > 0 && ok()) {
             char some[1024];
             const qsizetype n = qsizetype(qMin<quint64>(left, sizeof some));
             if (!raw(some, n))
@@ -307,6 +330,8 @@ public:
     void floats(std::vector<float> &out, quint64 points)
     {
         const size_t n = size_t(points) * 3;
+        if (!room(n, sizeof(float)))
+            return;
         // Each byte of the four comes for all of them before the next one does.
         // The first n bytes have to be there before there is room for the rest.
         std::vector<quint8> first;
@@ -406,6 +431,8 @@ private:
 
     const QByteArray &content_;
     const ReadOptions &options_;
+    const quint64 most_;
+    quint64 room_;
     QElapsedTimer time_;
     qsizetype at_ = 0;
     QByteArray piece_;
@@ -416,6 +443,12 @@ private:
 
 using Attributes = QList<QPair<QString, QString>>;
 using Missing = QMap<QString, int>;
+struct CountedKind      // as large as one of them is in the map
+{
+    void *tree[4];
+    QString kind;
+    int count;
+};
 
 // Names and lists that many parts have in common are written once. They share
 // their memory too, which is how the writer knows them again at little cost,
@@ -638,7 +671,7 @@ private:
         d_.hasHeaderExtents = box(d_.headerExtentsMin, d_.headerExtentsMax);
         d_.origin = in_.point();
 
-        for (quint64 n = in_.count(quint64(most_.maxParts), "layers"); n > 0 && in_.ok(); --n) {
+        for (quint64 n = made<Layer>(in_.count(quint64(most_.maxParts), "layers")); n > 0 && in_.ok(); --n) {
             Layer l;
             l.name = in_.text();
             l.color = in_.color();
@@ -647,31 +680,31 @@ private:
             l.frozen = flags & Frozen;
             d_.layers.push_back(std::move(l));
         }
-        for (quint64 n = lists("names"); n > 0 && in_.ok(); --n)
+        for (quint64 n = lists<QString>("names"); n > 0 && in_.ok(); --n)
             names_ << in_.text();
-        for (quint64 n = lists("lists of attributes"); n > 0 && in_.ok(); --n) {
+        for (quint64 n = lists<Attributes>("lists of attributes"); n > 0 && in_.ok(); --n) {
             Attributes list;
-            for (quint64 k = lists("attributes"); k > 0 && in_.ok(); --k) {
+            for (quint64 k = lists<Attributes::value_type>("attributes"); k > 0 && in_.ok(); --k) {
                 const QString tag = in_.text();
                 list.append({tag, in_.text()});
             }
             attributes_ << list;
         }
-        for (quint64 n = lists("lists of what is missing"); n > 0 && in_.ok(); --n)
+        for (quint64 n = lists<Missing>("lists of what is missing"); n > 0 && in_.ok(); --n)
             missing_ << counts();
 
-        for (quint64 n = lists("shapes"); n > 0 && in_.ok(); --n)
+        for (quint64 n = lists<Mesh>("shapes"); n > 0 && in_.ok(); --n)
             readMesh();
-        for (quint64 n = lists("lines"); n > 0 && in_.ok(); --n) {
+        for (quint64 n = lists<Polyline>("lines"); n > 0 && in_.ok(); --n) {
             Polyline p;
             p.closed = shape(p) & Closed;
             in_.floats(p.points, points());
             d_.polylines.push_back(std::move(p));
         }
-        for (quint64 n = in_.count(quint64(most_.maxParts), "parts"); n > 0 && in_.ok(); --n)
+        for (quint64 n = made<Part>(in_.count(quint64(most_.maxParts), "parts")); n > 0 && in_.ok(); --n)
             readPart();
         readPlaced();
-        const quint64 blocks = lists("blocks");
+        const quint64 blocks = lists<KeptBlock>("blocks");
         for (quint64 n = blocks; n > 0 && in_.ok(); --n) {
             KeptBlock b;
             b.name = in_.text();
@@ -688,17 +721,24 @@ private:
 
         d_.unknownEntities = counts();
         d_.bodiesWithoutShape = int(in_.count(INT_MAX, "solid bodies"));
-        for (quint64 n = lists("warnings"); n > 0 && in_.ok(); --n)
+        for (quint64 n = lists<QString>("warnings"); n > 0 && in_.ok(); --n)
             d_.warnings << in_.text();
     }
 
     // All of them together are held to one number: many short lists take as
     // much room as a long one
+    template<typename Thing>
     quint64 lists(const char *of)
     {
         const quint64 n = in_.count(kMostLists - lists_, of);
         lists_ += n;
-        return n;
+        return made<Thing>(n);
+    }
+    // That many of them, or none where there is no room for them
+    template<typename Thing>
+    quint64 made(quint64 n)
+    {
+        return in_.room(n, sizeof(Thing)) ? n : 0;
     }
     quint64 points()
     {
@@ -717,7 +757,7 @@ private:
     Missing counts()
     {
         Missing out;
-        for (quint64 n = lists("kinds"); n > 0 && in_.ok(); --n) {
+        for (quint64 n = lists<CountedKind>("kinds"); n > 0 && in_.ok(); --n) {
             const QString kind = in_.text();
             out.insert(kind, int(in_.count(INT_MAX, "of a kind")));
         }
@@ -741,6 +781,8 @@ private:
         const quint64 corners = m.positions.size() / 3;
         const quint64 n = in_.count(quint64(most_.maxTriangles - triangles_), "triangles");
         triangles_ += qint64(n);
+        if (!in_.room(n * 3, sizeof(quint32)))
+            return;
         qint64 before = 0;
         for (quint64 i = 0; i < n * 3 && in_.ok(); ++i) {
             // Cannot run over: what came before is a number of a corner
@@ -779,7 +821,7 @@ private:
     {
         qint64 triangles = 0, points = 0;
         // Each has two points at least
-        for (quint64 n = in_.count(quint64(most_.maxPoints / 2), "shapes where they stand"); n > 0 && in_.ok(); --n) {
+        for (quint64 n = made<Placed>(in_.count(quint64(most_.maxPoints / 2), "shapes where they stand")); n > 0 && in_.ok(); --n) {
             Placed p;
             p.part = in_.indexOrNone(d_.parts.size());
             p.mesh = in_.indexOrNone(d_.meshes.size());
@@ -809,12 +851,12 @@ private:
     }
     void list(std::vector<int> &to, size_t size)
     {
-        for (quint64 n = lists("shapes of blocks"); n > 0 && in_.ok(); --n)
+        for (quint64 n = lists<int>("shapes of blocks"); n > 0 && in_.ok(); --n)
             to.push_back(in_.index(size));
     }
     void inserts(std::vector<KeptInsert> &to, size_t blocks)
     {
-        for (quint64 n = in_.count(quint64(most_.maxParts - inserts_), "placed blocks"); n > 0 && in_.ok(); --n) {
+        for (quint64 n = made<KeptInsert>(in_.count(quint64(most_.maxParts - inserts_), "placed blocks")); n > 0 && in_.ok(); --n) {
             ++inserts_;
             KeptInsert i;
             i.block = in_.index(blocks);
