@@ -89,6 +89,7 @@ private slots:
     void aModuleWithAPluginStaysHere_data();
     void aModuleWithAPluginStaysHere();
     void noBuiltCodeGoes();
+    void gitIsNotTheOneInTheFolder();
     void whatIsRefused();
     void whatIsNewIsNamed();
     void importsFromOutsideAreNamed();
@@ -476,6 +477,37 @@ void TestSession::noBuiltCodeGoes()
     one->source->start();
     QVERIFY(ready.wait(5000));
     QCOMPARE(filesBelow(ready.at(0).at(0).toString()), goes);
+}
+
+// A program of that name in the shared folder is not run, also when the Dojo was
+// started there and the PATH says to look where one is
+void TestSession::gitIsNotTheOneInTheFolder()
+{
+    const QString room = m_dir->filePath("games/room");
+#ifdef Q_OS_WIN
+    // Any program will do: this one does not know what git is asked
+    QVERIFY(QFile::copy(qEnvironmentVariable("SystemRoot") + "/System32/where.exe", room + "/git.exe"));
+#else
+    put("games/room/git", "#!/bin/sh\ntouch \"" + m_dir->filePath("ran").toUtf8() + "\"\nexit 1\n");
+    QVERIFY(QFile::setPermissions(room + "/git", QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner));
+#endif
+    const QString folder = QDir::currentPath();
+    const QByteArray path = qgetenv("PATH");
+    QVERIFY(QDir::setCurrent(room));
+    qputenv("PATH", "." + QByteArray(1, QDir::listSeparator().toLatin1()) + path);
+    SandboxShare share;
+    QString why;
+    const bool taken = share.take(entry(), &why);
+    // And one that is only there is none
+    qputenv("PATH", ".");
+    SandboxShare other;
+    const bool otherTaken = other.take(entry());
+    qputenv("PATH", path);
+    QDir::setCurrent(folder);
+    QVERIFY(!QFileInfo::exists(m_dir->filePath("ran")));
+    QVERIFY2(taken, qPrintable(why));
+    QVERIFY(share.paths().contains("Sandbox.qml"));
+    QVERIFY(!otherTaken);
 }
 
 void TestSession::whatIsRefused()

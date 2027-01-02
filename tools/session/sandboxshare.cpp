@@ -16,6 +16,7 @@
 #include <QProcess>
 #include <QRandomGenerator>
 #include <QRegularExpression>
+#include <QStandardPaths>
 #include <algorithm>
 #include <utility>
 
@@ -64,6 +65,22 @@ bool namesPlugin(const QByteArray& qmldir)
     return false;
 }
 
+// By its full path: a name alone is also looked for where this program was started,
+// which can be the very folder that is shared. So a PATH that says "here" counts for
+// nothing, either. Empty when there is none.
+QString gitProgram()
+{
+    QStringList folders = qEnvironmentVariable("PATH").split(QDir::listSeparator(), Qt::SkipEmptyParts);
+    folders.removeIf([](const QString& folder) { return !QDir::isAbsolutePath(folder); });
+    // Without folders it would take the PATH as it is
+    if (folders.isEmpty())
+        return {};
+#ifdef Q_OS_WIN
+    return QStandardPaths::findExecutable(QStringLiteral("git.exe"), folders);
+#else
+    return QStandardPaths::findExecutable(QStringLiteral("git"), folders);
+#endif
+}
 } // namespace
 
 SandboxShare::SandboxShare(QObject* parent)
@@ -113,8 +130,10 @@ QStringList SandboxShare::list(const QString& folder, QStringList* cad, QString*
     git.setProcessEnvironment(environment);
     git.setWorkingDirectory(folder);
     git.setStandardErrorFile(QProcess::nullDevice());
-    git.start(QStringLiteral("git"), {"ls-files", "-z", "--cached", "--others", "--exclude-standard"});
-    if (!git.waitForStarted(5000)) {
+    const QString program = gitProgram();
+    if (!program.isEmpty())
+        git.start(program, {"ls-files", "-z", "--cached", "--others", "--exclude-standard"});
+    if (program.isEmpty() || !git.waitForStarted(5000)) {
         *why = QStringLiteral("git does not run here, and it says what in %1 is not for others").arg(folder);
         return {};
     }
