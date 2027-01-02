@@ -244,6 +244,14 @@ What the Dojo makes of the scene's language:
 *May change files* in the line under the scene is off when the Dojo starts. Switched on it is
 amber, and it holds from your next question on. It stays on when you go to another sandbox.
 
+> **Read this before you switch it on.**
+>
+> - **What the agent writes runs at once, and nobody asks you first.** It runs with the rights of
+>   whoever started the Dojo: it could read your files and listen through your microphone.
+> - **In a shared session it runs on your guests' devices too**, as soon as it has loaded at yours.
+> - **Do not switch on *May search the web* as well.** A text on a web page could mislead the agent, and
+>   what it then writes runs here.
+
 With each conversation the Dojo tells the service the folder of the sandbox and whether the
 agent may change files there. It is the service that has to keep the agent to it; the Dojo
 cannot. Read what your service says about that before you switch it on, and keep the folder
@@ -260,8 +268,10 @@ agent searches, the line under the scene says so.
   it in your question. That is an instruction to a model and no guarantee, and the Dojo does not
   see what is searched for. When nothing of a scene may leave your computer that way, leave the
   switch off.
-- **What it finds was written by strangers.** With *May change files* on as well, such a text could
-  talk the agent into a change. So keep the folder in git.
+- **What it finds was written by strangers.** Such a text could mislead the agent, and with *May change
+  files* on as well, what it then writes [runs at once](#what-it-may-change). So better not switch on both
+  together. Nor one right after the other: the agent can remember what it has read until you open another
+  sandbox or start the Dojo again.
 
 ## Letting it look at the scene
 
