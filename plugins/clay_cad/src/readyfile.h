@@ -38,6 +38,18 @@ bool writeReadyFile(const QString &path, const Drawing &drawing, const QByteArra
 // no such file or one of another version.
 QByteArray readyMadeFrom(const QString &path);
 
+// Takes out of a drawing what nobody needs to see it: the attributes of its parts,
+// the numbers its entities have in the CAD file, its blocks, which only saving it
+// needs, what the file's header says of its size, and shapes that stand nowhere.
+// What is left are the shapes, where they stand, and the names, layers and colours
+// of the parts.
+void stripForOthers(Drawing &drawing);
+// The same for a file, which then does not say either what it was made from. Null
+// when it cannot be read, and `error` says why.
+QByteArray readyForOthers(const QByteArray &content, QString *error = nullptr);
+// Whether this begins as such a file does
+bool isReady(const QByteArray &content);
+
 ReadResult readReady(const QByteArray &content, const ReadOptions &options = {});
 ReadResult readReadyFile(const QString &path, const ReadOptions &options = {});
 

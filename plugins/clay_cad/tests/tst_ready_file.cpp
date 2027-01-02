@@ -231,6 +231,7 @@ private slots:
     void blocks_too_deep_in_each_other();
     void the_limits_hold();
     void a_large_plant_is_small();
+    void for_others_the_picture_stays_and_the_rest_goes();
 
     void a_ray_meets_what_is_nearest();
     void a_ray_goes_through_hidden_layers();
@@ -520,6 +521,53 @@ void TstReadyFile::a_large_plant_is_small()
     const qsizetype large = writeReady(d, {}).size();
     qInfo() << "small" << small << "bytes, thirty times" << large << "bytes," << d.triangleCount() << "triangles";
     QVERIFY(large < 5 << 20);
+}
+
+void TstReadyFile::for_others_the_picture_stays_and_the_rest_goes()
+{
+    Drawing d = read("plant-small.dxf");
+    Polyline nowhere;
+    nowhere.entityType = QStringLiteral("LINE");
+    nowhere.points = {1, 2, 3, 4, 5, 6};
+    d.polylines.push_back(nowhere);
+    d.hasHeaderExtents = true;
+    d.headerExtentsMin = {1234.5, 0, 0};
+    const QByteArray own = writeReady(d, "from this file");
+    QVERIFY(isReady(own) && !isReady("CLAYCA") && !isReady("import QtQuick"));
+    QString error;
+    const ReadResult r = readReady(readyForOthers(own, &error));
+    QVERIFY2(r.ok, qPrintable(r.error + error));
+    const Drawing &o = r.drawing;
+    // What is seen, and what it is called
+    QCOMPARE(o.parts.size(), d.parts.size());
+    QCOMPARE(o.layers.size(), d.layers.size());
+    QCOMPARE(o.placed.size(), d.placed.size());
+    QCOMPARE(o.triangleCount(), d.triangleCount());
+    QCOMPARE(o.segmentCount(), d.segmentCount());
+    QVERIFY(same(o.origin, d.origin) && same(o.extentsMin, d.extentsMin) && same(o.extentsMax, d.extentsMax));
+    bool had = false;
+    for (size_t i = 0; i < d.parts.size(); ++i) {
+        const Part &p = d.parts[i], &q = o.parts[i];
+        QVERIFY(p.name == q.name && p.entityType == q.entityType && p.layer == q.layer && p.color == q.color
+                && p.parent == q.parent && p.missing == q.missing && same(p.position, q.position)
+                && samePlace(p.place, q.place));
+        had = had || !p.attributes.isEmpty();
+        QVERIFY(q.attributes.isEmpty() && q.handle.isEmpty());
+    }
+    QVERIFY(had);
+    for (const Placed &p : o.placed)
+        if (p.mesh >= 0)
+            QCOMPARE(o.meshes[size_t(p.mesh)].positions, d.meshes[size_t(p.mesh)].positions);
+    // And nothing else
+    QVERIFY(o.blocks.empty() && o.inserts.empty() && !o.hasHeaderExtents);
+    QVERIFY(o.polylines.back().points.empty());
+    QTemporaryDir dir;
+    const QString path = dir.filePath(QStringLiteral("o.claycad"));
+    QVERIFY(writeReadyFile(path, o, {}));
+    QCOMPARE(readyMadeFrom(path), QByteArray());
+    // Of a damaged one nothing goes, rather than all of it
+    QVERIFY(readyForOthers(own.left(own.size() / 2), &error).isNull());
+    QVERIFY(!error.isEmpty());
 }
 
 void TstReadyFile::a_ray_meets_what_is_nearest()

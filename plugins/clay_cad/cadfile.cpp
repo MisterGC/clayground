@@ -450,7 +450,8 @@ int CadFile::incompletePartCount() const
     \li \c layer and \c color - what it is placed on and with
     \li \c parent - the number of the part it lies in, or -1
     \li \c attributes - what the block was filled in with, by tag, such as
-        \c {{"TAG": "P-101"}}
+        \c {{"TAG": "P-101"}}; empty, as \c handle is, for a friend in a
+        session of the dojo, to whom they are not sent
     \li \c position - where the block's own zero point stands, and for
         anything else its middle
     \li \c center and \c size - the box around it, its own parts included

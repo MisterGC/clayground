@@ -907,6 +907,49 @@ QByteArray readyMadeFrom(const QString &path)
     return in.begin(&madeFrom) ? madeFrom : QByteArray();
 }
 
+void stripForOthers(Drawing &d)
+{
+    d.hasHeaderExtents = false;
+    d.headerExtentsMin = d.headerExtentsMax = {};
+    d.blocks.clear();
+    d.inserts.clear();
+    for (Part &p : d.parts) {
+        p.attributes.clear();
+        p.handle.clear();
+    }
+    std::vector<bool> meshes(d.meshes.size(), false), polylines(d.polylines.size(), false);
+    for (const Placed &p : d.placed) {
+        if (p.mesh >= 0)
+            meshes[size_t(p.mesh)] = true;
+        if (p.polyline >= 0)
+            polylines[size_t(p.polyline)] = true;
+    }
+    for (size_t i = 0; i < meshes.size(); ++i)
+        if (!meshes[i])
+            d.meshes[i] = {};
+    for (size_t i = 0; i < polylines.size(); ++i)
+        if (!polylines[i])
+            d.polylines[i] = {};
+}
+
+QByteArray readyForOthers(const QByteArray &content, QString *error)
+{
+    ReadResult r = readReady(content);
+    if (!r.ok) {
+        if (error)
+            *error = r.error;
+        return {};
+    }
+    stripForOthers(r.drawing);
+    return writeReady(r.drawing, {});
+}
+
+bool isReady(const QByteArray &content)
+{
+    return content.size() >= qsizetype(sizeof kMagic)
+           && std::memcmp(content.constData(), kMagic, sizeof kMagic) == 0;
+}
+
 ReadResult readReady(const QByteArray &content, const ReadOptions &options)
 {
     return Reader(content, options).read();
