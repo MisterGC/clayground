@@ -84,6 +84,11 @@ private slots:
     void twoAgreeOnAKey();
 
     void onlyWhatIsForOthersGoes();
+    void whatNoNameLetsGo_data();
+    void whatNoNameLetsGo();
+    void aModuleWithAPluginStaysHere_data();
+    void aModuleWithAPluginStaysHere();
+    void noBuiltCodeGoes();
     void whatIsRefused();
     void whatIsNewIsNamed();
     void importsFromOutsideAreNamed();
@@ -385,6 +390,92 @@ void TestSession::onlyWhatIsForOthersGoes()
     QCOMPARE(share.paths(), QStringList({"Block.qml", "Same.qml", "Sandbox.qml", "assets/map.svg",
                                          "wall.frag", "wall.frag.qsb"}));
     QCOMPARE(share.folder(), QFileInfo(entry()).absolutePath());
+}
+
+void TestSession::whatNoNameLetsGo_data()
+{
+    QTest::addColumn<bool>("stays");
+    for (const char* name : {"thing.bundle", "parts/Thing.BUNDLE", "thing.bundle/Contents/MacOS/thing",
+                             "parts/thing.Bundle/Info.plist", "thing.dylib.", "Part.qml ", "parts./Part.qml",
+                             "parts /Part.qml", "con", "NUL", "aux.qml", "parts/Prn.js", "Com1.txt", "lpt9",
+                             "com\u00b9.svg", "LPT\u00b3", "nul.tar.gz", "con .txt", "CONIN$", "conout$.txt",
+                             "aux/Part.qml"})
+        QTest::newRow(name) << true;
+    for (const char* name : {"bundle.qml", "parts/thing.bundles", "bundle/Part.qml", "Console.qml", "con-1.svg",
+                             "auxiliary/Part.qml", "Null.qml", "com.qml", "com10.qml", "Falcon.qml", "my.con",
+                             "a b.qml", "a..qml", "qmldir"})
+        QTest::newRow(name) << false;
+}
+
+void TestSession::whatNoNameLetsGo()
+{
+    QFETCH(bool, stays);
+    QCOMPARE(SandboxShare::staysHere(QString::fromUtf8(QTest::currentDataTag())), stays);
+}
+
+void TestSession::aModuleWithAPluginStaysHere_data()
+{
+    QTest::addColumn<QString>("name");
+    QTest::addColumn<QByteArray>("content");
+    QTest::addColumn<bool>("stays");
+    const QByteArray module = "module Parts\nWall 1.0 Wall.qml\n";
+    QTest::newRow("none") << "parts/qmldir" << module << false;
+    QTest::newRow("empty") << "qmldir" << QByteArray("") << false;
+    QTest::newRow("one") << "parts/qmldir" << module + "plugin thing\n" << true;
+    QTest::newRow("with its folder") << "qmldir" << module + "plugin thing ../lib" << true;
+    QTest::newRow("optional") << "qmldir" << module + "optional plugin thing\n" << true;
+    QTest::newRow("spaces and tabs") << "qmldir" << module + " \toptional \t plugin\tthing\n" << true;
+    QTest::newRow("lines of Windows") << "qmldir" << QByteArray("module Parts\r\nplugin thing\r\n") << true;
+    QTest::newRow("in quotes") << "qmldir" << module + "\"plugin\" \"thing\"\n" << true;
+    QTest::newRow("another spelling") << "parts/QMLDIR" << module + "plugin thing\n" << true;
+    QTest::newRow("a remark") << "qmldir" << module + "# plugin thing\n" << false;
+    QTest::newRow("names like it") << "qmldir"
+        << QByteArray("module my.plugin\nPlugin 1.0 Plugin.qml\ndepends plugins 1.0\n") << false;
+    QTest::newRow("another file") << "parts/readme.txt" << QByteArray("plugin thing\n") << false;
+}
+
+void TestSession::aModuleWithAPluginStaysHere()
+{
+    QFETCH(QString, name);
+    QFETCH(QByteArray, content);
+    put("stored", content);
+    QTEST(SandboxShare::staysHere(name, m_dir->filePath("stored")), "stays");
+    // What nobody can read is not taken for harmless
+    if (name.endsWith("qmldir"))
+        QVERIFY(SandboxShare::staysHere(name, m_dir->filePath("nothing")));
+}
+
+// Both ends: what stays here, and that the rest arrives all the same
+void TestSession::noBuiltCodeGoes()
+{
+    put("games/room/thing.bundle", "password");
+    put("games/room/Other.BUNDLE/Contents/MacOS/Other", "password");
+    put("games/room/plain/qmldir", "module Plain\nWall 1.0 Wall.qml\n");
+    put("games/room/plain/Wall.qml");
+    put("games/room/built/qmldir", "module Built\nplugin thing\n");
+    put("games/room/built/Wall.qml");
+#ifndef Q_OS_WIN
+    // No file can have such a name there
+    put("games/room/aux.qml", "password");
+    put("games/room/Nul/Wall.qml", "password");
+    put("games/room/Wall.qml.", "password");
+    put("games/room/end /Wall.qml", "password");
+    QVERIFY(QFile::link("thing.bundle", m_dir->filePath("games/room/thing.txt")));
+#endif
+    SandboxShare share;
+    QString why;
+    QVERIFY2(share.take(entry(), &why), qPrintable(why));
+    const QStringList goes{"Block.qml", "Sandbox.qml", "built/Wall.qml", "plain/Wall.qml", "plain/qmldir"};
+    QCOMPARE(share.paths(), goes);
+
+    const QByteArray word = SessionCode::word(key(), kEnds);
+    share.admit("one", word);
+    auto one = aFriend(word);
+    connectBoth(share, *one);
+    QSignalSpy ready(one->source.get(), &LiveSource::ready);
+    one->source->start();
+    QVERIFY(ready.wait(5000));
+    QCOMPARE(filesBelow(ready.at(0).at(0).toString()), goes);
 }
 
 void TestSession::whatIsRefused()
@@ -1248,14 +1339,30 @@ void TestSession::anAnswerIsNotTakenForAnotherOne()
 void TestSession::namesOfAHostThatMeansHarm_data()
 {
     QTest::addColumn<QString>("path");
-    QTest::newRow("out of the folder") << "../../escaped.qml";
-    QTest::newRow("out of it later") << "parts/../../../escaped.qml";
-    QTest::newRow("from the root") << "/escaped.qml";
-    QTest::newRow("hidden") << ".clay/inspect/request.json";
-    QTest::newRow("hidden deeper") << "parts/.ssh/config";
-    QTest::newRow("built code") << "parts/libthing.dylib";
-    QTest::newRow("a CAD file") << "parts/plant.DXF";
-    QTest::newRow("a drawing") << "house.dwg";
+    QTest::addColumn<QByteArray>("content");
+    // Refused by its name, so nothing of it is fetched
+    const auto row = [](const char* what, const char* path) {
+        QTest::newRow(what) << QString::fromUtf8(path) << QByteArray("harm");
+    };
+    row("out of the folder", "../../escaped.qml");
+    row("out of it later", "parts/../../../escaped.qml");
+    row("from the root", "/escaped.qml");
+    row("hidden", ".clay/inspect/request.json");
+    row("hidden deeper", "parts/.ssh/config");
+    row("built code", "parts/libthing.dylib");
+    row("a CAD file", "parts/plant.DXF");
+    row("a drawing", "house.dwg");
+    row("a bundle", "parts/thing.Bundle");
+    row("in a bundle", "thing.bundle/Contents/MacOS/thing");
+    row("a dot at the end", "parts/libthing.dll.");
+    row("a space at the end", "parts/Wall.qml ");
+    row("a folder with one", "parts./Wall.qml");
+    row("a device", "parts/NUL");
+    row("a device with an ending", "aux.qml");
+    row("a folder like a device", "Com1/Wall.qml");
+    // Only what is in it tells
+    QTest::newRow("a module with built code") << "parts/qmldir" << QByteArray("module Parts\nplugin thing\n");
+    QTest::newRow("one in another spelling") << "parts/QmlDir" << QByteArray("optional plugin thing\n");
 }
 
 // It knows the word, so all it says is proven. That is no reason to write
@@ -1263,9 +1370,10 @@ void TestSession::namesOfAHostThatMeansHarm_data()
 void TestSession::namesOfAHostThatMeansHarm()
 {
     QFETCH(QString, path);
+    QFETCH(QByteArray, content);
     if (QDir::isAbsolutePath(path))
         path = m_dir->filePath("escaped.qml");
-    const QByteArray content = "harm";
+    const bool byName = content == "harm";
     const QString hash = QString::fromLatin1(QCryptographicHash::hash(content, QCryptographicHash::Sha256).toHex());
     const QJsonObject state{{"version", "1"}, {"stamp", "1"}, {"entry", "Sandbox.qml"},
                             {"files", QJsonArray{QJsonObject{{"path", "Sandbox.qml"}, {"size", 4}, {"sha256", hash}},
@@ -1282,13 +1390,19 @@ void TestSession::namesOfAHostThatMeansHarm()
                            {"p", QString::fromLatin1(LiveSource::proof(
                                "word", {"answer", m.value("n").toByteArray(), target, body}))}});
     }, Qt::QueuedConnection);
-    const QStringList before = filesBelow(m_dir->path());
+    // What is not in use yet has its checksum for a name
+    const auto named = [this] {
+        QStringList all = filesBelow(m_dir->path());
+        all.removeIf([](const QString& file) { return file.startsWith("came/files/"); });
+        return all;
+    };
+    const QStringList before = named();
     QSignalSpy ready(one->source.get(), &LiveSource::ready);
     QTest::ignoreMessage(QtWarningMsg, QRegularExpression("live: refused a file named"));
     one->source->start();
     QVERIFY(!ready.wait(700));
-    QCOMPARE(files, 0);
-    QCOMPARE(filesBelow(m_dir->path()), before);
+    QCOMPARE(files, byName ? 0 : 1);
+    QCOMPARE(named(), before);
 }
 
 // ---------------------------------------------------------------- notes (#747)

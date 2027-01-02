@@ -204,6 +204,11 @@ void LiveSource::onState(const Carrier::Answer& answer)
     fetchMissing();
 }
 
+bool LiveSource::isRefused(const QString& path, const QString& stored) const
+{
+    return !isSafePath(path) || (m_refuses && m_refuses(path, stored));
+}
+
 void LiveSource::fetchMissing()
 {
     m_missing.clear();
@@ -211,7 +216,7 @@ void LiveSource::fetchMissing()
     for (const auto& file : files) {
         const QString hash = file.toObject().value("sha256").toString();
         const QString path = file.toObject().value("path").toString();
-        if (!isHash(hash) || !isSafePath(path) || (m_refuses && m_refuses(path))) {
+        if (!isHash(hash) || isRefused(path)) {
             qWarning().noquote() << "live: refused a file named" << path;
             askLater();
             return;
@@ -253,16 +258,27 @@ void LiveSource::onFile(const Carrier::Answer& answer, const QString& hash)
 
 void LiveSource::assemble()
 {
+    const QJsonArray files = m_state.value("files").toArray();
+    const QString entry = m_state.value("entry").toString();
+    QString refused = isRefused(entry) ? entry : QString();
+    for (const auto& file : files) {
+        const QString path = file.toObject().value("path").toString();
+        if (isRefused(path, blob(file.toObject().value("sha256").toString())))
+            refused = path;
+    }
+    if (!refused.isNull()) {
+        qWarning().noquote() << "live: refused a file named" << refused;
+        askLater();
+        return;
+    }
     const QString version = m_folder + "/version-" + QString::number(++m_loads);
     bool whole = true;
-    const QJsonArray files = m_state.value("files").toArray();
     for (const auto& file : files) {
         const QString path = version + '/' + file.toObject().value("path").toString();
         QDir().mkpath(QFileInfo(path).absolutePath());
         whole = whole && QFile::copy(blob(file.toObject().value("sha256").toString()), path);
     }
-    const QString entry = m_state.value("entry").toString();
-    if (!whole || !isSafePath(entry) || !QFile::exists(version + '/' + entry)) {
+    if (!whole || !QFile::exists(version + '/' + entry)) {
         qWarning() << "live: the sandbox could not be stored on this device";
         QDir(version).removeRecursively();
         askLater();
