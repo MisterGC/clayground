@@ -93,6 +93,17 @@ def not_asked_for(name, wanted, events):
     return None
 
 
+def blocked(log):
+    """What keeps the headset from starting the app at all, or None. It says so in its
+    own log, keeps the start for later, and the app says nothing."""
+    for line in log.splitlines():
+        found = re.search(r"Launch is blocked because: (.+?)\.?(?: Caching launch\b|$)", line)
+        if found and APP in line:
+            return (f"the headset did not let the app start: {found.group(1)}. "
+                    "Put the headset on, answer what it asks, and start again")
+    return None
+
+
 def not_worn(log):
     """That the headset takes itself for not worn, or sleeps already, or None. It
     would be asleep some 15 seconds after it was woken."""
@@ -215,6 +226,9 @@ class Headset:
                     with open(log_path, encoding="utf-8", errors="replace") as so_far:
                         text = so_far.read()
                     events = said(text)
+                    error = None if "begins" in events else blocked(text)
+                    if error:
+                        break
                     if "begins" not in events and time.monotonic() > began + patience:
                         error = "the app does not say that it measures"
                         if "not allowed to use extra arguments" in text:

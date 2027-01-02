@@ -26,6 +26,12 @@ elif args[:1] == ["logcat"] and "-c" not in args:
     api = lambda fps, missed, gpu, pid=42: line("FPS=%%d/72,Prd=35ms,Tear=0,Early=0,Stale=%%d,Stale2/5/10/max=0/0/0/1,"
                                                 "VSnc=1,App=%%.2fms,GD=0.00ms,CPU&GPU=9.1ms VrApi" %% (fps, missed, gpu), pid)
     name, empty, file = arg("--measure", ""), "--empty" in words, arg("--file", "")
+    # Another app's start is no business of this one
+    blocked = "SystemUXController: Launch is blocked because: a %%s dialog is currently showing. Caching launch  for component %%s/x"
+    line(blocked %% ("Store", "com.example.other"), 7)
+    if case == "blocked":
+        line(blocked %% ("Guardian", "org.clayground.cad_plant"), 7)
+        time.sleep(20)
     line("Start proc 42:org.clayground.cad_plant/u0a193 for top-activity", 1506)
     # The headset's shell says it for itself as well
     line("Mounted state at BeginSession: False", 7)
@@ -109,7 +115,8 @@ def main():
         code, text, found, _ = run("asleep", "full-mesh")
         assert code == 1 and not found[0]["counts"] and found[0]["holds"] is None, text
         assert "not valid: the headset fell asleep 1 times" in text, text
-        for case, why in (("kept back", "not debuggable"), ("another name", "it measures other"),
+        for case, why in (("blocked", "start: a Guardian dialog is currently showing. Put"),
+                          ("kept back", "not debuggable"), ("another name", "it measures other"),
                           ("nothing is there", "0 of 1258776 triangles are shown"), ("does not show", "it did not show"),
                           ("not worn", "takes itself for not worn"), ("falls asleep", "fell asleep before the end")):
             code, text, found, calls = run(case, "full-cells", "full-mesh")
