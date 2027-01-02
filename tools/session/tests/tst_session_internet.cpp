@@ -153,6 +153,8 @@ private slots:
     void whyItEnded_data();
     void whyItEnded();
     void whoIsConnectedIsNotSentAway();
+    void aSceneThatLoadsLater();
+    void aDropBeforeTheSceneIsHere();
     void whoStopsIsFreeAtOnce_data();
     void whoStopsIsFreeAtOnce();
     void anOldTryDoesNotReachTheNext();
@@ -785,6 +787,68 @@ void TestSessionInternet::whoIsConnectedIsNotSentAway()
     QCOMPARE(ben.notice(), QStringLiteral("Anna has ended the session. Trying again."));
     QTRY_COMPARE_WITH_TIMEOUT(ben.phase(), GuestSession::Entering, 6000);
     QVERIFY2(ben.notice().endsWith(" Tried for 5 seconds."), qPrintable(ben.notice()));
+}
+
+// The host is there before its scene is. What was said of that is over with it.
+void TestSessionInternet::aSceneThatLoadsLater()
+{
+    HostSession anna(kCode);
+    anna.shareOverInternet(kFind);
+    anna.setName("Anna");
+    QVERIFY(anna.open(m_engine.get()));
+    QTRY_VERIFY_WITH_TIMEOUT(m_server->has(name()), 10000);
+    GuestSession ben(m_dir->filePath(".came"));
+    QVERIFY(ben.enter(m_engine.get(), kFind + kCode));
+    QTRY_COMPARE_WITH_TIMEOUT(ben.doing(), QStringLiteral("Waiting for the scene"), 10000);
+    QVERIFY2(ben.notice().endsWith("Its scene has not loaded there yet."), qPrintable(ben.notice()));
+    anna.share(m_dir->filePath("room/Sandbox.qml"));
+    QTRY_COMPARE_WITH_TIMEOUT(ben.phase(), GuestSession::Asking, 10000);
+    QCOMPARE(ben.notice(), QString());
+    ben.agree();
+    QCOMPARE(ben.phase(), GuestSession::Arriving);
+    QCOMPARE(ben.notice(), QString());
+    QVERIFY2(ben.progress().startsWith("From Anna: room/Sandbox.qml, 1 file") && ben.progress().endsWith("\n0 seconds"),
+             qPrintable(ben.progress()));
+}
+
+// The time runs from the drop on. Back in time the scene goes on coming, and else
+// it ends with what happened.
+void TestSessionInternet::aDropBeforeTheSceneIsHere()
+{
+    const auto anna = host();
+    QTRY_VERIFY_WITH_TIMEOUT(m_server->has(name()), 10000);
+    GuestSession ben(m_dir->filePath(".came"));
+    ben.setTryMs(8000);
+    QVERIFY(ben.enter(m_engine.get(), kFind + kCode));
+    QTRY_COMPARE_WITH_TIMEOUT(ben.phase(), GuestSession::Asking, 8000);
+    ben.agree();
+    // Nobody here shows what has come
+    QCOMPARE(ben.phase(), GuestSession::Arriving);
+    const auto net = [](const Session& session) { return session.room()->property("net").value<QObject*>(); };
+    for (auto* one : {net(*anna), net(ben)})
+        one->setProperty("gracePeriod", 1000);
+    const auto drop = [&](bool dropped) {
+        net(ben)->setProperty("linkConditions", dropped ? QVariantMap{{"blackout", true}} : QVariantMap());
+    };
+
+    drop(true);
+    QTRY_VERIFY_WITH_TIMEOUT(ben.isAway(), 5000);
+    QCOMPARE(ben.phase(), GuestSession::Arriving);
+    QCOMPARE(ben.notice(), QStringLiteral("The connection to Anna was lost. Trying to get it back."));
+    QCOMPARE(ben.progress(), QStringLiteral("Connecting again.\n0 of at most 8 seconds"));
+    drop(false);
+    QTRY_VERIFY_WITH_TIMEOUT(!ben.isAway(), 7000);
+    QCOMPARE(ben.phase(), GuestSession::Arriving);
+    QCOMPARE(ben.notice(), QString());
+    QVERIFY2(ben.progress().startsWith("From Anna: ") && !ben.progress().contains("at most"), qPrintable(ben.progress()));
+    QTest::qWait(8500);
+    QCOMPARE(ben.phase(), GuestSession::Arriving);
+
+    drop(true);
+    QTRY_VERIFY_WITH_TIMEOUT(ben.isAway(), 5000);
+    QTRY_COMPARE_WITH_TIMEOUT(ben.phase(), GuestSession::Entering, 9000);
+    QCOMPARE(ben.notice(), QStringLiteral("The connection to Anna was lost. Tried for 8 seconds."));
+    QVERIFY(!ben.isOpen());
 }
 
 void TestSessionInternet::whoStopsIsFreeAtOnce_data()

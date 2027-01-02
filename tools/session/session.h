@@ -346,6 +346,7 @@ public:
 
 protected:
     void opened() override;
+    void tellAbout(const QString& entry);
     QString nameOf(const QString& node) const override { return m_guests.value(node).name; }
 
 private:

@@ -141,7 +141,8 @@ if(BUILD_TESTING AND NOT (ANDROID OR IOS OR EMSCRIPTEN))
         # How long it is tried, and who stops it (#870)
         add_test(NAME session_internet_tried COMMAND tst_session_internet
             aTryEndsAfterThirtySeconds)
-        add_test(NAME session_internet_ended COMMAND tst_session_internet whyItEnded)
+        add_test(NAME session_internet_ended COMMAND tst_session_internet whyItEnded aSceneThatLoadsLater)
+        add_test(NAME session_internet_dropped COMMAND tst_session_internet aDropBeforeTheSceneIsHere)
         add_test(NAME session_internet_stopped COMMAND tst_session_internet
             whoIsConnectedIsNotSentAway whoStopsIsFreeAtOnce anOldTryDoesNotReachTheNext)
         add_test(NAME session_internet_later COMMAND tst_session_internet whatTheServerSaysLaterChangesNothing)
@@ -158,7 +159,7 @@ if(BUILD_TESTING AND NOT (ANDROID OR IOS OR EMSCRIPTEN))
         # A connection that is gone for a while, both ways (#325)
         add_test(NAME session_internet_away COMMAND tst_session_internet whoDropsOutComesBack)
         set_tests_properties(session_internet session_internet_cheated session_internet_trouble session_internet_tried session_internet_later
-                             session_internet_ended session_internet_stopped
+                             session_internet_ended session_internet_dropped session_internet_stopped
                              session_internet_broken session_internet_broken_way session_internet_broken_back
                              session_internet_relay session_internet_relay_other
                              session_internet_away PROPERTIES

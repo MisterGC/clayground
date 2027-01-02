@@ -480,11 +480,16 @@ bool HostSession::showsItself() const
     return false;
 }
 
-void HostSession::share(const QString& entry)
+void HostSession::tellAbout(const QString& entry)
 {
     const QFileInfo file(entry);
     m_share.setAbout({{"protocol", kProtocol}, {"clayground", version()}, {"host", name()},
-                      {"sandbox", QString(file.dir().dirName() + u'/' + file.fileName())}});
+                      {"sandbox", entry.isEmpty() ? QString() : QString(file.dir().dirName() + u'/' + file.fileName())}});
+}
+
+void HostSession::share(const QString& entry)
+{
+    tellAbout(entry);
     const bool first = m_entry != entry;
     m_entry = entry;
     m_whyNot.clear();
@@ -733,6 +738,12 @@ QJsonObject HostSession::aboutFor(const QString& node, const QUrlQuery& query)
 
 void HostSession::opened()
 {
+    // Its sandbox has not loaded yet, or never does: whoever comes still hears
+    // which version this is
+    if (m_entry.isEmpty()) {
+        tellAbout({});
+        m_share.clear();
+    }
     if (overInternet() && m_relay.isValid()) {
         // Nobody can be there yet. Kept by the network and by this object, and
         // where nothing in a scene comes to it.
@@ -974,6 +985,9 @@ GuestSession::GuestSession(const QString& folder, QObject* parent)
             bytes += qint64(file.toObject().value("size").toDouble());
         m_what = plain(m_source.state().value("session").toObject().value("sandbox").toString())
                + QStringLiteral(", ") + amount(files.size(), bytes);
+        // That it had not loaded there yet is over
+        if (!m_away)
+            m_notice.clear();
         go(Asking);
     });
     m_again.setSingleShot(true);
