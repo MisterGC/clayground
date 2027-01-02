@@ -565,17 +565,25 @@ or that a `CadFile` of the scene reads, whatever it is called. Nor does a copy t
 converter made. Your friend's scene shows the model all the same, from a file that is
 ready to draw, and converts nothing.
 
-**What they do receive** is all that the scene shows and can ask for:
+**What they do receive** is what the picture needs, and what a part is called:
 
-- the shapes of the parts, as triangles and lines, and where each stands;
-- the names of the parts, layers and blocks, and the attributes of the parts, such as
-  a tag;
-- the sizes, the unit, and what was not read.
+- the shapes of the parts, as triangles and lines, and where each stands, those on a
+  layer that is switched off included, as the scene can switch it on;
+- the names and colours of the parts and layers;
+- the unit, the size and the place of the model in the file's coordinates, and how many
+  things of which kind were not read.
 
-They do not receive the exact solid bodies, the texts, dimensions and hatches that
-Clayground does not read, or where the file lies on your computer. Of a model that is
-missing they read the file's name and the reason. Somebody who knows how can take the shapes and names out of it, so share a model
-only with people who may see it.
+**What stays with you:** the attributes of the parts, such as a tag, a maker or a
+price; the exact solid bodies; the numbers the parts have in the file, and how its blocks
+are built; texts, dimensions and hatches, which Clayground does not read; and where the
+file lies on your computer. So at your friend's `attributes` of a part is empty, and the
+laser pointer writes a part's name without its tag. The same holds for a `.claycad` file
+in your folder.
+
+A model in survey coordinates says where on earth it stands, as its place goes along.
+Of a model that is missing your friend reads the file's name and the reason. Somebody who
+knows how can take the shapes and names out of it, so share a model only with people who
+may see it.
 
 It goes for every CAD file the scene has opened, also one from outside the folder or
 one that git ignores: whoever shares a scene shows what is in it. A CAD file in the
