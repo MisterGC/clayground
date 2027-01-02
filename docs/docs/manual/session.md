@@ -567,8 +567,9 @@ ready to draw, and converts nothing.
 
 **What they do receive** is what the picture needs, and what a part is called:
 
-- the shapes of the parts, as triangles and lines, and where each stands, those on a
-  layer that is switched off included, as the scene can switch it on;
+- the shapes of the parts, as triangles and lines, and where each stands. Those on a
+  layer that is switched off go along too, as the scene can switch it on: to keep one at
+  home, delete it in the CAD program first;
 - the names and colours of the parts and layers;
 - the unit, the size and the place of the model in the file's coordinates, and how many
   things of which kind were not read.
