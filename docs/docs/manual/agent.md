@@ -458,6 +458,10 @@ that nothing is known of.
 `at` and `normal` are there in a 3D scene only, and are given in the coordinates of the whole scene. A file whose
 root is moved or turned has others inside.
 
+On a part of a [CAD file](../cad-files/#pointing-at-a-part), `name` is the name of that part and
+`kind` is `Part`. The name comes out of the file, without brackets and cut to 100 letters. Nothing else
+of the part is sent.
+
 At the window `pointsAt` is the nearest thing that is seen under the mouse, marked as `pickable` or not. From a
 headset it is what the beam of the pointer ends on, and the beam goes through whatever is not `pickable`.
 What a scene draws as instances, `DynamicVoxelMap` and `LineBatch3D` for

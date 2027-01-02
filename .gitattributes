@@ -23,3 +23,5 @@ plugins/clay_cad/tests/data/*.dxf -text
 # beside each writes, with LF line ends (#666).
 examples/cad/pavilion.dxf -text
 examples/xr-cad/pulley.dxf -text
+# This one by what the reader finds in it, and it stays as the script writes it (#856)
+examples/cad-plant/plant.dxf -text

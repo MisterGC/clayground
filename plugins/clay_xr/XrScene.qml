@@ -878,7 +878,7 @@ XrView {
             }
         }
         if (!nearest) return null;
-        const hit = _pick(line.from, line.direction);
+        const hit = _meets(line.from, line.direction);
         return hit && hit.hitType !== PickResult.Null && hit.distance < reach ? null : nearest;
     }
 
@@ -981,7 +981,7 @@ XrView {
                     xr._aimLaser();
                     return;
                 }
-                const hit = xr._pick(ray.from.scenePosition, ray.from.forward);
+                const hit = xr._meets(ray.from.scenePosition, ray.from.forward);
                 ray.meets = hit !== null && hit.hitType !== PickResult.Null;
                 ray.reach = ray.meets ? hit.distance : 300;
             }
@@ -1007,6 +1007,18 @@ XrView {
     // What a ray meets first. For the tests, too: they have no picture
     property var _pick: (from, direction) => _drawing ? xr.rayPick(from, direction) : null
 
+    // And what of the scene answers for itself (#856), a CadView3D with its parts
+    // for one: as Qt's own answer looks, and with the part
+    function _meets(from, direction) {
+        const hit = _pick(from, direction);
+        const some = hit && hit.hitType !== PickResult.Null;
+        const own = SceneHub.castRay(xr, from, direction, some ? hit.distance : headCamera.clipFar);
+        if (!own.hit) return hit;
+        return { hitType: PickResult.Model, distance: own.distance, scenePosition: own.position,
+                 sceneNormal: own.normal, objectHit: own.object || null, itemHit: null,
+                 part: own.part || null };
+    }
+
     // One ray a frame, and none while the pointer is off
     function _aimLaser() {
         const left = _laserHand === leftController;
@@ -1023,7 +1035,7 @@ XrView {
         // On the picture it is what the picture shows there: the dot is on the
         // screen, and the place is where the walk has come to
         const line = monitor ? monitor : { from: from, direction: ahead, onPicture: true };
-        let found = line.onPicture ? _pick(line.from, line.direction) : null;
+        let found = line.onPicture ? _meets(line.from, line.direction) : null;
         if (found && (found.hitType === PickResult.Null || found.distance > headCamera.clipFar))
             found = null;
         ray.reach = monitor ? monitor.distance : found ? found.distance : _laserNowhere;
@@ -1046,6 +1058,23 @@ XrView {
         ray.meets = found !== null || _pointedNote > 0;
         laserPointer._report(true, found, line.direction);
     }
+    PartSign {
+        id: partSign
+        part: laserPointer.part
+        at: laserPointer.position
+        // On the still screen the walk is shown, and this would stand in the
+        // dark room behind it
+        eye: still.shown || !laserPointer.showsNames ? null : headCamera
+    }
+
+    // What is behind the person need not be drawn (#856). Not while the still
+    // screen shows the scene from another place.
+    Binding {
+        target: SceneHub
+        property: "headset"
+        value: xr._tracking && !still._drawing ? headCamera : null
+    }
+
     // Where it ends when it meets nothing: 10 m, long enough to give a direction
     readonly property real _laserNowhere: 1000
 
@@ -1116,7 +1145,7 @@ XrView {
         _aimLaser();
         const id = _pointedNote, on = laserPointer;
         if (!id && !on.hit) return;
-        const place = on.position, normal = on.normal, thing = _nameOf(on.object || on.item);
+        const place = on.position, normal = on.normal, thing = (on.part && on.part.name) || _nameOf(on.object || on.item);
         _makeWay();
         if (id) sceneNotes._open(id);
         else sceneNotes._begin(place, normal, thing);
@@ -1192,6 +1221,7 @@ XrView {
     readonly property Trigger _rightTrigger: rightTrigger
     readonly property HandRay _leftRay: leftRay
     readonly property HandRay _rightRay: rightRay
+    readonly property alias _partSign: partSign
     readonly property var _laserButtons: ({ leftGrip: leftGrip, rightGrip: rightGrip,
                                             leftStick: leftPress, rightStick: rightPress })
     XrSticks {

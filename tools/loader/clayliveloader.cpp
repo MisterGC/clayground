@@ -37,6 +37,11 @@ ClayLiveLoader::ClayLiveLoader(QObject *parent)
         app->setProperty(ClayDwgConverter::APP_PROPERTY,
                          QVariant::fromValue<QObject*>(&dwg_));
     connect(&dwg_, &ClayDwgConverter::fileUsed, this, &Cll::watchDwg);
+    // The same way it finds where to keep what it has read (#856). A .dwg that
+    // is shown from there is watched as well.
+    if (auto* app = QCoreApplication::instance())
+        app->setProperty(CadStore::APP_PROPERTY, QVariant::fromValue<QObject*>(&cadStore_));
+    connect(&cadStore_, &CadStore::fileUsed, this, &Cll::watchDwg);
     connect(&awaitedDirs_, &QFileSystemWatcher::directoryChanged,
             this, &Cll::onAwaitedDirChanged);
     connect(&dwg_, &ClayDwgConverter::converted, this,
@@ -51,6 +56,7 @@ ClayLiveLoader::~ClayLiveLoader()
 {
     if (auto* app = QCoreApplication::instance()) {
         app->setProperty(ClayDwgConverter::APP_PROPERTY, QVariant());
+        app->setProperty(CadStore::APP_PROPERTY, QVariant());
         app->setProperty("clayCadWriteRefused", QVariant());
     }
 }
@@ -430,6 +436,16 @@ QString ClayLiveLoader::sandboxDir() const
     return info.absolutePath();
 }
 
+// A joined session has the files of somebody else, ready to draw
+void ClayLiveLoader::keepCad()
+{
+    const QString dir = sbxIdx_ >= 0 ? sandboxDir() : QString();
+    if (joins_)
+        cadStore_.givenIn(dir);
+    else
+        cadStore_.keepFor(dir);
+}
+
 void ClayLiveLoader::showOnly(const QString& sbxFile)
 {
     allSbxs_.clear();
@@ -440,6 +456,7 @@ void ClayLiveLoader::showOnly(const QString& sbxFile)
         ClayUtf8::setEnvironment("CLAYGROUND_SBX_DIR", sandboxDir());
         dwg_.setOutputDir(QDir(sandboxDir()).filePath(".clay/cad"));
     }
+    keepCad();
     emit sandboxesChanged();
     emit sandboxUrlChanged();
     emit sandboxDirChanged();
@@ -458,7 +475,8 @@ void ClayLiveLoader::setSbxIndex(int sbxIdx)
         if (sbxDir.exists()) addDynImportDir(sandboxDir());
         ClayUtf8::setEnvironment("CLAYGROUND_SBX_DIR", sandboxDir());
         dwg_.setOutputDir(QDir(sandboxDir()).filePath(".clay/cad"));
-        
+        keepCad();
+
         // Explicitly watch the sandbox file
         if (sbxIdx_ >= 0 && sbxIdx_ < allSbxs_.size()) {
             auto url = allSbxs_[sbxIdx_];

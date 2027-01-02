@@ -5,7 +5,7 @@
 
 find_package(Qt6 REQUIRED COMPONENTS Test Gui Qml)
 
-foreach(_test dxf_reader blocks solid_bodies dxf_writer)
+foreach(_test dxf_reader blocks solid_bodies dxf_writer ready_file)
     add_executable(tst_clay_cad_${_test} tst_${_test}.cpp)
     set_target_properties(tst_clay_cad_${_test} PROPERTIES AUTOMOC ON)
     target_compile_definitions(tst_clay_cad_${_test} PRIVATE
@@ -15,6 +15,9 @@ foreach(_test dxf_reader blocks solid_bodies dxf_writer)
     add_test(NAME clay_cad_${_test} COMMAND tst_clay_cad_${_test})
     set_tests_properties(clay_cad_${_test} PROPERTIES LABELS "clay_cad;unit")
 endforeach()
+# Whether a file that a script writes again is the same drawing (#856)
+add_executable(cad_same_drawing same_drawing.cpp)
+target_link_libraries(cad_same_drawing PRIVATE Clayground::CadModel)
 # For the matrices it turns boxes with; the writer itself needs Qt Core alone
 target_link_libraries(tst_clay_cad_dxf_writer PRIVATE Qt6::Gui)
 

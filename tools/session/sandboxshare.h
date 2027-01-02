@@ -1,6 +1,8 @@
 // (c) Clayground Contributors - MIT License, see "LICENSE" file
 #pragma once
 
+#include "cadstore.h"
+
 #include <QByteArray>
 #include <QHash>
 #include <QJsonObject>
@@ -24,6 +26,10 @@
 //   {a, c, p, z}      answer to q: code, proof, size, and with
 //   {.., at, d}       a piece of the body in base64
 //
+// No CAD file goes (#856): no .dxf, no .dwg and nothing else a CadFile of the scene
+// reads. What goes for it is what was read of it, ready to draw, as cadstore.h
+// says it. One that is too large stays here as well, with a line why in its place.
+//
 // What goes is a snapshot: the files as they were when the host's own dojo had
 // loaded them. A save that does not load changes nothing of it.
 class SandboxShare : public QObject
@@ -38,6 +44,17 @@ public:
     static constexpr int kAhead = 4;
 
     explicit SandboxShare(QObject* parent = nullptr);
+
+    // Where the files that are ready to draw come from: for the CAD files of the
+    // scene, and for these, which are in its folder. Without it none go.
+    using Ready = std::function<QList<CadStore::Kept>(const QStringList& alsoThese)>;
+    void setReady(const Ready& ready) { m_ready = ready; }
+    // Asks for them once more, and leaves the rest of the snapshot as it is
+    void takeReady();
+    // The CAD files the others do not get, a line each
+    const QStringList& left() const { return m_left; }
+    // How many they get ready to draw
+    int readyCount() const { return m_readyCount; }
 
     // Takes the snapshot of the folder this file is in. False when nothing of
     // it may go, and why; what went before is then not given any more either.
@@ -106,9 +123,10 @@ private:
         QByteArray body;
     };
 
-    static QStringList list(const QString& folder, QString* why);
+    static QStringList list(const QString& folder, QStringList* cad, QString* why);
     void findOutside();
-    void publish(const QString& entry);
+    void addReady();
+    void publish();
     void question(const QString& peer, const QVariantMap& message);
     void answerState(const Question& question);
     void answer(const Question& question, int code, const QByteArray& body = {});
@@ -119,6 +137,12 @@ private:
     QString m_folder;
     QMap<QString, File> m_files;
     QHash<QString, QByteArray> m_content;       // by checksum
+    Ready m_ready;
+    QString m_entry;
+    QStringList m_cad;          // CAD files in the folder, and those ready to draw
+    QStringList m_left;
+    int m_readyCount = 0;
+    QHash<QString, File> m_readyKnown;      // as they were last read, by path
     QStringList m_added;
     QStringList m_outside;
     QJsonObject m_about;

@@ -27,11 +27,16 @@ V3 cross(const V3 &a, const V3 &b)
 float dot(const V3 &a, const V3 &b) { return a.x * b.x + a.y * b.y + a.z * b.z; }
 float length(const V3 &a) { return std::sqrt(dot(a, a)); }
 
+// Up to this many triangles a mesh is built at once, in a few milliseconds
+constexpr qsizetype kAtOnce = 20000;
+
+} // namespace
+
 // A file's colours are sRGB, the way a screen shows them, and Qt Quick 3D
 // takes vertex colours as linear and converts them to sRGB on the way out:
 // unconverted, a grey of 128 came out as 188, lighter than the same layer's
 // lines (#191 is the same mistake in StaticVoxelMap). Alpha is not a colour.
-const float *srgbToLinear()
+const float *cadLinear()
 {
     static const auto table = [] {
         std::array<float, 256> t{};
@@ -43,11 +48,6 @@ const float *srgbToLinear()
     }();
     return table.data();
 }
-
-// Up to this many triangles a mesh is built at once, in a few milliseconds
-constexpr qsizetype kAtOnce = 20000;
-
-} // namespace
 
 struct CadMeshGeometry::Job
 {
@@ -239,7 +239,7 @@ CadMeshData buildCadMesh(const QByteArray &positions, const QByteArray &indices,
     float hi[3] = {std::numeric_limits<float>::lowest(), std::numeric_limits<float>::lowest(),
                    std::numeric_limits<float>::lowest()};
 
-    const float *toLinear = srgbToLinear();
+    const float *toLinear = cadLinear();
     for (size_t f = 0; f < tris.size(); ++f) {
         const V3 &own = faceUnit[f];
         for (int k = 0; k < 3; ++k) {

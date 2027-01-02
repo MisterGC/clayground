@@ -1,6 +1,8 @@
 // (c) Clayground Contributors - MIT License, see "LICENSE" file
 #pragma once
 
+#include <cadstore.h>
+
 #include <QObject>
 #include <QString>
 #include <QUrl>
@@ -48,6 +50,8 @@ public:
     void clear();
 
     QQuickItem* root() const;
+    // The CAD files that did not come with the sandbox, a line each (#856)
+    QStringList missing() const { return m_cad.missing(); }
 
     // What to add to Qt's "module ... is not installed", for somebody who
     // does not know what is built into this app. Empty for any other error.
@@ -64,6 +68,8 @@ private:
     void take(std::unique_ptr<Loaded> next);
     void fail(const QString& why);
 
+    // Before the scenes, which ask it while they are there
+    CadStore m_cad;
     QObject* m_stage = nullptr;
     std::unique_ptr<Loaded> m_shown;
     std::unique_ptr<Loaded> m_next;

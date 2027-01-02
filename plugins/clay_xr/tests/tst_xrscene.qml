@@ -8,6 +8,7 @@
 import QtQuick
 import QtQuick3D
 import QtTest
+import Clayground.Canvas3D
 import Clayground.Sound
 import Clayground.Xr
 
@@ -729,6 +730,94 @@ Item {
             s._pick = (from, dir) => { const r = ask(from, dir); r.sceneNormal = r.sceneNormal.times(-1); return r; };
             s.laser.on = true;
             compareVec(s.laser.normal, Qt.vector3d(0, 0, 1), "to the hand");
+        }
+
+        // ------------------------------------------ a thing with many parts (#856)
+
+        // Answers for a board that stands 200 cm before the hand, as a CAD file does
+        Component {
+            id: shelf
+            Node {
+                objectName: "shelf"
+                property int index: 7
+                property string name: "Valve DN100"
+                property real at: 80
+                property alias board: board
+                Model { id: board }
+                function castRay(from, direction, length) {
+                    const t = (at - from.z) / direction.z;
+                    if (!(t > 0) || t > length) return { hit: false };
+                    return { hit: true, distance: t, position: from.plus(direction.times(t)),
+                             normal: Qt.vector3d(0, 0, 1), object: board,
+                             part: { index: index, name: name, attributes: { TAG: "V-101" },
+                                     within: ["Bay 3"], complete: true } };
+                }
+                Component.onCompleted: SceneHub.add(this)
+            }
+        }
+
+        function test_the_laser_names_a_part() {
+            const s = laserScene();
+            const l = s.laser;
+            const thing = shelf.createObject(s);
+            l.on = true;
+            verify(l.hit);
+            compareVec(l.position, Qt.vector3d(20, 120, 80), "on the shelf, before the wall");
+            compare(l.part.name, "Valve DN100");
+            verify(l.object === thing.board);
+            fuzzyCompare(s._rightRay.reach, 200, 1e-3);
+            compare(s._partSign.title, "Valve DN100");
+            compare(s._partSign.below, "V-101  \u00b7  in Bay 3");
+            verify(s._partSign.visible);
+
+            moved.clear();
+            s._aimLaser();
+            compare(moved.count, 0, "the same part is nothing new");
+            thing.index = 8;
+            thing.name = "Flange\n" + "x".repeat(300);
+            s._aimLaser();
+            compare(moved.count, 1, "another one at the same place is");
+            compare(l.part.index, 8);
+            verify(s._partSign.title.length <= 60 && s._partSign.title.indexOf("\n") < 0, s._partSign.title);
+
+            // Behind the wall it is not met, and nobody names the wall
+            thing.at = -500;
+            s._aimLaser();
+            verify(l.hit && l.object === wall && l.part === null);
+            verify(!s._partSign.visible);
+            thing.at = 80;
+            l.showsNames = false;
+            s._aimLaser();
+            verify(l.part !== null && !s._partSign.visible, "an app writes it itself");
+            l.showsNames = true;
+            thing.visible = false;
+            s._aimLaser();
+            compare(l.part, null);
+            thing.visible = true;
+            l.on = false;
+            verify(!l.hit && l.part === null && !s._partSign.visible);
+            thing.destroy();
+        }
+
+        function test_a_note_is_about_a_part() {
+            const s = noteScene();
+            answers(s);
+            const thing = shelf.createObject(s);
+            s.rightHand.visible = true;
+            point(s.rightHand, 0, 0);
+            pull(s._rightTrigger);
+            compare(s.notes._draftObject, "Valve DN100");
+            thing.destroy();
+        }
+
+        // Whoever can leave out what is not seen has to know from where
+        function test_the_scene_knows_the_head() {
+            const s = laserScene();
+            verify(SceneHub.headset === s.head);
+            const thing = shelf.createObject(s);
+            verify(SceneHub.seenByHeadsetAlone(thing));
+            thing.parent = holder;
+            thing.destroy();
         }
 
         function test_the_beam_ends_somewhere_where_nothing_is() {

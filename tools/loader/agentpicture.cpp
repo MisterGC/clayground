@@ -255,6 +255,10 @@ QQuickItem* AgentPictures::secondView(const Eye& eye)
         return nullptr;
     }
     QQmlEngine::setObjectOwnership(m_second.get(), QQmlEngine::CppOwnership);
+    // What is behind whoever wears the headset may be left out there (#856), and
+    // this picture can be taken from anywhere
+    if (auto* hub = QCoreApplication::instance()->property("claySceneHub").value<QObject*>())
+        QMetaObject::invokeMethod(hub, "showAll", Q_ARG(QObject*, m_second.get()));
     m_second->setSize(QSizeF(kSide, kSide * 3 / 4));
     // Into the window first: a scene that is given to a view outside of one is
     // taken for that of another window

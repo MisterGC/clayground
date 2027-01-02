@@ -25,6 +25,8 @@ add_library (${PROJECT_NAME} STATIC
     agentsound.h
     agentvoice.cpp
     agentvoice.h
+    cadstore.cpp
+    cadstore.h
     carrier.cpp
     carrier.h
     commit.cpp
@@ -95,6 +97,7 @@ target_include_directories(${PROJECT_NAME} PRIVATE ${_commit_dir})
 target_compile_features(${PROJECT_NAME} PUBLIC cxx_std_17)
 target_link_libraries(${PROJECT_NAME}
 PUBLIC
+  Clayground::CadModel
   clayscene
   Qt::Core
   Qt::Gui
@@ -107,8 +110,13 @@ if(BUILD_TESTING AND NOT (ANDROID OR IOS OR EMSCRIPTEN))
     find_package(Qt6 REQUIRED COMPONENTS Test)
     # Both sides in one process, with nothing but function calls in between:
     # what goes, what is refused, and who gets an answer
-    add_executable(tst_session tests/tst_session.cpp)
-    target_link_libraries(tst_session PRIVATE claysession Qt6::Test)
+    # With CadFile compiled in: it reads what a friend gets, and why one is missing
+    set(_cad ${CMAKE_CURRENT_SOURCE_DIR}/../../plugins/clay_cad)
+    add_executable(tst_session tests/tst_session.cpp ${_cad}/cadfile.cpp ${_cad}/cadfile.h)
+    target_include_directories(tst_session PRIVATE ${_cad})
+    target_link_libraries(tst_session PRIVATE claysession Qt6::Qml Qt6::Test)
+    target_compile_definitions(tst_session PRIVATE
+        CAD_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../../plugins/clay_cad/tests/data")
     add_test(NAME session COMMAND tst_session)
     set_tests_properties(session PROPERTIES
         LABELS "tools"

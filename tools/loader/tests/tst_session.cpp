@@ -20,13 +20,19 @@
 #include "relayserver.h"
 #endif
 
+#include <cadstore.h>
+#include <clayanchor.h>
 #include <claysandboxname.h>
 #include <clayscenequery.h>
+#include <dxfreader.h>
+#include <readyfile.h>
+#include <sandboxshare.h>
 #include <session.h>
 #include <sessioncode.h>
 
 #include <QApplication>
 #include <QDir>
+#include <QDirIterator>
 #include <QElapsedTimer>
 #include <QFileDialog>
 #include <QJsonArray>
@@ -340,6 +346,11 @@ private slots:
     void eachSeesWhereTheOtherIs();
     void theOtherIsDrawn();
     void aWholeBuilding();
+    void aModelForWhoComesBeforeTheScene();
+    void aWholePlant_data();
+    void aWholePlant();
+    void smallCadFilesAreAsTheyWere();
+    void aModelThatIsTooLargeIsSaidToBoth();
     void aPartThatIsBuilt();
     void everybodyStaysWhereTheyStand();
     void whoLeavesKeepsNothing();
@@ -960,6 +971,235 @@ void TestSession::aWholeBuilding()
     }
     qInfo() << "hall: from the save to the friend's" << (drawn ? "picture:" : "scene:") << since.elapsed() << "ms";
     QVERIFY2((head() - stood).length() < 1, qPrintable(QDebug::toString(head())));
+}
+
+// examples/cad-plant (#856): the friend sees all of a large model, points at a
+// part and reads its name, and has no CAD file and nothing a converter made of one
+void TestSession::aWholePlant_data()
+{
+    QTest::addColumn<bool>("relay");
+    QTest::newRow("directly") << false;
+    if (overInternet())
+        QTest::newRow("through a relay") << true;
+}
+
+void TestSession::aWholePlant()
+{
+    QFETCH(bool, relay);
+    for (const char* name : {"Sandbox.qml", "Hall.qml", "plant.dxf"}) {
+        QFile::remove(m_dir->filePath(name));
+        QVERIFY(QFile::copy(QDir(PLANT_DIR).filePath(name), m_dir->filePath(name)));
+    }
+    QStringList how{"--share", "--as", "Anna"};
+#ifdef CLAY_MEETING_SERVER
+    std::unique_ptr<RelayServer> between;
+    QTemporaryDir own;
+    if (relay) {
+        between = std::make_unique<RelayServer>("anna", "word");
+        m_server->use(between->stun());
+        m_server->cheat = &RelayServer::withoutHome;
+        QFile file(own.filePath("relay.json"));
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.write(QJsonDocument(QJsonObject{{"address", between->address()}, {"username", "anna"},
+                                             {"password", "word"}}).toJson());
+        how << "--relay" << file.fileName();
+    }
+#endif
+    host(how);
+    enterAndAgree();
+    const auto ask = [this](const char* what) {
+        QJsonValue value;
+        if (root())
+            ClayScene::evalValue(root(), QLatin1String(what), &value);
+        return value;
+    };
+    // The host reads it beside its picture, and it follows
+    QTRY_COMPARE_WITH_TIMEOUT(ask("hall.drawing.partCount").toInt(), 6372, 60000);
+    QTRY_VERIFY_WITH_TIMEOUT(ask("hall.plant._drawn.pieces.length").toInt() > 1, 20000);
+    QVERIFY(ask("hall.drawing.triangleCount").toInt() > 1000000);
+    QCOMPARE(ask("hall.plant._drawn.shownTriangles"), ask("hall.drawing.triangleCount"));
+#ifdef CLAY_MEETING_SERVER
+    if (relay) {
+        QTRY_VERIFY(part<QLabel>("sessionLine")->text().contains("through a relay"));
+        QVERIFY(between->knocks() > 0);
+    }
+#endif
+
+    // Straight down onto a tank
+    const auto met = ask("(function() { const t = hall.plant.findNamed('Tank', Qt.vector3d(0, 0, 0)).middle;"
+                         "return hall.plant.castRay(t.plus(Qt.vector3d(0, 1000, 0)), Qt.vector3d(0, -1, 0), 5000).part })()")
+                         .toObject();
+    QCOMPARE(met["name"].toString(), QString("Tank"));
+    QCOMPARE(met["layer"].toString(), QString("Tanks"));
+    // What its maker has written to it stays with the host
+    QCOMPARE(met["attributes"].toObject(), QJsonObject());
+    QCOMPARE(met["handle"].toString(), QString());
+
+    // Everything the friend was sent
+    QVERIFY(m_loader->sandboxDir().contains("clayground-session-"));
+    QDir theirs(m_loader->sandboxDir());
+    QVERIFY(theirs.cdUp());
+    int files = 0, ready = 0;
+    QDirIterator it(theirs.path(), QDir::Files | QDir::Hidden, QDirIterator::Subdirectories);
+    while (it.hasNext()) {
+        const QString path = it.next();
+        ++files;
+        QFile file(path);
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        const QByteArray begin = file.read(4096);
+        ready += begin.startsWith("CLAYCAD");
+        QVERIFY2(!Clayground::Cad::isCadFile(path) && !begin.contains("SECTION"), qPrintable(path));
+        QVERIFY2(!path.endsWith(".dxf") && !path.endsWith(".dwg"), qPrintable(path));
+    }
+    QVERIFY(files > 3 && ready > 0);
+    QVERIFY(!hostLog().contains("not for the others: plant.dxf - it has"));
+    // The host itself has kept it for its next start
+    QCOMPARE(QDir(m_dir->filePath(".clay/cad")).entryList({"plant-*.claycad"}).size(), 1);
+
+    if (!draws())
+        return;
+    // What the mouse is on: on the scene's own sign, for a note, and in a question
+    // to the agent
+    QVERIFY(ClayScene::callVoid(root(), "walker.placeHead(Qt.vector3d(-900, 0, 1500), 0)"));
+    QTest::qWait(300);
+    QPointF on;
+    QString name;
+    for (int x = 1; x < 20 && name != "Tank"; ++x) {
+        on = QPointF(scene()->width() * x / 20., scene()->height() * 0.45);
+        name = ask(qPrintable(QStringLiteral("(hall.plant.partAt(view, %1, %2) || { name: '' }).name").arg(on.x()).arg(on.y()))).toString();
+    }
+    QCOMPARE(name, QString("Tank"));
+    const QJsonValue told = ClayScene::pointedAt(root(), on, [this] { scene()->grabFramebuffer(); });
+    QCOMPARE(told["name"].toString(), QString("Tank"));
+    QCOMPARE(told["kind"].toString(), QString("Part"));
+    QVERIFY(told["at"].isArray() && told["normal"].isArray());
+    QVERIFY(!QJsonDocument(told.toObject()).toJson().contains("T-1"));
+    QTRY_VERIFY_WITH_TIMEOUT(guest()->notesReady(), 5000);
+    guest()->setNoting(true);
+    QVERIFY(QTest::qWaitFor([&] { return guest()->noteAt(on); }, 5000));
+    QCOMPARE(guest()->notes()->property("_draftObject").toString(), QString("Tank"));
+    if (qEnvironmentVariableIsSet("CLAY_SESSION_PICTURES"))
+        m_window->grab().save(qEnvironmentVariable("CLAY_SESSION_PICTURES") + "/plant.png");
+}
+
+// Somebody joins while the host's sandbox does not load yet (#870): once it does,
+// they get it with its model
+void TestSession::aModelForWhoComesBeforeTheScene()
+{
+    write("Sandbox.qml", "import QtQuick\nItem { not finished");
+    host();
+    join();
+    QTRY_COMPARE_WITH_TIMEOUT(guest()->doing(), QString("Waiting for the scene"), 15000);
+    for (const char* name : {"Hall.qml", "plant.dxf"})
+        QVERIFY(QFile::copy(QDir(PLANT_DIR).filePath(name), m_dir->filePath(name)));
+    QFile sandbox(QDir(PLANT_DIR).filePath("Sandbox.qml"));
+    QVERIFY(sandbox.open(QIODevice::ReadOnly));
+    write("Sandbox.qml", QString::fromUtf8(sandbox.readAll()));
+    QTRY_COMPARE_WITH_TIMEOUT(guest()->phase(), GuestSession::Asking, 20000);
+    press("sessionYes");
+    QJsonValue parts;
+    QTRY_VERIFY_WITH_TIMEOUT(root() && ClayScene::evalValue(root(), "hall.drawing.partCount", &parts)
+                                 && parts.toInt() == 6372, 60000);
+}
+
+// Read at once, also without a view and with lines alone
+void TestSession::smallCadFilesAreAsTheyWere()
+{
+    for (const char* name : {"meshes.dxf", "linework.dxf", "blocks.dxf"})
+        QVERIFY(QFile::copy(QStringLiteral(CAD_DATA_DIR "/") + name, m_dir->filePath(name)));
+    const QString sandbox = QStringLiteral(R"(import QtQuick
+import QtQuick3D
+import Clayground.Cad
+import Clayground.Cad3d
+Item {
+    id: root
+    property int version: %1
+    property var atOnce: []
+    function all(f) {
+        // Without what stays with the host
+        const parts = f.parts().map(p => { p.attributes = {}; p.handle = ""; return p })
+        return JSON.stringify([f.status, f.unit, f.layers, parts, f.triangleCount, f.segmentCount, f.extentsMin,
+                               f.extentsMax, f.unknownEntities, f.warnings, f.triangles().count, f.lines().count])
+    }
+    function told() { return [all(meshes), all(lines), all(blocks)].join("
+") }
+    CadFile { id: lines; source: "linework.dxf" }
+    CadFile { id: blocks; source: "./blocks.dxf"; tolerance: 0.5 }
+    View3D { anchors.fill: parent; CadView3D { file: CadFile { id: meshes; source: Qt.resolvedUrl("meshes.dxf") } } }
+    Component.onCompleted: { root.atOnce = [lines.status, blocks.status, meshes.status]; console.log("told " + Qt.md5(told())) }
+}
+)");
+    write("Sandbox.qml", sandbox.arg(1));
+    host();
+    enterAndAgree();
+    QVERIFY(shows(1));
+    QJsonValue atOnce, told;
+    ClayScene::evalValue(root(), "atOnce", &atOnce);
+    QCOMPARE(atOnce, (QJsonValue(QJsonArray{1, 1, 1})));
+    ClayScene::evalValue(root(), "Qt.md5(told())", &told);
+    QVERIFY2(hostSays("told " + told.toString()), qPrintable(hostLog().right(2000)));
+    // And after a save of the drawing
+    QFile drawing(m_dir->filePath("linework.dxf"));
+    QVERIFY(drawing.open(QIODevice::ReadOnly));
+    const QByteArray content = drawing.readAll();
+    drawing.close();
+    QJsonValue before;
+    ClayScene::evalValue(root(), "lines.segmentCount", &before);
+    QVERIFY(before.toInt() > 1);
+    write("linework.dxf", "0\nSECTION\n2\nENTITIES\n0\nLINE\n8\n0\n11\n5\n0\nENDSEC\n0\nEOF\n");
+    QTRY_VERIFY_WITH_TIMEOUT(([&] {
+        QJsonValue now;
+        return root() && ClayScene::evalValue(root(), "lines.segmentCount", &now) && now.toInt() == 1;
+    }()), 15000);
+}
+
+void TestSession::aModelThatIsTooLargeIsSaidToBoth()
+{
+    // What the host keeps of it ready to draw has more than 50 MB, for real
+    QVERIFY(QFile::copy(CAD_DATA_DIR "/meshes.dxf", m_dir->filePath("huge.dxf")));
+    QVERIFY(QFile::copy(CAD_DATA_DIR "/linework.dxf", m_dir->filePath("small.dxf")));
+    {
+        Clayground::Cad::Drawing d;
+        d.layers.resize(1);
+        Clayground::Cad::Mesh m;
+        m.positions.resize(17'000'001);
+        auto* numbers = reinterpret_cast<quint32*>(m.positions.data());
+        QRandomGenerator random(1);
+        for (size_t i = 0; i < m.positions.size(); ++i)
+            numbers[i] = random.generate() & 0xbfffffff;
+        m.indices = {0, 1, 2};
+        d.meshes.push_back(std::move(m));
+        // What stands nowhere would not go at all
+        Clayground::Cad::Placed placed;
+        placed.mesh = 0;
+        d.placed.push_back(placed);
+        CadStore store;
+        store.keepFor(m_dir->path());
+        const QString huge = m_dir->filePath("huge.dxf");
+        const QString to = store.ready(huge, 0).value("file").toString();
+        QVERIFY(Clayground::Cad::writeReadyFile(to, d, Clayground::Cad::madeFrom(huge, 0)));
+        QVERIFY(QFileInfo(to).size() > SandboxShare::kMaxBytes);
+    }
+    write("Sandbox.qml", QStringLiteral(R"(import QtQuick
+import Clayground.Cad
+Item {
+    property int version: 1
+    readonly property alias why: huge.errorString
+    readonly property alias lines: small.polylineCount
+    CadFile { id: huge; source: "huge.dxf" }
+    CadFile { id: small; source: "small.dxf" }
+}
+)"));
+    host();
+    enterAndAgree();
+    QVERIFY(shows(1));
+    QVERIFY2(hostSays("Session: not for the others: huge.dxf - it has "), qPrintable(hostLog().right(2000)));
+    QTRY_VERIFY_WITH_TIMEOUT(root()->property("why").toString().contains("50 MB"), 15000);
+    QVERIFY2(root()->property("why").toString().startsWith("huge.dxf is not in this session: it has "),
+             qPrintable(root()->property("why").toString()));
+    QVERIFY(root()->property("lines").toInt() > 0);
+    const auto line = [this] { return part<QLabel>("sessionLine")->text(); };
+    QTRY_VERIFY2(line().contains("huge.dxf is not in this session: it has "), qPrintable(line()));
 }
 
 // examples/empty-room, as an agent builds in it (#789): a new file in a new

@@ -2,6 +2,7 @@
 #include "cadfile.h"
 
 #include "dxfreader.h"
+#include "readyfile.h"
 
 #include <QCoreApplication>
 #include <QFileInfo>
@@ -40,11 +41,12 @@ QString colorName(Rgb c)
 // The points of a shape where it stands
 void placePoints(float *out, const std::vector<float> &points, const Drawing &d, const Placed &p)
 {
-    if (p.part < 0 || d.parts[size_t(p.part)].entityType != QLatin1String("INSERT")) {
+    const Affine *moved = d.moved(p);
+    if (!moved) {
         std::memcpy(out, points.data(), points.size() * sizeof(float));
         return;
     }
-    const Affine &at = d.place(p);
+    const Affine &at = *moved;
     for (size_t i = 0; i + 2 < points.size(); i += 3) {
         const Vec3 q = at.map({points[i], points[i + 1], points[i + 2]});
         out[i] = float(q.x);
@@ -59,17 +61,22 @@ void placePoints(float *out, const std::vector<float> &points, const Drawing &d,
 constexpr qint64 kAtOnceBytes = 1 << 20;
 constexpr double kAtOnceSeconds = 1.0;
 
-// The line work of a layer, or of all with -1, as lines() hands it over
-QVariantMap packedLines(const Drawing &d, int only)
+// What this program keeps them in: tools/common/claycadstore.h of the dojo and
+// of who joins it, found as the converter of a .dwg is
+QObject *cadStore()
+{
+    const QCoreApplication *app = QCoreApplication::instance();
+    return app ? app->property("clayCadStore").value<QObject *>() : nullptr;
+}
+
+// The line work among `placed`, as lines() hands it over
+QVariantMap packedLines(const Drawing &d, const std::vector<quint32> &placed)
 {
     QByteArray positions, starts, colors;
     quint32 count = 0, points = 0;
     qsizetype floats = 0;
-    auto wanted = [only](const Placed &p) {
-        return p.polyline >= 0 && (only < 0 || p.layer == only);
-    };
-    for (const Placed &p : d.placed)
-        if (wanted(p)) {
+    for (const quint32 i : placed)
+        if (const Placed &p = d.placed[i]; p.polyline >= 0) {
             floats += qsizetype(d.polylines[size_t(p.polyline)].points.size());
             ++count;
         }
@@ -79,8 +86,9 @@ QVariantMap packedLines(const Drawing &d, int only)
     auto *pos = reinterpret_cast<float *>(positions.data());
     auto *st = reinterpret_cast<quint32 *>(starts.data());
     quint32 line = 0;
-    for (const Placed &p : d.placed) {
-        if (!wanted(p))
+    for (const quint32 i : placed) {
+        const Placed &p = d.placed[i];
+        if (p.polyline < 0)
             continue;
         const Polyline &shape = d.polylines[size_t(p.polyline)];
         st[line] = points;
@@ -96,16 +104,13 @@ QVariantMap packedLines(const Drawing &d, int only)
             {QStringLiteral("count"), count}};
 }
 
-// The meshes of a layer, or of all with -1, as triangles() hands them over
-QVariantMap packedTriangles(const Drawing &d, int only)
+// The meshes among `placed`, as triangles() hands them over
+QVariantMap packedTriangles(const Drawing &d, const std::vector<quint32> &placed)
 {
     QByteArray positions, indices, colors;
     qsizetype vertices = 0, idx = 0;
-    auto wanted = [only](const Placed &p) {
-        return p.mesh >= 0 && (only < 0 || p.layer == only);
-    };
-    for (const Placed &p : d.placed)
-        if (wanted(p)) {
+    for (const quint32 i : placed)
+        if (const Placed &p = d.placed[i]; p.mesh >= 0) {
             vertices += d.meshes[size_t(p.mesh)].vertexCount();
             idx += qsizetype(d.meshes[size_t(p.mesh)].indices.size());
         }
@@ -116,8 +121,9 @@ QVariantMap packedTriangles(const Drawing &d, int only)
     auto *ind = reinterpret_cast<quint32 *>(indices.data());
     quint32 base = 0;
     qsizetype at = 0;
-    for (const Placed &p : d.placed) {
-        if (!wanted(p))
+    for (const quint32 k : placed) {
+        const Placed &p = d.placed[k];
+        if (p.mesh < 0)
             continue;
         const Mesh &m = d.meshes[size_t(p.mesh)];
         placePoints(pos + qsizetype(base) * 3, m.positions, d, p);
@@ -226,7 +232,7 @@ struct CadFile::Job
 */
 
 CadFile::CadFile(QObject *parent)
-    : QObject(parent)
+    : QObject(parent), drawing_(std::make_shared<Drawing>())
 {
 }
 
@@ -331,21 +337,21 @@ void CadFile::setTolerance(double tolerance)
     It is measured from what was read, not taken from the file's header,
     which a writer may leave stale.
 */
-QVector3D CadFile::extentsMin() const { return vec(drawing_.extentsMin); }
+QVector3D CadFile::extentsMin() const { return vec(drawing_->extentsMin); }
 
 /*!
     \qmlproperty vector3d CadFile::extentsMax
     \brief The high corner of the box around every shape read.
     \sa extentsMin
 */
-QVector3D CadFile::extentsMax() const { return vec(drawing_.extentsMax); }
+QVector3D CadFile::extentsMax() const { return vec(drawing_->extentsMax); }
 
 /*!
     \qmlproperty vector3d CadFile::origin
     \brief The point every position of lines() and triangles() is relative
     to: the centre of the extents, in file coordinates.
 */
-QVector3D CadFile::origin() const { return vec(drawing_.origin); }
+QVector3D CadFile::origin() const { return vec(drawing_->origin); }
 
 /*!
     \qmlproperty vector3d CadFile::size
@@ -353,7 +359,7 @@ QVector3D CadFile::origin() const { return vec(drawing_.origin); }
 */
 QVector3D CadFile::size() const
 {
-    const Vec3 &a = drawing_.extentsMin, &b = drawing_.extentsMax;
+    const Vec3 &a = drawing_->extentsMin, &b = drawing_->extentsMax;
     return QVector3D(float(b.x - a.x), float(b.y - a.y), float(b.z - a.z));
 }
 
@@ -369,16 +375,16 @@ QVector3D CadFile::size() const
 */
 QVariantList CadFile::layers() const
 {
-    std::vector<int> tris(drawing_.layers.size(), 0), polys(drawing_.layers.size(), 0);
-    for (const Placed &p : drawing_.placed) {
+    std::vector<int> tris(drawing_->layers.size(), 0), polys(drawing_->layers.size(), 0);
+    for (const Placed &p : drawing_->placed) {
         if (p.mesh >= 0)
-            tris[size_t(p.layer)] += drawing_.meshes[size_t(p.mesh)].triangleCount();
+            tris[size_t(p.layer)] += drawing_->meshes[size_t(p.mesh)].triangleCount();
         else
             polys[size_t(p.layer)] += 1;
     }
     QVariantList out;
-    for (size_t i = 0; i < drawing_.layers.size(); ++i) {
-        const Layer &l = drawing_.layers[i];
+    for (size_t i = 0; i < drawing_->layers.size(); ++i) {
+        const Layer &l = drawing_->layers[i];
         out << QVariantMap{{QStringLiteral("name"), l.name},
                            {QStringLiteral("color"), colorName(l.color)},
                            {QStringLiteral("on"), l.on && !l.frozen},
@@ -425,7 +431,7 @@ QVariantList CadFile::layers() const
 */
 int CadFile::incompletePartCount() const
 {
-    return int(std::count_if(drawing_.parts.begin(), drawing_.parts.end(),
+    return int(std::count_if(drawing_->parts.begin(), drawing_->parts.end(),
                              [](const Part &p) { return !p.complete(); }));
 }
 
@@ -444,7 +450,8 @@ int CadFile::incompletePartCount() const
     \li \c layer and \c color - what it is placed on and with
     \li \c parent - the number of the part it lies in, or -1
     \li \c attributes - what the block was filled in with, by tag, such as
-        \c {{"TAG": "P-101"}}
+        \c {{"TAG": "P-101"}}; empty, as \c handle is, for a friend in a
+        session of the dojo, to whom they are not sent
     \li \c position - where the block's own zero point stands, and for
         anything else its middle
     \li \c center and \c size - the box around it, its own parts included
@@ -466,9 +473,9 @@ QVariantMap CadFile::describe(int index, Shared *shared) const
 {
     if (index < 0 || index >= partCount())
         return {};
-    const Part &p = drawing_.parts[size_t(index)];
+    const Part &p = drawing_->parts[size_t(index)];
     auto relative = [this](const Vec3 &v) {
-        const Vec3 &o = drawing_.origin;
+        const Vec3 &o = drawing_->origin;
         return vec({v.x - o.x, v.y - o.y, v.z - o.z});
     };
     QVariantMap attributes, missing;
@@ -493,7 +500,7 @@ QVariantMap CadFile::describe(int index, Shared *shared) const
             {QStringLiteral("name"), p.name},
             {QStringLiteral("type"), p.entityType},
             {QStringLiteral("handle"), p.handle},
-            {QStringLiteral("layer"), drawing_.layers[size_t(p.layer)].name},
+            {QStringLiteral("layer"), drawing_->layers[size_t(p.layer)].name},
             {QStringLiteral("color"), colorName(p.color)},
             {QStringLiteral("parent"), p.parent},
             {QStringLiteral("attributes"), attributes},
@@ -519,7 +526,7 @@ QVariantList CadFile::parts(const QString &name) const
     Shared shared;
     for (int i = 0; i < partCount(); ++i)
         if (name.isEmpty()
-            || drawing_.parts[size_t(i)].name.compare(name, Qt::CaseInsensitive) == 0)
+            || drawing_->parts[size_t(i)].name.compare(name, Qt::CaseInsensitive) == 0)
             out << describe(i, &shared);
     return out;
 }
@@ -536,7 +543,7 @@ QVariantList CadFile::parts(const QString &name) const
 QVariantMap CadFile::unknownEntities() const
 {
     QVariantMap out;
-    for (auto it = drawing_.unknownEntities.cbegin(); it != drawing_.unknownEntities.cend(); ++it)
+    for (auto it = drawing_->unknownEntities.cbegin(); it != drawing_->unknownEntities.cend(); ++it)
         out.insert(it.key(), it.value());
     return out;
 }
@@ -593,10 +600,12 @@ void CadFile::setProgress(double progress)
 void CadFile::load()
 {
     leaveJob();
-    dwgPath_.clear();
-    drawing_ = Drawing();
-    triangleBuffers_.clear();
-    lineBuffers_.clear();
+    waitsFor_.clear();
+    cadPath_.clear();
+    reading_ = {};
+    given_ = false;
+    drawing_ = std::make_shared<Drawing>();
+    placedOn_.clear();
     error_.clear();
     setProgress(0);
 
@@ -609,37 +618,118 @@ void CadFile::load()
     if (const QQmlContext *ctx = qmlContext(this))
         url = ctx->resolvedUrl(source_);
     fileName_ = QFileInfo(url.path()).fileName();
-    const QString path = QQmlFile::urlToLocalFileOrQrc(url);
-    if (path.isEmpty()) {
-        ReadResult r;
-        r.error = QStringLiteral("only local files and resources are read: %1").arg(url.toString());
-        finish(std::move(r));
-    } else if (path.endsWith(QLatin1String(".dwg"), Qt::CaseInsensitive)) {
-        loadDwg(path);
-    } else {
-        loadDxf(path);
+    cadPath_ = QQmlFile::urlToLocalFileOrQrc(url);
+    if (cadPath_.isEmpty()) {
+        fail(QStringLiteral("only local files and resources are read: %1").arg(url.toString()));
+        return;
     }
+    if (cadPath_.endsWith(QLatin1String(kReadySuffix), Qt::CaseInsensitive)) {
+        given_ = true;
+        Reading reading;
+        reading.path = cadPath_;
+        reading.ready = true;
+        // In a session it has come as what is made of a CAD file has, or has not
+        if (!QFileInfo::exists(cadPath_)) {
+            const QVariantMap kept = askStore(cadPath_);
+            if (const QString why = kept.value(QStringLiteral("error")).toString(); !why.isEmpty()) {
+                fail(why);
+                return;
+            }
+            if (kept.value(QStringLiteral("given")).toBool())
+                reading.path = kept.value(QStringLiteral("file")).toString();
+        }
+        read(reading);
+        return;
+    }
+    const QVariantMap kept = askStore(cadPath_);
+    if (const QString why = kept.value(QStringLiteral("error")).toString(); !why.isEmpty()) {
+        fail(why);
+        return;
+    }
+    const QString file = kept.value(QStringLiteral("file")).toString();
+    given_ = kept.value(QStringLiteral("given")).toBool();
+    if (file.isEmpty()) {
+        loadCad();
+        return;
+    }
+    Reading reading;
+    reading.path = file;
+    reading.ready = true;
+    if (!given_) {
+        reading_.keepAt = file;
+        reading_.madeFrom = Clayground::Cad::madeFrom(cadPath_, tolerance_);
+        if (!QFileInfo::exists(cadPath_) || readyMadeFrom(file) != reading_.madeFrom) {
+            loadCad();
+            return;
+        }
+        reading.keepAt = reading_.keepAt;
+        reading.madeFrom = reading_.madeFrom;
+    }
+    read(reading);
 }
 
-void CadFile::loadDxf(const QString &path)
+// From the CAD file itself
+void CadFile::loadCad()
 {
+    if (cadPath_.endsWith(QLatin1String(".dwg"), Qt::CaseInsensitive)) {
+        loadDwg(cadPath_);
+        return;
+    }
+    Reading reading = reading_;
+    reading.path = cadPath_;
+    reading.ready = reading.converted = false;
+    read(reading);
+}
+
+QVariantMap CadFile::askStore(const QString &path) const
+{
+    QVariantMap answer;
+    QObject *store = cadStore();
+    if (store && !path.startsWith(QLatin1Char(':')))
+        QMetaObject::invokeMethod(store, "ready", Qt::DirectConnection,
+                                  Q_RETURN_ARG(QVariantMap, answer), Q_ARG(QString, path),
+                                  Q_ARG(double, tolerance_));
+    return answer;
+}
+
+CadFile::Read CadFile::readNow(const Reading &reading, const ReadOptions &options)
+{
+    Read read;
+    ReadResult &r = read.result;
+    r = reading.ready ? readReadyFile(reading.path, options) : readDxfFile(reading.path, options);
+    if (!r.ok)
+        return read;
+    if (reading.converted && r.drawing.bodiesWithoutShape > 0)
+        // Not the file's fault and not to be seen from it
+        r.drawing.warnings.prepend(QStringLiteral(
+            "the converter wrote %1 solid bodies without their shape, so they are missing; "
+            "save the drawing as DXF 2013 or later in a CAD program instead")
+                                       .arg(r.drawing.bodiesWithoutShape));
+    if (!reading.ready && !reading.keepAt.isEmpty())
+        writeReadyFile(reading.keepAt, r.drawing, reading.madeFrom, &read.notKept);
+    return read;
+}
+
+void CadFile::read(const Reading &reading)
+{
+    reading_ = reading;
     ReadOptions options;
     options.tolerance = tolerance_;
 #if QT_CONFIG(thread)
-    if (QFileInfo(path).size() > kAtOnceBytes) {
-        loadInBackground(path);
+    if (QFileInfo(reading.path).size() > kAtOnceBytes) {
+        readInBackground(reading);
         return;
     }
     options.maxSeconds = kAtOnceSeconds;
 #endif
-    ReadResult r = readDxfFile(path, options);
-    if (r.interrupted)
-        loadInBackground(path);
+    Read read = readNow(reading, options);
+    if (read.result.interrupted)
+        readInBackground(reading);
     else
-        finish(std::move(r));
+        finish(std::move(read));
 }
 
-void CadFile::loadInBackground(const QString &path)
+void CadFile::readInBackground(const Reading &reading)
 {
     auto job = std::make_shared<Job>();
     job->receiver = this;
@@ -653,31 +743,11 @@ void CadFile::loadInBackground(const QString &path)
         last = progress;
         job->tell(job, [progress](CadFile *file) { file->setProgress(progress); });
     };
-    QThreadPool::globalInstance()->start([job, path, options = std::move(options)]() mutable {
-        struct Done
-        {
-            ReadResult result;
-            Buffers triangles, lines;
-        };
-        auto done = std::make_shared<Done>();
-        done->result = readDxfFile(path, options);
-        if (done->result.ok) {
-            const Drawing &d = done->result.drawing;
-            std::vector<bool> used(d.layers.size() * 2, false);
-            for (const Placed &p : d.placed)
-                used[size_t(p.layer) * 2 + (p.mesh >= 0 ? 0 : 1)] = true;
-            for (size_t i = 0; i < d.layers.size() && !job->cancelled; ++i) {
-                if (used[i * 2])
-                    done->triangles.insert(int(i), packedTriangles(d, int(i)));
-                if (used[i * 2 + 1])
-                    done->lines.insert(int(i), packedLines(d, int(i)));
-            }
-        }
+    QThreadPool::globalInstance()->start([job, reading, options = std::move(options)]() mutable {
+        auto done = std::make_shared<Read>(readNow(reading, options));
         job->tell(job, [done](CadFile *file) {
             file->leaveJob();
-            file->triangleBuffers_ = std::move(done->triangles);
-            file->lineBuffers_ = std::move(done->lines);
-            file->finish(std::move(done->result));
+            file->finish(std::move(*done));
         });
         // The options refer to the job and the job's end to nothing of them
         options = {};
@@ -687,40 +757,57 @@ void CadFile::loadInBackground(const QString &path)
     emit drawingChanged();
 }
 
-void CadFile::finish(ReadResult &&result)
+void CadFile::fail(const QString &why)
 {
-    const QString dwg = std::exchange(dwgPath_, QString());
+    Read failed;
+    failed.result.error = why;
+    finish(std::move(failed));
+}
+
+void CadFile::finish(Read &&read)
+{
+    ReadResult &result = read.result;
+    if (!result.ok && reading_.ready && !given_) {
+        // Kept by this program, so the CAD file is here as well
+        qCInfo(lcCad).noquote() << "CadFile:" << fileName_ << "is read anew -" << result.error;
+        loadCad();
+        return;
+    }
     if (result.ok)
-        drawing_ = std::move(result.drawing);
+        drawing_ = std::make_shared<Drawing>(std::move(result.drawing));
     else
         error_ = result.error;
     if (!error_.isEmpty()) {
         qCWarning(lcCad).noquote() << "CadFile:" << fileName_ << "-" << error_;
     } else {
         setProgress(1);
-        if (!dwg.isEmpty() && drawing_.bodiesWithoutShape > 0) {
-            // Not the file's fault and not to be seen from it: say what to
-            // do where the errors are shown
-            const QString lost = QStringLiteral(
-                "the converter wrote %1 solid bodies without their shape, so they are missing; "
-                "save the drawing as DXF 2013 or later in a CAD program instead")
-                                     .arg(drawing_.bodiesWithoutShape);
-            drawing_.warnings.prepend(lost);
-            qCWarning(lcCad).noquote() << "CadFile:" << fileName_ << "-" << lost;
-        }
-        if (!drawing_.unknownEntities.isEmpty() || !drawing_.warnings.isEmpty()) {
+        if (drawing_->bodiesWithoutShape > 0
+            && cadPath_.endsWith(QLatin1String(".dwg"), Qt::CaseInsensitive)
+            && !drawing_->warnings.isEmpty())
+            // What to do about it has to be where the errors are shown
+            qCWarning(lcCad).noquote() << "CadFile:" << fileName_ << "-" << drawing_->warnings.first();
+        if (!drawing_->unknownEntities.isEmpty() || !drawing_->warnings.isEmpty()) {
             QStringList notRead;
-            for (auto it = drawing_.unknownEntities.cbegin();
-                 it != drawing_.unknownEntities.cend(); ++it)
+            for (auto it = drawing_->unknownEntities.cbegin();
+                 it != drawing_->unknownEntities.cend(); ++it)
                 notRead << QStringLiteral("%1 %2").arg(it.key()).arg(it.value());
             QStringList parts;
             if (!notRead.isEmpty())
                 parts << QStringLiteral("not read: ") + notRead.join(QStringLiteral(", "));
-            parts << drawing_.warnings;
+            parts << drawing_->warnings;
             qCInfo(lcCad).noquote() << "CadFile:" << fileName_ << "-"
                                     << parts.join(QStringLiteral("; "));
         }
+        if (!read.notKept.isEmpty())
+            qCInfo(lcCad).noquote() << "CadFile:" << fileName_
+                                    << "is read anew at the next start, it could not be kept ready to draw -"
+                                    << read.notKept;
     }
+    if (!reading_.keepAt.isEmpty())
+        if (QObject *store = cadStore())
+            QMetaObject::invokeMethod(store, "settled", Qt::DirectConnection,
+                                      Q_ARG(QString, cadPath_), Q_ARG(double, tolerance_),
+                                      Q_ARG(QString, error_.isEmpty() ? read.notKept : error_));
     setStatus(error_.isEmpty() ? Ready : Error);
     emit drawingChanged();
 }
@@ -731,24 +818,20 @@ void CadFile::loadDwg(const QString &path)
     // so this plugin links nothing of the tools: the loader puts it on the
     // application object, and only there is a .dwg converted. The program it
     // runs is the user's, read from the environment when the loader starts.
-    ReadResult failed;
     QObject *converter = nullptr;
     if (QCoreApplication *app = QCoreApplication::instance())
         converter = app->property("clayDwgConverter").value<QObject *>();
     if (!converter) {
-        failed.error = QStringLiteral("a DWG file is converted to DXF only in the dojo, "
-                                      "by the converter program named in CLAY_DWG_CONVERTER; "
-                                      "here, give a DXF file");
-        finish(std::move(failed));
+        fail(QStringLiteral("a DWG file is converted to DXF only in the dojo, "
+                            "by the converter program named in CLAY_DWG_CONVERTER; "
+                            "here, give a DXF file"));
         return;
     }
     if (path.startsWith(QLatin1Char(':'))) {
-        failed.error = QStringLiteral("a DWG file is converted only from a local file, "
-                                      "not from a resource");
-        finish(std::move(failed));
+        fail(QStringLiteral("a DWG file is converted only from a local file, not from a resource"));
         return;
     }
-    dwgPath_ = path;
+    waitsFor_ = path;
     // A large one is waited for while the scene goes on
     if (QFileInfo(path).size() > kAtOnceBytes) {
         connect(converter, SIGNAL(finished(QString, QVariantMap)), this,
@@ -770,24 +853,35 @@ void CadFile::loadDwg(const QString &path)
 void CadFile::dwgConverted(const QString &dwgPath, const QVariantMap &result)
 {
     // Of another CadFile, or of a source this one no longer has
-    if (dwgPath.isEmpty() || dwgPath != dwgPath_ || job_)
+    if (dwgPath.isEmpty() || dwgPath != waitsFor_ || job_)
         return;
-    ReadResult failed;
-    failed.error = result.value(QStringLiteral("error")).toString();
-    if (failed.error.isEmpty())
-        loadDxf(result.value(QStringLiteral("file")).toString());
-    else
-        finish(std::move(failed));
+    waitsFor_.clear();
+    const QString error = result.value(QStringLiteral("error")).toString();
+    if (!error.isEmpty()) {
+        fail(error);
+        return;
+    }
+    Reading reading = reading_;
+    reading.path = result.value(QStringLiteral("file")).toString();
+    reading.ready = false;
+    reading.converted = true;
+    read(reading);
 }
 
-int CadFile::layerFilter(const QString &layer, bool *none) const
+const std::vector<quint32> *CadFile::on(const QString &layer) const
 {
-    *none = false;
+    const size_t layers = drawing_->layers.size();
+    if (placedOn_.empty()) {
+        placedOn_.resize(layers + 1);
+        for (size_t i = 0; i < drawing_->placed.size(); ++i) {
+            placedOn_[size_t(drawing_->placed[i].layer)].push_back(quint32(i));
+            placedOn_[layers].push_back(quint32(i));
+        }
+    }
     if (layer.isEmpty())
-        return -1;
-    const int i = drawing_.layerIndex(layer);
-    *none = i < 0;
-    return i;
+        return &placedOn_[layers];
+    const int i = drawing_->layerIndex(layer);
+    return i < 0 ? nullptr : &placedOn_[size_t(i)];
 }
 
 /*!
@@ -818,16 +912,8 @@ int CadFile::layerFilter(const QString &layer, bool *none) const
 */
 QVariantMap CadFile::lines(const QString &layer) const
 {
-    bool none = false;
-    const int only = layerFilter(layer, &none);
-    if (none)
-        return packedLines({}, -1);
-    const auto ready = lineBuffers_.constFind(only);
-    if (ready == lineBuffers_.cend())
-        return packedLines(drawing_, only);
-    const QVariantMap out = *ready;
-    lineBuffers_.erase(ready);
-    return out;
+    const auto *placed = on(layer);
+    return placed ? packedLines(*drawing_, *placed) : packedLines({}, {});
 }
 
 /*!
@@ -851,16 +937,8 @@ QVariantMap CadFile::lines(const QString &layer) const
 */
 QVariantMap CadFile::triangles(const QString &layer) const
 {
-    bool none = false;
-    const int only = layerFilter(layer, &none);
-    if (none)
-        return packedTriangles({}, -1);
-    const auto ready = triangleBuffers_.constFind(only);
-    if (ready == triangleBuffers_.cend())
-        return packedTriangles(drawing_, only);
-    const QVariantMap out = *ready;
-    triangleBuffers_.erase(ready);
-    return out;
+    const auto *placed = on(layer);
+    return placed ? packedTriangles(*drawing_, *placed) : packedTriangles({}, {});
 }
 
 /*!

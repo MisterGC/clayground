@@ -681,6 +681,12 @@ StaticVoxelMap {
 - **Edge Control**: Disable `showEdges` for large voxel maps
 - **Shadow Quality**: Balance shadow settings with performance needs
 
+## Pointing at Parts
+
+**SceneHub** is where a thing that draws many parts with few models answers which
+of them a ray meets, so that the laser pointer, notes and the agent find it.
+`CadView3D` does; a Node with a `castRay()` of its own joins with `SceneHub.add()`.
+
 ## Instrumentation & Benchmarks
 
 Three helper types measure real cost from QML:

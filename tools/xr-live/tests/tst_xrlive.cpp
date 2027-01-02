@@ -251,6 +251,7 @@ private slots:
     void theNewestOfTwoWins();
     void declaredStateComesBack();
     void resourcesAreFoundAsInTheDojo();
+    void aCadFileShowsThatIsNotHere();
     void aModuleOfQmlComesAlong_data();
     void aModuleOfQmlComesAlong();
     void aPluginThatHasToBeBuiltIsNamed_data();
@@ -675,6 +676,47 @@ Item { property string map: Clayground.resource("map.svg"); View3D {} }
     scene.load(one, one + "/Sandbox.qml");
     QVERIFY(shown.wait(5000));
     QCOMPARE(scene.root()->property("map").toString(), one + "/map.svg");
+}
+
+// In a headset as well a model comes ready to draw, and not the CAD file (#856)
+void TestXrLive::aCadFileShowsThatIsNotHere()
+{
+    write("theirs", "0\nSECTION\n2\nENTITIES\n0\nLINE\n8\n0\n11\n5\n0\nENDSEC\n0\nEOF\n", "plan.dxf");
+    write("theirs", "0\nSECTION\n2\nENTITIES\n0\nLINE\n8\n0\n11\n5\n0\nENDSEC\n0\nEOF\n", "large.dxf");
+    CadStore host;
+    host.keepFor(m_dir->filePath("theirs"));
+    const auto all = host.kept({m_dir->filePath("theirs/plan.dxf"), m_dir->filePath("theirs/large.dxf")});
+    QCOMPARE(all.size(), 2);
+    const QString one = write("1", R"(import QtQuick
+import QtQuick3D
+import Clayground.Cad
+Item {
+    readonly property int lines: plan.polylineCount
+    readonly property string why: large.errorString
+    CadFile { id: plan; source: "plan.dxf" }
+    CadFile { id: large; source: "large.dxf" }
+    View3D {}
+}
+)");
+    QVERIFY(QDir(one).mkpath(CadStore::FOLDER));
+    for (const auto& kept : all) {
+        QVERIFY(QFile::exists(kept.file));
+        const QString to = one + '/' + kept.names.first();
+        if (kept.label == "plan.dxf") {
+            QVERIFY(QFile::copy(kept.file, to + ".claycad"));
+        } else {
+            QFile file(to + ".why");
+            QVERIFY(file.open(QIODevice::WriteOnly));
+            file.write(CadStore::whyFile(kept.label, "it is too large"));
+        }
+    }
+    LiveScene scene(m_stage.get());
+    QSignalSpy shown(&scene, &LiveScene::shown);
+    scene.load(one, one + "/Sandbox.qml");
+    QVERIFY(shown.wait(5000));
+    QCOMPARE(scene.root()->property("lines").toInt(), 1);
+    QCOMPARE(scene.root()->property("why").toString(), QString("large.dxf is not in this session: it is too large"));
+    QCOMPARE(scene.missing(), QStringList("large.dxf is not in this session: it is too large"));
 }
 
 void TestXrLive::aModuleOfQmlComesAlong_data()

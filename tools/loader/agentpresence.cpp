@@ -61,10 +61,12 @@ std::optional<QVector3D> rayInView(QObject* view, const QVector3D& from, const Q
     const auto read = [&](const char* name) {
         return gadget->property(gadget->indexOfProperty(name)).readOnGadget(found.constData());
     };
-    if (read("hitType").toInt() == 0)
-        return std::nullopt;
+    // The parts of a CAD file answer for themselves (#856)
+    const auto part = ClayScene::partAlong(view, from, way.normalized(), length);
     const auto place = read("scenePosition").value<QVector3D>();
-    return (place - from).length() <= length ? std::optional(place) : std::nullopt;
+    if (read("hitType").toInt() == 0 || (place - from).length() > length)
+        return part ? std::optional(part->at) : std::nullopt;
+    return part && part->distance < (place - from).length() ? part->at : place;
 }
 
 // Whether something of the sandbox's own window lies over its 3D view there. What

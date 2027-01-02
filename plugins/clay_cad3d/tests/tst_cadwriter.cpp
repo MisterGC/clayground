@@ -6,6 +6,7 @@
 #include <dxfreader.h>
 #include <dxfwriter.h>
 
+#include <QDateTime>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -43,6 +44,25 @@ bool isNear(const Vec3 &a, double x, double y, double z, double tolerance = 1e-4
 
 } // namespace
 
+// Stands for the one of the dojo, tools/session/cadstore.h: where a CAD file is
+// kept ready to draw
+class Store : public QObject
+{
+    Q_OBJECT
+public:
+    explicit Store(const QString &file) : file_(file)
+    {
+        qApp->setProperty("clayCadStore", QVariant::fromValue<QObject *>(this));
+    }
+    ~Store() override { qApp->setProperty("clayCadStore", QVariant()); }
+    Q_INVOKABLE QVariantMap ready(const QString &, double) { return {{QStringLiteral("file"), file_}}; }
+    Q_INVOKABLE void settled(const QString &, double, const QString &why) { why_ = why; }
+    QString why_;
+
+private:
+    QString file_;
+};
+
 class TestCadWriter : public QObject
 {
     Q_OBJECT
@@ -61,6 +81,7 @@ private slots:
     void instancesAreParts();
     void aStretchedGroupIsRight();
     void aShownCadFileIsWrittenFromItsParts();
+    void afterTheSecondStartItIsSavedAlike();
     void whatIsLeftOutIsNamed();
     void nothingGoesMissingSilently();
     void anEmptySceneIsNoFile();
@@ -438,6 +459,87 @@ void TestCadWriter::aShownCadFileIsWrittenFromItsParts()
         QVERIFY2(isNear(is.position, p.x, p.y, p.z), qPrintable(was.name));
         QVERIFY2(isNear(is.extentsMin, lo.x, lo.y, lo.z), qPrintable(was.name));
         QVERIFY2(isNear(is.extentsMax, hi.x, hi.y, hi.z), qPrintable(was.name));
+    }
+}
+
+// The second start reads no CAD file (#856), and what it shows is saved as what
+// the first one showed: the same parts with the same names, places and sizes
+void TestCadWriter::afterTheSecondStartItIsSavedAlike()
+{
+    QTemporaryDir dir;
+    const QString source = dir.filePath(QStringLiteral("plant.dxf"));
+    QVERIFY(QFile::copy(QStringLiteral(CLAY_CAD3D_TEST_DATA "/../../../clay_cad/tests/data/plant-small.dxf"),
+                        source));
+    QVERIFY(QFile::setPermissions(source, QFile::ReadOwner | QFile::WriteOwner));
+    const ReadResult original = readDxfFile(source);
+    QVERIFY(original.ok);
+    Store store(dir.filePath(QStringLiteral("plant.claycad")));
+    const auto start = [&](const QString &to) {
+        QQmlEngine engine;
+        engine.addImportPath(QStringLiteral(CLAY_QML_IMPORT_DIR));
+        QQmlComponent component(&engine);
+        component.setData(R"(import QtQuick
+import QtQuick3D
+import Clayground.Cad
+import Clayground.Cad3d
+Item {
+    property alias source: plant.source
+    readonly property alias ready: plant.status
+    function save(file) { return CadWriter.save(view, file) }
+    View3D { id: view; CadView3D { file: CadFile { id: plant } } }
+}
+)", QUrl::fromLocalFile(dir.filePath(QStringLiteral("Scene.qml"))));
+        const std::unique_ptr<QObject> root(component.create());
+        QVERIFY2(root, qPrintable(component.errorString()));
+        root->setProperty("source", QUrl::fromLocalFile(source));
+        QTRY_COMPARE(root->property("ready").toInt(), 1);
+        QVariant said;
+        QVERIFY(QMetaObject::invokeMethod(root.get(), "save", Q_RETURN_ARG(QVariant, said),
+                                          Q_ARG(QVariant, to)));
+        QVERIFY2(QFile::exists(to), qPrintable(asMap(said).value(QStringLiteral("error")).toString()));
+    };
+    const QString first = dir.filePath(QStringLiteral("first.dxf"));
+    const QString second = dir.filePath(QStringLiteral("second.dxf"));
+    start(first);
+    QCOMPARE(store.why_, QString());
+    // As long and as old as before, and no CAD file any more: only who reads it
+    // sees that
+    {
+        const QDateTime time = QFileInfo(source).lastModified();
+        QFile file(source);
+        const qint64 size = file.size();
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.write(QByteArray(size, 'x'));
+        file.close();
+        QVERIFY(file.open(QIODevice::ReadWrite));
+        QVERIFY(file.setFileTime(time, QFileDevice::FileModificationTime));
+    }
+    start(second);
+    const auto content = [](const QString &path) {
+        QFile file(path);
+        return file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray();
+    };
+    QVERIFY(content(first).size() > 100000);
+    QVERIFY(content(second) == content(first));
+
+    const ReadResult back = readDxfFile(second);
+    QVERIFY2(back.ok, qPrintable(back.error));
+    const Drawing &was = original.drawing, &is = back.drawing;
+    QCOMPARE(is.parts.size(), was.parts.size());
+    // In metres, and the middle of the file is the zero point of its view
+    const auto near = [](double a, double b) { return std::abs(a - b) < 1e-3; };
+    for (size_t i = 0; i < was.parts.size(); ++i) {
+        const Part &a = was.parts[i], &b = is.parts[i];
+        QCOMPARE(b.name, a.name);
+        QCOMPARE(b.attributes, a.attributes);
+        QCOMPARE(b.parent, a.parent);
+        QCOMPARE(is.layers[size_t(b.layer)].name, was.layers[size_t(a.layer)].name);
+        QVERIFY(near(b.position.x, (a.position.x - was.origin.x) / 1000));
+        QVERIFY(near(b.position.y, (a.position.y - was.origin.y) / 1000));
+        QVERIFY(near(b.position.z, (a.position.z - was.extentsMin.z) / 1000));
+        QVERIFY(near(b.extentsMax.x - b.extentsMin.x, (a.extentsMax.x - a.extentsMin.x) / 1000));
+        QVERIFY(near(b.extentsMax.y - b.extentsMin.y, (a.extentsMax.y - a.extentsMin.y) / 1000));
+        QVERIFY(near(b.extentsMax.z - b.extentsMin.z, (a.extentsMax.z - a.extentsMin.z) / 1000));
     }
 }
 

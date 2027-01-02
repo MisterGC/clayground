@@ -3,6 +3,7 @@
 
 #include "drawing.h"
 
+#include <QByteArray>
 #include <QHash>
 #include <QObject>
 #include <QQmlParserStatus>
@@ -13,6 +14,7 @@
 #include <qqmlregistration.h>
 
 #include <memory>
+#include <vector>
 
 // A CAD file read into the model of drawing.h, for QML (#663). It reports
 // what the file holds and hands its shapes over as packed buffers; drawing
@@ -60,21 +62,21 @@ public:
     QString errorString() const { return error_; }
     double progress() const { return progress_; }
 
-    QString unit() const { return drawing_.unitName; }
-    double metersPerUnit() const { return drawing_.metersPerUnit; }
+    QString unit() const { return drawing_->unitName; }
+    double metersPerUnit() const { return drawing_->metersPerUnit; }
     QVector3D extentsMin() const;
     QVector3D extentsMax() const;
     QVector3D origin() const;
     QVector3D size() const;
     QVariantList layers() const;
-    int meshCount() const { return drawing_.meshCount(); }
-    int triangleCount() const { return drawing_.triangleCount(); }
-    int polylineCount() const { return drawing_.polylineCount(); }
-    int segmentCount() const { return drawing_.segmentCount(); }
-    int partCount() const { return int(drawing_.parts.size()); }
+    int meshCount() const { return drawing_->meshCount(); }
+    int triangleCount() const { return drawing_->triangleCount(); }
+    int polylineCount() const { return drawing_->polylineCount(); }
+    int segmentCount() const { return drawing_->segmentCount(); }
+    int partCount() const { return int(drawing_->parts.size()); }
     int incompletePartCount() const;
     QVariantMap unknownEntities() const;
-    QStringList warnings() const { return drawing_.warnings; }
+    QStringList warnings() const { return drawing_->warnings; }
 
     Q_INVOKABLE void reload();
     Q_INVOKABLE QVariantMap part(int index) const;
@@ -83,7 +85,8 @@ public:
     Q_INVOKABLE QVariantMap triangles(const QString &layer = QString()) const;
 
     // For a view written in C++: the whole model
-    const Clayground::Cad::Drawing &drawing() const override { return drawing_; }
+    const Clayground::Cad::Drawing &drawing() const override { return *drawing_; }
+    std::shared_ptr<const Clayground::Cad::Drawing> sharedDrawing() const override { return drawing_; }
 
     void classBegin() override {}
     void componentComplete() override;
@@ -96,23 +99,43 @@ signals:
     void drawingChanged();
 
 private:
-    // The packed buffers of each layer, by its index; -1 is the whole file
-    using Buffers = QHash<int, QVariantMap>;
     struct Job;
+    // What is read now, and what becomes of it
+    struct Reading
+    {
+        QString path;               // the file that is opened
+        bool ready = false;         // it is one that is ready to draw
+        bool converted = false;     // it is what a converter made of a DWG
+        // Where it is to be kept ready to draw, if anywhere, and by what the
+        // next start knows that it still holds
+        QString keepAt;
+        QByteArray madeFrom;
+    };
+    struct Read
+    {
+        Clayground::Cad::ReadResult result;
+        QString notKept;            // why it could not be
+    };
 
     void load();
-    void loadDxf(const QString &path);
-    void loadInBackground(const QString &path);
+    void loadCad();
     void loadDwg(const QString &path);
+    void read(const Reading &reading);
+    void readInBackground(const Reading &reading);
+    static Read readNow(const Reading &reading, const Clayground::Cad::ReadOptions &options);
+    QVariantMap askStore(const QString &path) const;
     void leaveJob();
-    void finish(Clayground::Cad::ReadResult &&result);
+    void finish(Read &&read);
+    void fail(const QString &why);
     void setStatus(Status status);
     void setProgress(double progress);
     // Lists that many parts have in common, by where they lie in memory, so
     // that a long list of parts holds each once
     using Shared = QHash<const void *, QVariantMap>;
     QVariantMap describe(int index, Shared *shared) const;
-    int layerFilter(const QString &layer, bool *none) const;
+    // What stands on a layer, as indices into Drawing::placed; null for no such
+    // layer
+    const std::vector<quint32> *on(const QString &layer) const;
 
 private slots:
     // Of the dojo's converter, which is connected by name
@@ -126,12 +149,13 @@ private:
     QString error_;
     double progress_ = 0.0;
     bool complete_ = false;
-    Clayground::Cad::Drawing drawing_;
-    // Filled beside the reading of a large file, and given away once: a view
-    // asks for each layer when it builds itself
-    mutable Buffers triangleBuffers_;
-    mutable Buffers lineBuffers_;
+    std::shared_ptr<const Clayground::Cad::Drawing> drawing_;
+    // By the layer it is on, and everything at the end. Made when somebody asks.
+    mutable std::vector<std::vector<quint32>> placedOn_;
     std::shared_ptr<Job> job_;
-    QString dwgPath_;           // the file being read, or waited for
+    QString cadPath_;           // what source names
+    QString waitsFor_;          // the .dwg a converter is at work on
+    Reading reading_;
+    bool given_ = false;        // the CAD file is not here, only what was made of it
     QString fileName_;          // for the log
 };

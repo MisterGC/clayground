@@ -79,10 +79,12 @@ LiveScene::LiveScene(QObject* stage, QObject* parent)
     : QObject(parent)
     , m_stage(stage)
 {
+    QCoreApplication::instance()->setProperty(CadStore::APP_PROPERTY, QVariant::fromValue<QObject*>(&m_cad));
 }
 
 LiveScene::~LiveScene()
 {
+    QCoreApplication::instance()->setProperty(CadStore::APP_PROPERTY, QVariant());
     clear();
 }
 
@@ -108,6 +110,7 @@ void LiveScene::load(const QString& versionFolder, const QString& entryFile)
     next.info.dir = QFileInfo(entryFile).absolutePath();
     next.info.url = QUrl::fromLocalFile(entryFile);
     next.info.restarts = m_loads++;
+    m_cad.givenIn(next.info.dir);
     next.engine = std::make_unique<QQmlEngine>();
     next.engine->addImportPath(QStringLiteral(":/"));
 #ifndef Q_OS_ANDROID

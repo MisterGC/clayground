@@ -7,6 +7,7 @@
 
 #include <QObject>
 #include <QString>
+#include <QTimer>
 
 class LiveScene;
 class QQmlEngine;
@@ -52,5 +53,6 @@ private:
     AgentListener m_agent;
     SceneLanguage m_language;
     QString m_shown;
+    QTimer m_missingSaid;   // what did not come is read once and not for ever
     QString m_version;      // of the scene that is loaded, as the host calls it
 };

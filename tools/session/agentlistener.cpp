@@ -7,6 +7,7 @@
 
 #include <clayanchor.h>
 
+#include <QJSValue>
 #include <QJsonObject>
 
 AgentListener::AgentListener(GuestSession* guest, QObject* parent)
@@ -343,8 +344,12 @@ QJsonValue pointedByLaser(const QObject* stage)
     const auto* thing = laser->property("object").value<QObject*>();
     if (!thing)
         thing = laser->property("item").value<QObject*>();
+    // Plain data, and in the engine of the stage
+    const QVariant part = laser->property("part");
+    const QString name = (part.metaType() == QMetaType::fromType<QJSValue>() ? part.value<QJSValue>().toVariant() : part)
+                             .toMap().value("name").toString();
     // It meets something, whatever it is
-    return ClayScene::withPlace(thing ? ClayScene::pointedAt(thing) : QJsonValue(QJsonObject()),
+    return ClayScene::withPlace(!name.trimmed().isEmpty() ? ClayScene::partTold(name) : thing ? ClayScene::pointedAt(thing) : QJsonValue(QJsonObject()),
                                 laser->property("position").value<QVector3D>(),
                                 laser->property("normal").value<QVector3D>());
 }

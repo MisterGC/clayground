@@ -121,8 +121,11 @@ near by. The pointer is off whenever the app starts.
 - **With the look *Monitor*** you point at the screen or at the dark room around it. The
   dot is where you see it: on the picture, or on the thing in the room. Behind
   the screen there is none.
+- **On a part of a [CAD file](../cad-files/#pointing-at-a-part)** its name stands
+  beside the dot, with its tag and the part it lies in. Not while the look *Monitor*
+  shows a walk.
 - **When there is no dot**, the beam meets nothing: it goes through whatever is
-  not `pickable: true`, such as the drawing in `examples/xr-cad`, and ends after
+  not `pickable: true`, except a [CAD file](../cad-files/#pointing-at-a-part), and ends after
   10 m.
 - **Others see your beam** in a [session](../session/#showing-what-you-mean) of the
   Dojo. Somebody you meet in an app's own scene, as in `examples/xr-meet`, does not.

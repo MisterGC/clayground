@@ -2,6 +2,7 @@
 
 #include "claythings.h"
 
+#include <QCoreApplication>
 #include <QDebug>
 #include <QJSValue>
 #include <QMatrix4x4>
@@ -256,6 +257,85 @@ void walkThings(QObject* scene, const QQmlEngine* engine, const QString& name,
 
 } // namespace
 
+namespace {
+// The nodes a View3D shows, or a headset
+QList<QObject*> scenesOf(QObject* view)
+{
+    QList<QObject*> out;
+    if (!view)
+        return out;
+    for (const char* name : {"scene", "importScene"})
+        if (auto* scene = view->property(name).value<QObject*>())
+            out << scene;
+    return out.isEmpty() ? QList<QObject*>{view} : out;
+}
+
+template<typename... Args>
+QVariantMap askHub(const char* what, QObject* scene, Args&&... args)
+{
+    auto* app = QCoreApplication::instance();
+    auto* hub = app ? app->property("claySceneHub").value<QObject*>() : nullptr;
+    QVariantMap out;
+    if (hub && scene)
+        QMetaObject::invokeMethod(hub, what, Qt::DirectConnection, Q_RETURN_ARG(QVariantMap, out),
+                                  Q_ARG(QObject*, scene), std::forward<Args>(args)...);
+    return out;
+}
+} // namespace
+
+QString plainName(const QString& name)
+{
+    QString out;
+    for (const QChar c : name.left(4 * kMostNameLetters))
+        out += c.isPrint() && c != u'[' && c != u']' ? c : QChar(u' ');
+    return out.simplified().left(kMostNameLetters).trimmed();
+}
+
+std::optional<MetPart> partAlong(QObject* view, const QVector3D& from, const QVector3D& direction, float length)
+{
+    std::optional<MetPart> best;
+    for (QObject* scene : scenesOf(view)) {
+        const double reach = best ? best->distance : length;
+        const QVariantMap met = askHub("castRay", scene, Q_ARG(QVector3D, from), Q_ARG(QVector3D, direction),
+                                       Q_ARG(double, reach));
+        if (!met.value("hit").toBool())
+            continue;
+        MetPart out;
+        out.distance = met.value("distance").toFloat();
+        out.at = met.value("position").value<QVector3D>();
+        out.normal = met.value("normal").value<QVector3D>();
+        out.model = met.value("object").value<QObject*>();
+        const QVariantMap part = met.value("part").toMap();
+        out.isPart = !part.isEmpty();
+        out.name = plainName(part.value("name").toString());
+        best = out;
+    }
+    return best;
+}
+
+std::optional<MetPart> partAt(QQuickItem* view, const QPointF& pixel)
+{
+    if (!view)
+        return std::nullopt;
+    const auto inScene = [&](float z) {
+        QVector3D out;
+        QMetaObject::invokeMethod(view, "mapTo3DScene", Q_RETURN_ARG(QVector3D, out),
+                                  Q_ARG(QVector3D, QVector3D(float(pixel.x()), float(pixel.y()), z)));
+        return out;
+    };
+    const QVector3D from = inScene(0), way = (inScene(1000) - from).normalized();
+    return way.isNull() ? std::nullopt : partAlong(view, from, way, std::numeric_limits<float>::max());
+}
+
+namespace {
+// Of a part with this name
+std::optional<QVector3D> partNamed(QObject* scene, const QString& name, const QVector3D& to, const char* which)
+{
+    const QVariantMap found = askHub("findNamed", scene, Q_ARG(QString, name), Q_ARG(QVector3D, to));
+    return found.value("hit").toBool() ? std::optional(found.value(QLatin1String(which)).value<QVector3D>()) : std::nullopt;
+}
+} // namespace
+
 QStringList thingNames(QObject* scene, const QQmlEngine* engine)
 {
     QStringList out;
@@ -286,7 +366,7 @@ std::optional<QVector3D> nearestOn(QObject* scene, const QQmlEngine* engine, con
             takeModel(here, part);
         nearest.take(here.at.value_or(thing->property("scenePosition").value<QVector3D>()));
     });
-    return nearest.at;
+    return nearest.at ? nearest.at : partNamed(scene, name, to, "position");
 }
 
 std::optional<QVector3D> middleOf(QObject* scene, const QQmlEngine* engine, const QString& name, const QVector3D& to)
@@ -308,7 +388,7 @@ std::optional<QVector3D> middleOf(QObject* scene, const QQmlEngine* engine, cons
         far = here.far;
         middle = box.any ? (box.low + box.high) / 2 : place;
     });
-    return middle;
+    return middle ? middle : partNamed(scene, name, to, "middle");
 }
 
 namespace {
@@ -367,7 +447,7 @@ QList<Met> Models::at(const QPointF& pixel)
             "function walk(n, opacity){"
             "  for (var i = 0; i < n.children.length && out.all.length < 20000; ++i) {"
             "    var c = n.children[i];"
-            "    if (!c.visible) continue;"
+            "    if (!c.visible || c.drawnByHub === true) continue;"
             "    var o = opacity * (c.opacity === undefined ? 1 : c.opacity);"
             "    if (c.materials !== undefined && (!c.instancing || c.pickable)) {"
             "      out.all.push(c);"
@@ -402,13 +482,22 @@ QList<Met> Models::at(const QPointF& pixel)
     return out;
 }
 
+bool nearer(QQuickItem* view, const QPointF& pixel, const QVector3D& a, const QVector3D& b)
+{
+    QVector3D from;
+    QMetaObject::invokeMethod(view, "mapTo3DScene", Q_RETURN_ARG(QVector3D, from),
+                              Q_ARG(QVector3D, QVector3D(float(pixel.x()), float(pixel.y()), 0)));
+    return (a - from).lengthSquared() < (b - from).lengthSquared();
+}
+
 std::optional<QVector3D> Models::seenAt(const QPointF& pixel)
 {
     const QList<Met> all = at(pixel);
+    const auto part = partAt(m_view, pixel);
     for (const Met& met : all)
         if (met.drawn && !met.model->property("instancing").value<QObject*>())
-            return met.at;
-    return std::nullopt;
+            return part && nearer(m_view, pixel, part->at, met.at) ? part->at : met.at;
+    return part ? std::optional(part->at) : std::nullopt;
 }
 } // namespace
 

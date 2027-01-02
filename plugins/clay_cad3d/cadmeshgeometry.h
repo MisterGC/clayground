@@ -32,6 +32,9 @@ struct CadMeshData
 // exactly the same numbers - are shaded smooth across their edge when their
 // faces meet at less than creaseAngle degrees; at 0 every triangle is flat. An index outside the
 // positions drops its triangle, so a bad buffer cannot read out of bounds.
+// From a byte of sRGB to the linear light Qt Quick 3D takes a vertex colour as
+const float *cadLinear();
+
 CadMeshData buildCadMesh(const QByteArray &positions, const QByteArray &indices,
                          const QByteArray &colors, double creaseAngle);
 

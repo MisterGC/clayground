@@ -11,10 +11,11 @@ import Clayground.Canvas3D
     \brief Shows a CAD file in a 3D scene: meshes as lit shapes, line work as lines.
 
     CadView3D draws what a CadFile has read, blocks and solid bodies among
-    it. The meshes of a layer become
-    one solid, lit Model with a normal and the colour of the layer or the
-    entity at every corner; the line work of a layer becomes one LineBatch3D.
-    So a layer costs at most two draw calls, however many shapes it holds.
+    it. The meshes become solid, lit Models with a normal and the colour of
+    the layer or the entity at every corner, and the line work becomes one
+    LineBatch3D. A small file is one Model. A large one is cut into cells, each
+    of what stands near each other: at most \l mostCells, however many parts
+    there are.
 
     \qml
     import QtQuick3D
@@ -56,6 +57,31 @@ import Clayground.Canvas3D
     on or off. Until a layer has been switched that way, the file decides: a
     layer the file switches off or freezes is hidden, and shown again when
     the file read next switches it on.
+
+    \section2 Pointing at a part
+
+    \l castRay() says which part a ray meets, and \l partAt() which one is at a
+    pixel of a View3D, such as under the mouse. The laser pointer of an
+    \c XrScene, notes and questions to the agent ask it by themselves.
+
+    \qml
+    MouseArea {
+        anchors.fill: parent
+        hoverEnabled: true
+        onPositionChanged: (mouse) => {
+            const part = plant.partAt(view, mouse.x, mouse.y)
+            label.text = part ? part.name : ""
+        }
+    }
+    \endqml
+
+    The models it draws are not \c pickable: Qt would answer with a cell of
+    thousands of parts.
+
+    \section2 In a headset
+
+    Qt draws what is behind you as well. In an \c XrScene the view leaves those
+    cells out. At a window, set \c frustumCullingEnabled of the camera.
 
     \section2 Light
 
@@ -134,6 +160,32 @@ Node {
     property vector2d viewportSize: Qt.vector2d(1920, 1080)
 
     /*!
+        \qmlproperty int CadView3D::cellTriangles
+        \brief About how many triangles one cell has, 20,000 by default.
+
+        Smaller cells leave out more of what is not in the picture, and take
+        more draw calls. What is set before the file is read counts.
+    */
+    property alias cellTriangles: _pieces.cellTriangles
+
+    /*!
+        \qmlproperty int CadView3D::mostCells
+        \brief How many cells there are at most, 64 by default. With more
+        triangles than they hold the cells get larger.
+    */
+    property alias mostCells: _pieces.mostCells
+
+    /*!
+        \qmlproperty int CadView3D::copiesFrom
+        \brief From how many places on a shape is drawn as copies of one mesh, in
+        one draw call, and is no part of a cell. 0, the default, for never.
+
+        Copies save memory with a model of many millions of triangles. They are
+        all drawn or none: those behind you cost as much as the others.
+    */
+    property alias copiesFrom: _pieces.copiesFrom
+
+    /*!
         \qmlproperty list CadView3D::layers
         \brief The file's layers, in the order of its layer table.
 
@@ -186,6 +238,7 @@ Node {
         const v = Object.assign({}, _choices)
         v[name] = !!visible
         _choices = v
+        _show()
     }
 
     /*!
@@ -194,6 +247,106 @@ Node {
     */
     function layerVisible(name) {
         return _shown(name, _choices, _fileOff)
+    }
+
+    /*!
+        \qmlmethod object CadView3D::castRay(vector3d from, vector3d direction, real length)
+        \brief What the ray from \a from along \a direction, of length 1, meets
+        first within \a length. All three are in scene space.
+
+        Returns an object with
+        \list
+        \li \c hit - whether anything is met; without it there is nothing else
+        \li \c distance, \c position and \c normal - where, in scene space, the
+            normal towards where the ray comes from
+        \li \c part - the part as CadFile::part() has it, with \c within, the
+            names of the parts it lies in, the nearest first; null for a face
+            that belongs to none
+        \li \c layer - the name of the layer
+        \li \c object - the Model it is drawn with
+        \endlist
+
+        Faces are met from both sides, line work is not. A layer that is not
+        shown is gone through. Until \l ready() nothing is met.
+    */
+    function castRay(from, direction, length) {
+        if (!file || file.status !== CadFile.Ready)
+            return { hit: false }
+        const a = _placed.mapPositionFromScene(from)
+        const met = _pieces.cast(a, _placed.mapPositionFromScene(from.plus(direction)).minus(a), length)
+        if (met.distance === undefined)
+            return { hit: false }
+        return { hit: true, distance: met.distance,
+                 position: from.plus(direction.times(met.distance)),
+                 normal: _normalToScene(met.normal), layer: met.layer,
+                 part: _partOf(met.part), object: _models.objectAt(met.piece) }
+    }
+
+    /*!
+        \qmlmethod object CadView3D::partAt(View3D view, real x, real y)
+        \brief The part at a pixel of \a view, as the \c part of \l castRay(), or
+        null.
+
+        It sees this file alone, and not what else of the scene may stand before
+        it.
+    */
+    function partAt(view, x, y) {
+        const from = view.mapTo3DScene(Qt.vector3d(x, y, 0))
+        const way = view.mapTo3DScene(Qt.vector3d(x, y, 1000)).minus(from)
+        if (!(way.length() > 0))
+            return null
+        const met = castRay(from, way.normalized(), 1e30)
+        return met.hit ? met.part : null
+    }
+
+    /*!
+        \qmlmethod object CadView3D::findNamed(string name, vector3d to)
+        \brief The part called \a name that is nearest to \a to, in scene space.
+
+        Returns \c hit, \c distance, \c position, the nearest place on the box
+        around it, \c middle, and \c part as \l castRay() does.
+    */
+    function findNamed(name, to) {
+        if (!file || file.status !== CadFile.Ready)
+            return { hit: false }
+        const found = _pieces.named(name, _placed.mapPositionFromScene(to))
+        if (found.part === undefined)
+            return { hit: false }
+        const position = _placed.mapPositionToScene(found.nearest)
+        return { hit: true, distance: position.minus(to).length(), position: position,
+                 middle: _placed.mapPositionToScene(found.middle), part: _partOf(found.part) }
+    }
+
+    // Asked for in every picture while somebody points at one, so the last one
+    // is kept
+    property var _lastPart: null
+    function _partOf(index) {
+        if (index < 0)
+            return null
+        if (_lastPart && _lastPart.index === index)
+            return _lastPart
+        const part = file.part(index), within = []
+        for (let up = part.parent; up >= 0 && within.length < 64;) {
+            const outer = file.part(up)
+            within.push(outer.name)
+            up = outer.parent
+        }
+        part.within = within
+        _lastPart = part
+        return part
+    }
+
+    // As a plane turns, also when the view is scaled another way in each
+    // direction: by two ways along it
+    function _normalToScene(n) {
+        const one = Math.abs(n.x) < 0.6 ? Qt.vector3d(1, 0, 0) : Qt.vector3d(0, 1, 0)
+        const u = n.crossProduct(one), v = n.crossProduct(u)
+        const o = _placed.mapPositionToScene(Qt.vector3d(0, 0, 0))
+        const a = _placed.mapPositionToScene(u).minus(o).normalized()
+        const b = _placed.mapPositionToScene(v).minus(o).normalized()
+        const out = a.crossProduct(b).normalized()
+        const ahead = _placed.mapPositionToScene(n).minus(o)
+        return out.dotProduct(ahead) < 0 ? out.times(-1) : out
     }
 
     /*!
@@ -317,46 +470,98 @@ Node {
         _fileOff = off
     }
 
-    // ready() comes once per read, and not before the last large mesh is
-    // there: those are built in the background.
+    // ready() comes once per read, and not before the meshes are there: many
+    // triangles are built in the background.
     property bool _announced: true
 
     function _announce() {
-        if (_announced || !file || file.status !== CadFile.Ready)
+        if (_announced || !file || file.status !== CadFile.Ready || _pieces.building)
             return
-        for (let i = 0; i < _layers.count; ++i) {
-            const layer = _layers.objectAt(i)
-            if (!layer || layer.building)
-                return
-        }
         _announced = true
         ready()
     }
 
-    // The layers the Repeater3D builds from. Set by hand after every read,
-    // emptied first: with a binding to file.layers, reading the same file
-    // again did not reach the Repeater3D as a new model - ready() never came
-    // - so its layers would not have been built from what was read.
-    property var _fileLayers: []
+    // By the numbers the layers have in the file. Worked out when it is needed: what
+    // is bound to the file is still that of the one before when this one is read.
+    function _hidden() {
+        const out = []
+        if (file && file.status === CadFile.Ready)
+            file.layers.forEach((l, i) => { if (!_shown(l.name, _choices, _fileOff)) out.push(i) })
+        return out
+    }
+    function _show() {
+        _pieces.hide(_hidden())
+        _fillLines()
+    }
+
+    onLineWidthChanged: _fillLines()
+    // With the surfaces and not before them: while those are put together there is
+    // nothing of the file to see
+    function _fillLines() {
+        const l = _pieces.building ? { positions: new ArrayBuffer(0), starts: new ArrayBuffer(4),
+                                       colors: new ArrayBuffer(0), count: 0 } : _pieces.lines()
+        if (l.count > 0 || _lines.count > 0)
+            _lines.setBulk(l.positions, l.starts, l.colors, new Float32Array(l.count).fill(lineWidth).buffer)
+    }
 
     function _rebuild() {
-        _fileLayers = []
         _readFileFlags()
-        if (!file || file.status !== CadFile.Ready)
+        _lastPart = null
+        const there = file && file.status === CadFile.Ready
+        _pieces.build(there ? file : null, creaseAngle)
+        _show()
+        if (!there)
             return
         _announced = false
-        _fileLayers = file.layers
-        // Each layer fills itself as it is made, so ready() can come once
-        // the Repeater3D is through.
         Qt.callLater(_announce)
     }
+    onCreaseAngleChanged: {
+        if (!_made) return
+        _pieces.build(file && file.status === CadFile.Ready ? file : null, creaseAngle)
+        _show()
+    }
+    property bool _made: false
 
     Connections {
         target: root.file
         function onDrawingChanged() { root._rebuild() }
     }
-    onFileChanged: _rebuild()
-    Component.onCompleted: _rebuild()
+    onFileChanged: if (_made) _rebuild()
+    Component.onCompleted: {
+        _made = true
+        _rebuild()
+        SceneHub.add(root)
+    }
+
+    CadPieces {
+        id: _pieces
+        onPiecesChanged: hide(root._hidden())
+        onBuildingChanged: {
+            if (building) return
+            root._fillLines()
+            Qt.callLater(root._announce)
+        }
+    }
+
+    // Through a headset Qt draws also what is behind the person (#856)
+    FrameAnimation {
+        running: SceneHub.headset !== null && _pieces.pieces.length > 1 && root.visible
+        onTriggered: root._lookFromHeadset()
+        onRunningChanged: if (!running) _pieces.lookFromAnywhere()
+    }
+    function _lookFromHeadset() {
+        const s = _placed.sceneScale
+        const even = Math.abs(s.x - s.y) + Math.abs(s.y - s.z) < 0.02 * Math.abs(s.x)
+        if (!even || !SceneHub.seenByHeadsetAlone(root)) {
+            _pieces.lookFromAnywhere()
+            return
+        }
+        // A unit of a scene in a headset is a centimetre
+        const head = SceneHub.headset
+        const way = d => _placed.mapDirectionFromScene(d).normalized()
+        _pieces.lookFromHead(_placed.mapPositionFromScene(head.scenePosition), way(head.forward),
+                             way(head.up), 1 / Math.abs(s.x))
+    }
 
     Node {
         id: _placed
@@ -370,64 +575,35 @@ Node {
         eulerRotation.x: root.upAxis === CadView3D.ZUp ? -90 : 0
         scale: Qt.vector3d(1, 1, 1).times(1 / root.fileUnitsPerWorldUnit)
 
+        // castRay() answers for these
+        readonly property bool drawnByHub: true
+
         Repeater3D {
-            id: _layers
-            model: root._fileLayers
-
-            delegate: Node {
-                id: _layer
-                required property var modelData
-                readonly property string layerName: modelData.name
-                readonly property bool building: _mesh.building
-                onBuildingChanged: if (!building) Qt.callLater(root._announce)
-                objectName: "cadLayer:" + layerName
-                visible: root._shown(layerName, root._choices, root._fileOff)
-
-                Model {
-                    objectName: "cadMesh:" + _layer.layerName
-                    visible: _mesh.triangleCount > 0
-                    geometry: CadMeshGeometry {
-                        id: _mesh
-                        creaseAngle: root.creaseAngle
-                    }
-                    materials: PrincipledMaterial {
-                        vertexColorsEnabled: true
-                        metalness: 0
-                        roughness: 0.65
-                        cullMode: Material.NoCulling
-                    }
-                }
-
-                LineBatch3D {
-                    id: _lines
-                    objectName: "cadLines:" + _layer.layerName
-                    visible: count > 0
-                    viewportSize: root.viewportSize
-                }
-
-                function fillLines() {
-                    const l = root.file.lines(layerName)
-                    const widths = new Float32Array(l.count).fill(root.lineWidth)
-                    _lines.setBulk(l.positions, l.starts, l.colors, widths.buffer)
-                }
-
-                Connections {
-                    target: root
-                    function onLineWidthChanged() {
-                        if (_layer.modelData.polylines > 0)
-                            _layer.fillLines()
-                    }
-                }
-
-                Component.onCompleted: {
-                    if (modelData.triangles > 0) {
-                        const t = root.file.triangles(layerName)
-                        _mesh.setTriangles(t.positions, t.indices, t.colors)
-                    }
-                    if (modelData.polylines > 0)
-                        fillLines()
-                }
+            id: _models
+            model: _pieces.pieces
+            delegate: Model {
+                required property CadPiece modelData
+                geometry: modelData.geometry
+                instancing: modelData.instancing
+                visible: modelData.visible
+                materials: root._material
             }
         }
+
+        LineBatch3D {
+            id: _lines
+            visible: count > 0
+            viewportSize: root.viewportSize
+        }
     }
+
+    // One for all of them
+    readonly property PrincipledMaterial _material: PrincipledMaterial {
+        vertexColorsEnabled: true
+        metalness: 0
+        roughness: 0.65
+        cullMode: Material.NoCulling
+    }
+    readonly property alias _drawn: _pieces
+    readonly property alias _lineBatch: _lines
 }

@@ -3,6 +3,7 @@
 
 #include <agentsettings.h>
 #include <relaysettings.h>
+#include <cadstore.h>
 #include <claydwgconverter.h>
 #include <claydwgwriter.h>
 #include <clayfilesysobserver.h>
@@ -79,6 +80,8 @@ public:
     int numRestarts() const;
     // Makes a .dwg of a scene that is saved (#857)
     ClayDwgWriter& dwgWriter() { return dwgWriter_; }
+    // Where CAD files are kept ready to draw (#856)
+    CadStore& cadStore() { return cadStore_; }
     // --lab-src (#570): the directory put first on every engine's import path
     // and the kernel source directory watched for edits; empty when not set.
     void setLabSource(const QString& importDir, const QString& sourceDir);
@@ -114,6 +117,7 @@ private:
 
 private:
     void reloadIgnoreFor(const QString &sandboxDir);
+    void keepCad();
     // Watch a .dwg a CadFile asked for: the file itself when it is there,
     // else the nearest folder above it that is, until it shows up.
     void watchDwg(const QString &dwg);
@@ -124,6 +128,7 @@ private:
     // Converts a .dwg a sandbox names (#665). Its program is read from the
     // environment when the loader starts, never from the sandbox.
     ClayDwgConverter dwg_;
+    CadStore cadStore_;
     // The same for the other way round
     ClayDwgWriter dwgWriter_;
     // .dwg files asked for that did not exist yet, and the folders watched
