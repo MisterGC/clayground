@@ -153,6 +153,7 @@ private slots:
     void whyItEnded_data();
     void whyItEnded();
     void whoIsConnectedIsNotSentAway();
+    void aSceneThatLoadsLater_data();
     void aSceneThatLoadsLater();
     void aDropBeforeTheSceneIsHere();
     void whoStopsIsFreeAtOnce_data();
@@ -789,13 +790,25 @@ void TestSessionInternet::whoIsConnectedIsNotSentAway()
     QVERIFY2(ben.notice().endsWith(" Tried for 5 seconds."), qPrintable(ben.notice()));
 }
 
+void TestSessionInternet::aSceneThatLoadsLater_data()
+{
+    QTest::addColumn<bool>("changes");
+    QTest::newRow("the first one") << false;
+    QTest::newRow("the host changes to another one") << true;
+}
+
 // The host is there before its scene is. What was said of that is over with it.
 void TestSessionInternet::aSceneThatLoadsLater()
 {
+    QFETCH(bool, changes);
     HostSession anna(kCode);
     anna.shareOverInternet(kFind);
     anna.setName("Anna");
+    if (changes)
+        anna.share(m_dir->filePath("room/Sandbox.qml"));
     QVERIFY(anna.open(m_engine.get()));
+    if (changes)
+        anna.shareNothing();
     QTRY_VERIFY_WITH_TIMEOUT(m_server->has(name()), 10000);
     GuestSession ben(m_dir->filePath(".came"));
     QVERIFY(ben.enter(m_engine.get(), kFind + kCode));
@@ -809,6 +822,9 @@ void TestSessionInternet::aSceneThatLoadsLater()
     QCOMPARE(ben.notice(), QString());
     QVERIFY2(ben.progress().startsWith("From Anna: room/Sandbox.qml, 1 file") && ben.progress().endsWith("\n0 seconds"),
              qPrintable(ben.progress()));
+    // One that did not load here is another matter
+    ben.setNotice("The scene did not load here: Sandbox.qml:3 wrong");
+    QCOMPARE(ben.progress(), QStringLiteral("The next save over there is tried by itself."));
 }
 
 // The time runs from the drop on. Back in time the scene goes on coming, and else
