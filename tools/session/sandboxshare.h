@@ -87,8 +87,10 @@ public:
 
     void hear(const QString& peer, const QVariantMap& message);
 
-    // Whether a file of that name stays here whatever git says
-    static bool staysHere(const QString& path);
+    // Whether a file of that name stays here whatever git says. With `stored`, where
+    // it is on this computer, by what is in it as well. The one who gets a scene
+    // refuses by the same rule.
+    static bool staysHere(const QString& path, const QString& stored = {});
 
 signals:
     void say(const QString& peer, const QVariantMap& message);

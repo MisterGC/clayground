@@ -16,6 +16,7 @@
 #include <QProcess>
 #include <QRandomGenerator>
 #include <QRegularExpression>
+#include <QStandardPaths>
 #include <algorithm>
 #include <utility>
 
@@ -37,6 +38,49 @@ QByteArray compact(const QJsonObject& object)
 {
     return QJsonDocument(object).toJson(QJsonDocument::Compact);
 }
+
+// What Windows takes for another name, or for no file at all: it drops a dot or a
+// space at the end, and a device is one in every folder and with every ending. Held
+// up everywhere, as the others may have another system than this one.
+bool isOtherOnWindows(const QString& name)
+{
+    static const QRegularExpression device(
+        QStringLiteral("^(con|prn|aux|nul|conin\\$|conout\\$|(com|lpt)[0-9\u00b9\u00b2\u00b3]) *(\\.|$)"),
+        QRegularExpression::CaseInsensitiveOption);
+    return name.endsWith(u'.') || name.endsWith(u' ') || device.match(name).hasMatch();
+}
+
+// Whether this qmldir has QML load built code. Read as Qt reads it: words may stand
+// in quotes, and only a line feed ends a line.
+bool namesPlugin(const QByteArray& qmldir)
+{
+    QString text = QString::fromUtf8(qmldir);
+    text.replace(u'"', u' ').replace(u'\\', u' ');
+    const auto lines = text.split(u'\n');
+    for (const QString& line : lines) {
+        const QString words = line.simplified() + u' ';
+        if (words.startsWith(QLatin1String("plugin ")) || words.startsWith(QLatin1String("optional plugin ")))
+            return true;
+    }
+    return false;
+}
+
+// By its full path: a name alone is also looked for where this program was started,
+// which can be the very folder that is shared. So a PATH that says "here" counts for
+// nothing, either. Empty when there is none.
+QString gitProgram()
+{
+    QStringList folders = qEnvironmentVariable("PATH").split(QDir::listSeparator(), Qt::SkipEmptyParts);
+    folders.removeIf([](const QString& folder) { return !QDir::isAbsolutePath(folder); });
+    // Without folders it would take the PATH as it is
+    if (folders.isEmpty())
+        return {};
+#ifdef Q_OS_WIN
+    return QStandardPaths::findExecutable(QStringLiteral("git.exe"), folders);
+#else
+    return QStandardPaths::findExecutable(QStringLiteral("git"), folders);
+#endif
+}
 } // namespace
 
 SandboxShare::SandboxShare(QObject* parent)
@@ -47,11 +91,13 @@ SandboxShare::SandboxShare(QObject* parent)
     clear();
 }
 
-bool SandboxShare::staysHere(const QString& path)
+bool SandboxShare::staysHere(const QString& path, const QString& stored)
 {
     const auto parts = path.split(u'/');
     for (const QString& part : parts)
-        if (part.startsWith(u'.'))
+        // A bundle of a Mac is built code, and often a folder
+        if (part.startsWith(u'.') || isOtherOnWindows(part)
+            || part.endsWith(QLatin1String(".bundle"), Qt::CaseInsensitive))
             return true;
     // A whole CAD file is more than somebody shows who shares a scene
     if (path.endsWith(QLatin1String(".dxf"), Qt::CaseInsensitive)
@@ -61,7 +107,13 @@ bool SandboxShare::staysHere(const QString& path)
     // like this one
     static const QRegularExpression library(QStringLiteral("\\.(so(\\.[0-9.]+)?|dylib|dll|a|lib|exe)$"),
                                             QRegularExpression::CaseInsensitiveOption);
-    return library.match(path).hasMatch();
+    if (library.match(path).hasMatch())
+        return true;
+    // Nor what has it loaded. One that cannot be read may say anything.
+    if (stored.isEmpty() || parts.last().compare(QLatin1String("qmldir"), Qt::CaseInsensitive) != 0)
+        return false;
+    QFile file(stored);
+    return !file.open(QIODevice::ReadOnly) || namesPlugin(file.readAll());
 }
 
 // What git has in this folder or would take into it. So whatever a person told
@@ -78,8 +130,10 @@ QStringList SandboxShare::list(const QString& folder, QStringList* cad, QString*
     git.setProcessEnvironment(environment);
     git.setWorkingDirectory(folder);
     git.setStandardErrorFile(QProcess::nullDevice());
-    git.start(QStringLiteral("git"), {"ls-files", "-z", "--cached", "--others", "--exclude-standard"});
-    if (!git.waitForStarted(5000)) {
+    const QString program = gitProgram();
+    if (!program.isEmpty())
+        git.start(program, {"ls-files", "-z", "--cached", "--others", "--exclude-standard"});
+    if (program.isEmpty() || !git.waitForStarted(5000)) {
         *why = QStringLiteral("git does not run here, and it says what in %1 is not for others").arg(folder);
         return {};
     }
@@ -105,7 +159,7 @@ QStringList SandboxShare::list(const QString& folder, QStringList* cad, QString*
             return;
         }
         // This name is for what is ready to draw
-        if (staysHere(path) || path.startsWith(QLatin1String(CadStore::FOLDER) + u'/'))
+        if (staysHere(path, file.filePath()) || path.startsWith(QLatin1String(CadStore::FOLDER) + u'/'))
             return;
         // What a link inside the folder leads to goes by its own name, too
         const QString target = file.canonicalFilePath().mid(real.size());

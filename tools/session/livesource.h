@@ -54,9 +54,11 @@ public:
     void accept();
     // The next version needs another answer, whatever was agreed to before.
     void askAgain();
-    // A name for which this says yes is refused, as one that leaves the folder
-    // is, and the whole version with it.
-    void setRefuses(const std::function<bool(const QString&)>& refuses) { m_refuses = refuses; }
+    // A file for which this says yes is refused, as a name that leaves the folder
+    // is, and the whole version with it. Asked by the name before anything is
+    // fetched, and with where the content is stored before it gets that name.
+    using Refuses = std::function<bool(const QString& path, const QString& stored)>;
+    void setRefuses(const Refuses& refuses) { m_refuses = refuses; }
     // Another sandbox may come next, from somebody else: agreed to anew, and
     // fetched whole.
     void forget();
@@ -98,6 +100,7 @@ private:
     void setConnected(bool on);
     void get(const QByteArray& target, const Taker& take);
     void drop();
+    bool isRefused(const QString& path, const QString& stored = {}) const;
     QString blob(const QString& hash) const { return m_folder + "/files/" + hash; }
 
     struct Open
@@ -108,7 +111,7 @@ private:
     };
 
     Carrier* m_carrier = nullptr;
-    std::function<bool(const QString&)> m_refuses;
+    Refuses m_refuses;
     QByteArray m_word;
     QString m_folder;
     QTimer m_again;

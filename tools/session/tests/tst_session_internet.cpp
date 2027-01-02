@@ -281,6 +281,7 @@ void TestSessionInternet::aSessionComesAbout()
     const auto ben = guest("042 517 482 913 706 155");
     QTRY_COMPARE_WITH_TIMEOUT(ben->phase(), GuestSession::Asking, 15000);
     QVERIFY(ben->question().contains("Anna's session: room/Sandbox.qml"));
+    QVERIFY(ben->question().contains("microphone without asking again"));
     ben->agree();
     QTRY_COMPARE_WITH_TIMEOUT(ben->phase(), GuestSession::Inside, 15000);
     QTRY_VERIFY(anna->line().contains("Here: Ben"));

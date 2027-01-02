@@ -506,8 +506,9 @@ answer, each from their own device, and reads the question and the answer.
 - **At your computer** you can still ask with the key. The answer is heard there only while no
   headset is marked, so you do not hear it twice; *Sound here* switches it on again.
 - **Whether it may change files, search the web or take pictures** is switched under the scene, as
-  without a session. What it changes shows for everybody like any save of yours, and while it searches,
-  or when it took a picture, everybody reads that.
+  without a session. What it changes shows for everybody like any save of yours, and
+  [runs on their devices](../agent/#what-it-may-change). While it searches, or when it took a
+  picture, everybody reads that.
 - **A picture it takes** is [what you see in your headset](../agent/#letting-it-look-at-the-scene), or the
   scene from a place it chooses. The others are in it where they stand, and notes that show at your
   computer can be.
@@ -526,10 +527,15 @@ nothing about an agent shows, no character is there, and B does nothing.
 ## Who can join, and what runs where
 
 What your friend sees is a program from your computer. It runs on theirs with
-their rights and could read their files, and hear their microphone once they
-allowed that, and so could every change you save.
+their rights, and so does every change you save. It could read their files. It could
+also listen through their microphone: when they allowed the Dojo or the headset's app
+to use it at any time before, a scene can do so without asking them again.
 That is why they are asked, by name, before anything is fetched. Join only
 somebody you trust, and share a code only with whom you mean.
+
+**When you are the guest:** if the other one's agent may change files, what it writes
+runs on your device at once and with your rights too, and a text on a web page could have
+[misled it](../agent/#what-it-may-change).
 
 - **The code is the key.** Nobody without it gets an answer, and your friend's
   computer takes nothing from anybody who cannot prove it knows the code. The code
@@ -549,8 +555,15 @@ The files in the sandbox's folder and below, and the
 [notes left in this scene](#who-keeps-the-notes). Of the files:
 
 - no hidden file or folder, and nothing git ignores there;
-- no built library, and no link that leads out of the folder;
+- no built code: no library, no program, nothing that ends in `.bundle` or lies in such a
+  folder, and no `qmldir` with a `plugin` line, as that loads a library;
+- no name that Windows takes for another one: none that ends in a dot or a space, and no
+  device name such as `con` or `aux.qml`, for files and folders;
+- no link that leads out of the folder;
 - [no CAD file](#cad-files).
+
+Your friend's device refuses the same by itself. When a Dojo sends such a file all the same,
+nothing of that version of the scene is shown there.
 
 A file you add later goes with the next save, and the line names it as new. The
 folder has to be in a git checkout (`git init` in it is enough), with up to 500
