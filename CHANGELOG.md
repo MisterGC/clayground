@@ -59,6 +59,7 @@ described on their [GitHub release pages](https://github.com/MisterGC/clayground
 
 ### Fixed
 
+- **Who joins before your sandbox has loaded reads that.** They were told that your session runs on another version of Clayground, and had to begin again. Now they wait, and the question whether to join comes as soon as the sandbox has loaded. ([#870](https://github.com/MisterGC/clayground/issues/870))
 - **A character that is steered or walks around by itself starts without a warning.** With Qt 6.11 each `CharacterController` and `PatrolController` wrote one about its property `enabled`. ([#801](https://github.com/MisterGC/clayground/issues/801))
 - **A line that runs past the camera keeps the width you gave it.** On a `LineBatch3D` with its width in pixels, a line of 8 pixels that starts behind the camera grew to about 60 at the edge of the picture. A pattern measured in pixels (`patternUnits: "screen"`) had a wrong length on it as well, also with the line's width in the scene's units. ([#806](https://github.com/MisterGC/clayground/issues/806))
 - **A broken message from outside no longer ends your Dojo or your game.** Over the internet a meeting server, or somebody who knew the first six digits or a game's network code, could end the program of the host or of a joiner with one message that made no sense. On the same Wi-Fi it was enough to hang up right after the first message. Now such a message is ignored: a try to join that it belongs to ends, and those who are connected stay connected. ([#833](https://github.com/MisterGC/clayground/issues/833))
