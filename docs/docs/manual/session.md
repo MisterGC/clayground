@@ -474,8 +474,9 @@ answer, each from their own device, and reads the question and the answer.
 ./build/bin/claydojo --share --agent agent.json --sbx examples/xr-hall/Sandbox.qml
 ```
 
-> **Status.** One person has asked from a Quest 3 and heard the answer. With two guests it was run
-> as programs on one Mac, with recorded questions and scripted services.
+> **Status.** One person has asked from a Quest 3 and heard the answer. In a session over the internet with
+> two Quest 3, one of the two people asked by voice, and both saw what the agent built. Everything else with
+> two guests was run as programs on one Mac, with recorded questions and scripted services.
 
 - **Say which headset is yours.** Join with it like anybody else. Then press *Which headset is
   mine?* in the line under the scene and pick it. That headset says that it is yours now. If it is

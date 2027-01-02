@@ -9,8 +9,9 @@ hear the answer. In a 3D scene a character stands for the agent: it looks at you
 speak, thinks, and points at what it talks about. If you allow it, the agent changes the
 sandbox's files, and the scene shows the change as after any save of yours.
 
-> **Status.** One person has talked to an agent this way, from a Quest 3 in a shared
-> session. Everything else was run with recorded questions and scripted services.
+> **Status.** An agent was asked by voice from a Quest 3 in a shared session, on the same Wi-Fi and
+> over the internet. Asking with the key at the window was run with recorded questions and scripted
+> services only.
 
 The agent and the speech are two programs of your own that run on your computer.
 Clayground brings neither along; any program that understands the calls
@@ -192,9 +193,9 @@ What the agent knows about building is in the room's `agent.md`: the examples in
 so add your own there. What else there is it [looks up](#knowing-what-clayground-offers). How the room looks is at the top of `Room.qml`.
 
 > **Status.** A real agent has built, changed, set in motion and taken away things in it, asked by
-> text and not by voice. It has given a dinosaur its roar, a steam engine its puffing and a bird its call,
-> too. Where these are heard from and how loud was measured; nobody has listened to them yet.
-> It was shown in Meta's simulator; nobody has stood in it in a headset yet.
+> text and, from a Quest 3, by voice. Two people with a Quest 3 each stood in it together, in a session over the
+> internet, and saw what the agent built. Asked by text, it has given a dinosaur its roar, a steam engine its puffing
+> and a bird its call. Where these are heard from and how loud was measured; nobody has listened to them yet.
 
 ## The language
 

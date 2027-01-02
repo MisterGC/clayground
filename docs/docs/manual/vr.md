@@ -155,7 +155,8 @@ tools/quest-run/quest-run --sbx examples/xr-voice/Sandbox.qml   # in Clayground 
 For a scene of your own see [Sound Plugin](../../plugins/sound/#recording-and-playing-speech).
 
 > **Status.** Built for the Quest and run in a window with a file in place of the
-> microphone. Nobody has tried it in a headset yet.
+> microphone. Nobody has tried this example in a headset yet. The microphone of a Quest 3 was
+> used to [ask an agent](../session/#asking-an-agent-together).
 
 ## Leaving notes in a scene
 
@@ -336,7 +337,7 @@ to a headset, and the example has them in one file each:
 
 > **Status.** One Quest 3 found a room that a Mac had opened on the same Wi-Fi,
 > joined it by itself and showed the made-up person, with 60 to 72 poses a second
-> in one run. Nobody has met in two headsets yet.
+> in one run. Nobody has met in this example with two headsets yet.
 
 ## Checking without a headset
 

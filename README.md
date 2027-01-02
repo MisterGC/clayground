@@ -119,6 +119,8 @@ A bunch of example application allow you to try it out easily:
 - Locomotion: Walk, turn and teleport through a small 3D room in a window, the way a VR viewer moves
 - XR Room, XR Hall, XR CAD: A room, an exhibition hall and a CAD file to walk through in a VR headset or in a window
 - XR Meet: Two people meet in one VR scene and see each other's head and hands
+- XR Voice: Say something into the headset's or the computer's microphone and hear it again
+- Empty Room: A bright space with nothing in it, in which an agent builds what you ask for
 
 ### How to build?
 
